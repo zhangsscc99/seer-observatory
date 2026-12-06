@@ -43,7 +43,16 @@ const waitFrames = async (page, n) => {
   }
 };
 
-const browser = await chromium.launch({ headless: true, args: LAUNCH_ARGS });
+let browser;
+try {
+  browser = await chromium.launch({ headless: true, args: LAUNCH_ARGS });
+} catch (e) {
+  if (String(e).includes("Executable doesn't exist")) {
+    browser = await chromium.launch({ headless: true, channel: 'chrome', args: LAUNCH_ARGS });
+  } else {
+    throw e;
+  }
+}
 const errors = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, hasTouch: true });

@@ -3,21 +3,22 @@
 // calibrated to docs/OCEAN-STAR-REFERENCE.md (REF1 50% / REF2 25% / REF3 15% / REF4 10%),
 // with instant procedural placeholders & automatic fallback.
 import * as THREE from 'three';
-import { CABIN } from '../game/cabin.ts';
 import {
   analyzeOceanStarWalkability,
   buildOceanStarWorld,
-  OCEAN_STAR,
   OceanStarWalker,
   REQUIRED_ANCHORS,
   terrainHeightAt,
-  zoneLabel,
   type AnchorName,
   type OceanStarWorld,
   type Placement,
   type WalkabilityReport,
+  type ZoneId,
 } from '../game/ocean-star.ts';
 import { clamp, mulberry32 } from '../game/rng.ts';
+import type { Sfx } from '../audio/sfx.ts';
+import type { Controls } from '../input/controls.ts';
+import type { RobotView } from './robot.ts';
 import {
   buildBlobCoral,
   buildCaveOpening,
@@ -794,13 +795,20 @@ function buildOceanStarScene(world: OceanStarWorld): BuiltOceanStarScene {
     }
   };
 
-  // Start Stage 1 (Hero) immediately, then Stage 2 (Deferred) right after so first screen is fast!
-  const assetsReady = (async () => {
-    const heroMap = await oceanStarGlbBank.loadStage('hero', mats);
-    applyHeroGlbs(heroMap);
-    const deferredMap = await oceanStarGlbBank.loadStage('deferred', mats);
-    applyDeferredGlbs(deferredMap);
-  })();
+  // Start Stage 1 (Hero) right after the first frame finishes rendering so Draco WASM decoding
+  // never contends with initial WebGL shader compilation, then Stage 2 (Deferred) right after.
+  const assetsReady = new Promise<void>((resolve) => {
+    const startLoad = async () => {
+      const heroMap = await oceanStarGlbBank.loadStage('hero', mats);
+      applyHeroGlbs(heroMap);
+      const deferredMap = await oceanStarGlbBank.loadStage('deferred', mats);
+      applyDeferredGlbs(deferredMap);
+      resolve();
+    };
+    setTimeout(() => {
+      void startLoad();
+    }, 50);
+  });
 
   return {
     group,
@@ -817,20 +825,52 @@ function buildOceanStarScene(world: OceanStarWorld): BuiltOceanStarScene {
   };
 }
 
+// ── LIGHTWEIGHT COASTAL ENVIRONMENT MAP (for PBR hero model only; MeshToonMaterial ignores IBL) ──
+
+function createCoastalEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  const skyGeo = new THREE.SphereGeometry(20, 12, 8);
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vDir;
+      void main() {
+        float h = clamp(vDir.y * 0.5 + 0.5, 0.0, 1.0);
+        vec3 sand = vec3(0.95, 0.87, 0.64);
+        vec3 horizon = vec3(0.86, 0.96, 1.0);
+        vec3 zenith = vec3(0.42, 0.78, 1.0);
+        vec3 col = h < 0.48
+          ? mix(sand, horizon, smoothstep(0.0, 0.48, h))
+          : mix(horizon, zenith, smoothstep(0.48, 1.0, h));
+        float sun = pow(max(0.0, dot(normalize(vDir), normalize(vec3(-0.45, 0.72, 0.52)))), 12.0);
+        col += vec3(1.0, 0.96, 0.84) * sun * 0.65;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  envScene.add(new THREE.Mesh(skyGeo, skyMat));
+  const target = pmrem.fromScene(envScene, 0.04);
+  skyGeo.dispose();
+  skyMat.dispose();
+  pmrem.dispose();
+  return target.texture;
+}
+
 // ── CONTROLLER ───────────────────────────────────────────────────────────────────────
 
-interface SeerGlobal {
-  robot?: { x: number; z: number; vx: number; vz: number; heading: number; walkPhase: number };
-  robotView?: {
-    group: THREE.Group;
-    setHover(on: boolean): void;
-    animate(phase: number, speed: number, time: number, dt: number): void;
-  };
-  controls?: { moveX: number; moveY: number; run: boolean };
-  sfx?: { play(kind: string): void };
-  cam?: { yaw: number; pitch: number; zoom: number };
-  info?: () => { calls: number; triangles: number; points: number; lines: number; frame: number };
-  oceanStar?: OceanStarController;
+export interface OceanStarCameraState {
+  yaw: number;
+  pitch: number;
+  zoom: number;
 }
 
 export interface OceanStarRuntimeReport {
@@ -838,139 +878,69 @@ export interface OceanStarRuntimeReport {
   walkability: WalkabilityReport;
   renderInfo: { calls: number; triangles: number } | null;
   assets: GlbLoadSummary;
+  heroSource: 'primitive' | 'glb' | 'express' | 'missing';
 }
 
 export class OceanStarController {
   active = false;
-  world: OceanStarWorld | null = null;
-  built: BuiltOceanStarScene | null = null;
-  walker: OceanStarWalker | null = null;
+  readonly world: OceanStarWorld;
+  readonly built: BuiltOceanStarScene;
+  readonly walker: OceanStarWalker;
   readonly presets = OCEAN_STAR_CAMERA_PRESETS;
 
-  private hostScene: THREE.Scene | null = null;
-  private savedBg: THREE.Scene['background'] = null;
-  private savedEnv: THREE.Scene['environment'] = null;
-  private savedFog: THREE.Scene['fog'] = null;
-  private savedEnvIntensity = 0.9;
-  private savedVis = new Map<THREE.Object3D, boolean>();
-  private savedRobotPos: { x: number; z: number; heading: number } = {
-    x: CABIN.spawn.x,
-    z: CABIN.spawn.z,
-    heading: CABIN.spawn.heading,
-  };
+  private robotView: RobotView | null = null;
+  private getRenderInfo: (() => { calls: number; triangles: number }) | null = null;
   private lastSteps = 0;
   private camOverride: { pos: THREE.Vector3; lookAt: THREE.Vector3; fov: number } | null = null;
-  private exitBtn: HTMLButtonElement | null = null;
   private readonly tmpLook = new THREE.Vector3();
-  private pendingEnter = false;
-  private lastZone = '';
-  private hudInit = false;
 
-  attachScene(scene: THREE.Scene): void {
-    this.hostScene = scene;
-    const seer = (window as unknown as { __seer?: SeerGlobal }).__seer;
-    if (seer && !seer.oceanStar) {
-      seer.oceanStar = this;
-    }
-    if (this.pendingEnter && !this.active) {
-      this.pendingEnter = false;
-      this.enter();
-    }
-  }
-
-  requestEnter(): void {
-    if (this.hostScene) this.enter();
-    else this.pendingEnter = true;
-  }
-
-  enter(): boolean {
-    if (this.active) return true;
-    const scene = this.hostScene;
-    if (!scene) {
-      this.pendingEnter = true;
-      return false;
-    }
-
-    const startEl = document.getElementById('start');
-    const goEl = document.getElementById('go');
-    if (startEl && !startEl.classList.contains('hidden') && goEl) {
-      goEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
-    }
-    document.getElementById('targets')?.classList.add('hidden');
-    document.getElementById('archive')?.classList.add('hidden');
-
-    if (!this.world) this.world = buildOceanStarWorld();
-    if (!this.built) this.built = buildOceanStarScene(this.world);
-    if (!this.walker) this.walker = new OceanStarWalker(this.world.spawn);
-    else this.walker.reset(this.world.spawn, this.world.spawn.heading);
+  constructor() {
+    this.world = buildOceanStarWorld();
+    this.built = buildOceanStarScene(this.world);
+    this.walker = new OceanStarWalker(this.world.spawn);
     this.lastSteps = this.walker.steps;
+  }
 
-    const seer = (window as unknown as { __seer?: SeerGlobal }).__seer;
-    if (seer?.robot) {
-      this.savedRobotPos = { x: seer.robot.x, z: seer.robot.z, heading: seer.robot.heading };
-    }
-    if (seer?.cam) {
-      seer.cam.yaw = 0.0;
-      seer.cam.pitch = 0.22;
-      seer.cam.zoom = 1.0;
-    }
-
-    this.savedBg = scene.background;
-    this.savedEnv = scene.environment;
-    this.savedFog = scene.fog;
-    this.savedEnvIntensity = scene.environmentIntensity;
-    this.savedVis.clear();
-
-    const robotGrp = seer?.robotView?.group;
-    for (const child of scene.children) {
-      if (child === this.built.group) continue;
-      this.savedVis.set(child, child.visible);
-      if (child !== robotGrp && !(child as THREE.Camera).isCamera) {
-        child.visible = false;
-      }
-    }
-    if (robotGrp) robotGrp.visible = true;
-    if (!this.built.group.parent) scene.add(this.built.group);
-    this.built.group.visible = true;
+  mount(
+    scene: THREE.Scene,
+    renderer: THREE.WebGLRenderer,
+    robotView: RobotView,
+    getRenderInfo: () => { calls: number; triangles: number },
+  ): void {
+    this.robotView = robotView;
+    this.getRenderInfo = getRenderInfo;
 
     scene.background = new THREE.Color(0x98cefa);
-    scene.environment = null;
     scene.fog = new THREE.FogExp2(0xc4dfff, 0.0042);
-    scene.environmentIntensity = 0;
+    scene.environment = null;
+    scene.environmentIntensity = 0.95;
+    // Build the coastal PMREM environment lazily after first frame + hero GLB load
+    // so cold start to interactive first frame stays well below 3s even on software WebGL.
+    void robotView.ready.then(() => {
+      if (!scene.environment) {
+        scene.environment = createCoastalEnvMap(renderer);
+      }
+    });
+
+    if (!this.built.group.parent) scene.add(this.built.group);
+    if (!robotView.group.parent) scene.add(robotView.group);
+    this.built.group.visible = true;
+    robotView.group.visible = true;
+    robotView.group.position.set(this.walker.x, this.walker.y, this.walker.z);
+    robotView.group.rotation.y = this.walker.heading;
 
     this.active = true;
-    this.camOverride = null;
-    this.hudInit = false;
-    this.lastZone = '';
-    this.ensureExitButton(true);
-    this.updateHud();
-    return true;
   }
 
-  exit(): void {
-    if (!this.active) return;
-    const scene = this.hostScene;
-    if (scene) {
-      if (this.built) this.built.group.visible = false;
-      for (const [child, vis] of this.savedVis) child.visible = vis;
-      scene.background = this.savedBg;
-      scene.environment = this.savedEnv;
-      scene.fog = this.savedFog;
-      scene.environmentIntensity = this.savedEnvIntensity;
-    }
-    const seer = (window as unknown as { __seer?: SeerGlobal }).__seer;
-    if (seer?.robot) {
-      seer.robot.x = this.savedRobotPos.x;
-      seer.robot.z = this.savedRobotPos.z;
-      seer.robot.heading = this.savedRobotPos.heading;
-      seer.robot.vx = 0;
-      seer.robot.vz = 0;
-    }
-    this.active = false;
+  resetToSpawn(camState?: OceanStarCameraState): void {
+    this.walker.reset(this.world.spawn, this.world.spawn.heading);
+    this.lastSteps = this.walker.steps;
     this.camOverride = null;
-    this.ensureExitButton(false);
-    const placeEl = document.getElementById('place');
-    if (placeEl) placeEl.textContent = '瞭望舱 I';
+    if (camState) {
+      camState.yaw = 0.0;
+      camState.pitch = 0.22;
+      camState.zoom = 1.0;
+    }
   }
 
   setCamera(pos: [number, number, number], lookAt: [number, number, number], fov = 56): void {
@@ -993,9 +963,7 @@ export class OceanStarController {
   }
 
   async waitAssetsReady(): Promise<GlbLoadSummary> {
-    if (this.built) {
-      await this.built.assetsReady;
-    }
+    await this.built.assetsReady;
     return oceanStarGlbBank.getSummary();
   }
 
@@ -1003,70 +971,27 @@ export class OceanStarController {
     return oceanStarGlbBank.getSummary();
   }
 
-  private ensureExitButton(show: boolean): void {
-    if (!show) {
-      if (this.exitBtn) this.exitBtn.style.display = 'none';
-      return;
-    }
-    if (!this.exitBtn) {
-      const btn = document.createElement('button');
-      btn.id = 'oceanStarExit';
-      btn.className = 'btn';
-      btn.textContent = '返回瞭望舱';
-      btn.style.cssText =
-        'right: calc(68px + var(--sr)); top: calc(12px + var(--st)); min-width: 48px; height: 48px; padding: 0 12px; font-size: 13px; z-index: 12;';
-      btn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        this.exit();
-      });
-      document.getElementById('hud')?.appendChild(btn);
-      this.exitBtn = btn;
-    }
-    this.exitBtn.style.display = 'flex';
-  }
+  update(
+    time: number,
+    dt: number,
+    camera: THREE.PerspectiveCamera,
+    controls: Controls,
+    camState: OceanStarCameraState,
+    sfx: Sfx,
+    onZoneChange?: (zone: ZoneId) => void,
+  ): void {
+    if (!this.active) return;
 
-  private updateHud(): void {
-    if (!this.walker) return;
-    if (!this.hudInit) {
-      this.hudInit = true;
-      const placeEl = document.getElementById('place');
-      if (placeEl) placeEl.textContent = OCEAN_STAR.title;
-      document.getElementById('act')?.classList.add('hidden');
-      document.getElementById('tip')?.classList.add('hidden');
-    }
-    const zLbl = zoneLabel(this.walker.zone);
-    if (zLbl !== this.lastZone) {
-      this.lastZone = zLbl;
-      const goalEl = document.getElementById('goal');
-      if (goalEl) goalEl.textContent = zLbl;
-    }
-  }
+    const lookDrag = controls.consumeLook();
+    camState.yaw -= lookDrag.dx * 0.0055;
+    camState.pitch = clamp(camState.pitch + lookDrag.dy * 0.004, 0.12, 0.95);
 
-  update(time: number, dt: number, camObj: THREE.Camera, scene: THREE.Object3D | null): void {
-    const camera = camObj as THREE.PerspectiveCamera;
-    if (scene && (scene as THREE.Scene).isScene && !this.hostScene) {
-      this.attachScene(scene as THREE.Scene);
-    }
-    if (!this.active || !this.world || !this.built || !this.walker) return;
-
-    const seer = (window as unknown as { __seer?: SeerGlobal }).__seer;
-    if (seer?.robot) {
-      seer.robot.x = CABIN.spawn.x;
-      seer.robot.z = CABIN.spawn.z;
-      seer.robot.vx = 0;
-      seer.robot.vz = 0;
-      seer.robot.walkPhase = 0;
-    }
-
-    const ctrl = seer?.controls;
-    const camState = seer?.cam ?? { yaw: 0, pitch: 0.22, zoom: 1 };
     this.walker.update(
       dt,
       {
-        moveX: ctrl?.moveX ?? 0,
-        moveY: ctrl?.moveY ?? 0,
-        run: Boolean(ctrl?.run),
+        moveX: controls.moveX,
+        moveY: controls.moveY,
+        run: controls.run,
         camYaw: camState.yaw,
       },
       this.world,
@@ -1074,15 +999,15 @@ export class OceanStarController {
 
     if (this.walker.steps !== this.lastSteps) {
       this.lastSteps = this.walker.steps;
-      seer?.sfx?.play('footstep');
+      sfx.play('footstep');
     }
 
-    if (seer?.robotView) {
-      seer.robotView.group.visible = !this.camOverride;
-      seer.robotView.group.position.set(this.walker.x, this.walker.y, this.walker.z);
-      seer.robotView.group.rotation.y = this.walker.heading;
-      seer.robotView.setHover(false);
-      seer.robotView.animate(this.walker.walkPhase, this.walker.speed, time, dt);
+    if (this.robotView) {
+      this.robotView.group.visible = !this.camOverride;
+      this.robotView.group.position.set(this.walker.x, this.walker.y, this.walker.z);
+      this.robotView.group.rotation.y = this.walker.heading;
+      this.robotView.setHover(false);
+      this.robotView.animate(this.walker.walkPhase, this.walker.speed, time, dt);
     }
 
     const wantNear = 0.12;
@@ -1117,13 +1042,10 @@ export class OceanStarController {
     }
 
     this.built.update(time, camera.position);
-    this.updateHud();
+    onZoneChange?.(this.walker.zone);
   }
 
   verifyRuntime(): OceanStarRuntimeReport {
-    if (!this.world || !this.built) {
-      throw new Error('OceanStar must be entered before verifyRuntime()');
-    }
     const anchors: Record<string, number> = {};
     for (const name of REQUIRED_ANCHORS) {
       let count = 0;
@@ -1132,15 +1054,13 @@ export class OceanStarController {
       });
       anchors[name] = count;
     }
-    const seer = (window as unknown as { __seer?: SeerGlobal }).__seer;
-    const info = seer?.info?.();
+    const info = this.getRenderInfo?.() ?? null;
     return {
       anchors,
       walkability: analyzeOceanStarWalkability(this.world, 0.5),
       renderInfo: info ? { calls: info.calls, triangles: info.triangles } : null,
       assets: oceanStarGlbBank.getSummary(),
+      heroSource: this.robotView?.source ?? 'missing',
     };
   }
 }
-
-export const oceanStarController = new OceanStarController();

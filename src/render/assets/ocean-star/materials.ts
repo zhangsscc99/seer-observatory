@@ -10,13 +10,13 @@ export interface OceanStarMaterials {
   poreRim: THREE.MeshToonMaterial;
   poreDark: THREE.MeshBasicMaterial;
   emblemStone: THREE.MeshToonMaterial;
-  emblemFace: THREE.MeshToonMaterial;
+  emblemFace: THREE.MeshBasicMaterial;
   orangeCoral: THREE.MeshToonMaterial;
   sandstone: THREE.MeshToonMaterial;
   caveRock: THREE.MeshToonMaterial;
   caveInterior: THREE.MeshBasicMaterial;
-  pinkCrystal: THREE.MeshStandardMaterial;
-  cyanCrystal: THREE.MeshStandardMaterial;
+  pinkCrystal: THREE.MeshToonMaterial;
+  cyanCrystal: THREE.MeshToonMaterial;
   blobCoral: THREE.MeshToonMaterial;
   starfish: THREE.MeshToonMaterial;
   ridgePurple: THREE.MeshToonMaterial;
@@ -69,7 +69,8 @@ function createToonGradient(): THREE.DataTexture {
   return tex;
 }
 
-/** Adds stylized Fresnel rim light & subtle cool-shadow tint to MeshToonMaterial */
+/** Adds stylized Fresnel rim light & optional wind sway to MeshToonMaterial.
+ *  Uses a single shared shader variant (uSway = 0 when static) to minimize cold-start shader compiles. */
 function stylizeToon(
   mat: THREE.MeshToonMaterial,
   opts: { rimColor?: number; rimStrength?: number; sway?: number; timeUniform?: { value: number } } = {},
@@ -77,24 +78,26 @@ function stylizeToon(
   const rimCol = new THREE.Color(opts.rimColor ?? 0xfff3d8);
   const rimStr = opts.rimStrength ?? 0.22;
   const sway = opts.sway ?? 0;
+  const timeUni = opts.timeUniform ?? { value: 0 };
 
+  mat.customProgramCacheKey = () => 'os-proc-toon-v2';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uRimColor = { value: rimCol };
     shader.uniforms.uRimStrength = { value: rimStr };
-    if (sway > 0 && opts.timeUniform) {
-      shader.uniforms.uTime = opts.timeUniform;
-      shader.uniforms.uSway = { value: sway };
-      shader.vertexShader =
-        `uniform float uTime;\nuniform float uSway;\n` +
-        shader.vertexShader.replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
+    shader.uniforms.uTime = timeUni;
+    shader.uniforms.uSway = { value: sway };
+    shader.vertexShader =
+      `uniform float uTime;\nuniform float uSway;\n` +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        if (uSway > 0.0001) {
           float hFactor = clamp(position.y * 0.55, 0.0, 1.5);
           float phase = position.x * 0.7 + position.z * 0.9;
           transformed.x += sin(uTime * 1.65 + phase) * uSway * hFactor;
-          transformed.z += cos(uTime * 1.35 + phase * 1.2) * uSway * 0.7 * hFactor;`,
-        );
-    }
+          transformed.z += cos(uTime * 1.35 + phase * 1.2) * uSway * 0.7 * hFactor;
+        }`,
+      );
     shader.fragmentShader =
       `uniform vec3 uRimColor;\nuniform float uRimStrength;\n` +
       shader.fragmentShader.replace(
@@ -161,8 +164,14 @@ function createGroundTexture(): THREE.CanvasTexture {
   return toColorTexture(c, 5, 5);
 }
 
+function makeHalfCanvas(): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.scale(0.5, 0.5);
+  return [c, ctx];
+}
+
 function createPittedBlueTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(512, 512);
+  const [c, ctx] = makeHalfCanvas();
   const rng = mulberry32(202);
   // Cerulean-azure vertical gradient matching ref4 left cliff
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
@@ -201,14 +210,11 @@ function createPittedBlueTexture(): THREE.CanvasTexture {
   return toColorTexture(c, 2, 2);
 }
 
-function createEmblemTextures(): { map: THREE.CanvasTexture; emissiveMap: THREE.CanvasTexture } {
-  const [c, ctx] = makeCanvas(512, 512);
-  const [ec, ectx] = makeCanvas(512, 512);
+function createEmblemTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeHalfCanvas();
 
   // Transparent background so only the carved glowing cyan rune overlays seamlessly on the faceted stone!
   ctx.clearRect(0, 0, 512, 512);
-  ectx.fillStyle = '#000000';
-  ectx.fillRect(0, 0, 512, 512);
 
   // Draw the iconic stylized cyan botanical/leaf rune from ref4-coast-MAIN.jpg
   const drawRune = (g: CanvasRenderingContext2D, color: string, width: number, blur: number) => {
@@ -273,17 +279,11 @@ function createEmblemTextures(): { map: THREE.CanvasTexture; emissiveMap: THREE.
   drawRune(ctx, '#6cf7eb', 10, 18);
   drawRune(ctx, '#d8ffff', 4, 6);
 
-  drawRune(ectx, '#44e8dc', 18, 26);
-  drawRune(ectx, '#b8fffb', 7, 10);
-
-  return {
-    map: toColorTexture(c, 1, 1),
-    emissiveMap: toColorTexture(ec, 1, 1),
-  };
+  return toColorTexture(c, 1, 1);
 }
 
 function createOrangeCoralTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(512, 512);
+  const [c, ctx] = makeHalfCanvas();
   const rng = mulberry32(303);
   // Warm burnt-orange to sunlit amber-orange gradient
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
@@ -308,7 +308,7 @@ function createOrangeCoralTexture(): THREE.CanvasTexture {
 }
 
 function createSandstoneTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(512, 512);
+  const [c, ctx] = makeHalfCanvas();
   const rng = mulberry32(404);
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
   grad.addColorStop(0, '#f9ebca');
@@ -328,7 +328,7 @@ function createSandstoneTexture(): THREE.CanvasTexture {
 }
 
 function createBlobCoralTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(512, 512);
+  const [c, ctx] = makeHalfCanvas();
   // Saturated bright lime-green dome (ref4 lower-right!)
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
   grad.addColorStop(0, '#84d854');
@@ -458,7 +458,7 @@ export function getOceanStarMaterials(): OceanStarMaterials {
   const timeUniform = { value: 0 };
   const groundTex = createGroundTexture();
   const pittedTex = createPittedBlueTexture();
-  const emblemTex = createEmblemTextures();
+  const emblemTex = createEmblemTexture();
   const orangeTex = createOrangeCoralTexture();
   const sandTex = createSandstoneTexture();
   const blobTex = createBlobCoralTexture();
@@ -497,18 +497,11 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       }),
       { rimColor: 0xdcf4ff, rimStrength: 0.25 },
     ),
-    emblemFace: stylizeToon(
-      new THREE.MeshToonMaterial({
-        map: emblemTex.map,
-        emissive: new THREE.Color(0x52f2e8),
-        emissiveMap: emblemTex.emissiveMap,
-        emissiveIntensity: 1.35,
-        transparent: true,
-        depthWrite: false,
-        gradientMap: grad,
-      }),
-      { rimColor: 0x8efaf2, rimStrength: 0.22 },
-    ),
+    emblemFace: new THREE.MeshBasicMaterial({
+      map: emblemTex,
+      transparent: true,
+      depthWrite: false,
+    }),
     orangeCoral: stylizeToon(
       new THREE.MeshToonMaterial({
         map: orangeTex,
@@ -534,22 +527,24 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       { rimColor: 0xdceaff, rimStrength: 0.24 },
     ),
     caveInterior: new THREE.MeshBasicMaterial({ color: 0x221a2a }),
-    pinkCrystal: new THREE.MeshStandardMaterial({
-      color: 0xff86cc,
-      emissive: new THREE.Color(0xf052ac),
-      emissiveIntensity: 0.95,
-      roughness: 0.22,
-      metalness: 0.1,
-      flatShading: true,
-    }),
-    cyanCrystal: new THREE.MeshStandardMaterial({
-      color: 0x9ef6ff,
-      emissive: new THREE.Color(0x4ad8f0),
-      emissiveIntensity: 0.85,
-      roughness: 0.2,
-      metalness: 0.1,
-      flatShading: true,
-    }),
+    pinkCrystal: stylizeToon(
+      new THREE.MeshToonMaterial({
+        color: 0xff86cc,
+        emissive: new THREE.Color(0xf052ac),
+        emissiveIntensity: 0.95,
+        gradientMap: grad,
+      }),
+      { rimColor: 0xffc8ea, rimStrength: 0.3 },
+    ),
+    cyanCrystal: stylizeToon(
+      new THREE.MeshToonMaterial({
+        color: 0x9ef6ff,
+        emissive: new THREE.Color(0x4ad8f0),
+        emissiveIntensity: 0.85,
+        gradientMap: grad,
+      }),
+      { rimColor: 0xd0ffff, rimStrength: 0.3 },
+    ),
     blobCoral: stylizeToon(
       new THREE.MeshToonMaterial({
         map: blobTex,

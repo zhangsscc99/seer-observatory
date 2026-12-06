@@ -6,8 +6,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-shopt -s nullglob globstar
-files=(src/**/*.test.ts)
+files=()
+while IFS= read -r f; do
+  files+=("$f")
+done < <(find src -type f -name '*.test.ts' | sort)
 if [ ${#files[@]} -eq 0 ]; then
   echo "no *.test.ts files found" >&2
   exit 1

@@ -1,7 +1,7 @@
 # OCEAN-STAR — 海洋星 · 珊瑚浅滩（`ocean-star`）场景设计文档（第二阶段：20 件 Tripo 真资产接入）
 
 - 场景 ID：`ocean-star`
-- 入口：`?scene=ocean-star`（支持 `?scene=ocean-star&oceanStarFallback=1` 强制验证程序化回退路径）或 舱内全息星图台 →「海洋星 · 珊瑚浅滩（着陆探索）」
+- 入口：根路径 `/` 直接进入海洋星（带赛尔主角第三人称），`?scene=ocean-star` 仍可直达（支持 `?scene=ocean-star&oceanStarFallback=1` 强制验证程序化回退路径）
 - 唯一参考标准：[docs/OCEAN-STAR-REFERENCE.md](./OCEAN-STAR-REFERENCE.md)（4 图固定权重：**REF1 50% 最高权重** / REF2 25% 远景纵深 / REF3 15% 沙地焦散与过渡带 / REF4 10% 符文拱门与前景小件）
 - 美术定位：**风格化卡通渲染（cel-shaded）珊瑚浅滩**——20 件 Tripo 真资产经 `@gltf-transform/cli` 无损拓扑 Draco + 1024px WebP 压缩（46.23 MB → 2.40 MB），加载时统一转 4 阶卡通着色 + REF1 高饱和色板校正（不改动 glb 原件），保留全部第一阶段程序化占位与自动回退。
 
@@ -82,3 +82,46 @@
    - 移动端横屏 `844×390`：**32 draw calls** / **224,762 tris**，`DPR ≤ 2`
    - 移动端竖屏 `390×844`：无横向滚动条、退出按钮 `≥ 48px`
 3. **自检截图**：存放在 `docs/reference/oceanstar/shots/`（`ocean-star-hero-1280x720.png`、`ocean-star-landscape-844x390.png`、`ocean-star-portrait-390x844.png`）。
+
+---
+
+## 5. 项目结构（砍掉旧场景后）
+
+第四阶段按用户裁定彻底移除除海洋星之外的全部旧场景、旧玩法骨架、旧 HUD 及旧 e2e 流程，保留并复用赛尔主角模型与动画 Rig，建立海洋星独立 UI。
+
+### 5.1 入口与加载链路
+
+- **默认入口**：`/`（构建后 `/seer/`）直接进入海洋星 · 珊瑚浅滩，无前置选星/起飞流程；冷启动至可操作实测 `~2.4–2.8s`（SwiftShader 软件渲染下 ≤ 3s 门禁）。
+- **直达参数**：`?scene=ocean-star` 与默认入口一致；`?scene=ocean-star&oceanStarFallback=1` 强制走 20 件资产的程序化几何回退。
+- **主角模型复用链路**：`src/render/robot.ts` 保留三级加载与 Rig 动画——`public/models/seer-express.glb`（Draco，运行时 `source === 'express'`）→ `public/models/seer.glb`（`source === 'glb'`）→ 程序化模型（`source === 'primitive'`），附轻量海岸天光 PMREM 环境贴图（异步延迟构建，不阻塞首帧）。
+
+### 5.2 保留清单
+
+| 目录 / 文件 | 职责 |
+| --- | --- |
+| `index.html`、`src/main.ts` | 海洋星直达入口，挂载 WebGLRenderer（DPR ≤ 2）、主角、控制器、独立 HUD 与主循环 |
+| `src/game/ocean-star.ts`、`src/game/rng.ts` | 海洋星纯逻辑与唯一布局/碰撞/步行器数据源（不 import `three`） |
+| `src/game/ocean-star.test.ts`（+ `*.test.js`、`index.js`） | 可走性、8 锚点、20 件 GLB 压缩预算、无旧场景残留、独立 UI 隔离断言 |
+| `src/render/ocean-star.ts`、`src/render/assets/ocean-star/` | 海洋星 3D 场景构建、20 件 GLB 分级加载/卡通材质校正、程序化回退 |
+| `src/render/robot.ts`、`materials.ts`、`palette.ts`、`textures.ts` | 赛尔主角三级模型加载、Rig 动画、脚底接触阴影与精简回退材质 |
+| `src/ui/ocean-star/` | 海洋星独立 UI（REF1 青蓝/珊瑚粉/暖黄风格，零引用旧 HUD） |
+| `src/input/controls.ts`、`src/audio/sfx.ts` | 键盘/鼠标/触屏左摇杆与右半屏视角控制；脚步声与 UI 提示音（静音持久化） |
+| `public/models/seer-express.glb`、`seer.glb`、`public/models/oceanstar/`、`public/draco/` | 主角模型 + 20 件压缩海洋星资产（2.40 MB）+ Draco 解码器 |
+| `e2e/smoke.mjs`、`scripts/measure-look.mjs`、`scripts/shoot-ocean-star.mjs` | 仅针对海洋星的端到端冒烟、冷启动/回退断言与横竖屏亮度/截图门禁 |
+
+### 5.3 删除清单
+
+- **旧玩法与逻辑**（`src/game/`）：`space.ts`、`cabin.ts`、`collision.ts`、`dock.ts`、`mode.ts`、`scan.ts`、`archive.ts`、`ship.ts`、`tidal.ts`、`robot.ts`（舱内版）、`ocean-deep.ts` 及对应全部 `*.test.ts` / `*.test.js`。
+- **旧渲染与 HUD**（`src/render/`）：`space.ts`、`cabin.ts`、`hud.ts`、`ocean-deep.ts`、`assets/ocean/`、`rings.ts`、`ship.ts`、`sky.ts`，并清除了 `textures.ts` / `materials.ts` / `palette.ts` 中所有星球与舱内死代码。
+- **旧验证与截图**（`e2e/`）：`verify-ocean-deep.mjs`、`robot-shots.mjs` 及 `e2e/shots/` 中所有旧场景截图。
+
+### 5.4 独立 UI 组件表（`src/ui/ocean-star/`）
+
+| 组件 / 文件 | 职责与规范 |
+| --- | --- |
+| `theme.ts` | REF1 配色常量（青蓝 `#3ea8e8`、珊瑚粉 `#ff749c`、暖黄 `#f6cf6e`、奶油底 `#fffaf0`）及三区徽章映射 |
+| `styles.css` | 海洋星专属圆角毛玻璃样式、安全区适配、触屏摇杆 `.os-stick`、按钮 `≥ 48px`、竖屏零滚动 |
+| `ZoneBanner.ts` | 左上角标题与实时区域胶囊（左岩壁区 / 中央沙路 / 右台地区） |
+| `TouchPad.ts` | 右上角复位按钮（`#osResetBtn` 48×48）、静音按钮（`#osMuteBtn` 48×48）及右下角奔跑按住键（`#osSprintBtn` 56–64px） |
+| `ControlsHint.ts` | 左下角轻量操作提示胶囊（桌面端键位 / 移动端摇杆滑动提示自适应） |
+| `OceanStarHud.ts`、`index.ts` | 挂载至 `#ocean-star-hud` 的 HUD 组合入口与统一导出 |

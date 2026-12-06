@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {
   analyzeOceanStarWalkability,
@@ -127,4 +127,53 @@ test('ocean-star compressed GLB pack has 20 assets, each <= 1.6MB and total <= 1
     totalBytes <= maxTotal,
     `total GLB size ${(totalBytes / 1024 / 1024).toFixed(2)}MB > 14MB`,
   );
+});
+
+function walkSourceFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) out.push(...walkSourceFiles(full));
+    else if (/\.(ts|tsx|css)$/.test(ent.name) && !ent.name.endsWith('.test.ts')) out.push(full);
+  }
+  return out;
+}
+
+test('src/ contains no legacy scene imports or branches (space|cabin|dock|ocean-deep|saltflat|magnetar)', () => {
+  const srcDir = path.resolve(process.cwd(), 'src');
+  const legacyImportRe = /from\s+['"][^'"]*(?:space|cabin|dock|ocean-deep|saltflat|magnetar)[^'"]*['"]/i;
+  const legacyBranchRe = /['"`](?:space|cabin|dock|ocean-deep|saltflat|magnetar)['"`]/;
+  const legacyIdRe = /\b(?:cabin|dock|ocean-deep|saltflat|magnetar)\b/i;
+  const offenders: string[] = [];
+  for (const file of walkSourceFiles(srcDir)) {
+    const text = readFileSync(file, 'utf8');
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (legacyImportRe.test(line) || legacyBranchRe.test(line) || legacyIdRe.test(line)) {
+        offenders.push(`${path.relative(process.cwd(), file)}:${i + 1}: ${line.trim()}`);
+      }
+    }
+  }
+  assert.deepEqual(offenders, [], `Found legacy scene references:\n${offenders.join('\n')}`);
+});
+
+test('src/ui/ocean-star/ is standalone and never imports legacy src/render/hud.ts', () => {
+  const uiDir = path.resolve(process.cwd(), 'src/ui/ocean-star');
+  assert.equal(existsSync(uiDir), true, 'missing src/ui/ocean-star directory');
+  assert.equal(
+    existsSync(path.resolve(process.cwd(), 'src/render/hud.ts')),
+    false,
+    'legacy src/render/hud.ts must be deleted',
+  );
+  const files = walkSourceFiles(uiDir);
+  assert.ok(files.length >= 3, 'src/ui/ocean-star/ should contain standalone UI modules');
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8');
+    assert.equal(
+      /render\/hud/.test(text),
+      false,
+      `${path.relative(process.cwd(), file)} must not import legacy render/hud`,
+    );
+  }
 });
