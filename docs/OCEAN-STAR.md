@@ -1,9 +1,10 @@
-# OCEAN-STAR — 海洋星 · 珊瑚浅滩（`ocean-star`）场景设计文档（第二阶段：20 件 Tripo 真资产接入）
+# OCEAN-STAR — 海洋星 · 海底珊瑚浅滩（`ocean-star`）场景设计文档（第三阶段：海底重构 + 4 轮 REF5/REF6 视觉迭代）
 
 - 场景 ID：`ocean-star`
-- 入口：根路径 `/` 直接进入海洋星（带赛尔主角第三人称），`?scene=ocean-star` 仍可直达（支持 `?scene=ocean-star&oceanStarFallback=1` 强制验证程序化回退路径）
-- 唯一参考标准：[docs/OCEAN-STAR-REFERENCE.md](./OCEAN-STAR-REFERENCE.md)（4 图固定权重：**REF1 50% 最高权重** / REF2 25% 远景纵深 / REF3 15% 沙地焦散与过渡带 / REF4 10% 符文拱门与前景小件）
-- 美术定位：**风格化卡通渲染（cel-shaded）珊瑚浅滩**——20 件 Tripo 真资产经 `@gltf-transform/cli` 无损拓扑 Draco + 1024px WebP 压缩（46.23 MB → 2.40 MB），加载时统一转 4 阶卡通着色 + REF1 高饱和色板校正（不改动 glb 原件），保留全部第一阶段程序化占位与自动回退。
+- 入口：根路径 `/` 直接进入海洋星（带赛尔主角第三人称），`?scene=ocean-star` 仍可直达；严格遵守 §0 **零占位、全量 21 件资产并行加载完毕后一次性 reveal**（加载期间展示海洋星主题进度页，失败可原地重试、绝不退回程序化占位）
+- 唯一参考标准：[docs/OCEAN-STAR-REFERENCE.md](./OCEAN-STAR-REFERENCE.md)（**版式与 8 地标按 REF1**；**海底世界观、青蓝环境基调与 3D 体积分层按 §7 + REF5 / REF6**；纵深、沙路焦散与符文小件参考 REF2 / REF3 / REF4）
+- 美术定位：**二次元卡通渲染（《原神》式 3 阶平滑硬边 Ramp + 冷靛阴影 + 边缘光）海底珊瑚浅滩**——上方为动态波纹水面穹顶（零天空/云/太阳/地平线），主光自水面自上而下配合 7 道体积光束（god rays）、三层水下青蓝散射雾、湿沙反光与双层流动细丝 Voronoi 焦散、5 柱上升菲涅尔气泡串、2 群远景鱼群剪影、140 粒悬浮海洋微粒与水流摆动海草；后处理走 `EffectComposer`（深度/亮度冷靛屏幕空间描边 + 克制 Bloom + SMAA/FXAA + ACES Filmic，支持 `high / medium / low` 移动端降级）。
+- 配套文档：技术选型自评 [docs/OCEAN-STAR-TECH.md](./OCEAN-STAR-TECH.md) ｜ 画质方法论与 Agent 提示词体系 [docs/OCEAN-STAR-LOOK-PROMPTS.md](./OCEAN-STAR-LOOK-PROMPTS.md)
 
 ---
 
@@ -124,4 +125,33 @@
 | `ZoneBanner.ts` | 左上角标题与实时区域胶囊（左岩壁区 / 中央沙路 / 右台地区） |
 | `TouchPad.ts` | 右上角复位按钮（`#osResetBtn` 48×48）、静音按钮（`#osMuteBtn` 48×48）及右下角奔跑按住键（`#osSprintBtn` 56–64px） |
 | `ControlsHint.ts` | 左下角轻量操作提示胶囊（桌面端键位 / 移动端摇杆滑动提示自适应） |
+| `LoadingScreen.ts` | 海洋星主题全屏加载页（21 件资产实时百分比进度条 + 失败原位重试按钮，ready 后自动隐藏） |
 | `OceanStarHud.ts`、`index.ts` | 挂载至 `#ocean-star-hud` 的 HUD 组合入口与统一导出 |
+
+---
+
+## 6. 视觉自审迭代记录（Round 1–4，对照 REF5 / REF6 海底标准）
+
+所有轮次均使用同一机位（`ref4-hero`，`1280×720` 无 HUD）与 `scripts/shoot-ocean-star.mjs`、`scripts/measure-look.mjs`、`e2e/smoke.mjs` 实测；自 Round 2 起按用户重要纠正（§7 / §0.5）全面重构为**海底世界观**并切换为 `REF5 | REF6 | ROUND N` 三栏等比并排对照图。
+
+| 轮次 | 对照产物 | 发现的主要视觉与指标问题 | 本轮具体改动 | 修正后实测数值（`1280×720` / `844×390`） | 门禁结果 |
+| :---: | --- | --- | --- | --- | :---: |
+| **Round 1**（纠偏前基线） | `shots/round-1-cmp.png` | ① 仍按“水上沙滩”搭建，顶部为桃色天空/云/太阳（与用户 §7 海底纠正根本冲突）；② `emblem-slab` 与远景偏灰白，体积光过强发雾；③ 缺少水面穹顶、气泡串、鱼群剪影等海底核心要素 | 落地 §0 零占位一次性 reveal + `EffectComposer`（描边/Bloom/SMAA/ACES）+ 实时软阴影与 61 枚接触 AO + 3 阶卡通着色 + 动态焦散基座 | 纠偏前海岸基线（已归档 `round-1-cmp.png` 供追溯） | 基线存档 |
+| **Round 2**（海底世界观重构） | `shots/round-2-cmp.png` | ① 虽已切换海底，但水面穹顶 + 7 道重叠 Additive 光柱 + 低阈值 Bloom（0.96）把左上水面洗成奶白（`water-surface sat = 0.022` vs REF6 `0.751`）；② 主光与半球光同时刷青，把前景湿沙染成青灰泥地（`foreground-sand hue = 200.9°`，Δ `162.3°` FAIL）；③ 焦散条纹偏粗偏块状；④ `emblem-slab` 正面烤白；⑤ `orange-coral` 被中景光柱洗淡 | **核心世界观切换**：彻底删除 `ocean-star-sky`（天空/云/太阳/地平线），新建从下往上看的波纹水面穹顶 `waterSurfaceDome` + 水下 PMREM 环境贴图；主光改为自上而下投射；加入 7 道体积光束、三层青蓝水下散射雾、5 柱 50 粒菲涅尔上升气泡串、2 群 16 条远景游动鱼群剪影、140 粒悬浮海洋微粒、朝上岩面焦散；对比脚本 `ref1-metrics.mjs` 切为 REF5/REF6 三栏并排 | `meanLuma = 164.4`（横屏 `164.94`）；`medSat = 0.310`（`ratio 0.705` PASS）；5 区色相 Δ：`左岩 14.4° / 中珊瑚 10.0° / 右台地 13.3° / 湿沙 162.3°(FAIL) / 水面 15.4°`；`calls=74, tris=481k` | `tsc/test/build/smoke` **PASS**；`measure-look` **FAIL**（湿沙偏青） |
+| **Round 3**（色温分离 + 细丝焦散 + 轮廓重塑） | `shots/round-3-cmp.png` | ① 湿沙与水面已大幅逼近 REF5/REF6（`avgHueDelta 43.0° → 12.7°`），但全图饱和度略高（`medSat ratio = 1.299 > 1.250` FAIL）；② `center-coral` 在 ACES 下略偏朱红且背景山脊偏靛紫，导致 `center-coral` 环形色相 `267.5°`（Δ `27.2°` vs REF6，略超 `25°`）；③ 水面波纹清晰但饱和度偏浅（`0.158`），体积光柱略弱；④ `emblem-slab` 中心仍有浅青高光斑 | ① 实行浅海**色温分离**：主直射光调回中性微暖白（`0xfff5e4`）保暖湿沙与暖地标，半球顶光/背光/暗部/三层雾全维持青蓝；② 重写细丝 Voronoi 焦散（`0.056` 细边 + `pow 3.0` + 更高世界 UV 频率）并减弱岩面焦散；③ 压低水面红通道、增强水平透视波纹、光柱后移至中远景并收窄边缘（`pow 2.5`）、Bloom 阈值抬回 `1.05`；④ 旋转 `pitted-cliff` 露出更多蓝岩气孔并隐藏烘焙重影石碑；⑤ 强化深海鱼群剪影与上升气泡可读性 | `meanLuma = 126.3`（横屏 `129.72`，贴近 REF5 `129.7`）；`medSat = 0.570`（`ratio 1.299` FAIL）；5 区色相 Δ：`左岩 7.1° / 中珊瑚 27.2°(FAIL) / 右台地 4.2° / 湿沙 17.5° / 水面 8.0°`；`avgHueDelta = 12.7°`；`calls=74, tris=481k` | `tsc/test/build/smoke` **PASS**；`measure-look` **FAIL**（饱和度与中珊瑚微超） |
+| **Round 4**（全门禁收口终版） | `shots/round-4-cmp.png` | 逐区核对 `round-4-cmp.png`、`ocean-star-landscape-844x390.png`、`ocean-star-portrait-390x844.png`：**上方波纹水面、斜向体积光束、鱼群剪影、气泡串、湿沙暖焦散、冷钢蓝洞窟与暖粉晶簇、奶油砂岩阶梯、琥珀橙珊瑚、清晰青色叶纹石碑全部到位且无过曝/无漂浮** | ① 水面穹顶进一步压低红通道并提升体积光柱不透明度（`0.095 → 0.14`），水体青蓝更通透；② 温和回收湿沙/洞窟/砂岩/山脊饱和度，对齐 REF6 干净的钢蓝与暖沙分层；③ 抬高 `coral-orange` 着色 `G/R`（`0.54 → 0.66`）与暖琥珀色偏，彻底消除 ACES 偏红问题；④ 钳位 `stone-emblem` 亮面并收紧叶纹发光掩码（`glow 0.55`），叶纹与石体倒角清晰分明；⑤ 微调 `pitted-cliff` 构图与洞口粉晶尺寸 | `meanLuma = 128.9`（横屏 `132.39`，竖屏 `153.97`；对比 REF5 `129.7` / REF6 `132.6`）；`medSat = 0.534`（`ratio = 1.217 <= 1.250` **PASS**）；5 区色相 Δ（vs REF6 / vs REF5）：`左岩 6.7° / 0.9°`、`中珊瑚 12.6° / 2.2°`、`右台地 8.2° / 0.6°`、`前景湿沙 16.8° / 12.2°`、`上方水面 10.0° / 15.4°`；**5 区平均偏差 `10.8°`**（vs REF5 **`6.3°`**）；`calls=74, tris=481,300, ao=61` | **全量 6 门禁 100% PASS**（`tsc` / `test 20/20` / `build` / `smoke` / `measure-look LOOK OK`） |
+
+---
+
+## 7. 与 REF5 / REF6（及 REF1 版式）的差异清单（最终版）
+
+| 维度 | 目标标准（REF1 版式 + §7 & REF5/REF6 海底观感） | 当前状态 | 已修 / 仍差多少与后续路径 |
+| --- | --- | :---: | --- |
+| **海底世界观与水面穹顶** | 无天空/云/太阳/地平线；上方为从下往上看的动态波纹水面与 Snell 透光带 | **已修** | 彻底移除天空穹顶；实现透视波纹水面底面 + 流动明暗透光 + 青蓝水体纵深，自动化断言锁定 `hasWaterSurfaceDome===true && hasSkyDome===false`。 |
+| **主光、体积光束与青蓝散射** | 自上而下水下主光 + 斜向体积光束（god rays）+ 三层青蓝雾化衰减 | **已修** | 7 道斜向青蓝体积光柱 + 中性暖白穿透直射光 + 青蓝半球/补光 + 18m/46m/92m 三层水下散射雾；远景山脊与拱门自然蓝移。 |
+| **湿沙反光与流动焦散斑** | 暖色湿沙海底（非干燥草原），带湿沙微反光与流动焦散光网 | **已修** | 手绘湿沙波纹贴图 + 双层滚动细丝 Voronoi 焦散（沙地与朝上岩面均有）+ 湿沙菲涅尔反光；`foreground-sand` 色相与亮度均通过门禁。 |
+| **水下氛围元素** | 悬浮微粒、气泡串、鱼群剪影、海草随水流摆动 | **已修** | 140 粒悬浮海洋微粒 + 5 柱 50 粒菲涅尔上升气泡串 + 2 群 16 条游动鱼群剪影 + 海草/珊瑚双频水流摆动（仅增加 3 次 draw call）。 |
+| **配色与饱和度纪律** | 环境以 REF5/REF6 青蓝为基调，暖色仅作地标点缀；`satRatio <= 1.25`，5 区色相 Δ `<= 25°` | **已修** | Round 4 实测 `satRatio = 1.217`、5 区平均色相偏差 `10.8°`（最大 `16.8°`），全部绿灯；橙珊瑚/洞口暖粉晶/砂岩台地/海星/湿沙暖斑形成清晰视觉焦点。 |
+| **零占位加载与后处理工业化** | 零 primitive 占位、21 件加载完一次性 reveal；ACES + 描边 + Bloom + SMAA/FXAA + 三档降级 + 软阴影/AO | **已修** | `e2e/smoke.mjs` 实测首帧即 `express + 20/20 GLBs + 0 primitive`、断网停加载页可重试恢复、`74 calls / 481k tris`、61 枚接触 AO + 1024 PCFSoft 软阴影。 |
+| **单件 GLB 模型几何精细度** | REF5/REF6 级别锐利倒角岩块、独立雕刻石碑与饱满多枝珊瑚 | **部分受限于原资产** | 当前 20 件资产为第二阶段单图 Tripo 生成低中模（`rock-pitted-a.glb` 底部右下角自带一块烘焙石碑残影，`orange-coral.glb` 枝干略粗、`cave-glow.glb` 洞口拱形略宽）。本轮已通过着色器校色、旋转藏影与接触 AO 最大化收口；**根本解决路径**留给第五阶段 `GOAL-QUALITY.md`（按单件高质量参考重出 6 件 hero 高面数资产 + 接入 CC0 岩面细节法线）。 |
+| **移动端真机帧时验证** | 真机 `DPR ≤ 2` 下 p95 帧时 `≤ 22 ms` | **待真机实测** | Headless SwiftShader 软件渲染无法代表真机 GPU 耗时；已在 `postprocess.ts` 完整实现 `high / medium / low` 三档降级（含半分辨率阴影、FXAA 降级、低档关闭实时 ShadowMap 保留 61 枚接触 AO），上线后于真机补测 p95。 |

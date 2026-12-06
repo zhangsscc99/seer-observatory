@@ -1,8 +1,11 @@
-// Compressed Tripo GLB catalog, single-fetch cache, REF1 cel-shaded material
-// calibrator, and safe procedural-fallback tracker for Ocean Star.
+// Compressed Tripo GLB catalog, single-fetch cache, Draco + Meshopt + KTX2Loader pipeline,
+// and Genshin-style anime cel-shaded material calibrator calibrated to REF1 + §5.
+// Zero procedural fallback: every GLB must succeed before the scene is revealed (§0).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { OceanStarMaterials } from './materials.ts';
 
 export type OceanStarGlbId =
@@ -30,26 +33,34 @@ export type OceanStarGlbId =
 export interface GlbCalibration {
   /** Base rotation around Y to align Tripo's preview front to +Z */
   baseRotY: number;
-  /** RGB tint multiplier applied after saturation boost */
+  /** RGB tint multiplier applied after saturation adjustment */
   tint: number;
-  /** Saturation multiplier (>1 deepens pale Tripo textures toward REF1 palette) */
+  /** Saturation multiplier (<1 calms neon candy tones; calibrated to REF1) */
   satBoost: number;
   /** Brightness / exposure multiplier */
   brightness: number;
-  /** Optional shadow-floor lift to eliminate dark baked AO edges on bright toon props */
+  /** Shadow floor lift for bright soft toon props */
   albedoFloor?: number;
-  /** Optional cool-stone recolor target (e.g. turning blue-grey plateau-a into warm sandstone) */
+  /** Optional cool-stone recolor target (e.g. blue-grey plateau-a -> warm sandstone) */
   recolorCoolTo?: number;
   recolorCoolStrength?: number;
+  /** Optional hue-targeted color replacement mode for REF1 fidelity */
+  colorMode?: 'none' | 'burnt-orange' | 'rose-pink' | 'cool-cave' | 'blob-spots' | 'pitted-cerulean' | 'emblem-lilac';
   /** Optional hue-targeted self-emissive glow (e.g. cyan runes, pink cave glow) */
   glowKind?: 'none' | 'cyan' | 'pink' | 'warm';
   glowStrength?: number;
   /** Stylized Fresnel rim light color & strength */
   rimColor: number;
   rimStrength: number;
-  /** Normal map scale (softened for clean toon blocks) */
+  /** Cool purple cel-shadow strength */
+  coolShadowStrength?: number;
+  /** Soft stylized specular strength */
+  specStrength?: number;
+  /** Optional upward-facing underwater caustic projection strength (REF5/REF6) */
+  causticStrength?: number;
+  /** Normal map scale (softened for clean anime cel planes) */
   normalScale?: number;
-  /** Subtle breeze sway amplitude for flora/corals */
+  /** Subtle underwater current sway amplitude for flora/corals */
   sway?: number;
   doubleSided?: boolean;
 }
@@ -61,21 +72,26 @@ export interface OceanStarGlbSpec {
   calibration: GlbCalibration;
 }
 
-/** All 20 compressed Tripo assets (hero stage loads first for fast first-screen, deferred follows). */
+/** All 20 compressed Tripo assets — loaded in parallel before revealing the scene (§0). */
 export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
-  // ── STAGE 1: HERO / FIRST-SCREEN ESSENTIAL (REF1 core anchors) ──
+  // ── CORE REF1 LANDMARKS (Calibrated to REF5/REF6 underwater cyan-blue volume + warm landmark accents) ──
   {
     id: 'rock-pitted-a',
     file: 'rock-pitted-a.glb',
     stage: 'hero',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0xd0e2ff,
-      satBoost: 1.24,
-      brightness: 1.0,
-      rimColor: 0x9cd8ff,
-      rimStrength: 0.22,
-      normalScale: 0.4,
+      // REF5/REF6 ocean-cerulean pitted cliff dome + bronze-rimmed dark pits + fine aqua caustics (calibrated sat)
+      tint: 0x5ca8f4,
+      satBoost: 0.9,
+      brightness: 0.96,
+      colorMode: 'pitted-cerulean',
+      rimColor: 0x88eeff,
+      rimStrength: 0.28,
+      coolShadowStrength: 0.56,
+      specStrength: 0.08,
+      causticStrength: 0.14,
+      normalScale: 0.46,
     },
   },
   {
@@ -84,14 +100,19 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'hero',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0x92a4c8,
-      satBoost: 1.45,
-      brightness: 0.8,
+      // REF5/REF6 matte beveled cool slate-lilac stone + crisp turquoise leaf rune (zero face blowout!)
+      tint: 0x8ea0c0,
+      satBoost: 0.55,
+      brightness: 0.82,
+      colorMode: 'emblem-lilac',
       glowKind: 'cyan',
-      glowStrength: 0.65,
-      rimColor: 0x9cf0ff,
-      rimStrength: 0.2,
-      normalScale: 0.48,
+      glowStrength: 0.55,
+      rimColor: 0xa2eaff,
+      rimStrength: 0.18,
+      coolShadowStrength: 0.54,
+      specStrength: 0.05,
+      causticStrength: 0.0,
+      normalScale: 0.44,
     },
   },
   {
@@ -100,13 +121,17 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'hero',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0xf2aa64,
-      satBoost: 1.18,
-      brightness: 0.96,
-      rimColor: 0xffd898,
-      rimStrength: 0.24,
-      normalScale: 0.36,
-      sway: 0.015,
+      // Warm landmark accent: vivid golden-tangerine amber coral (not vermilion-red!) matching REF5/REF6
+      tint: 0xffac3c,
+      satBoost: 1.06,
+      brightness: 1.0,
+      colorMode: 'burnt-orange',
+      rimColor: 0xffe494,
+      rimStrength: 0.32,
+      coolShadowStrength: 0.44,
+      specStrength: 0.08,
+      normalScale: 0.38,
+      sway: 0.016,
     },
   },
   {
@@ -115,13 +140,17 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'hero',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0xffeec4,
-      satBoost: 1.18,
-      brightness: 1.05,
-      recolorCoolTo: 0xf5de9f,
-      recolorCoolStrength: 0.9,
-      rimColor: 0xfff4d4,
-      rimStrength: 0.18,
+      // Warm landmark accent: luminous creamy-travertine sandstone steps with soft underwater slate shadows
+      tint: 0xf6ebd4,
+      satBoost: 0.54,
+      brightness: 1.06,
+      recolorCoolTo: 0xeddcc2,
+      recolorCoolStrength: 0.96,
+      rimColor: 0xfff6e2,
+      rimStrength: 0.2,
+      coolShadowStrength: 0.48,
+      specStrength: 0.06,
+      causticStrength: 0.07,
       normalScale: 0.34,
     },
   },
@@ -131,13 +160,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'hero',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0xfff2cc,
-      satBoost: 1.18,
+      tint: 0xf4e8d0,
+      satBoost: 0.56,
       brightness: 1.04,
-      recolorCoolTo: 0xf0d898,
-      recolorCoolStrength: 0.65,
-      rimColor: 0xfff2d2,
+      recolorCoolTo: 0xebd9be,
+      recolorCoolStrength: 0.9,
+      rimColor: 0xfff4de,
       rimStrength: 0.18,
+      coolShadowStrength: 0.48,
+      specStrength: 0.06,
+      causticStrength: 0.07,
       normalScale: 0.34,
     },
   },
@@ -147,14 +179,19 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'hero',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0xd2def4,
-      satBoost: 1.18,
+      // REF5/REF6 sculpted cool steel-periwinkle slate massif + glowing warm coral-pink crystal inside dark recess
+      tint: 0x98b4dc,
+      satBoost: 0.66,
       brightness: 1.0,
+      colorMode: 'cool-cave',
       glowKind: 'pink',
-      glowStrength: 0.95,
-      rimColor: 0xdceaff,
-      rimStrength: 0.22,
-      normalScale: 0.38,
+      glowStrength: 1.45,
+      rimColor: 0x9ceeff,
+      rimStrength: 0.26,
+      coolShadowStrength: 0.54,
+      specStrength: 0.07,
+      causticStrength: 0.08,
+      normalScale: 0.44,
     },
   },
   {
@@ -163,13 +200,18 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'hero',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0xb8f08c,
-      satBoost: 1.24,
-      brightness: 1.06,
-      albedoFloor: 0.36,
-      rimColor: 0xdcff9e,
-      rimStrength: 0.28,
-      normalScale: 0.24,
+      // REF5/REF6 emerald-moss coral dome with crisp creamy-white raised polka dots (balanced sat)
+      tint: 0x62ba56,
+      satBoost: 0.9,
+      brightness: 0.98,
+      albedoFloor: 0.14,
+      colorMode: 'blob-spots',
+      rimColor: 0xc4ffdc,
+      rimStrength: 0.24,
+      coolShadowStrength: 0.5,
+      specStrength: 0.07,
+      causticStrength: 0.05,
+      normalScale: 0.26,
     },
   },
   {
@@ -178,28 +220,34 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'hero',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0xf8a662,
-      satBoost: 1.18,
+      // Warm tangerine-orange starfish accent on wet sand
+      tint: 0xffa84e,
+      satBoost: 1.02,
       brightness: 1.0,
-      rimColor: 0xffd09c,
-      rimStrength: 0.24,
+      colorMode: 'burnt-orange',
+      rimColor: 0xffe4b0,
+      rimStrength: 0.22,
+      coolShadowStrength: 0.38,
+      specStrength: 0.07,
       normalScale: 0.28,
     },
   },
 
-  // ── STAGE 2: DEFERRED / ON-DEMAND (REF2/REF3/REF4 depth & repeating props) ──
+  // ── DISTANT DEPTH & REPEATING PROPS ──
   {
     id: 'arch-large',
     file: 'arch-large.glb',
     stage: 'deferred',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0x8cb8ff,
-      satBoost: 1.34,
-      brightness: 0.98,
-      rimColor: 0x9ed6ff,
-      rimStrength: 0.26,
-      normalScale: 0.4,
+      tint: 0x90b0eb,
+      satBoost: 0.96,
+      brightness: 0.92,
+      rimColor: 0xb2d4ff,
+      rimStrength: 0.22,
+      coolShadowStrength: 0.5,
+      specStrength: 0.05,
+      normalScale: 0.38,
     },
   },
   {
@@ -208,12 +256,14 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'deferred',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0x9cb8f8,
-      satBoost: 1.32,
-      brightness: 1.0,
-      rimColor: 0xb8d8ff,
-      rimStrength: 0.24,
-      normalScale: 0.38,
+      tint: 0x9ab0ea,
+      satBoost: 0.95,
+      brightness: 0.94,
+      rimColor: 0xbcd4ff,
+      rimStrength: 0.22,
+      coolShadowStrength: 0.48,
+      specStrength: 0.05,
+      normalScale: 0.36,
     },
   },
   {
@@ -222,14 +272,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'deferred',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0x9eb8f2,
-      satBoost: 1.32,
-      brightness: 1.0,
+      tint: 0x9db2e6,
+      satBoost: 0.95,
+      brightness: 0.94,
       glowKind: 'cyan',
-      glowStrength: 0.75,
-      rimColor: 0x88f4ff,
-      rimStrength: 0.28,
-      normalScale: 0.4,
+      glowStrength: 0.85,
+      rimColor: 0x9cf0ff,
+      rimStrength: 0.24,
+      coolShadowStrength: 0.5,
+      specStrength: 0.06,
+      normalScale: 0.38,
     },
   },
   {
@@ -238,14 +290,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'deferred',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0xa6c4ff,
-      satBoost: 1.3,
-      brightness: 1.02,
+      tint: 0xa2bce8,
+      satBoost: 0.95,
+      brightness: 0.95,
       glowKind: 'cyan',
-      glowStrength: 0.55,
-      rimColor: 0xbef2ff,
-      rimStrength: 0.24,
-      normalScale: 0.38,
+      glowStrength: 0.5,
+      rimColor: 0xc2ecff,
+      rimStrength: 0.22,
+      coolShadowStrength: 0.46,
+      specStrength: 0.05,
+      normalScale: 0.36,
     },
   },
   {
@@ -254,14 +308,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'deferred',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0xb4ccf8,
-      satBoost: 1.32,
-      brightness: 1.02,
+      tint: 0xb0c2ea,
+      satBoost: 0.94,
+      brightness: 0.95,
       glowKind: 'cyan',
-      glowStrength: 0.7,
-      rimColor: 0x9ceaff,
-      rimStrength: 0.25,
-      normalScale: 0.4,
+      glowStrength: 0.72,
+      rimColor: 0xa4e6ff,
+      rimStrength: 0.24,
+      coolShadowStrength: 0.5,
+      specStrength: 0.06,
+      normalScale: 0.38,
     },
   },
   {
@@ -270,12 +326,15 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'deferred',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0xc2d8ff,
-      satBoost: 1.22,
-      brightness: 1.0,
-      rimColor: 0xb2d8ff,
-      rimStrength: 0.22,
-      normalScale: 0.4,
+      tint: 0x7cb6ec,
+      satBoost: 0.95,
+      brightness: 0.92,
+      rimColor: 0x92eeff,
+      rimStrength: 0.28,
+      coolShadowStrength: 0.62,
+      specStrength: 0.1,
+      causticStrength: 0.2,
+      normalScale: 0.42,
     },
   },
   {
@@ -284,13 +343,17 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'deferred',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0xffb8dc,
-      satBoost: 1.16,
-      brightness: 1.02,
-      rimColor: 0xffd6e8,
-      rimStrength: 0.26,
-      normalScale: 0.34,
-      sway: 0.02,
+      // REF5/REF6 crisp rose-pink coral with aqua rim highlight
+      tint: 0xf88eb8,
+      satBoost: 0.92,
+      brightness: 0.98,
+      colorMode: 'rose-pink',
+      rimColor: 0xd8f4ff,
+      rimStrength: 0.28,
+      coolShadowStrength: 0.5,
+      specStrength: 0.09,
+      normalScale: 0.32,
+      sway: 0.024,
     },
   },
   {
@@ -299,13 +362,15 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'deferred',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0xdfa8f5,
-      satBoost: 1.18,
-      brightness: 1.02,
-      rimColor: 0xf4ccff,
+      tint: 0xd08ee8,
+      satBoost: 0.88,
+      brightness: 0.95,
+      rimColor: 0xcaf0ff,
       rimStrength: 0.26,
+      coolShadowStrength: 0.52,
+      specStrength: 0.09,
       normalScale: 0.32,
-      sway: 0.02,
+      sway: 0.024,
     },
   },
   {
@@ -314,15 +379,17 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'deferred',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0x8ce8ff,
-      satBoost: 1.25,
-      brightness: 1.04,
+      tint: 0x6cdcf8,
+      satBoost: 1.0,
+      brightness: 0.98,
       glowKind: 'cyan',
-      glowStrength: 0.45,
-      rimColor: 0xaef6ff,
-      rimStrength: 0.28,
+      glowStrength: 0.62,
+      rimColor: 0xb8f8ff,
+      rimStrength: 0.3,
+      coolShadowStrength: 0.44,
+      specStrength: 0.11,
       normalScale: 0.32,
-      sway: 0.02,
+      sway: 0.026,
       doubleSided: true,
     },
   },
@@ -332,13 +399,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'deferred',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0x62d8b4,
-      satBoost: 1.18,
-      brightness: 0.98,
-      rimColor: 0xa8f8dc,
-      rimStrength: 0.22,
+      // Vibrant underwater kelp / seagrass swaying with current (REF5/REF6)
+      tint: 0x2eb6a6,
+      satBoost: 1.02,
+      brightness: 0.94,
+      rimColor: 0x90f8e8,
+      rimStrength: 0.3,
+      coolShadowStrength: 0.5,
+      specStrength: 0.1,
       normalScale: 0.28,
-      sway: 0.032,
+      sway: 0.068,
       doubleSided: true,
     },
   },
@@ -348,13 +418,15 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'deferred',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0xa8f4ff,
-      satBoost: 1.26,
-      brightness: 1.06,
+      tint: 0x8cf0ff,
+      satBoost: 1.02,
+      brightness: 1.04,
       glowKind: 'cyan',
-      glowStrength: 1.05,
-      rimColor: 0xd0ffff,
-      rimStrength: 0.32,
+      glowStrength: 1.45,
+      rimColor: 0xd8ffff,
+      rimStrength: 0.38,
+      coolShadowStrength: 0.34,
+      specStrength: 0.22,
       normalScale: 0.3,
     },
   },
@@ -364,11 +436,14 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     stage: 'deferred',
     calibration: {
       baseRotY: -Math.PI / 2,
-      tint: 0xe6b4f6,
-      satBoost: 1.14,
-      brightness: 1.02,
-      rimColor: 0xffe4f8,
-      rimStrength: 0.24,
+      // REF5/REF6 glowing lilac-pink underwater mushroom caps
+      tint: 0xe6b6ec,
+      satBoost: 0.78,
+      brightness: 0.98,
+      rimColor: 0xdcf6ff,
+      rimStrength: 0.26,
+      coolShadowStrength: 0.46,
+      specStrength: 0.09,
       normalScale: 0.28,
     },
   },
@@ -380,25 +455,21 @@ export interface LoadedGlbAsset {
   id: OceanStarGlbId;
   /** Normalized single geometry: centered X/Z, base resting on y=0, height=1.0 */
   geometry: THREE.BufferGeometry;
-  /** Calibrated cel-shaded material matching REF1 palette */
+  /** Calibrated Genshin-style cel-shaded material matching REF1 palette */
   material: THREE.MeshToonMaterial;
   /** Natural normalized dimensions (x = width/height, y = 1.0, z = depth/height) */
   aspect: { x: number; y: number; z: number };
   triangles: number;
 }
 
-export type GlbLoadState = 'pending' | 'loading' | 'loaded' | 'fallback';
+export type GlbLoadState = 'pending' | 'loading' | 'loaded' | 'error';
 
 export interface GlbLoadSummary {
   expected: number;
   loaded: number;
-  fallback: number;
+  failed: number;
   pending: number;
-  heroLoaded: number;
-  heroExpected: number;
-  heroReadyMs: number | null;
   allReadyMs: number | null;
-  forceFallback: boolean;
   states: Record<OceanStarGlbId, GlbLoadState>;
   errors: Record<string, string>;
 }
@@ -408,11 +479,21 @@ const SPEC_BY_ID = new Map<OceanStarGlbId, OceanStarGlbSpec>(
 );
 
 let sharedLoader: GLTFLoader | null = null;
-function getLoader(): GLTFLoader {
+let sharedKtx2: KTX2Loader | null = null;
+
+/** Initialize shared GLTFLoader with Draco + Meshopt + KTX2/Basis support. */
+export function initGlbLoaders(renderer?: THREE.WebGLRenderer): GLTFLoader {
   if (!sharedLoader) {
     const base = import.meta.env.BASE_URL;
     const draco = new DRACOLoader().setDecoderPath(`${base}draco/`);
-    sharedLoader = new GLTFLoader().setDRACOLoader(draco);
+    sharedKtx2 = new KTX2Loader().setTranscoderPath(`${base}basis/`);
+    sharedLoader = new GLTFLoader()
+      .setDRACOLoader(draco)
+      .setMeshoptDecoder(MeshoptDecoder)
+      .setKTX2Loader(sharedKtx2);
+  }
+  if (renderer && sharedKtx2) {
+    sharedKtx2.detectSupport(renderer);
   }
   return sharedLoader;
 }
@@ -429,7 +510,7 @@ function createCalibratedToonMaterial(
     map.needsUpdate = true;
   }
   const normalMap = std?.normalMap ?? null;
-  const nScale = cal.normalScale ?? 0.38;
+  const nScale = cal.normalScale ?? 0.36;
 
   const mat = new THREE.MeshToonMaterial({
     color: new THREE.Color(0xffffff),
@@ -444,53 +525,155 @@ function createCalibratedToonMaterial(
   const rimCol = new THREE.Color(cal.rimColor);
   const recolorTarget = new THREE.Color(cal.recolorCoolTo ?? 0xffffff);
   const recolorStr = cal.recolorCoolStrength ?? 0;
+  const colorModeNum =
+    cal.colorMode === 'burnt-orange'
+      ? 1
+      : cal.colorMode === 'rose-pink'
+        ? 2
+        : cal.colorMode === 'cool-cave'
+          ? 3
+          : cal.colorMode === 'blob-spots'
+            ? 4
+            : cal.colorMode === 'pitted-cerulean'
+              ? 5
+              : cal.colorMode === 'emblem-lilac'
+                ? 6
+                : 0;
   const glowMode = cal.glowKind === 'cyan' ? 1 : cal.glowKind === 'pink' ? 2 : cal.glowKind === 'warm' ? 3 : 0;
   const glowStr = cal.glowStrength ?? 0;
   const sway = cal.sway ?? 0;
+  const coolStr = cal.coolShadowStrength ?? 0.5;
+  const specStr = cal.specStrength ?? 0.1;
+  const causticStr = cal.causticStrength ?? 0;
 
   mat.customProgramCacheKey = () =>
-    `os-toon-v1-${recolorStr > 0 ? 1 : 0}-${glowMode}-${sway > 0 ? 1 : 0}`;
+    `os-glb-uw-v5-${recolorStr > 0 ? 1 : 0}-${colorModeNum}-${glowMode}-${sway > 0 ? 1 : 0}-${causticStr > 0 ? 1 : 0}`;
 
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = mats.shared.uTime;
+    shader.uniforms.uSunDirWorld = mats.shared.uSunDirWorld;
+    shader.uniforms.uFogMidColor = mats.shared.uFogMidColor;
+    shader.uniforms.uFogFarColor = mats.shared.uFogFarColor;
+    shader.uniforms.uFogNearStart = mats.shared.uFogNearStart;
+    shader.uniforms.uFogMidEnd = mats.shared.uFogMidEnd;
+    shader.uniforms.uFogFarEnd = mats.shared.uFogFarEnd;
+    shader.uniforms.uCausticMap = mats.shared.uCausticMap;
+
     shader.uniforms.uOsTint = { value: tintCol };
     shader.uniforms.uOsSat = { value: cal.satBoost };
     shader.uniforms.uOsBright = { value: cal.brightness };
-    shader.uniforms.uOsFloor = { value: cal.albedoFloor ?? 0.08 };
+    shader.uniforms.uOsFloor = { value: cal.albedoFloor ?? 0.1 };
     shader.uniforms.uOsRecolor = { value: recolorTarget };
     shader.uniforms.uOsRecolorStr = { value: recolorStr };
     shader.uniforms.uOsRimCol = { value: rimCol };
     shader.uniforms.uOsRimStr = { value: cal.rimStrength };
+    shader.uniforms.uOsCoolShadow = { value: coolStr };
+    shader.uniforms.uOsSpecStr = { value: specStr };
     shader.uniforms.uOsGlowStr = { value: glowStr };
+    shader.uniforms.uOsSway = { value: sway };
+    shader.uniforms.uOsCausticStr = { value: causticStr };
 
-    if (sway > 0) {
-      shader.uniforms.uTime = mats.timeUniform;
-      shader.uniforms.uOsSway = { value: sway };
-      shader.vertexShader =
-        `uniform float uTime;\nuniform float uOsSway;\n` +
-        shader.vertexShader.replace(
+    shader.vertexShader =
+      `uniform float uTime;
+       uniform float uOsSway;
+       varying vec3 vOsWorldPos;
+       varying vec3 vOsWorldNormal;\n` +
+      shader.vertexShader
+        .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
-          float osH = clamp(position.y, 0.0, 1.2);
-          float osPh = position.x * 2.4 + position.z * 2.1;
-          transformed.x += sin(uTime * 1.55 + osPh) * uOsSway * osH;
-          transformed.z += cos(uTime * 1.25 + osPh * 1.3) * uOsSway * 0.75 * osH;`,
+          if (uOsSway > 0.0001) {
+            float osH = clamp(position.y, 0.0, 1.3);
+            float osPh = position.x * 2.1 + position.z * 1.9;
+            transformed.x += (sin(uTime * 1.15 + osPh) + 0.4 * sin(uTime * 0.68 + osPh * 1.5)) * uOsSway * osH;
+            transformed.z += (cos(uTime * 0.92 + osPh * 1.25) + 0.35 * cos(uTime * 0.56 + osPh * 0.85)) * uOsSway * 0.78 * osH;
+          }`,
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+          vec4 osWp = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            osWp = instanceMatrix * osWp;
+          #endif
+          osWp = modelMatrix * osWp;
+          vOsWorldPos = osWp.xyz;
+          vec3 osWn = objectNormal;
+          #ifdef USE_INSTANCING
+            osWn = mat3(instanceMatrix) * osWn;
+          #endif
+          vOsWorldNormal = normalize(mat3(modelMatrix) * osWn);`,
         );
-    }
 
     const glowSnippet =
       glowMode === 1
-        ? `float gMask = smoothstep(0.08, 0.24, texCol.g - texCol.r) * smoothstep(0.10, 0.28, texCol.b - texCol.r) * smoothstep(0.35, 0.82, texCol.b);
-           totalEmissiveRadiance += vec3(0.18, 0.96, 0.98) * gMask * uOsGlowStr;`
+        ? `// Razor-strict turquoise-cyan rune mask so matte slate-lilac stone faces NEVER blow out white!
+           float cDiffG = texCol.g - texCol.r;
+           float cDiffB = texCol.b - texCol.r;
+           float gMask = smoothstep(0.18, 0.34, cDiffG) * smoothstep(0.20, 0.36, cDiffB) * smoothstep(0.54, 0.84, max(texCol.g, texCol.b));
+           totalEmissiveRadiance += vec3(0.08, 0.96, 1.06) * gMask * uOsGlowStr;`
         : glowMode === 2
-          ? `float gMask = smoothstep(0.06, 0.26, (texCol.r + texCol.b) * 0.5 - texCol.g * 0.85) * smoothstep(0.38, 0.85, max(texCol.r, texCol.b));
-             totalEmissiveRadiance += vec3(1.0, 0.44, 0.82) * gMask * uOsGlowStr;`
+          ? `// Focused warm pink crystal glow strictly on saturated magenta-pink accents inside cave
+             float gMask = smoothstep(0.22, 0.40, texCol.r - texCol.g * 0.95) * smoothstep(0.18, 0.36, texCol.b - texCol.g * 0.85) * smoothstep(0.50, 0.86, texCol.r);
+             totalEmissiveRadiance += vec3(1.12, 0.54, 0.84) * gMask * uOsGlowStr;`
           : glowMode === 3
-            ? `float gMask = smoothstep(0.55, 0.92, texCol.r) * smoothstep(0.25, 0.72, texCol.g);
-               totalEmissiveRadiance += vec3(1.0, 0.62, 0.28) * gMask * uOsGlowStr;`
+            ? `float gMask = smoothstep(0.52, 0.90, texCol.r) * smoothstep(0.24, 0.70, texCol.g);
+               totalEmissiveRadiance += vec3(1.05, 0.65, 0.30) * gMask * uOsGlowStr;`
             : '';
 
+    const colorModeSnippet =
+      colorModeNum === 1
+        ? `// Golden tangerine-amber coral calibration (prevents reddish vermilion shift under ACES!)
+           float warmMask = smoothstep(0.06, 0.26, osC.r - osC.b);
+           vec3 amberTarget = vec3(osC.r * 0.96 + 0.04, mix(osC.g, osC.r * 0.66, 0.82), osC.b * 0.34);
+           osC = mix(osC, amberTarget, warmMask * 0.92);`
+        : colorModeNum === 2
+          ? `// Soft REF1 rose-bubblegum pink calibration (shifts salmon/coral-red toward cool rose pink)
+             float pinkMask = smoothstep(0.06, 0.28, osC.r - osC.g * 0.85);
+             vec3 roseTarget = vec3(osC.r * 0.96, mix(osC.g, osC.r * 0.48, 0.42), max(osC.b, osC.r * 0.64));
+             osC = mix(osC, roseTarget, pinkMask * 0.82);`
+          : colorModeNum === 3
+            ? `// Cool REF1 bright pale sky-slate-blue cave massif exterior (keeps dark mouth & pink crystal crisp)
+               float isCrystal = smoothstep(0.26, 0.42, osRawTexCol.r - osRawTexCol.g) * smoothstep(0.20, 0.38, osRawTexCol.b - osRawTexCol.g);
+               float isExteriorRock = smoothstep(0.16, 0.42, osLum) * (1.0 - isCrystal);
+               vec3 coolSlate = vec3(0.74, 0.84, 0.98) * (0.48 + 0.68 * osLum);
+               osC = mix(osC, coolSlate, isExteriorRock * 0.86);`
+            : colorModeNum === 4
+              ? `// Crisp REF1 creamy-ivory oval polka spots on rich apple-green dome
+                 // In blob-green.glb, spots have notably higher R and luminance than the pure green dome body!
+                 float spotSignal = smoothstep(0.42, 0.58, osRawTexCol.r) * smoothstep(0.48, 0.66, osLum);
+                 vec3 tintedDome = clamp(max(osC, vec3(uOsFloor)) * uOsTint * uOsBright, 0.08, 1.15);
+                 vec3 creamSpot = vec3(0.96, 0.96, 0.88) * (0.86 + 0.16 * osLum);
+                 diffuseColor.rgb = mix(tintedDome, creamSpot, spotSignal * 0.94);`
+              : colorModeNum === 5
+                ? `// Shift deep royal-blue cliff body toward REF1's luminous sky-cerulean, preserving brown/terracotta pit rims!
+                   float blueRockMask = smoothstep(0.04, 0.22, osRawTexCol.b - osRawTexCol.r);
+                   vec3 ceruleanShift = vec3(osC.r * 0.92, min(1.0, osC.g * 1.18 + 0.06), min(1.0, osC.b * 1.04 + 0.03));
+                   osC = mix(osC, ceruleanShift, blueRockMask * 0.72);`
+                : colorModeNum === 6
+                  ? `// Keep emblem-slab stone body crisp matte underwater slate-lilac while rendering ONLY the carved leaf rune in crisp turquoise!
+                     float isRuneLine = smoothstep(0.22, 0.38, osRawTexCol.g - osRawTexCol.r) * smoothstep(0.24, 0.40, osRawTexCol.b - osRawTexCol.r);
+                     float clampedLum = min(osLum, 0.78);
+                     vec3 slateStone = vec3(0.66, 0.72, 0.86) * (0.42 + 0.52 * clampedLum);
+                     vec3 runeCyan = vec3(0.14, 0.88, 0.96);
+                     osC = mix(slateStone, runeCyan, isRuneLine);`
+                  : '';
+
+    const finalDiffuseAssign =
+      colorModeNum === 4
+        ? ''
+        : `diffuseColor.rgb = clamp(max(osC, vec3(uOsFloor)) * uOsTint * uOsBright, 0.08, 1.15);`;
+
     shader.fragmentShader =
-      `uniform vec3 uOsTint;
+      `uniform float uTime;
+       uniform vec3 uSunDirWorld;
+       uniform vec3 uFogMidColor;
+       uniform vec3 uFogFarColor;
+       uniform float uFogNearStart;
+       uniform float uFogMidEnd;
+       uniform float uFogFarEnd;
+       uniform sampler2D uCausticMap;
+       uniform vec3 uOsTint;
        uniform float uOsSat;
        uniform float uOsBright;
        uniform float uOsFloor;
@@ -498,8 +681,18 @@ function createCalibratedToonMaterial(
        uniform float uOsRecolorStr;
        uniform vec3 uOsRimCol;
        uniform float uOsRimStr;
+       uniform float uOsCoolShadow;
+       uniform float uOsSpecStr;
        uniform float uOsGlowStr;
-       vec3 osRawTexCol = vec3(1.0);\n` +
+       uniform float uOsCausticStr;
+       varying vec3 vOsWorldPos;
+       varying vec3 vOsWorldNormal;
+       vec3 osRawTexCol = vec3(1.0);
+       float osHash21(vec2 p) {
+         p = fract(p * vec2(123.34, 456.21));
+         p += dot(p, p + 45.32);
+         return fract(p.x * p.y);
+       }\n` +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -508,13 +701,13 @@ function createCalibratedToonMaterial(
           float osLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
           vec3 osC = mix(vec3(osLum), diffuseColor.rgb, uOsSat);
           if (uOsRecolorStr > 0.001) {
-            // Shift cool pale blue/lavender stone toward warm REF1 golden sandstone,
-            // while preserving green foliage/moss accents
+            // Shift cool pale blue/lavender stone toward warm REF1 golden sandstone, preserving moss accents
             float coolMask = smoothstep(-0.02, 0.14, diffuseColor.b - diffuseColor.g * 0.82) * (1.0 - smoothstep(0.05, 0.22, diffuseColor.g - diffuseColor.b));
-            vec3 warmSand = uOsRecolor * (0.42 + 0.78 * osLum);
+            vec3 warmSand = uOsRecolor * (0.48 + 0.72 * osLum);
             osC = mix(osC, warmSand, coolMask * uOsRecolorStr);
           }
-          diffuseColor.rgb = clamp(max(osC, vec3(uOsFloor)) * uOsTint * uOsBright, 0.08, 1.25);`,
+          ${colorModeSnippet}
+          ${finalDiffuseAssign}`,
         )
         .replace(
           '#include <emissivemap_fragment>',
@@ -526,10 +719,48 @@ function createCalibratedToonMaterial(
         )
         .replace(
           '#include <dithering_fragment>',
-          `vec3 osViewDir = normalize(vViewPosition);
-          float osNdv = clamp(dot(normalize(vNormal), osViewDir), 0.0, 1.0);
-          float osRim = smoothstep(0.56, 0.96, 1.0 - osNdv) * uOsRimStr;
+          `vec3 osN = normalize(vOsWorldNormal);
+          vec3 osViewDirW = normalize(cameraPosition - vOsWorldPos);
+          float osNdl = dot(osN, normalize(uSunDirWorld));
+          float sunLit = smoothstep(-0.14, 0.34, osNdl);
+          float shadowMask = 1.0 - sunLit;
+
+          // Deep underwater cerulean-indigo cel shadow shift (REF5/REF6 volume)
+          vec3 coolShadowTint = gl_FragColor.rgb * vec3(0.58, 0.76, 1.12) + vec3(0.012, 0.036, 0.105);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, coolShadowTint, shadowMask * uOsCoolShadow);
+
+          // Hand-painted micro-brush variation
+          float brush = (osHash21(floor(vOsWorldPos.xz * 8.0 + vOsWorldPos.y * 5.0)) - 0.5) * 2.0;
+          gl_FragColor.rgb *= (1.0 + brush * 0.03);
+
+          // Soft underwater specular sheen from water surface above
+          vec3 osHalf = normalize(normalize(uSunDirWorld) + osViewDirW);
+          float osSpec = smoothstep(0.66, 0.90, pow(max(dot(osN, osHalf), 0.0), 14.0)) * uOsSpecStr * sunLit;
+          gl_FragColor.rgb += vec3(0.82, 0.97, 1.0) * osSpec;
+
+          // Directional aqua Fresnel rim light
+          float osNdv = clamp(dot(osN, osViewDirW), 0.0, 1.0);
+          float osRim = smoothstep(0.54, 0.93, 1.0 - osNdv) * (0.38 + 0.62 * sunLit) * uOsRimStr;
           gl_FragColor.rgb += uOsRimCol * osRim;
+
+          // Delicate fine animated underwater caustics projected onto upward-facing rock/cliff/terrace planes (REF5!)
+          if (uOsCausticStr > 0.001) {
+            vec2 cUv1 = (vOsWorldPos.xz + vOsWorldPos.y * 0.25) * 0.26 + vec2(uTime * 0.022, uTime * 0.014);
+            vec2 cUv2 = (vOsWorldPos.xz - vOsWorldPos.y * 0.22) * 0.34 - vec2(uTime * 0.017, -uTime * 0.018) + vec2(0.31, 0.67);
+            float c1 = texture2D(uCausticMap, cUv1).r;
+            float c2 = texture2D(uCausticMap, cUv2).r;
+            float cWeb = smoothstep(0.20, 0.86, max(c1, c2 * 0.86));
+            float upMask = smoothstep(0.18, 0.74, osN.y);
+            float cFade = 1.0 - smoothstep(14.0, 32.0, length(cameraPosition - vOsWorldPos));
+            gl_FragColor.rgb += vec3(0.52, 0.94, 1.0) * cWeb * uOsCausticStr * upMask * (0.30 + 0.70 * cFade) * (0.45 + 0.55 * sunLit);
+          }
+
+          // 3-layer underwater cyan-blue scattering & distance attenuation (preserves midground vividness + deep blue far depth)
+          float camDist = length(cameraPosition - vOsWorldPos);
+          float midFog = smoothstep(uFogNearStart, uFogMidEnd, camDist) * 0.22;
+          float farFog = smoothstep(uFogMidEnd * 0.78, uFogFarEnd, camDist) * 0.46;
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogMidColor, clamp(midFog, 0.0, 0.30));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogFarColor, clamp(farFog, 0.0, 0.58));
           #include <dithering_fragment>`,
         );
   };
@@ -589,147 +820,155 @@ function normalizeTripoGlb(
 
 /**
  * Single-fetch asset bank for Ocean Star's 20 compressed Tripo GLBs.
- * Supports staged loading (hero -> deferred) and deterministic fallback testing.
+ * Zero procedural fallback: supports full parallel load, progress tracking, and retry on error.
  */
 export class OceanStarGlbBank {
-  private readonly cache = new Map<OceanStarGlbId, Promise<LoadedGlbAsset | null>>();
   private readonly resolved = new Map<OceanStarGlbId, LoadedGlbAsset>();
   private readonly states = new Map<OceanStarGlbId, GlbLoadState>();
   private readonly errors = new Map<string, string>();
   private startTs = 0;
-  private heroReadyMs: number | null = null;
   private allReadyMs: number | null = null;
-  private forceFallback = false;
 
   constructor() {
     for (const s of OCEAN_STAR_GLB_CATALOG) {
       this.states.set(s.id, 'pending');
     }
-    if (typeof window !== 'undefined') {
-      const qs = new URLSearchParams(window.location.search);
-      if (qs.get('oceanStarFallback') === '1') {
-        this.forceFallback = true;
-      }
-    }
-  }
-
-  setForceFallback(on: boolean): void {
-    this.forceFallback = on;
-  }
-
-  isForceFallback(): boolean {
-    return this.forceFallback;
   }
 
   getCached(id: OceanStarGlbId): LoadedGlbAsset | undefined {
     return this.resolved.get(id);
   }
 
-  loadOne(id: OceanStarGlbId, mats: OceanStarMaterials, customUrl?: string): Promise<LoadedGlbAsset | null> {
-    if (!customUrl) {
-      const existing = this.cache.get(id);
-      if (existing) return existing;
+  loadOne(
+    id: OceanStarGlbId,
+    mats: OceanStarMaterials,
+    onProgress?: (ratio: number) => void,
+  ): Promise<LoadedGlbAsset> {
+    const cached = this.resolved.get(id);
+    if (cached) {
+      onProgress?.(1);
+      return Promise.resolve(cached);
     }
     const spec = SPEC_BY_ID.get(id);
-    if (!spec) return Promise.resolve(null);
+    if (!spec) {
+      return Promise.reject(new Error(`Unknown Ocean Star GLB id: ${id}`));
+    }
 
     if (this.startTs === 0) this.startTs = performance.now();
     this.states.set(id, 'loading');
+    this.errors.delete(id);
 
     const base = import.meta.env.BASE_URL;
-    const url = customUrl ?? `${base}models/oceanstar/${spec.file}`;
+    const url = `${base}models/oceanstar/${spec.file}`;
 
-    const promise = new Promise<LoadedGlbAsset | null>((resolve) => {
-      if (this.forceFallback) {
-        this.states.set(id, 'fallback');
-        this.errors.set(id, 'forced procedural fallback');
-        resolve(null);
-        return;
-      }
-      getLoader().load(
+    return new Promise<LoadedGlbAsset>((resolve, reject) => {
+      initGlbLoaders().load(
         url,
         (gltf) => {
           try {
             const asset = normalizeTripoGlb(id, gltf.scene, spec.calibration, mats);
             if (!asset) {
-              this.states.set(id, 'fallback');
-              this.errors.set(id, 'empty mesh in GLB');
-              resolve(null);
+              const msg = `GLB ${spec.file} contains no mesh`;
+              this.states.set(id, 'error');
+              this.errors.set(id, msg);
+              reject(new Error(msg));
               return;
             }
             this.resolved.set(id, asset);
             this.states.set(id, 'loaded');
+            onProgress?.(1);
             resolve(asset);
           } catch (err) {
-            this.states.set(id, 'fallback');
-            this.errors.set(id, String(err));
-            console.warn(`[ocean-star] normalize failed for ${id}, keeping procedural fallback`, err);
-            resolve(null);
+            const msg = err instanceof Error ? err.message : String(err);
+            this.states.set(id, 'error');
+            this.errors.set(id, msg);
+            reject(new Error(`[ocean-star] normalize failed for ${id}: ${msg}`));
           }
         },
-        undefined,
+        (ev) => {
+          if (ev.lengthComputable && ev.total > 0) {
+            onProgress?.(Math.min(0.98, ev.loaded / ev.total));
+          }
+        },
         (err) => {
-          this.states.set(id, 'fallback');
-          this.errors.set(id, String(err));
-          console.warn(`[ocean-star] GLB load failed for ${id}, keeping procedural fallback`, err);
-          resolve(null);
+          const msg = err instanceof Error ? err.message : String(err);
+          this.states.set(id, 'error');
+          this.errors.set(id, msg);
+          reject(new Error(`[ocean-star] failed to load ${spec.file}: ${msg}`));
         },
       );
     });
-
-    if (!customUrl) {
-      this.cache.set(id, promise);
-    }
-    return promise;
   }
 
-  async loadStage(stage: 'hero' | 'deferred', mats: OceanStarMaterials): Promise<Map<OceanStarGlbId, LoadedGlbAsset>> {
+  /** Load all 20 GLBs in parallel (retrying any previously failed ones). Resolves only if all 20 succeed. */
+  async loadAll(
+    mats: OceanStarMaterials,
+    onProgress?: (loadedWeight: number, total: number) => void,
+  ): Promise<Map<OceanStarGlbId, LoadedGlbAsset>> {
     if (this.startTs === 0) this.startTs = performance.now();
-    const specs = OCEAN_STAR_GLB_CATALOG.filter((s) => s.stage === stage);
-    const results = await Promise.all(specs.map((s) => this.loadOne(s.id, mats)));
+    const total = OCEAN_STAR_GLB_CATALOG.length;
+    const weights = new Map<OceanStarGlbId, number>();
+    for (const s of OCEAN_STAR_GLB_CATALOG) {
+      weights.set(s.id, this.resolved.has(s.id) ? 1 : 0);
+    }
+
+    const emitProgress = () => {
+      if (!onProgress) return;
+      let sum = 0;
+      for (const v of weights.values()) sum += v;
+      onProgress(sum, total);
+    };
+    emitProgress();
+
+    const settled = await Promise.allSettled(
+      OCEAN_STAR_GLB_CATALOG.map((s) =>
+        this.loadOne(s.id, mats, (r) => {
+          weights.set(s.id, r);
+          emitProgress();
+        }),
+      ),
+    );
+
     const out = new Map<OceanStarGlbId, LoadedGlbAsset>();
-    for (let i = 0; i < specs.length; i++) {
-      const a = results[i];
-      if (a) out.set(specs[i].id, a);
+    const failures: string[] = [];
+    for (let i = 0; i < OCEAN_STAR_GLB_CATALOG.length; i++) {
+      const id = OCEAN_STAR_GLB_CATALOG[i].id;
+      const res = settled[i];
+      if (res.status === 'fulfilled') {
+        out.set(id, res.value);
+      } else {
+        failures.push(`${id}: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`);
+      }
     }
-    const elapsed = Math.round(performance.now() - this.startTs);
-    if (stage === 'hero' && this.heroReadyMs === null) {
-      this.heroReadyMs = elapsed;
+
+    if (failures.length > 0) {
+      throw new Error(`场景资源加载失败 (${failures.length}/${total}): ${failures[0]}`);
     }
-    if (stage === 'deferred' && this.allReadyMs === null) {
-      this.allReadyMs = elapsed;
+
+    if (this.allReadyMs === null) {
+      this.allReadyMs = Math.round(performance.now() - this.startTs);
     }
     return out;
   }
 
   getSummary(): GlbLoadSummary {
     let loaded = 0;
-    let fallback = 0;
+    let failed = 0;
     let pending = 0;
-    let heroLoaded = 0;
-    let heroExpected = 0;
     const statesObj = {} as Record<OceanStarGlbId, GlbLoadState>;
     for (const s of OCEAN_STAR_GLB_CATALOG) {
       const st = this.states.get(s.id) ?? 'pending';
       statesObj[s.id] = st;
-      if (s.stage === 'hero') {
-        heroExpected++;
-        if (st === 'loaded') heroLoaded++;
-      }
       if (st === 'loaded') loaded++;
-      else if (st === 'fallback') fallback++;
+      else if (st === 'error') failed++;
       else pending++;
     }
     return {
       expected: OCEAN_STAR_GLB_CATALOG.length,
       loaded,
-      fallback,
+      failed,
       pending,
-      heroLoaded,
-      heroExpected,
-      heroReadyMs: this.heroReadyMs,
       allReadyMs: this.allReadyMs,
-      forceFallback: this.forceFallback,
       states: statesObj,
       errors: Object.fromEntries(this.errors),
     };

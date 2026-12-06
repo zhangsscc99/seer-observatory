@@ -992,3 +992,19 @@ test("src/ui/ocean-star/ is standalone and never imports legacy src/render/hud.t
     );
   }
 });
+test("src/ contains zero placeholder/fallback robot or scene swap logic (\xA70)", () => {
+  const srcDir = path.resolve(process.cwd(), "src");
+  const forbidden = /\b(?:primitiveRig|hideProcProp|procPropBatches|oceanStarFallback|heroBuilders)\b/;
+  const offenders = [];
+  for (const file of walkSourceFiles(srcDir)) {
+    const text = readFileSync(file, "utf8");
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      if (forbidden.test(lines[i])) {
+        offenders.push(`${path.relative(process.cwd(), file)}:${i + 1}: ${lines[i].trim()}`);
+      }
+    }
+  }
+  assert.deepEqual(offenders, [], `Found forbidden placeholder logic:
+${offenders.join("\n")}`);
+});

@@ -1,5 +1,11 @@
-export { getOceanStarMaterials, type OceanStarMaterials } from './materials.ts';
 export {
+  getOceanStarMaterials,
+  stylizeGenshinToon,
+  type GenshinSharedUniforms,
+  type OceanStarMaterials,
+} from './materials.ts';
+export {
+  initGlbLoaders,
   OCEAN_STAR_GLB_CATALOG,
   OCEAN_STAR_GLB_COUNT,
   OceanStarGlbBank,
@@ -9,22 +15,12 @@ export {
   type LoadedGlbAsset,
   type OceanStarGlbId,
 } from './glb-loader.ts';
+export { buildRidgeBackdrop } from './landmarks.ts';
 export {
-  buildBlobCoral,
-  buildCaveOpening,
-  buildEmblemSlab,
-  buildOrangeCoral,
-  buildPittedCliff,
-  buildRidgeBackdrop,
-  buildSandstoneTerrace,
-  buildStarfish,
-} from './landmarks.ts';
-export {
-  createAgaveTuftGeometry,
   createBoulderGeometry,
-  createBranchCoralGeometry,
-  createCrystalClusterGeometry,
+  createFishSilhouetteGeometry,
   createGrassTuftGeometry,
-  createMushroomClusterGeometries,
-  createSpikyTuftGeometry,
+  createPebbleGeometry,
+  paintVerticalGradient,
+  safeMerge,
 } from './props.ts';

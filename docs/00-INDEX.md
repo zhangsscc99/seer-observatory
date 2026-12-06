@@ -22,7 +22,8 @@
 | 3 | `docs/OCEAN-STAR-REFERENCE.md` | **美术基准唯一真实源**（REF1–REF4 权重、8 个地标、原神风基线） |
 | 4 | `docs/OCEAN-STAR.md` | 场景地编：锚点坐标、资产清单、可走性、迭代记录 |
 | 5 | `docs/OCEAN-STAR-TECH.md` | 技术选型自评与最终渲染方案（neon 写） |
-| 6 | `docs/OCEAN-STAR-QUALITY-GAP.md` | 画质差距诊断与追赶顺序 |
+| 6 | `docs/OCEAN-STAR-LOOK-PROMPTS.md` | 画质达成方法论、6 阶可复用提示词模板、机器判据、失败案例与 30 分钟上手清单（neon 写） |
+| 7 | `docs/OCEAN-STAR-QUALITY-GAP.md` | 画质差距诊断与追赶顺序 |
 
 ## 任务书（执行器的作业单，随迭代更新）
 
