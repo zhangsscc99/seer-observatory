@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../../../game/rng.ts';
 
 export interface OceanStarMaterials {
+  gradientMap: THREE.DataTexture;
   ground: THREE.MeshToonMaterial;
   pittedCliff: THREE.MeshToonMaterial;
   poreRim: THREE.MeshToonMaterial;
@@ -138,6 +139,25 @@ function createGroundTexture(): THREE.CanvasTexture {
     ctx.fillStyle = rng() > 0.5 ? 'rgba(255, 244, 206, 0.25)' : 'rgba(196, 166, 98, 0.22)';
     ctx.fillRect(x, y, w, h);
   }
+  // Soft REF3 stylized sunlit caustic web bands (delicate warm-cream & aqua shimmer)
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 250, 214, 0.24)';
+  ctx.lineWidth = 3.2;
+  for (let i = 0; i < 24; i++) {
+    const cx = rng() * 512;
+    const cy = rng() * 512;
+    const rx = 24 + rng() * 44;
+    const ry = 18 + rng() * 32;
+    const rot = rng() * Math.PI;
+    for (const ox of [-512, 0, 512]) {
+      for (const oy of [-512, 0, 512]) {
+        ctx.beginPath();
+        ctx.ellipse(cx + ox, cy + oy, rx, ry, rot, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
   return toColorTexture(c, 5, 5);
 }
 
@@ -444,6 +464,7 @@ export function getOceanStarMaterials(): OceanStarMaterials {
   const blobTex = createBlobCoralTexture();
 
   cached = {
+    gradientMap: grad,
     ground: stylizeToon(
       new THREE.MeshToonMaterial({
         map: groundTex,

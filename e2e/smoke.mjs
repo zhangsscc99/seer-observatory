@@ -199,6 +199,7 @@ for (let attempt = 1; attempt <= 3 && !osPage; attempt++) {
 }
 assert.ok(osPage, '?scene=ocean-star never rendered');
 const OS = (fn) => osPage.evaluate(fn);
+await OS(() => window.__seer.oceanStar.waitAssetsReady());
 const osReport = await OS(() => window.__seer.oceanStar.verifyRuntime());
 assert.ok(osReport.walkability.reachableRatio >= 0.9, `ocean-star reachable ${osReport.walkability.reachableRatio}`);
 assert.ok(osReport.walkability.walkableAreaM2 >= 100, `ocean-star walkable area ${osReport.walkability.walkableAreaM2}`);
@@ -214,9 +215,12 @@ for (const anchor of [
 ]) {
   assert.equal(osReport.anchors[anchor], 1, `ocean-star anchor ${anchor} count=${osReport.anchors[anchor]}`);
 }
+assert.equal(osReport.assets.expected, 20, `ocean-star expected GLBs ${osReport.assets.expected} !== 20`);
+assert.equal(osReport.assets.loaded, 20, `ocean-star loaded GLBs ${osReport.assets.loaded} !== 20`);
+assert.equal(osReport.assets.fallback, 0, `ocean-star fallback GLBs ${osReport.assets.fallback} !== 0`);
 if (osReport.renderInfo) {
   assert.ok(osReport.renderInfo.calls <= 320, `ocean-star draw calls ${osReport.renderInfo.calls} > 320`);
-  assert.ok(osReport.renderInfo.triangles <= 420000, `ocean-star triangles ${osReport.renderInfo.triangles} > 420k`);
+  assert.ok(osReport.renderInfo.triangles <= 700000, `ocean-star triangles ${osReport.renderInfo.triangles} > 700k`);
 }
 // Walk forward on the coral shoal ground and verify walker moves cleanly without dropping
 const osZ0 = await OS(() => window.__seer.oceanStar.walker.z);
@@ -249,10 +253,41 @@ assert.equal(osMobile.overflowX, false, 'ocean-star portrait has horizontal scro
 assert.ok(osMobile.dpr <= 2, `dpr ${osMobile.dpr} > 2`);
 assert.ok(osMobile.exitW >= 48 && osMobile.exitH >= 48, `exit btn ${osMobile.exitW}x${osMobile.exitH} < 48`);
 step(
-  `?scene=ocean-star entered, walkable (${osReport.walkability.walkableAreaM2.toFixed(0)}m²), 8 anchors=1, calls=${osReport.renderInfo?.calls ?? '?'}, tris=${osReport.renderInfo?.triangles ?? '?'}, portrait ok`,
+  `?scene=ocean-star entered, walkable (${osReport.walkability.walkableAreaM2.toFixed(0)}m²), 8 anchors=1, glbs=${osReport.assets.loaded}/${osReport.assets.expected}, calls=${osReport.renderInfo?.calls ?? '?'}, tris=${osReport.renderInfo?.triangles ?? '?'}, portrait ok`,
 );
 
-assert.deepEqual(errors, []);
+// Verify procedural fallback path when GLB loading is forced to fail (?oceanStarFallback=1)
 await osBrowser.close();
+const fbUrl = `${URL.split('?')[0]}?scene=ocean-star&oceanStarFallback=1`;
+const fbBrowser = await chromium.launch({ headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'] });
+const fbPage = await fbBrowser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+fbPage.on('pageerror', (e) => errors.push(String(e)));
+await fbPage.goto(fbUrl, { waitUntil: 'commit', timeout: 25000 });
+let fbOk = false;
+for (let i = 0; i < 60 && !fbOk; i++) {
+  await fbPage.waitForTimeout(1000);
+  fbOk = await fbPage.evaluate(() => (window.__frames ?? 0) > 6 && Boolean(window.__seer?.oceanStar?.active)).catch(() => false);
+}
+assert.ok(fbOk, '?scene=ocean-star&oceanStarFallback=1 never rendered');
+await fbPage.evaluate(() => window.__seer.oceanStar.waitAssetsReady());
+const fbReport = await fbPage.evaluate(() => window.__seer.oceanStar.verifyRuntime());
+assert.equal(fbReport.assets.fallback, 20, `fallback count ${fbReport.assets.fallback} !== 20`);
+assert.equal(fbReport.assets.loaded, 0, `fallback loaded ${fbReport.assets.loaded} !== 0`);
+for (const anchor of [
+  'pitted-cliff',
+  'emblem-slab',
+  'orange-coral',
+  'sandstone-terrace',
+  'cave-opening',
+  'blob-coral',
+  'starfish',
+  'ridge-backdrop',
+]) {
+  assert.equal(fbReport.anchors[anchor], 1, `fallback anchor ${anchor} count=${fbReport.anchors[anchor]}`);
+}
+step(`?scene=ocean-star&oceanStarFallback=1 procedural fallback ok (fallback=${fbReport.assets.fallback}/20, 8 anchors=1, 0 errors)`);
+
+assert.deepEqual(errors, []);
+await fbBrowser.close();
 console.log('SMOKE OK');
 process.exit(0);

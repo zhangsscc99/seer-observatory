@@ -604,7 +604,9 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
   ];
   const distCoral = paintVerticalGradient(safeMerge(distCoralParts, true), 0xb85824, 0xf8b054, 7, 15);
   for (const g of distCoralParts) g.dispose();
-  group.add(new THREE.Mesh(distCoral, mats.orangeCoral));
+  const distCoralMesh = new THREE.Mesh(distCoral, mats.orangeCoral);
+  distCoralMesh.name = 'ridge-distant-orange-coral-proc';
+  group.add(distCoralMesh);
 
   return group;
 }

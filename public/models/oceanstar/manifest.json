@@ -1,0 +1,127 @@
+{
+  "count": 20,
+  "totalSrcBytes": 48474348,
+  "totalOutBytes": 2515164,
+  "assets": [
+    {
+      "file": "arch-large.glb",
+      "srcBytes": 2911976,
+      "outBytes": 178392,
+      "ratio": "93.9"
+    },
+    {
+      "file": "arch-small.glb",
+      "srcBytes": 2445556,
+      "outBytes": 122604,
+      "ratio": "95.0"
+    },
+    {
+      "file": "blob-green.glb",
+      "srcBytes": 2409880,
+      "outBytes": 122920,
+      "ratio": "94.9"
+    },
+    {
+      "file": "cave-crystal.glb",
+      "srcBytes": 2091576,
+      "outBytes": 125072,
+      "ratio": "94.0"
+    },
+    {
+      "file": "cave-glow.glb",
+      "srcBytes": 2131848,
+      "outBytes": 127392,
+      "ratio": "94.0"
+    },
+    {
+      "file": "coral-blue.glb",
+      "srcBytes": 2772588,
+      "outBytes": 154956,
+      "ratio": "94.4"
+    },
+    {
+      "file": "coral-orange.glb",
+      "srcBytes": 2488044,
+      "outBytes": 141088,
+      "ratio": "94.3"
+    },
+    {
+      "file": "coral-pink.glb",
+      "srcBytes": 2129296,
+      "outBytes": 98516,
+      "ratio": "95.4"
+    },
+    {
+      "file": "coral-purple.glb",
+      "srcBytes": 2600744,
+      "outBytes": 115088,
+      "ratio": "95.6"
+    },
+    {
+      "file": "crystal.glb",
+      "srcBytes": 1853384,
+      "outBytes": 72140,
+      "ratio": "96.1"
+    },
+    {
+      "file": "gate-ruin.glb",
+      "srcBytes": 2913628,
+      "outBytes": 145908,
+      "ratio": "95.0"
+    },
+    {
+      "file": "mushroom-pink.glb",
+      "srcBytes": 1972888,
+      "outBytes": 87584,
+      "ratio": "95.6"
+    },
+    {
+      "file": "plateau-a.glb",
+      "srcBytes": 2316860,
+      "outBytes": 111376,
+      "ratio": "95.2"
+    },
+    {
+      "file": "plateau-round.glb",
+      "srcBytes": 2429908,
+      "outBytes": 147464,
+      "ratio": "93.9"
+    },
+    {
+      "file": "rock-pitted-a.glb",
+      "srcBytes": 2857932,
+      "outBytes": 162176,
+      "ratio": "94.3"
+    },
+    {
+      "file": "rock-pitted-b.glb",
+      "srcBytes": 2241852,
+      "outBytes": 141212,
+      "ratio": "93.7"
+    },
+    {
+      "file": "seaweed-green.glb",
+      "srcBytes": 2840356,
+      "outBytes": 124872,
+      "ratio": "95.6"
+    },
+    {
+      "file": "stairs.glb",
+      "srcBytes": 2463560,
+      "outBytes": 127360,
+      "ratio": "94.8"
+    },
+    {
+      "file": "starfish.glb",
+      "srcBytes": 1908240,
+      "outBytes": 74712,
+      "ratio": "96.1"
+    },
+    {
+      "file": "stone-emblem.glb",
+      "srcBytes": 2694232,
+      "outBytes": 134332,
+      "ratio": "95.0"
+    }
+  ]
+}

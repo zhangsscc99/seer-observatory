@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
 import {
   analyzeOceanStarWalkability,
   buildOceanStarWorld,
@@ -101,4 +103,28 @@ test('OceanStarWalker walks across clearing, climbs sandstone terrace step, and 
     w.update(1 / 60, { moveX: -1, moveY: 0, run: true, camYaw: 0 }, world);
   }
   assert.ok(w.x > -10.0, `walker clipped through pitted-cliff: x=${w.x}`);
+});
+
+test('ocean-star compressed GLB pack has 20 assets, each <= 1.6MB and total <= 14MB', () => {
+  const glbDir = path.resolve(process.cwd(), 'public/models/oceanstar');
+  assert.equal(existsSync(glbDir), true, `missing compressed GLB dir: ${glbDir}`);
+  const files = readdirSync(glbDir)
+    .filter((f) => f.endsWith('.glb'))
+    .sort();
+  assert.equal(files.length, 20, `expected 20 compressed GLBs (including stairs.glb), got ${files.length}`);
+  assert.ok(files.includes('stairs.glb'), 'stairs.glb must be present in public/models/oceanstar/');
+
+  const maxSingle = Math.floor(1.6 * 1024 * 1024);
+  const maxTotal = 14 * 1024 * 1024;
+  let totalBytes = 0;
+  for (const f of files) {
+    const bytes = statSync(path.join(glbDir, f)).size;
+    assert.ok(bytes > 0, `${f} is empty`);
+    assert.ok(bytes <= maxSingle, `${f} size ${(bytes / 1024 / 1024).toFixed(2)}MB > 1.6MB`);
+    totalBytes += bytes;
+  }
+  assert.ok(
+    totalBytes <= maxTotal,
+    `total GLB size ${(totalBytes / 1024 / 1024).toFixed(2)}MB > 14MB`,
+  );
 });
