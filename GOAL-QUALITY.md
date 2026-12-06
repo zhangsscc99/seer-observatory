@@ -1,0 +1,60 @@
+# GOAL（第五阶段）— 把画质拉到"能看"的档：免费素材 + 贴图重绘 + 密度 + 构图
+
+> 用户原话（2026-12-06）：
+> 「这些你都可以试试 以及网上优质免费素材也可以下载采用 模型不能质量太低了 但是也别滥用api生成素材 一次生成超过10个肯定要跟我确认」
+
+对应 `docs/OCEAN-STAR-QUALITY-GAP.md` 的 ③④⑤（①②由迭代轮做）。
+画风/版式基准不变：`docs/OCEAN-STAR-REFERENCE.md`（REF1 权重最高）+ §5 二次元卡通渲染。
+
+## 1. 免费素材（允许下载，必须 CC0/公有领域，可商用、可改）
+
+优先顺序（都在白名单内，下载后一律登记到 `THIRD_PARTY_NOTICES.md`：源 URL + 许可证 + 作者 + 用途）：
+
+- **Poly Haven**（CC0）：HDRI 天空/环境光、岩石/沙地 PBR 贴图、少量植被模型
+- **ambientCG**（CC0）：沙地/岩石/砂岩 PBR 贴图集（albedo/normal/roughness/AO）
+- **Quaternius**（CC0）：Stylized Nature / Ultimate Nature 包（草簇、灌木、珊瑚状植物、石块）
+- **KayKit**（CC0）：Nature/Forest 资源包里的石块、木桩、蘑菇类
+- **three.js examples**（MIT）：Water.js + waternormals.jpg 等成熟实现
+- 其它 CC0 源（OpenGameArt 里标注 CC0 的）需逐个核对许可证页
+
+禁止：来源不明、需署名以外的限制性许可（CC-BY-NC/ND、个人使用）、以及任何"看着像"的抓取。
+每个下载包在 `assets-src/third-party/<来源>/` 保留原始许可证文件。
+
+## 2. 模型质量（现有 Tripo 资产太糙）
+
+- 允许**重新生成关键 hero 资产**：单批 ≤10 个（超过必须先问用户）。建议首批 6 个：
+  中央橙珊瑚、气孔青蓝岩壁、带叶纹立石、砂岩台地层、洞口岩体、主角赛尔机器人（如现有 express 太糙）。
+  生成参数：`face_limit` 提到 12000–20000、`texture/pbr: true`，必要时先用多角度参考图再建模。
+- 免费素材里的高质模型可直接用（CC0），优先用现成的而不是再花钱生成。
+- 所有 glb 仍走压缩（draco/meshopt + KTX2 纹理），`public/models/oceanstar/` 总量 ≤ 20 MB（因提高面数而放宽），
+  单件 ≤ 2.5 MB；移动端首屏只加载必需件。
+
+## 3. 贴图重绘（不用 AI 生图，程序化/手绘式）
+
+- 关键 6–8 件按参考图配色重做贴图：底色渐变 + 手绘笔触噪点 + 烘焙 AO + 自发光遮罩；
+  用 canvas/CanvasTexture 生成并入库为 PNG，或直接采用 ambientCG/PolyHaven 的 CC0 PBR 贴图做基底再调色。
+- 必须落地：岩石分层纹理、珊瑚枝干明暗渐变、沙地颗粒 + 焦散、岩壁气孔的内阴影。
+
+## 4. 元素密度（同屏 ~20 → 150+）
+
+- 现有 20 件全部 `InstancedMesh` 多实例散布（每件 3–15 个，按参考图密度分布）；
+- 免费素材补：草簇、碎石、小珊瑚、贝壳、海草；再补程序化气泡/微尘粒子；
+- 散布规则写在 `src/game/ocean-star.ts` 的布局数据里（可被测试断言），禁止在渲染层随机硬编码；
+- 断言：同屏实例数 ≥150、draw calls ≤320、tris ≤ 900k。
+
+## 5. 相机与构图
+
+- 对齐 REF1 机位：低机位、略仰、FOV 约 35–40°，主角占画面高度 18–25%，8 锚点同屏可见；
+- 提供 2 组机位（REF1 复刻位 / 自由游玩位），截图脚本用复刻位。
+
+## 6. 门禁
+
+- 每轮：`tsc --noEmit`、`node --test src/game/`、`npm run build`、`node e2e/smoke.mjs`、`node scripts/measure-look.mjs`
+- 新增断言：实例数 ≥150、`public/models` ≤20MB、无占位节点、首帧 `heroSource==='express'`、draw calls/tris 上限。
+- 迭代记录写进 `docs/OCEAN-STAR.md`；第三方素材写 `THIRD_PARTY_NOTICES.md`。
+
+## 7. 交付
+
+- 至少 3 轮迭代，每轮 `round-<n>-cmp.png` 对照图（左 REF1 / 右本轮）。
+- 汇报：新增素材清单与许可证、重生成资产清单与花费、密度与性能实测、与 REF1 的差距逐项。
+- 在 `ocean-star` 分支 commit，不 merge、不 push。
