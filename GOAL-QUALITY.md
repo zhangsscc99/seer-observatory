@@ -20,6 +20,26 @@
 禁止：来源不明、需署名以外的限制性许可（CC-BY-NC/ND、个人使用）、以及任何"看着像"的抓取。
 每个下载包在 `assets-src/third-party/<来源>/` 保留原始许可证文件。
 
+## 1.5 地形与材质（用户追加：「地形是可以参考开源项目优质源码的。用好看的材质和地形」）
+
+允许并鼓励**参考/采用优质开源实现**（必须 MIT / CC0 / Apache-2.0，登记 `THIRD_PARTY_NOTICES.md`）。候选：
+
+- **three.js 官方 examples（MIT）**：`webgl_geometry_terrain`（高度图地形）、`webgl_shaders_sky`（Preetham 天空）、
+  `Water`/`Water2` + `waternormals.jpg`（水面）、`webgl_materials_envmaps`（PMREM 环境光）
+- **噪声与地形生成（MIT）**：`simplex-noise`、`fast-noise-lite`（JS 移植）——用于高度场、侵蚀、细节扰动
+- **Triplanar/多层混合烘焙思路（MIT 示例与社区通用做法）**：按高度与坡度混合 沙地/岩石/砂岩 三套材质，
+  避免 UV 拉伸；再叠 macro variation 打散平铺感
+- **贴图（CC0）**：Poly Haven / ambientCG 的沙地、砂岩、岩石 PBR 套图（albedo/normal/roughness/AO）
+
+地形实现要求（不是"贴个平面"）：
+
+1. **有真实高度场**：沙丘/台地/缓坡用噪声 + 平滑，主行走区坡度≤12°，台级≤0.45m，边界由地形收口不用空气墙；
+2. **三套材质按高度+坡度混合**（沙地/湿沙/砂岩/岩石），带 macro variation 与 detail normal，近看不糊、远看不重复；
+3. **风格化着色**：在 `onBeforeCompile` 里覆盖为标准二段式 ramp + 冷紫阴影 + 边缘光，与资产材质统一；
+4. **焦散与湿边**：浅水/湿沙区加滚动 caustic 与湿润高光带（REF3）；
+5. **天空**：渐变天空穹顶 + 体积云贴片（参考 `webgl_shaders_sky`），远景三层雾；HDRI 走 PMREM 提供环境光；
+6. **性能**：地形分块 + LOD（远块降分辨率）、所有贴图 KTX2 压缩、tris 计入总预算。
+
 ## 2. 模型质量（现有 Tripo 资产太糙）
 
 - 允许**重新生成关键 hero 资产**：单批 ≤10 个（超过必须先问用户）。建议首批 6 个：
