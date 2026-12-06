@@ -5,6 +5,7 @@ import type { Playable } from '../game/mode.ts';
 import type { HazardKind } from '../game/scan.ts';
 import type { PlanetDef } from '../game/space.ts';
 import { oceanDeepController } from './ocean-deep.ts';
+import { oceanStarController } from './ocean-star.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -131,9 +132,14 @@ export class Hud {
     this.closePanels();
     this.setWarn(null, null);
     this.setScan(null, 0, false);
-    // Support direct ?scene=ocean-deep entry while keeping default cabin/space untouched
-    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('scene') === 'ocean-deep') {
-      oceanDeepController.requestEnter();
+    // Support direct ?scene=ocean-deep / ?scene=ocean-star entry while keeping default cabin/space untouched
+    if (typeof window !== 'undefined') {
+      const sceneParam = new URLSearchParams(window.location.search).get('scene');
+      if (sceneParam === 'ocean-deep') {
+        oceanDeepController.requestEnter();
+      } else if (sceneParam === 'ocean-star') {
+        oceanStarController.requestEnter();
+      }
     }
   }
 
@@ -265,7 +271,27 @@ export class Hud {
       });
       frag.appendChild(row);
     }
-    // Direct surface-expedition entry inside the Star Map modal (hidden during normal cabin/space HUD checks)
+    // Direct surface-expedition entries inside the Star Map modal (hidden during normal cabin/space HUD checks)
+    const oceanStarRow = document.createElement('button');
+    oceanStarRow.type = 'button';
+    oceanStarRow.id = 'enterOceanStar';
+    oceanStarRow.className = 'targetRow';
+    const osName = document.createElement('span');
+    osName.className = 'targetName';
+    osName.textContent = '海洋星 · 珊瑚浅滩（着陆探索）';
+    const osMeta = document.createElement('span');
+    osMeta.className = 'targetMeta';
+    osMeta.textContent = '3D 珊瑚浅滩 · 步行探索';
+    oceanStarRow.append(osName, osMeta);
+    oceanStarRow.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.closeTargets();
+      if (oceanDeepController.active) oceanDeepController.exit();
+      oceanStarController.requestEnter();
+    });
+    frag.appendChild(oceanStarRow);
+
     const oceanRow = document.createElement('button');
     oceanRow.type = 'button';
     oceanRow.id = 'enterOceanDeep';
@@ -281,6 +307,7 @@ export class Hud {
       e.preventDefault();
       e.stopPropagation();
       this.closeTargets();
+      if (oceanStarController.active) oceanStarController.exit();
       oceanDeepController.requestEnter();
     });
     frag.appendChild(oceanRow);

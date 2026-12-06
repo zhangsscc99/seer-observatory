@@ -173,7 +173,86 @@ await tap('mute');
 assert.equal(await S(() => localStorage.getItem('seer.muted')), '0');
 step('mute toggle persists');
 
-assert.deepEqual(errors, []);
+// Ocean Star (?scene=ocean-star): fresh page to avoid WebGL context teardown wedge on SwiftShader
 await browser.close();
+const osUrl = `${URL.split('?')[0]}?scene=ocean-star`;
+let osPage = null;
+let osBrowser = null;
+for (let attempt = 1; attempt <= 3 && !osPage; attempt++) {
+  const b = await chromium.launch({ headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'] });
+  try {
+    const p = await b.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+    p.on('pageerror', (e) => errors.push(String(e)));
+    await p.goto(osUrl, { waitUntil: 'commit', timeout: 25000 });
+    let ok = false;
+    for (let i = 0; i < 60 && !ok; i++) {
+      await p.waitForTimeout(1000);
+      ok = await p.evaluate(() => (window.__frames ?? 0) > 10 && Boolean(window.__seer?.oceanStar?.active)).catch(() => false);
+    }
+    if (!ok) throw new Error('ocean-star never entered');
+    osPage = p;
+    osBrowser = b;
+  } catch (e) {
+    console.log(`ocean-star nav attempt ${attempt} failed: ${String(e).split('\n')[0]}`);
+    await b.close().catch(() => {});
+  }
+}
+assert.ok(osPage, '?scene=ocean-star never rendered');
+const OS = (fn) => osPage.evaluate(fn);
+const osReport = await OS(() => window.__seer.oceanStar.verifyRuntime());
+assert.ok(osReport.walkability.reachableRatio >= 0.9, `ocean-star reachable ${osReport.walkability.reachableRatio}`);
+assert.ok(osReport.walkability.walkableAreaM2 >= 100, `ocean-star walkable area ${osReport.walkability.walkableAreaM2}`);
+for (const anchor of [
+  'pitted-cliff',
+  'emblem-slab',
+  'orange-coral',
+  'sandstone-terrace',
+  'cave-opening',
+  'blob-coral',
+  'starfish',
+  'ridge-backdrop',
+]) {
+  assert.equal(osReport.anchors[anchor], 1, `ocean-star anchor ${anchor} count=${osReport.anchors[anchor]}`);
+}
+if (osReport.renderInfo) {
+  assert.ok(osReport.renderInfo.calls <= 320, `ocean-star draw calls ${osReport.renderInfo.calls} > 320`);
+  assert.ok(osReport.renderInfo.triangles <= 420000, `ocean-star triangles ${osReport.renderInfo.triangles} > 420k`);
+}
+// Walk forward on the coral shoal ground and verify walker moves cleanly without dropping
+const osZ0 = await OS(() => window.__seer.oceanStar.walker.z);
+await osPage.keyboard.down('KeyW');
+const osT0 = Date.now();
+while (Date.now() - osT0 < 60000) {
+  if (await OS(() => window.__seer.oceanStar.walker.z < window.__seer.oceanStar.world.spawn.z - 0.5)) break;
+  await osPage.waitForTimeout(200);
+}
+await osPage.keyboard.up('KeyW');
+const osW = await OS(() => ({
+  z: window.__seer.oceanStar.walker.z,
+  y: window.__seer.oceanStar.walker.y,
+}));
+assert.ok(osW.z < osZ0 - 0.5, `ocean-star walked: ${osZ0.toFixed(2)} → ${osW.z.toFixed(2)}`);
+assert.ok(osW.y >= -0.3, `ocean-star y=${osW.y.toFixed(2)} < -0.30`);
+// Portrait check: no horizontal scrollbar & exit button >= 48px
+await osPage.setViewportSize({ width: 390, height: 844 });
+await osPage.waitForTimeout(150);
+const osMobile = await OS(() => {
+  const exitRect = document.getElementById('oceanStarExit')?.getBoundingClientRect();
+  return {
+    overflowX: document.documentElement.scrollWidth > window.innerWidth,
+    dpr: Math.min(window.devicePixelRatio || 1, 2),
+    exitW: exitRect?.width ?? 0,
+    exitH: exitRect?.height ?? 0,
+  };
+});
+assert.equal(osMobile.overflowX, false, 'ocean-star portrait has horizontal scroll');
+assert.ok(osMobile.dpr <= 2, `dpr ${osMobile.dpr} > 2`);
+assert.ok(osMobile.exitW >= 48 && osMobile.exitH >= 48, `exit btn ${osMobile.exitW}x${osMobile.exitH} < 48`);
+step(
+  `?scene=ocean-star entered, walkable (${osReport.walkability.walkableAreaM2.toFixed(0)}m²), 8 anchors=1, calls=${osReport.renderInfo?.calls ?? '?'}, tris=${osReport.renderInfo?.triangles ?? '?'}, portrait ok`,
+);
+
+assert.deepEqual(errors, []);
+await osBrowser.close();
 console.log('SMOKE OK');
 process.exit(0);
