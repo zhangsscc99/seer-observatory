@@ -1,20 +1,16 @@
-// Unified input: keyboard + mouse drag + touch (floating left stick, right
-// half drag-to-look). Produces plain numbers; knows nothing about three.
+// Unified input for Ocean Star: keyboard + mouse drag + touch (floating left
+// joystick styled by Ocean Star UI, right half drag-to-look, touch sprint btn).
+// Produces plain numbers; knows nothing about Three.js.
 
 export class Controls {
   /** -1..1 */
   moveX = 0;
   moveY = 0;
-  /** true when the stick is pushed to its rim, or Shift is held */
+  /** true when Shift is held, touch sprint button is held, or stick is pushed to its rim */
   run = false;
-  /** hold buttons — set by keys or by HUD buttons */
-  boostKey = false;
-  brakeKey = false;
-  boostBtn = false;
-  brakeBtn = false;
-  actKey = false;
-  actBtn = false;
-  onInteract: () => void = () => {};
+  /** set by touch sprint button in src/ui/ocean-star/TouchPad.ts */
+  runBtn = false;
+  onReset: () => void = () => {};
   onAnyGesture: () => void = () => {};
 
   private keys = new Set<string>();
@@ -34,9 +30,9 @@ export class Controls {
 
   constructor(surface: HTMLElement) {
     this.base = document.createElement('div');
-    this.base.className = 'stick';
+    this.base.className = 'os-stick';
     this.knob = document.createElement('div');
-    this.knob.className = 'knob';
+    this.knob.className = 'os-stick-knob';
     this.base.appendChild(this.knob);
     document.body.appendChild(this.base);
 
@@ -44,11 +40,14 @@ export class Controls {
       if (e.repeat) return;
       this.keys.add(e.code);
       this.onAnyGesture();
-      if (e.code === 'KeyE' || e.code === 'Enter' || e.code === 'KeyF') this.onInteract();
+      if (e.code === 'KeyR') this.onReset();
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => this.keys.clear());
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.runBtn = false;
+    });
 
     surface.addEventListener('pointerdown', (e) => {
       this.onAnyGesture();
@@ -107,7 +106,7 @@ export class Controls {
     return codes.some((c) => this.keys.has(c));
   }
 
-  /** call once per frame before reading */
+  /** Call once per frame before reading movement state. */
   poll(): void {
     let x = (this.key('KeyD', 'ArrowRight') ? 1 : 0) - (this.key('KeyA', 'ArrowLeft') ? 1 : 0);
     let y = (this.key('KeyW', 'ArrowUp') ? 1 : 0) - (this.key('KeyS', 'ArrowDown') ? 1 : 0);
@@ -118,23 +117,10 @@ export class Controls {
     }
     this.moveX = x;
     this.moveY = y;
-    this.run = this.key('ShiftLeft', 'ShiftRight') || stickLen > 0.92;
-    this.boostKey = this.key('Space', 'ShiftLeft', 'ShiftRight');
-    this.brakeKey = this.key('KeyX', 'ControlLeft', 'KeyC');
-    this.actKey = this.key('KeyE', 'KeyF', 'Enter');
+    this.run = this.key('ShiftLeft', 'ShiftRight') || this.runBtn || stickLen > 0.92;
   }
 
-  get boost(): boolean {
-    return this.boostKey || this.boostBtn;
-  }
-  get brake(): boolean {
-    return this.brakeKey || this.brakeBtn;
-  }
-  get act(): boolean {
-    return this.actKey || this.actBtn;
-  }
-
-  /** accumulated look drag in CSS px since the last call */
+  /** Accumulated look drag in CSS px since the last call. */
   consumeLook(): { dx: number; dy: number } {
     const out = { dx: this.lookDX, dy: this.lookDY };
     this.lookDX = this.lookDY = 0;

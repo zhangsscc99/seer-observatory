@@ -14,9 +14,11 @@ export interface RobotView {
   /** 'express' once the AI model is in, 'glb' for the Blender fallback,
    *  'primitive' while pending or if both GLBs fail */
   readonly source: 'primitive' | 'glb' | 'express';
+  /** Resolves with the final loaded source once the GLB chain finishes (or falls back). */
+  readonly ready: Promise<'primitive' | 'glb' | 'express'>;
   /** phase: metres walked; speed: m/s; t: seconds */
   animate(phase: number, speed: number, t: number, dt: number): void;
-  /** tuck the telescoping legs and float (launch cinematic) */
+  /** tuck the telescoping legs and float */
   setHover(on: boolean): void;
 }
 
@@ -206,9 +208,8 @@ function expressRig(model: THREE.Object3D): Rig | null {
     for (const mat of mats) {
       const std = mat as THREE.MeshStandardMaterial;
       if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
-      // let the baked-sky environment through — cabin light strips reflect
-      // (scene.environmentIntensity carries the per-scene level)
-      if (std.isMeshStandardMaterial) std.envMapIntensity = 1.0;
+      // let the sunlit coastal environment map reflect softly on the hero shell
+      if (std.isMeshStandardMaterial) std.envMapIntensity = 1.05;
       std.needsUpdate = true;
     }
   });
@@ -233,6 +234,7 @@ function expressRig(model: THREE.Object3D): Rig | null {
 
 export function buildRobot(): RobotView {
   const group = new THREE.Group();
+  group.name = 'seer-hero';
 
   // contact shadow blob — reuses shared radial alpha decal, follows robot position automatically
   const shadowMat = new THREE.MeshBasicMaterial({
@@ -257,6 +259,11 @@ export function buildRobot(): RobotView {
   let hover = false;
   let hoverK = 0;
 
+  let resolveReady!: (s: 'primitive' | 'glb' | 'express') => void;
+  const ready = new Promise<'primitive' | 'glb' | 'express'>((res) => {
+    resolveReady = res;
+  });
+
   // 3-level chain: AI model → Blender GLB → primitive (already on screen)
   const base = import.meta.env.BASE_URL;
   // seer-express.glb is KHR_draco_mesh_compressed; decoder ships in three's
@@ -276,27 +283,38 @@ export function buildRobot(): RobotView {
       (g) => {
         const r2 = glbRig(g.scene);
         if (r2) adopt(r2, 'glb');
+        resolveReady(src);
       },
       undefined,
-      (e) => console.warn('seer.glb failed to load — keeping primitive robot', e),
+      (e) => {
+        console.warn('seer.glb failed to load — keeping primitive robot', e);
+        resolveReady('primitive');
+      },
     );
   };
-  loader.load(
-    `${base}models/seer-express.glb`,
-    (g) => {
-      const r2 = expressRig(g.scene);
-      if (r2) adopt(r2, 'express');
-      else loadSeer(); // empty/degenerate GLB — drop to the Blender model
-    },
-    undefined,
-    (e) => {
-      console.warn('seer-express.glb failed to load — falling back to seer.glb', e);
-      loadSeer();
-    },
-  );
+  setTimeout(() => {
+    loader.load(
+      `${base}models/seer-express.glb`,
+      (g) => {
+        const r2 = expressRig(g.scene);
+        if (r2) {
+          adopt(r2, 'express');
+          resolveReady('express');
+        } else {
+          loadSeer(); // empty/degenerate GLB — drop to the Blender model
+        }
+      },
+      undefined,
+      (e) => {
+        console.warn('seer-express.glb failed to load — falling back to seer.glb', e);
+        loadSeer();
+      },
+    );
+  }, 50);
 
   return {
     group,
+    ready,
     get source() {
       return src;
     },

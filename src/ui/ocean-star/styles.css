@@ -1,0 +1,324 @@
+/* Standalone Ocean Star · Coral Shoal HUD styles (REF1 azure / coral pink / warm yellow). */
+:root {
+  --os-azure: #3ea8e8;
+  --os-azure-deep: #1d5682;
+  --os-coral: #ff749c;
+  --os-coral-warm: #ff966e;
+  --os-sand: #f6cf6e;
+  --os-cream: #fffaf0;
+  --os-ink: #183d5d;
+  --os-ink-soft: #3d6382;
+  --os-glass: rgba(255, 251, 242, 0.84);
+  --os-glass-strong: rgba(255, 250, 238, 0.94);
+  --os-sl: env(safe-area-inset-left, 0px);
+  --os-sr: env(safe-area-inset-right, 0px);
+  --os-st: env(safe-area-inset-top, 0px);
+  --os-sb: env(safe-area-inset-bottom, 0px);
+}
+
+#ocean-star-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  touch-action: none;
+  overflow: hidden;
+  font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
+  color: var(--os-ink);
+}
+
+/* ── Top-left Zone Banner ─────────────────────────────────────────────────── */
+.os-zone-banner {
+  position: absolute;
+  left: calc(14px + var(--os-sl));
+  top: calc(12px + var(--os-st));
+  max-width: min(56vw, 310px);
+  padding: 9px 14px 10px;
+  border-radius: 18px;
+  background: var(--os-glass);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 6px 20px rgba(29, 86, 130, 0.16),
+    inset 0 -2px 0 rgba(246, 207, 110, 0.55);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.os-zone-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--os-azure-deep);
+  line-height: 1.25;
+}
+
+.os-zone-badge {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--os-coral), var(--os-sand));
+  box-shadow: 0 0 0 3px rgba(255, 116, 156, 0.2);
+}
+
+.os-zone-sub {
+  margin-top: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(62, 168, 232, 0.14);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--os-ink);
+  line-height: 1.3;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.os-zone-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--os-sand);
+  transition: background-color 0.25s ease;
+}
+
+.os-zone-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Top-right Action Cluster (all >= 48px touch targets) ─────────────────── */
+.os-top-actions {
+  position: absolute;
+  right: calc(14px + var(--os-sr));
+  top: calc(12px + var(--os-st));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.os-btn {
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+  box-sizing: border-box;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  background: var(--os-glass);
+  color: var(--os-azure-deep);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  box-shadow:
+    0 5px 16px rgba(29, 86, 130, 0.18),
+    inset 0 -2px 0 rgba(62, 168, 232, 0.28);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.os-btn-icon {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  font-size: 19px;
+}
+
+.os-btn:hover {
+  background: var(--os-glass-strong);
+  border-color: var(--os-sand);
+}
+
+.os-btn:active,
+.os-btn.is-active {
+  transform: scale(0.95);
+  background: linear-gradient(135deg, #fff5dc, #ffe0eb);
+  border-color: var(--os-coral);
+  color: #b53462;
+}
+
+.os-btn.is-muted {
+  opacity: 0.72;
+  color: var(--os-ink-soft);
+}
+
+/* ── Bottom-right Sprint Hold Button (>= 56px touch target) ───────────────── */
+.os-sprint-btn {
+  position: absolute;
+  right: calc(18px + var(--os-sr));
+  bottom: calc(22px + var(--os-sb));
+  width: 60px;
+  height: 60px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, 0.94);
+  background: linear-gradient(155deg, rgba(255, 244, 210, 0.9), rgba(255, 198, 216, 0.88));
+  color: #9e2d56;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow:
+    0 8px 22px rgba(255, 116, 156, 0.28),
+    inset 0 -3px 0 rgba(255, 116, 156, 0.35);
+}
+
+.os-sprint-btn.is-active,
+.os-sprint-btn:active {
+  transform: scale(0.94);
+  background: linear-gradient(155deg, var(--os-coral), var(--os-coral-warm));
+  color: var(--os-cream);
+  border-color: var(--os-sand);
+  box-shadow: 0 6px 20px rgba(255, 116, 156, 0.48);
+}
+
+/* ── Bottom-left Lightweight Controls Hint ────────────────────────────────── */
+.os-hint {
+  position: absolute;
+  left: calc(14px + var(--os-sl));
+  bottom: calc(16px + var(--os-sb));
+  max-width: calc(100vw - 120px);
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: rgba(255, 251, 242, 0.78);
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 12px rgba(29, 86, 130, 0.12);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--os-ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.os-hint kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  margin: 0 2px;
+  border-radius: 6px;
+  background: rgba(62, 168, 232, 0.16);
+  color: var(--os-azure-deep);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* ── Floating Touch Joystick (styled in REF1 coastal palette) ─────────────── */
+.os-stick {
+  display: none;
+  position: fixed;
+  width: 126px;
+  height: 126px;
+  margin: -63px 0 0 -63px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 250, 240, 0.88);
+  background: radial-gradient(circle, rgba(108, 200, 248, 0.24), rgba(62, 168, 232, 0.12));
+  box-shadow:
+    0 6px 20px rgba(29, 86, 130, 0.2),
+    inset 0 0 12px rgba(255, 250, 240, 0.35);
+  pointer-events: none;
+  z-index: 12;
+}
+
+.os-stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 250, 240, 0.95);
+  background: linear-gradient(145deg, var(--os-coral), var(--os-sand));
+  box-shadow: 0 4px 12px rgba(255, 116, 156, 0.42);
+  transform: translate(-50%, -50%);
+}
+
+/* ── Portrait Mobile (390x844 etc.) — zero scroll, zero overlap, >=48px ───── */
+@media (orientation: portrait) {
+  .os-zone-banner {
+    max-width: calc(100vw - 142px);
+    padding: 8px 12px;
+    border-radius: 16px;
+  }
+
+  .os-zone-title {
+    font-size: 15px;
+  }
+
+  .os-zone-sub {
+    font-size: 11px;
+    padding: 3px 8px;
+  }
+
+  .os-top-actions {
+    gap: 8px;
+    right: calc(12px + var(--os-sr));
+  }
+
+  .os-btn-icon {
+    width: 48px;
+    height: 48px;
+  }
+
+  .os-sprint-btn {
+    width: 64px;
+    height: 64px;
+    right: calc(16px + var(--os-sr));
+    bottom: calc(24px + var(--os-sb));
+  }
+
+  .os-hint {
+    left: calc(12px + var(--os-sl));
+    bottom: calc(34px + var(--os-sb));
+    max-width: calc(100vw - 108px);
+    font-size: 11px;
+    padding: 6px 11px;
+  }
+}
+
+/* ── Compact Landscape Mobile (844x390 etc.) ──────────────────────────────── */
+@media (orientation: landscape) and (max-height: 480px) {
+  .os-zone-banner {
+    padding: 7px 12px;
+    border-radius: 15px;
+  }
+
+  .os-zone-title {
+    font-size: 14px;
+  }
+
+  .os-zone-sub {
+    margin-top: 4px;
+    font-size: 11px;
+  }
+
+  .os-sprint-btn {
+    width: 56px;
+    height: 56px;
+    bottom: calc(16px + var(--os-sb));
+  }
+
+  .os-hint {
+    bottom: calc(14px + var(--os-sb));
+    font-size: 11px;
+  }
+}
