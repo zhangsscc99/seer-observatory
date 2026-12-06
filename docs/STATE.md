@@ -5,7 +5,7 @@
 ## 线上
 
 - 入口：`https://openfolio.uk/seer/`（pm2 `seer-observatory`，`127.0.0.1:3029`，base `/seer/`）
-- 线上 commit：`26172da`（`main`，merge 自 `ocean-star` 的 `a286df4`）
+- 线上 commit：`e6a851d`（含海底版 `21f1577` + 玻璃 UI `b6ac6fe`）（`main`，merge 自 `ocean-star` 的 `a286df4`）
 - 形态：只有一个场景 `ocean-star`，主角 `seer-express.glb`，20 件 Tripo 资产，独立 UI
 - 部署校验：`/seer/` HTTP 200；`/seer/models/oceanstar/*.glb` 200；`server/dist/models/oceanstar` 21 个文件
 
@@ -36,6 +36,13 @@
 
 - REF1（最高权重，版式与地标）/ REF2 全景 / REF3 沙路 / REF4 拱门 / **REF5、REF6（2026-12-06 追加，3D 体积感与材质分层校准）**
 - 在跑车道 `lane-iterate4` 是从 REF5/REF6 加入之前的 commit 起的，本轮不带这两张；下一轮起必须引用。
+
+## 迭代实测（neon 自审，Round 4）
+
+- `meanLuma 128.9`（REF5 129.7 / REF6 132.6）；`medSat ratio 1.217 ≤ 1.25`
+- 5 区色相偏差：左岩 6.7° / 中珊瑚 12.6° / 右台地 8.2° / 前景湿沙 16.8° / 上方水面 10.0°（平均 10.8°，阈值 25°）
+- `calls=74 / tris=481,300 / 接触 AO 61`；21 资产全就绪才 reveal，零占位
+- 6 门禁全绿：tsc / 20 单测 / build / smoke / measure-look（横竖屏）
 
 ## 已知缺口
 
