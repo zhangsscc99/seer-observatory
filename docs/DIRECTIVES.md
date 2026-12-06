@@ -65,6 +65,12 @@
 **C4** ✅ 「旧流程删呀」
 — 已删除 space / cabin / dock / scan / archive / ocean-deep / 四星球星域 / 旧 HUD；保留并复用 `public/models/seer-express.glb` + `seer.glb` + `src/render/robot.ts`；海洋星独立 UI `src/ui/ocean-star/`；入口直进海洋星。commit `a286df4`，线上 `openfolio.uk/seer/`。
 
+**C5** 🟡 「还有就是页面按钮 ui 尽量用透明化高级精致的设计去搞 白色透明 不要用其它审美的按钮 文字也是」
+— UI 统一为**白色半透明玻璃拟态**：`backdrop-filter: blur()` + 白色低透明度底（约 rgba(255,255,255,.12–.2)）、
+  1px 白色细边（rgba(255,255,255,.35)）、克制的外阴影与内高光、圆角一致、字色白色（正文 rgba(255,255,255,.92)、次要 .72）；
+  禁止彩色实心按钮、渐变色块、emoji 图标、花哨描边。所有按钮/文字/面板（含加载界面、提示条、错误提示）同一套 token，
+  集中在 `src/ui/ocean-star/theme.ts`，并断言无硬编码色值散落。
+
 ---
 
 ## D. 质量与迭代方式
