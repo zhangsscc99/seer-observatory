@@ -45,6 +45,9 @@
 **A21** ✅ 「地形是可以参考开源项目优质源码的。用好看的材质和地形」
 — 允许 MIT/CC0 开源地形与材质实现（three.js `webgl_geometry_terrain` / `webgl_shaders_sky` / `Water`、simplex-noise、triplanar 多层混合、CC0 PBR 贴图）；要求真高度场 + 高度坡度混合 + macro variation + detail normal + 焦散湿边 + 天空穹顶与三层雾 + 地形分块 LOD + KTX2。见 `GOAL-QUALITY.md` §1.5。
 
+**A22** ✅ 「这两张也可以作为参考图 保存。因为这两张3d感更强」
+— 已存 `docs/reference/oceanstar/REF5-underwater-3d-lite.jpg`、`REF6-underwater-3d-clear.jpg`，并在 `OCEAN-STAR-REFERENCE.md` §6 规定：版式/地标仍以 REF1 为准，REF5/REF6 用来校准**体积感与材质分层**（块面倒角、气孔内阴影、珊瑚圆柱明暗、沙地颗粒），不得把场景刷成深蓝水下。
+
 ---
 
 ## B. 资产与生成纪律
