@@ -98,3 +98,10 @@
 - 至少 4 张 `round-<n>-cmp.png` 对照图 + 每轮差异/改动记录。
 - `docs/OCEAN-STAR.md` 里一节「与 REF1 的差异清单（最终版）」，逐项写「已修 / 仍差多少」。
 - 在该分支 commit（`feat(ocean-star): iterate look toward REF1 — lighting, materials, palette`），不 merge、不 push。
+
+## 分工（用户 2026-12-06 明确）
+
+- **视觉审核、画质迭代、所有迭代文档都由你（neon）完成**：自己截图、自己与 REF1/REF2/REF3/REF4 并排比对、
+  自己写 `round-<n>-cmp.png` 与 `docs/OCEAN-STAR.md` 迭代记录、自己给结论。
+- Hermes 不替你看图下审美结论、不代写文档；它只负责派单、跑机器门禁（tsc/test/build/e2e/measure-look/HTTP/体积断言）、搬运产物与部署。
+- 所以：**不要把“看起来怎样”的判断留给汇报对象**，每一轮都要有你的截图 + 你的差异清单 + 你的修改理由。
