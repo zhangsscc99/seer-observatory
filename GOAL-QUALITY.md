@@ -1,3 +1,6 @@
+> **开工必读顺序（唯一真实源）**：`docs/00-INDEX.md` → `docs/DIRECTIVES.md`（用户原话）→ `docs/STATE.md` → 本任务书。
+> 任务书与 DIRECTIVES/REFERENCE 冲突时，以前两者为准。每轮结束更新 `docs/STATE.md` 并回填本任务书完成项。
+
 # GOAL（第五阶段）— 把画质拉到"能看"的档：免费素材 + 贴图重绘 + 密度 + 构图
 
 > 用户原话（2026-12-06）：

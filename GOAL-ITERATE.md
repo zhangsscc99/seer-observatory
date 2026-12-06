@@ -1,3 +1,6 @@
+> **开工必读顺序（唯一真实源）**：`docs/00-INDEX.md` → `docs/DIRECTIVES.md`（用户原话）→ `docs/STATE.md` → 本任务书。
+> 任务书与 DIRECTIVES/REFERENCE 冲突时，以前两者为准。每轮结束更新 `docs/STATE.md` 并回填本任务书完成项。
+
 # GOAL（第三阶段）— 反复对照 REF1 迭代：光照 / 材质 / 配色 / 沙地与远景
 
 > 用户原话（2026-12-06）：
