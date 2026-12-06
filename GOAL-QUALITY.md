@@ -70,6 +70,15 @@
 - 对齐 REF1 机位：低机位、略仰、FOV 约 35–40°，主角占画面高度 18–25%，8 锚点同屏可见；
 - 提供 2 组机位（REF1 复刻位 / 自由游玩位），截图脚本用复刻位。
 
+## 5.5 UI 统一为白色半透明玻璃拟态（DIRECTIVES C5）
+
+- 所有按钮 / 面板 / 提示条 / 加载界面 / 错误提示统一一套 token（集中 `src/ui/ocean-star/theme.ts`）：
+  `backdrop-filter: blur(14px)` + 白底 `rgba(255,255,255,0.14)`、1px 白细边 `rgba(255,255,255,0.35)`、
+  柔和外阴影 + 内侧 1px 高光、圆角 16–22px；字色白色（正文 .92、次要 .72）；
+- **禁止**：彩色实心按钮、渐变色块、emoji 图标、粗描边、霓虹发光；不允许每个按钮各自一套色。
+- 移动端：热区 ≥48px、竖屏不滚动；玻璃效果在低端机降级为 `rgba(255,255,255,0.18)` 实底（保留观感层次）。
+- 断言：`src/ui/ocean-star/` 之外无 HUD 色值硬编码；按钮计算样式含 `backdrop-filter`；对比度满足白字可读（≥4.5:1 于实际背景）。
+
 ## 6. 门禁
 
 - 每轮：`tsc --noEmit`、`node --test src/game/`、`npm run build`、`node e2e/smoke.mjs`、`node scripts/measure-look.mjs`
