@@ -1,4 +1,5 @@
-// Mobile-friendly >=48px buttons for Ocean Star: mute, reset-to-spawn, and sprint hold.
+// Mobile-friendly >=48px white glassmorphism buttons: reset, mute, and sprint hold.
+import { iconReset, iconSprint, iconVolumeMuted, iconVolumeOn } from './icons.ts';
 
 export interface TouchPadHandlers {
   onToggleMute(): boolean;
@@ -19,15 +20,15 @@ export class TouchPad {
     this.resetBtn = document.createElement('button');
     this.resetBtn.type = 'button';
     this.resetBtn.id = 'osResetBtn';
-    this.resetBtn.className = 'os-btn os-btn-icon';
+    this.resetBtn.className = 'os-btn os-btn-icon os-glass';
     this.resetBtn.setAttribute('aria-label', '回到起点');
     this.resetBtn.title = '回到起点 (R)';
-    this.resetBtn.textContent = '↺';
+    this.resetBtn.appendChild(iconReset(20));
 
     this.muteBtn = document.createElement('button');
     this.muteBtn.type = 'button';
     this.muteBtn.id = 'osMuteBtn';
-    this.muteBtn.className = 'os-btn os-btn-icon';
+    this.muteBtn.className = 'os-btn os-btn-icon os-glass';
     this.muteBtn.setAttribute('aria-label', '声音开关');
     this.muteBtn.title = '静音 / 取消静音 (M)';
 
@@ -36,9 +37,12 @@ export class TouchPad {
     this.sprintBtn = document.createElement('button');
     this.sprintBtn.type = 'button';
     this.sprintBtn.id = 'osSprintBtn';
-    this.sprintBtn.className = 'os-btn os-sprint-btn';
+    this.sprintBtn.className = 'os-btn os-sprint-btn os-glass';
     this.sprintBtn.setAttribute('aria-label', '按住奔跑');
-    this.sprintBtn.textContent = '奔跑';
+    const sprintLabel = document.createElement('span');
+    sprintLabel.className = 'os-sprint-label';
+    sprintLabel.textContent = '奔跑';
+    this.sprintBtn.append(iconSprint(16), sprintLabel);
 
     const bindTap = (btn: HTMLButtonElement, fn: () => void): void => {
       btn.addEventListener('pointerdown', (e) => {
@@ -72,12 +76,13 @@ export class TouchPad {
   }
 
   setMuted(muted: boolean): void {
-    this.muteBtn.textContent = muted ? '✕' : '♪';
+    this.muteBtn.replaceChildren(muted ? iconVolumeMuted(20) : iconVolumeOn(20));
     this.muteBtn.classList.toggle('is-muted', muted);
     this.muteBtn.setAttribute('aria-pressed', String(muted));
   }
 
   setRunning(active: boolean): void {
     this.sprintBtn.classList.toggle('is-active', active);
+    this.sprintBtn.setAttribute('aria-pressed', String(active));
   }
 }

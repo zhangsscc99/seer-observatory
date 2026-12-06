@@ -1,11 +1,12 @@
 // Composition root for Ocean Star · Coral Shoal (海洋星 · 珊瑚浅滩).
-// Strict §0 boot contract:
+// Strict §0 boot contract + unified white glassmorphism HUD (C5 / §5.5):
 //   - Displays a full-screen Ocean Star loading screen with live percentage progress.
 //   - Loads seer-express.glb + all 20 oceanstar GLBs in parallel (zero visible placeholders).
 //   - Only once ALL 21 assets succeed does it reveal the scene & HUD, render the complete
 //     first frame through EffectComposer (ACES + Outline + Bloom + SMAA/FXAA), and dispatch
 //     `ocean-star:ready` on window.
 //   - On any load failure, stays on the loading screen with a Retry button (never reveals partial state).
+//   - On WebGLRenderer init failure or context loss, shows the glassmorphism OceanStarHud error alert.
 import * as THREE from 'three';
 import { Sfx } from './audio/sfx.ts';
 import { Controls } from './input/controls.ts';
@@ -31,14 +32,32 @@ const bootStart = performance.now();
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const hudMount = document.getElementById('ocean-star-hud') as HTMLElement;
 const loadingRoot = document.getElementById('ocean-star-loading-root') as HTMLElement;
+const sfx = new Sfx();
 
 const initialQuality = detectDefaultQualityTier();
 
-const renderer = new THREE.WebGLRenderer({
-  canvas,
-  antialias: true,
-  powerPreference: 'high-performance',
-});
+let renderer: THREE.WebGLRenderer;
+try {
+  renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    powerPreference: 'high-performance',
+  });
+} catch {
+  hudMount.classList.add('is-ready');
+  const fallbackHud = new OceanStarHud({
+    mount: hudMount,
+    muted: sfx.muted,
+    onToggleMute: () => sfx.muted,
+    onReset: () => {},
+    onSprintHold: () => {},
+  });
+  fallbackHud.showError({
+    title: '无法初始化 3D 画面',
+    detail: '当前设备或浏览器暂不支持 WebGL，请检查图形设置或刷新重试。',
+  });
+  throw new Error('WebGLRenderer initialization failed');
+}
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -51,8 +70,6 @@ const camera = new THREE.PerspectiveCamera(58, 1, 0.12, 320);
 scene.add(camera);
 
 const post = new OceanStarPostPipeline(renderer, scene, camera, initialQuality);
-
-const sfx = new Sfx();
 const controls = new Controls(canvas);
 const robotView = buildRobot();
 const oceanStar = new OceanStarController();
@@ -71,17 +88,32 @@ const hud = new OceanStarHud({
   onToggleMute() {
     sfx.unlock();
     sfx.setMuted(!sfx.muted);
+    hud.showToast(sfx.muted ? '已静音' : '声音已开启');
     return sfx.muted;
   },
   onReset() {
     sfx.unlock();
     oceanStar.resetToSpawn(cam);
     sfx.play('confirm');
+    hud.showToast('已回到起点');
   },
   onSprintHold(down) {
     controls.runBtn = down;
     if (down) sfx.unlock();
   },
+});
+
+// ── WebGL context loss/restore wiring (unified glassmorphism overlays) ─────
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  hud.showError({
+    title: '画面渲染已中断',
+    detail: '图形上下文丢失，请重新加载页面以恢复海洋星场景。',
+  });
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  hud.hideError();
+  hud.showToast('画面已恢复');
 });
 
 controls.onAnyGesture = () => {
@@ -91,12 +123,14 @@ controls.onReset = () => {
   if (!isReady) return;
   oceanStar.resetToSpawn(cam);
   sfx.play('confirm');
+  hud.showToast('已回到起点');
 };
 window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') {
     sfx.unlock();
     sfx.setMuted(!sfx.muted);
     hud.setMuted(sfx.muted);
+    hud.showToast(sfx.muted ? '已静音' : '声音已开启');
   }
 });
 
@@ -203,6 +237,7 @@ async function runAssetLoad(): Promise<void> {
   updateLoadingProgress();
 
   oceanStar.reveal();
+  hud.hideLoading(true);
   canvas.classList.add('is-ready');
   hudMount.classList.add('is-ready');
 

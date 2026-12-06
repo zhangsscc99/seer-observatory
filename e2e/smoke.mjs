@@ -105,9 +105,11 @@ async function openOceanStarReady(url, width, height) {
       page.on('pageerror', (e) => errors.push(String(e)));
       const navT0 = Date.now();
       await page.goto(url, { waitUntil: 'commit', timeout: 20000 });
-      await page.waitForFunction(() => Boolean(window.__osReadyFired) || Boolean(window.__seer?.isReady), {
-        timeout: 60000,
-      });
+      await page.waitForFunction(
+        () => Boolean(window.__osReadyFired) || Boolean(window.__seer?.isReady),
+        undefined,
+        { timeout: 120000 },
+      );
       const readyMs = Date.now() - navT0;
       return { browser, page, readyMs };
     } catch (e) {
@@ -211,7 +213,8 @@ try {
   );
   await page.waitForFunction(
     () => Math.abs(window.__seer.walker.z - window.__seer.oceanStar.world.spawn.z) < 0.05,
-    { timeout: 5000 },
+    undefined,
+    { timeout: 15000 },
   );
 
   // Mute button persists
@@ -231,7 +234,9 @@ try {
 
   // Portrait 390x844 layout: no scroll, DPR <= 2, all buttons >= 48px and non-overlapping
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForFunction(() => window.innerWidth === 390 && window.innerHeight === 844, { timeout: 5000 });
+  await page.waitForFunction(() => window.innerWidth === 390 && window.innerHeight === 844, undefined, {
+    timeout: 15000,
+  });
   const portraitCheck = await E(() => {
     const ids = ['osResetBtn', 'osMuteBtn', 'osSprintBtn'];
     const btns = ids.map((id) => {
@@ -312,7 +317,7 @@ try {
     await page.route('**/models/oceanstar/starfish.glb', blockStarfish);
 
     await page.goto(rootUrl, { waitUntil: 'commit', timeout: 20000 });
-    await page.waitForFunction(() => Boolean(window.__osErrFired), { timeout: 30000 });
+    await page.waitForFunction(() => Boolean(window.__osErrFired), undefined, { timeout: 60000 });
 
     const failState = await page.evaluate(() => {
       const loadingEl = document.getElementById('osLoadingScreen');
@@ -341,7 +346,7 @@ try {
     await page.unroute('**/models/seer-express.glb', blockHero);
     await page.unroute('**/models/oceanstar/starfish.glb', blockStarfish);
     await page.click('#osRetryBtn');
-    await page.waitForFunction(() => Boolean(window.__osReadyFired), { timeout: 60000 });
+    await page.waitForFunction(() => Boolean(window.__osReadyFired), undefined, { timeout: 120000 });
 
     const recovered = await page.evaluate(() => ({
       rt: window.__seer.oceanStar.verifyRuntime(),

@@ -143,9 +143,11 @@ async function openReady(width, height, errors) {
       page.on('pageerror', (e) => errors.push(String(e)));
       const t0 = Date.now();
       await page.goto(URL, { waitUntil: 'commit', timeout: 25000 });
-      await page.waitForFunction(() => Boolean(window.__osReadyFired) || Boolean(window.__seer?.isReady), {
-        timeout: 60000,
-      });
+      await page.waitForFunction(
+        () => Boolean(window.__osReadyFired) || Boolean(window.__seer?.isReady),
+        undefined,
+        { timeout: 120000 },
+      );
       const readyMs = Date.now() - t0;
       return { browser, page, readyMs };
     } catch (e) {
