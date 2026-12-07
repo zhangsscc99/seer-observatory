@@ -1,6 +1,6 @@
 # Third-Party Notices & Asset Licenses
 
-All third-party assets used in **Seer Observatory · Ocean Star (海洋星 · 珊瑚浅滩)** are verified CC0 (Public Domain) or MIT-licensed open-source assets. Original license records for downloaded packs are archived under `assets-src/third-party/`.
+All third-party assets used in **Seer Observatory · Ocean Star (海洋星 · 珊瑚浅滩)** are verified CC0 (Public Domain), MIT-licensed open-source libraries, or authorized first-party internal adaptations from `web3A` (per `docs/DIRECTIVES.md` **A24**). Original license records for downloaded CC0 packs are archived under `assets-src/third-party/`.
 
 ## CC0 1.0 Universal (Public Domain) — Poly Haven
 
@@ -20,3 +20,14 @@ Local license archive: `assets-src/third-party/polyhaven/LICENSE-CC0.txt`
 | Component | Author / Project | Source URL | License | Usage |
 | --- | --- | --- | --- | --- |
 | `three` (`r187`) & `three/addons` (`GLTFLoader`, `DRACOLoader`, `KTX2Loader`, `EffectComposer`, `UnrealBloomPass`, `SMAAPass`, `OutputPass`, `FXAAShader`, `BufferGeometryUtils`, `MeshoptDecoder`) | Three.js Contributors | https://github.com/mrdoob/three.js | MIT | WebGL2 rendering, post-processing pipeline, Draco/Meshopt/KTX2 loaders |
+
+## First-Party Internal Adaptations — `web3A` (Authorized per Directive A24)
+
+Source: Internal first-party project `/data/app/web3A` (reference copies archived on branch `ocean-star` under `docs/reference/port-source/web3A/`, authorized for direct reuse/adaptation per `docs/DIRECTIVES.md` **A24**).
+
+| Source File (`web3A`) | Target File in Ocean Star | Origin / License | Key Adaptations for Ocean Star Underwater Seabed |
+| --- | --- | --- | --- |
+| `web3A/fogRig.ts` (`patchNearClearFogChunk`) | `src/render/assets/ocean-star/fogRig.ts` | First-Party Internal (`web3A`, A24) | Adapted global Three.js `ShaderChunk.fog_*` patch + unified custom-shader height-fog uniforms for underwater seabed: near-clear onset (`18.5m`), denser benthic floor mist (`y < 5.8m`), clearer upper water column toward Snell window. |
+| `web3A/contactShadow.ts` (`createContactShadows`) | `src/render/assets/ocean-star/contactShadow.ts` & `src/render/robot.ts` | First-Party Internal (`web3A`, A24) | Adapted 2-draw-call dual-batch `InstancedMesh` architecture (`RadialContactShadows` + `LinearContactShadows`) with `polygonOffset (-3, -3)`; upgraded for Ocean Star's curved heightfield via `terrainHeightAt` normal alignment, underwater indigo AO palette, cliff/terrace/cave linear seams, and dynamic dual-layer hero foot shadow. |
+| `web3A/distantMountains.ts` (`createMountainBasin`) | `src/render/assets/ocean-star/landmarks.ts` | First-Party Internal (`web3A`, A24) | Adapted outer horizon basin (`createUnderwaterAbyssalBasin`) and progressive atmospheric attenuation into 4 staggered sculpted underwater reef silhouette layers (`ridge-layer-1-near` through `ridge-layer-4-abyss`) with faceted geological rock arches. |
+| `web3A/pondWater.ts` (multi-frequency directional wave normals & grazing Fresnel) | `src/render/assets/ocean-star/materials.ts` (`createWaterSurfaceDomeShader`) | First-Party Internal (`web3A`, A24) | Adapted multi-frequency directional wave normal superposition (`evalUnderwaterSurfaceWaves`, 4 wave octaves) for underwater surface-underside rendering with physical Snell's window refraction (IOR 1.333), Total Internal Reflection (TIR), and depth-modulated Beer-Lambert caustics. |

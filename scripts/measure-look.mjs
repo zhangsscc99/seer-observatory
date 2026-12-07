@@ -271,11 +271,21 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
       console.log(`FAIL  GLBs loaded=${runtime.assets.loaded}/${runtime.assets.expected} failed=${runtime.assets.failed}`);
       viewOk = false;
     }
-    if (!runtime.shadows.shadowMapEnabled || runtime.shadows.contactShadowCount <= 0) {
+    if (
+      !runtime.shadows.shadowMapEnabled ||
+      runtime.shadows.contactShadowCount < 140 ||
+      (runtime.shadows.linearContactCount ?? 0) < 10 ||
+      !runtime.shadows.heroContactShadow
+    ) {
       console.log(`FAIL  shadows/AO missing: ${JSON.stringify(runtime.shadows)}`);
       viewOk = false;
     }
-    if (!runtime.groundCaustics.enabled || !runtime.groundCaustics.hasCausticMap || runtime.groundCaustics.strength <= 0) {
+    if (
+      !runtime.groundCaustics.enabled ||
+      !runtime.groundCaustics.hasCausticMap ||
+      !runtime.groundCaustics.depthModulated ||
+      runtime.groundCaustics.strength <= 0
+    ) {
       console.log(`FAIL  ground caustics missing: ${JSON.stringify(runtime.groundCaustics)}`);
       viewOk = false;
     }
@@ -294,6 +304,13 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
     if (
       !runtime.underwater?.hasWaterSurfaceDome ||
       runtime.underwater?.hasSkyDome ||
+      !runtime.underwater?.waterPhysics?.snellWindow ||
+      !runtime.underwater?.waterPhysics?.multiFreqRipples ||
+      !runtime.underwater?.waterPhysics?.depthModulatedCaustics ||
+      !runtime.underwater?.heightFog?.enabled ||
+      (runtime.underwater?.distantLayers ?? 0) < 4 ||
+      !runtime.underwater?.hasAbyssalBasin ||
+      !runtime.heroAnimation?.articulatedShader ||
       runtime.underwater.godRayCount < 4 ||
       runtime.underwater.bubbleCount < 20 ||
       runtime.underwater.fishCount < 8 ||

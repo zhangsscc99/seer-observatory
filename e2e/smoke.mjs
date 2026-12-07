@@ -174,11 +174,16 @@ try {
     report.camera.heroScreenHeightFraction >= 0.18 && report.camera.heroScreenHeightFraction <= 0.25,
     `free-play hero height ${(report.camera.heroScreenHeightFraction * 100).toFixed(1)}% outside 18..25%`,
   );
-  // Technical baseline assertions: shadows/AO, ground caustics, postprocess, LoD
+  // Technical baseline assertions: shadows/AO (dual-batch radial+linear), depth caustics, water physics, height fog, 4-layer ridges, hero anim, postprocess, LoD
   assert.equal(report.shadows.shadowMapEnabled, true, 'renderer.shadowMap.enabled must be true');
-  assert.ok(report.shadows.contactShadowCount >= 20, `contact shadows ${report.shadows.contactShadowCount} < 20`);
+  assert.ok(report.shadows.contactShadowCount >= 140, `contact shadows ${report.shadows.contactShadowCount} < 140`);
+  assert.ok(report.shadows.radialContactCount >= 120, `radial contact shadows ${report.shadows.radialContactCount} < 120`);
+  assert.ok(report.shadows.linearContactCount >= 10, `linear seam contact shadows ${report.shadows.linearContactCount} < 10`);
+  assert.equal(report.shadows.contactShadowDrawCalls, 2, `contact shadow draw calls ${report.shadows.contactShadowDrawCalls} !== 2`);
+  assert.equal(report.shadows.heroContactShadow, true, 'hero contact shadow must be present');
   assert.equal(report.groundCaustics.enabled, true, 'ground caustics must be enabled');
   assert.equal(report.groundCaustics.hasCausticMap, true, 'ground material must have uCausticMap');
+  assert.equal(report.groundCaustics.depthModulated, true, 'ground caustics must be depth-modulated');
   assert.ok(report.groundCaustics.strength > 0, 'ground caustic strength must be > 0');
   assert.equal(report.postProcess?.enabled, true, 'postprocess must be enabled on default high tier');
   assert.equal(report.postProcess?.aces, true, 'ACES tone mapping must be enabled');
@@ -187,12 +192,28 @@ try {
   assert.ok(report.lod.managedBatches >= 3, `LoD managed batches ${report.lod.managedBatches} < 3`);
   assert.equal(report.underwater?.hasWaterSurfaceDome, true, 'underwater-surface-dome must be present (§7)');
   assert.equal(report.underwater?.hasSkyDome, false, 'terrestrial ocean-star-sky dome must be removed (§7)');
+  assert.equal(report.underwater?.waterPhysics?.snellWindow, true, 'Snell window must be enabled on water surface dome');
+  assert.equal(report.underwater?.waterPhysics?.totalInternalReflection, true, 'TIR must be enabled on water surface dome');
+  assert.equal(report.underwater?.waterPhysics?.multiFreqRipples, true, 'multi-frequency wave ripples must be enabled');
+  assert.ok((report.underwater?.waterPhysics?.waveOctaves ?? 0) >= 4, 'water surface must layer >= 4 wave frequencies');
+  assert.equal(report.underwater?.waterPhysics?.depthModulatedCaustics, true, 'depth-modulated caustics must be active');
+  assert.equal(report.underwater?.heightFog?.enabled, true, 'seabed height fog must be enabled');
+  assert.equal(report.underwater?.heightFog?.chunkPatched, true, 'Three.js fog chunk must be patched for height fog');
+  assert.ok(
+    report.underwater.heightFog.seabedDensity > report.underwater.heightFog.upperDensity,
+    'seabed height fog must be denser near floor than upper water',
+  );
+  assert.ok(report.underwater?.distantLayers >= 4, `distant silhouette layers ${report.underwater?.distantLayers} < 4`);
+  assert.equal(report.underwater?.hasAbyssalBasin, true, 'abyssal seabed basin must be present');
+  assert.equal(report.heroAnimation?.articulatedShader, true, 'hero vertex-articulated animation shader must be active');
+  assert.equal(report.heroAnimation?.state, 'idle', `initial hero animation state expected 'idle', got '${report.heroAnimation?.state}'`);
+  assert.deepEqual(report.heroAnimation?.clips, ['idle', 'walk', 'run']);
   assert.ok(report.underwater.godRayCount >= 4, `godRayCount ${report.underwater.godRayCount} < 4`);
   assert.ok(report.underwater.bubbleCount >= 20, `bubbleCount ${report.underwater.bubbleCount} < 20`);
   assert.ok(report.underwater.fishCount >= 8, `fishCount ${report.underwater.fishCount} < 8`);
   assert.ok(report.underwater.moteCount >= 60, `moteCount ${report.underwater.moteCount} < 60`);
   step(
-    `8 anchors=1, walkable ${report.walkability.walkableAreaM2.toFixed(0)}m² (slope<=${report.terrain.maxWalkableSlopeDeg}°), density=${report.density.visibleInRef1}/${report.density.totalPlacements} (cc0Tex+shell), calls=${report.renderInfo?.calls ?? '?'}, tris=${report.renderInfo?.triangles ?? '?'}, heroH=${(report.camera.heroScreenHeightFraction * 100).toFixed(1)}%, shadows+AO(${report.shadows.contactShadowCount}), caustics, underwater(rays=${report.underwater.godRayCount}, bubbles=${report.underwater.bubbleCount}, fish=${report.underwater.fishCount}), postprocess(${report.postProcess.tier}/${report.postProcess.aa})`,
+    `8 anchors=1, walkable ${report.walkability.walkableAreaM2.toFixed(0)}m² (slope<=${report.terrain.maxWalkableSlopeDeg}°), density=${report.density.visibleInRef1}/${report.density.totalPlacements}, calls=${report.renderInfo?.calls ?? '?'}, tris=${report.renderInfo?.triangles ?? '?'}, heroH=${(report.camera.heroScreenHeightFraction * 100).toFixed(1)}%, shadows+AO(${report.shadows.contactShadowCount}=${report.shadows.radialContactCount}R+${report.shadows.linearContactCount}L in ${report.shadows.contactShadowDrawCalls}dc), waterPhysics(Snell+TIR+4w+depthCaustics), heightFog, ${report.underwater.distantLayers}L ridges+basin, heroAnim(${report.heroAnimation.state})`,
   );
 
   // Camera mode toggle smoke: free-play -> ref1-replica (FOV 35-40°, hero 18-25%) -> free-play
@@ -226,7 +247,7 @@ try {
   assert.equal(tiers.h.aa, 'smaa');
   step('quality tier degradation (high/medium/low) verified');
 
-  // Walk forward on the coral shoal ground and verify hero moves & footsteps trigger
+  // Walk forward on the coral shoal ground and verify hero moves, animates walk state & footsteps trigger
   const z0 = await E(() => window.__seer.walker.z);
   await page.keyboard.down('KeyW');
   await page.waitForFunction(
@@ -234,6 +255,7 @@ try {
     z0,
     { timeout: 30000 },
   );
+  const walkingAnim = await E(() => window.__seer.robotView.getAnimationState());
   await page.keyboard.up('KeyW');
   const walked = await E(() => ({
     z: window.__seer.walker.z,
@@ -244,7 +266,14 @@ try {
   assert.ok(walked.z < z0 - 0.8, `walker did not move: ${z0.toFixed(2)} -> ${walked.z.toFixed(2)}`);
   assert.ok(walked.y >= -0.3, `walker dropped: y=${walked.y.toFixed(2)}`);
   assert.ok(Math.abs(walked.heroZ - walked.z) < 0.05, 'hero mesh tracks walker position');
-  step(`hero walked z ${z0.toFixed(2)} -> ${walked.z.toFixed(2)} (y=${walked.y.toFixed(2)}, steps=${walked.steps})`);
+  assert.ok(
+    walkingAnim.state === 'walk' || walkingAnim.state === 'run',
+    `expected hero animation state 'walk'|'run' while moving, got '${walkingAnim.state}'`,
+  );
+  assert.ok(walkingAnim.walkWeight > 0.25, `hero walkWeight too low while moving: ${walkingAnim.walkWeight}`);
+  step(
+    `hero walked z ${z0.toFixed(2)} -> ${walked.z.toFixed(2)} (y=${walked.y.toFixed(2)}, steps=${walked.steps}, anim=${walkingAnim.state} w=${walkingAnim.walkWeight})`,
+  );
 
   // Reset button returns hero to spawn
   await E(() =>

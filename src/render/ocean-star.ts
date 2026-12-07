@@ -27,24 +27,31 @@ import { clamp, mulberry32 } from '../game/rng.ts';
 import type { Sfx } from '../audio/sfx.ts';
 import type { Controls } from '../input/controls.ts';
 import type { PostProcessStatus, QualityTier } from './postprocess.ts';
-import type { HeroSourceState, RobotView } from './robot.ts';
+import type { HeroAnimationSnapshot, HeroSourceState, RobotView } from './robot.ts';
 import {
+  buildDefaultOceanStarLinearSeams,
   buildRidgeBackdrop,
   createBoulderGeometry,
   createFishSilhouetteGeometry,
   createGrassTuftGeometry,
+  createOceanStarContactShadows,
   createPebbleGeometry,
   createSeagrassBladeGeometry,
   createSeashellFallbackGeometry,
   createSmallCoralGeometry,
+  getHeightFogSnapshot,
   getOceanStarMaterials,
   initGlbLoaders,
   loadCc0ShellAsset,
   oceanStarGlbBank,
+  type DistantBackdropMeta,
   type GlbLoadSummary,
+  type HeightFogConfigSnapshot,
   type LoadedGlbAsset,
+  type OceanStarContactShadowResult,
   type OceanStarGlbId,
   type OceanStarMaterials,
+  type RadialContactSpec,
 } from './assets/ocean-star/index.ts';
 
 export interface OceanStarCameraPreset {
@@ -397,15 +404,21 @@ function createUnderwaterEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
     fragmentShader: `
       varying vec3 vDir;
       void main() {
-        float h = clamp(vDir.y * 0.5 + 0.5, 0.0, 1.0);
-        vec3 seabed = vec3(0.76, 0.68, 0.52);
-        vec3 midWater = vec3(0.16, 0.52, 0.86);
+        vec3 d = normalize(vDir);
+        float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+        vec3 seabed = vec3(0.76, 0.66, 0.48);
+        vec3 midWater = vec3(0.12, 0.46, 0.84);
+        vec3 tirCeiling = vec3(0.08, 0.38, 0.78);
         vec3 surface = vec3(0.46, 0.90, 1.0);
+        // Physical Snell's window cone (cos(48.6°) = 0.661) in environment reflection map
+        float cosUp = max(0.0, dot(d, normalize(vec3(-0.14, 0.94, 0.30))));
+        float snellCone = smoothstep(0.58, 0.76, cosUp);
+        vec3 upperCol = mix(tirCeiling, surface, snellCone);
         vec3 col = h < 0.48
           ? mix(seabed, midWater, smoothstep(0.0, 0.48, h))
-          : mix(midWater, surface, smoothstep(0.48, 1.0, h));
-        float snell = pow(max(0.0, dot(normalize(vDir), normalize(vec3(-0.2, 0.92, 0.3)))), 8.0);
-        col += vec3(0.55, 0.95, 1.0) * snell * 0.6;
+          : mix(midWater, upperCol, smoothstep(0.48, 1.0, h));
+        float snell = pow(cosUp, 9.0);
+        col += vec3(0.48, 0.92, 1.0) * snell * 0.62;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -438,11 +451,18 @@ export interface OceanStarRuntimeReport {
     shadowMapEnabled: boolean;
     shadowLightEnabled: boolean;
     contactShadowCount: number;
+    radialContactCount: number;
+    linearContactCount: number;
+    contactShadowDrawCalls: number;
+    heroContactShadow: boolean;
   };
+  heroAnimation: HeroAnimationSnapshot | null;
   groundCaustics: {
     enabled: boolean;
     hasCausticMap: boolean;
     strength: number;
+    depthModulated: boolean;
+    waterSurfaceY: number;
   };
   postProcess: PostProcessStatus | null;
   lod: {
@@ -457,6 +477,16 @@ export interface OceanStarRuntimeReport {
     bubbleCount: number;
     fishCount: number;
     moteCount: number;
+    waterPhysics: {
+      snellWindow: boolean;
+      totalInternalReflection: boolean;
+      multiFreqRipples: boolean;
+      waveOctaves: number;
+      depthModulatedCaustics: boolean;
+    };
+    heightFog: HeightFogConfigSnapshot;
+    distantLayers: number;
+    hasAbyssalBasin: boolean;
   };
   terrain: {
     layers: number;
@@ -502,6 +532,8 @@ export class OceanStarController {
   private readonly animDummy = new THREE.Object3D();
   private readonly lodBatches: LodManagedBatch[] = [];
   private contactShadowCount = 0;
+  private contactShadowResult: OceanStarContactShadowResult | null = null;
+  private distantBackdropMeta: DistantBackdropMeta = { layerCount: 0, layerNames: [], hasAbyssalBasin: false };
   private instancedElementsCount = 0;
   private cc0ShellLoaded = false;
   private assembled = false;
@@ -720,10 +752,9 @@ export class OceanStarController {
     const byKindAndVariant = (kind: Placement['kind'], variant?: number) =>
       this.world.placements.filter((p) => p.kind === kind && (variant === undefined || p.variant === variant));
 
-    const contactShadows: InstanceTransform[] = [];
-    const addContactShadow = (x: number, z: number, rx: number, rz = rx, yOff = 0.024) => {
-      const y = terrainHeightAt(x, z) + yOff;
-      contactShadows.push({ x, y, z, rotX: -Math.PI / 2, rotY: 0, rotZ: 0, sx: rx, sy: rz, sz: 1 });
+    const radialContactSpecs: RadialContactSpec[] = [];
+    const addContactShadow = (x: number, z: number, rx: number, rz = rx, yOff = 0.024, rotY = 0) => {
+      radialContactSpecs.push({ x, z, sx: rx, sz: rz, rotY, yOffset: yOff });
     };
 
     const addInstancedBatch = (
@@ -920,10 +951,14 @@ export class OceanStarController {
       addContactShadow(p.pos.x, p.pos.z, 1.15, 1.05, 0.018);
     }
 
-    // (8) ridge-backdrop -> high-res sculpted sapphire-blue seabed ridges + distant coral-orange.glb
+    // (8) ridge-backdrop -> 4-layer sculpted sapphire-blue seabed ridges + abyssal basin + distant coral-orange.glb
     {
       const grp = makeAnchorContainer('ridge-backdrop');
-      grp.add(buildRidgeBackdrop(this.mats));
+      const ridgeGrp = buildRidgeBackdrop(this.mats);
+      if (ridgeGrp.userData?.distantBackdrop) {
+        this.distantBackdropMeta = ridgeGrp.userData.distantBackdrop as DistantBackdropMeta;
+      }
+      grp.add(ridgeGrp);
       grp.add(
         makeGlbMesh(must('coral-orange'), {
           name: 'ridge-distant-orange-coral-glb',
@@ -1179,6 +1214,9 @@ export class OceanStarController {
           receiveShadow: true,
           lodDist: 38,
         });
+        for (const t of transforms) {
+          addContactShadow(t.x, t.z, t.sx * 1.15, t.sz * 1.15, 0.018, t.rotY);
+        }
       }
     }
 
@@ -1219,6 +1257,9 @@ export class OceanStarController {
         receiveShadow: true,
         lodDist: 34,
       });
+      for (const t of transforms) {
+        addContactShadow(t.x, t.z, t.sx * 2.1, t.sz * 1.9, 0.014, t.rotY);
+      }
     }
 
     // ── 4. REF2 (25%) & REF4 (10%) DISTANT SCENIC REEF LAYERS (all 5 distant GLBs) ──
@@ -1280,19 +1321,14 @@ export class OceanStarController {
       root.add(vistaGroup);
     }
 
-    // ── 5. CONTACT SHADOW / AO DECALS BATCH ──
+    // ── 5. DUAL-BATCH CONTACT SHADOW / SEAM AO DECALS (adapted from web3A/contactShadow.ts — strictly 2 draw calls!) ──
     {
-      const aoGeo = new THREE.PlaneGeometry(1, 1);
-      const aoMesh = buildInstancedFromTransforms(
-        'contact-shadows-ao-instanced',
-        aoGeo,
-        this.mats.contactShadow,
-        contactShadows,
-        { castShadow: false, receiveShadow: false },
-      );
-      aoMesh.renderOrder = 1;
-      root.add(aoMesh);
-      this.contactShadowCount = contactShadows.length;
+      this.contactShadowResult?.dispose();
+      const linearSeams = buildDefaultOceanStarLinearSeams();
+      const cs = createOceanStarContactShadows(radialContactSpecs, linearSeams);
+      this.contactShadowResult = cs;
+      root.add(cs.group);
+      this.contactShadowCount = cs.totalCount;
     }
 
     this.group.add(root);
@@ -1571,7 +1607,7 @@ export class OceanStarController {
           }
           p = p.parent;
         }
-        if (insideHero && o.name !== 'seer-hero-contact-shadow') {
+        if (insideHero && !o.name.startsWith('seer-hero-contact-shadow')) {
           const mat = (o as THREE.Mesh).material;
           const mats = Array.isArray(mat) ? mat : [mat];
           for (const mm of mats) {
@@ -1626,11 +1662,18 @@ export class OceanStarController {
         shadowMapEnabled: Boolean(this.rendererRef?.shadowMap.enabled),
         shadowLightEnabled: this.sunLight.castShadow,
         contactShadowCount: this.contactShadowCount,
+        radialContactCount: this.contactShadowResult?.radialCount ?? 0,
+        linearContactCount: this.contactShadowResult?.linearCount ?? 0,
+        contactShadowDrawCalls: this.contactShadowResult?.drawCalls ?? 0,
+        heroContactShadow: Boolean(this.robotView?.group.getObjectByName('seer-hero-contact-shadow')),
       },
+      heroAnimation: this.robotView?.getAnimationState() ?? null,
       groundCaustics: {
         enabled: Boolean(gMat.userData?.caustics),
         hasCausticMap: Boolean(gMat.userData?.uCausticMap),
         strength: cStr,
+        depthModulated: Boolean(gMat.userData?.depthModulatedCaustics),
+        waterSurfaceY: this.mats.shared.uWaterSurfaceY.value,
       },
       postProcess: this.getPostStatus?.() ?? null,
       lod: {
@@ -1645,6 +1688,18 @@ export class OceanStarController {
         bubbleCount: this.bubbleItems.length,
         fishCount: this.fishItems.length,
         moteCount: this.moteCount,
+        waterPhysics: {
+          snellWindow: Boolean(this.mats.waterSurfaceDome.userData?.waterPhysics?.snellWindow),
+          totalInternalReflection: Boolean(
+            this.mats.waterSurfaceDome.userData?.waterPhysics?.totalInternalReflection,
+          ),
+          multiFreqRipples: Boolean(this.mats.waterSurfaceDome.userData?.waterPhysics?.multiFreqRipples),
+          waveOctaves: Number(this.mats.waterSurfaceDome.userData?.waterPhysics?.waveOctaves ?? 0),
+          depthModulatedCaustics: Boolean(gMat.userData?.depthModulatedCaustics),
+        },
+        heightFog: getHeightFogSnapshot(this.mats.shared),
+        distantLayers: this.distantBackdropMeta.layerCount,
+        hasAbyssalBasin: this.distantBackdropMeta.hasAbyssalBasin,
       },
       terrain: {
         layers: Number(gMat.userData?.terrainLayers ?? 4),
