@@ -15,6 +15,7 @@ import {
   supportHeightAt,
   terrainHeightAt,
   terrainMaterialWeightsAt,
+  WORLD_EXPANSION_SPEC,
 } from './ocean-star.ts';
 
 const world = buildOceanStarWorld();
@@ -371,5 +372,53 @@ test('6-ladder LOOK-PROMPTS methodology is enforced via dispatch template, look-
   const runner = readFileSync(runnerPath, 'utf8');
   for (const gate of ['tsc', 'build-tests.sh', 'src/game/', 'shoot-ocean-star.mjs', 'e2e/smoke.mjs', 'measure-look.mjs']) {
     assert.ok(runner.includes(gate), `scripts/look-round.mjs missing mandatory gate "${gate}"`);
+  }
+});
+
+test('ocean-star expanded world delivers >= 4x walkable area, 3-tier near/mid/far geometry with decreasing density, and 8-sector proximity landmarks', () => {
+  const minTargetArea = WORLD_EXPANSION_SPEC.baselineWalkableAreaM2 * WORLD_EXPANSION_SPEC.minExpansionFactor;
+  assert.ok(
+    report.walkableAreaM2 >= minTargetArea,
+    `walkableAreaM2 ${report.walkableAreaM2.toFixed(1)} < 4x baseline (${minTargetArea} m²)`,
+  );
+
+  // Near / Mid / Far tiers must all contain real placements and taper in spatial density
+  const counts = { near: 0, mid: 0, far: 0 };
+  for (const p of world.placements) {
+    counts[p.tier]++;
+  }
+  assert.ok(counts.near >= 150, `near tier count ${counts.near} < 150`);
+  assert.ok(counts.mid >= 100, `mid tier count ${counts.mid} < 100`);
+  assert.ok(counts.far >= 30, `far tier count ${counts.far} < 30`);
+
+  const nearArea = Math.PI * WORLD_EXPANSION_SPEC.nearRadiusM ** 2;
+  const midArea = Math.PI * (WORLD_EXPANSION_SPEC.midRadiusM ** 2 - WORLD_EXPANSION_SPEC.nearRadiusM ** 2);
+  const farArea = Math.PI * (120 ** 2 - WORLD_EXPANSION_SPEC.midRadiusM ** 2);
+  const nearDensity = counts.near / nearArea;
+  const midDensity = counts.mid / midArea;
+  const farDensity = counts.far / farArea;
+  assert.ok(nearDensity > midDensity, `expected nearDensity (${nearDensity.toFixed(4)}) > midDensity (${midDensity.toFixed(4)})`);
+  assert.ok(midDensity > farDensity && farDensity > 0, `expected midDensity (${midDensity.toFixed(4)}) > farDensity (${farDensity.toFixed(5)}) > 0`);
+
+  // All 8 compass sectors must have explorable proximity-LOD landmarks with walkable approaches
+  const sectors = new Set(world.proximityLandmarks.map((l) => l.sector));
+  for (const dir of ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const) {
+    assert.ok(sectors.has(dir), `missing proximity-LOD landmark in compass sector ${dir}`);
+  }
+  for (const lm of world.proximityLandmarks) {
+    const y = supportHeightAt(lm.walkableApproach.x, lm.walkableApproach.z, world);
+    assert.equal(
+      overlapsCollider(lm.walkableApproach.x, lm.walkableApproach.z, y, OCEAN_STAR.playerRadius, world),
+      false,
+      `proximity landmark ${lm.id} walkableApproach overlaps collider`,
+    );
+  }
+
+  // Expanded 240m terrain heightfield must extend continuously around all 8 directions without drop-offs
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2;
+    const hMid = terrainHeightAt(Math.sin(ang) * 55, 6.0 + Math.cos(ang) * 55);
+    const hFar = terrainHeightAt(Math.sin(ang) * 105, 6.0 + Math.cos(ang) * 105);
+    assert.ok(hMid > 0.05 && hFar > 1.0, `terrain drop-off detected at dir ${i}: hMid=${hMid}, hFar=${hFar}`);
   }
 });

@@ -42,8 +42,8 @@ export const HEIGHT_FOG_DEFAULTS = {
   fogFarColor: 0x164ea8,
   heightFogColor: 0x1557b8,
   fogNearStart: 18.0,
-  fogMidEnd: 46.0,
-  fogFarEnd: 92.0,
+  fogMidEnd: 48.0,
+  fogFarEnd: 118.0,
 } as const;
 
 /**

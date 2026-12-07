@@ -18,10 +18,18 @@ export {
   type OceanStarGlbId,
 } from './glb-loader.ts';
 export {
+  buildExpanded360Horizon,
+  buildLandmarkSilhouetteGeometry,
   buildMonolithicSandstoneTerraceGeometry,
   buildRidgeBackdrop,
   type DistantBackdropMeta,
+  type ExpandedHorizonResult,
 } from './landmarks.ts';
+export {
+  buildChunkedTerrainSystem,
+  type ChunkedTerrainStats,
+  type ChunkedTerrainSystem,
+} from './terrainChunks.ts';
 export {
   getHeightFogSnapshot,
   HEIGHT_FOG_DEFAULTS,

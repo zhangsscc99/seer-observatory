@@ -59,6 +59,7 @@ export interface OceanStarMaterials {
   shared: GenshinSharedUniforms;
   ground: THREE.MeshToonMaterial;
   boulderGrey: THREE.MeshToonMaterial;
+  boulderBlue: THREE.MeshToonMaterial;
   pebble: THREE.MeshToonMaterial;
   grass: THREE.MeshToonMaterial;
   seagrass: THREE.MeshToonMaterial;
@@ -70,6 +71,11 @@ export interface OceanStarMaterials {
   ridgeMid: THREE.MeshToonMaterial;
   ridgeFar: THREE.MeshToonMaterial;
   ridgeAbyss: THREE.MeshToonMaterial;
+  horizonNear: THREE.MeshToonMaterial;
+  horizonMid: THREE.MeshToonMaterial;
+  horizonFar: THREE.MeshToonMaterial;
+  horizonAbyss: THREE.MeshToonMaterial;
+  distantSilhouette: THREE.MeshToonMaterial;
   caveApron: THREE.MeshToonMaterial;
   sandstoneTerrace: THREE.MeshToonMaterial;
   contactShadow: THREE.MeshBasicMaterial;
@@ -1656,15 +1662,28 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
         col += vec3(0.09, 0.56, 0.86) * frontWindowPatch * (0.40 + 0.75 * waveBreak);
         col += vec3(0.20, 0.74, 0.94) * frontCore * (0.50 + 0.45 * waveBreak);
 
-        // Subtle animated diagonal light curtains in upper water complementing the 8 instanced volumetric god-ray shafts
+        // Subtle animated diagonal light curtains in upper water complementing the 360° volumetric god-ray shafts
+        // Primary forward-north shafts remain crisp for REF5/REF6; gentle 360° pelagic light bands wrap all directions
+        // so distant horizons carry rich underwater volume instead of a flat solid-blue wall!
         float az = atan(d.x + 0.14, -d.z);
         float shaftCoord = az + upY * 0.42 + surfNormal.x * 0.14;
         float band1 = pow(0.5 + 0.5 * sin(shaftCoord * 14.0 + uTime * 0.52), 3.0);
         float band2 = pow(0.5 + 0.5 * sin(shaftCoord * 23.0 - uTime * 0.38 + 1.4), 3.2);
         float lightBands = clamp(band1 * 0.52 + band2 * 0.42, 0.0, 1.0);
-        float bandVertical = smoothstep(0.04, 0.16, upY) * (1.0 - smoothstep(0.30, 0.54, upY));
+        float bandVertical = smoothstep(0.02, 0.14, upY) * (1.0 - smoothstep(0.30, 0.54, upY));
         float bandFocus = smoothstep(0.14, 0.76, frontHalo + snellOverhead * 0.40);
         col += vec3(0.025, 0.36, 0.64) * lightBands * bandVertical * bandFocus * 0.28;
+
+        // 360° volumetric pelagic water-column light curtains & depth-haze shimmer (eliminates flat blue voids in E/S/W!)
+        float az360 = atan(d.x, d.z);
+        float curtain360A = pow(0.5 + 0.5 * sin(az360 * 9.0 + upY * 3.2 + uTime * 0.34), 2.4);
+        float curtain360B = pow(0.5 + 0.5 * sin(az360 * 17.0 - upY * 2.6 - uTime * 0.26 + 2.1), 2.8);
+        float horizonGlowBand = smoothstep(-0.04, 0.08, d.y) * (1.0 - smoothstep(0.16, 0.34, upY));
+        float backWeight = 1.0 - smoothstep(0.45, 0.85, frontDot);
+        col += vec3(0.012, 0.22, 0.42) * (curtain360A * 0.55 + curtain360B * 0.45) * horizonGlowBand * (0.28 + 0.72 * backWeight) * 0.44;
+        // Soft cyan-teal pelagic volumetric depth haze just above the distant reef silhouettes
+        float pelagicHaze = exp(-pow((d.y - 0.07) / 0.11, 2.0)) * (0.65 + 0.35 * sin(az360 * 5.0 + uTime * 0.18));
+        col += vec3(0.008, 0.15, 0.30) * pelagicHaze * (0.20 + 0.80 * backWeight) * 0.36;
 
         // Preserve rich oceanic cyan-sapphire saturation under ACES while allowing crisp Snell core highlights
         col = min(col, vec3(0.42, 0.96, 1.08));
@@ -1779,10 +1798,11 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
         float bottomFade = pow(smoothstep(0.01, 0.68, vUv.y), 0.88);
         float verticalProfile = topFeather * bottomFade * mix(0.42, 1.24, vUv.y);
 
-        // Near-bright / far-dim distance attenuation ("近亮远淡") + near-camera soft guard
+        // Two-stage near-bright / far-dim distance attenuation ("近亮远淡"):
+        // preserves REF5/REF6 core shaft balance at 24..42m while keeping distant 360° horizon shafts luminous to 118m!
         float camDist = length(cameraPosition - vWorldPos);
         float nearGuard = smoothstep(2.0, 6.5, camDist);
-        float distAtten = 1.0 - smoothstep(23.0, 40.0, camDist) * 0.62;
+        float distAtten = 1.0 - smoothstep(23.0, 44.0, camDist) * 0.46 - smoothstep(44.0, 122.0, camDist) * 0.30;
 
         float alpha = radial * verticalProfile * shimmer * depthWeight * brightness * nearGuard * distAtten * uOpacity;
         vec3 col = mix(uColorDeep, uColorSurface, smoothstep(0.16, 0.88, vUv.y));
@@ -2006,6 +2026,36 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       hasRockInfo: true,
       vertexColors: true,
     }),
+    boulderBlue: createStratifiedRockMaterial(grad, shared, {
+      darkColor: 0x264486,
+      lightColor: 0x6c96dc,
+      edgeWearColor: 0xa6d2f8,
+      edgeWearStrength: 0.26,
+      mossColor: 0x3b7662,
+      mossStrength: 0.20,
+      triplanarScale: 0.36,
+      strataFreq: 2.1,
+      strataStrength: 0.32,
+      normalStrength: 0.76,
+      creviceAoStrength: 0.54,
+      colorVariation: 0.12,
+      specStrength: 0.14,
+      coolShadowStrength: 0.50,
+      rimColor: 0x8ae8ff,
+      rimStrength: 0.22,
+      topBoost: 0.20,
+      topRimStrength: 0.26,
+      underDarken: 0.56,
+      depthAttenScale: 0.88,
+      depthCyanShift: 0.22,
+      warmPreserve: 0.08,
+      causticMap,
+      causticStrength: 0.10,
+      causticTint: 0x8ceeff,
+      sandstoneMix: 0.12,
+      hasRockInfo: true,
+      vertexColors: true,
+    }),
     pebble: createStratifiedRockMaterial(grad, shared, {
       darkColor: 0x565e7e,
       lightColor: 0xbabcc8,
@@ -2220,6 +2270,123 @@ export function getOceanStarMaterials(): OceanStarMaterials {
         underDarken: 0.36,
         depthAttenScale: 1.0,
         depthCyanShift: 0.30,
+      },
+    ),
+    // 360° expanded horizon layered materials: omnidirectional top-down underwater rock readability
+    // + progressive cyan-mist atmospheric fade ("逐层雾化，越远越青越淡") with zero flat dark-navy shadow walls!
+    horizonNear: createStratifiedRockMaterial(grad, shared, {
+      darkColor: 0x2a549e,
+      lightColor: 0x6ea0e4,
+      edgeWearColor: 0x8ec8f8,
+      edgeWearStrength: 0.16,
+      mossColor: 0x2e7688,
+      mossStrength: 0.18,
+      triplanarScale: 0.12,
+      strataFreq: 0.65,
+      strataStrength: 0.38,
+      normalStrength: 0.82,
+      creviceAoStrength: 0.40,
+      colorVariation: 0.10,
+      specStrength: 0.08,
+      coolShadowStrength: 0.26,
+      rimColor: 0x70d8ff,
+      rimStrength: 0.14,
+      fogScale: 0.56,
+      sandstoneMix: 0.18,
+      topBoost: 0.22,
+      topRimStrength: 0.14,
+      underDarken: 0.28,
+      depthAttenScale: 0.72,
+      depthCyanShift: 0.18,
+      hasRockInfo: false,
+      vertexColors: true,
+    }),
+    horizonMid: createStratifiedRockMaterial(grad, shared, {
+      darkColor: 0x2b62b0,
+      lightColor: 0x68afe8,
+      edgeWearColor: 0x90dcff,
+      edgeWearStrength: 0.12,
+      mossColor: 0x2e809e,
+      mossStrength: 0.10,
+      triplanarScale: 0.09,
+      strataFreq: 0.48,
+      strataStrength: 0.32,
+      normalStrength: 0.64,
+      creviceAoStrength: 0.32,
+      colorVariation: 0.08,
+      specStrength: 0.04,
+      coolShadowStrength: 0.22,
+      rimColor: 0x80e4ff,
+      rimStrength: 0.14,
+      fogScale: 0.86,
+      sandstoneMix: 0.12,
+      topBoost: 0.20,
+      topRimStrength: 0.12,
+      underDarken: 0.22,
+      depthAttenScale: 0.76,
+      depthCyanShift: 0.28,
+      hasRockInfo: false,
+      vertexColors: true,
+    }),
+    horizonFar: stylizeGenshinToon(
+      new THREE.MeshToonMaterial({
+        color: 0xffffff,
+        gradientMap: grad,
+        vertexColors: true,
+      }),
+      shared,
+      {
+        rimColor: 0x96f0ff,
+        rimStrength: 0.16,
+        coolShadowStrength: 0.18,
+        specStrength: 0.0,
+        painterlyGrain: 0.02,
+        fogScale: 1.18,
+        topBoost: 0.22,
+        underDarken: 0.20,
+        depthAttenScale: 0.82,
+        depthCyanShift: 0.38,
+      },
+    ),
+    horizonAbyss: stylizeGenshinToon(
+      new THREE.MeshToonMaterial({
+        color: 0xffffff,
+        gradientMap: grad,
+        vertexColors: true,
+      }),
+      shared,
+      {
+        rimColor: 0x8ceeff,
+        rimStrength: 0.10,
+        coolShadowStrength: 0.14,
+        specStrength: 0.0,
+        painterlyGrain: 0.015,
+        fogScale: 1.52,
+        topBoost: 0.16,
+        underDarken: 0.16,
+        depthAttenScale: 0.85,
+        depthCyanShift: 0.46,
+      },
+    ),
+    distantSilhouette: stylizeGenshinToon(
+      new THREE.MeshToonMaterial({
+        color: 0xffffff,
+        gradientMap: grad,
+        vertexColors: true,
+        side: THREE.DoubleSide,
+      }),
+      shared,
+      {
+        rimColor: 0x84eaff,
+        rimStrength: 0.20,
+        coolShadowStrength: 0.24,
+        specStrength: 0.04,
+        painterlyGrain: 0.02,
+        fogScale: 1.02,
+        topBoost: 0.20,
+        underDarken: 0.28,
+        depthAttenScale: 0.85,
+        depthCyanShift: 0.34,
       },
     ),
     caveApron: createStratifiedRockMaterial(grad, shared, {

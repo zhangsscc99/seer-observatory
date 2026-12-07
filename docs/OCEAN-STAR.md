@@ -340,3 +340,53 @@
 | 四肢摆动单帧最大变化 `limbΔ` | 无缓动/突变 | **`0.095`** | `≤ 0.180` | **PASS** |
 | 镜头速度尖峰比 `maxCamSpeed / meanCamSpeed` | `1.32×`（无阻尼硬跟） | **`1.09×`** | `≤ 3.00×` | **PASS** |
 | 半速摇杆连续性 & 起停过渡 `≤ 0.2 s` | 二值跳变 | 连续响应 + `≤ 0.20 s` 平滑起停 | 自动化断言 | **PASS** |
+
+---
+
+## 13. 世界扩展与 360° 远景重做（`os-world` 车道）
+
+针对用户手机真机反馈（[2026-12-06-phone-1342-horizon.jpg](./reference/oceanstar/feedback/2026-12-06-phone-1342-horizon.jpg)，南向视角地面突然断掉、后方呈 `24.81%` 空白纯蓝地平线）与原话“还有一些远处的画面没做好 要做好 多扩图 扩展一下 搞大搞真实”，在严格保持 **REF1 核心区 8 地标原位不变** 与 **海底世界观（零天空/云/太阳）** 的前提下，落地 5 项世界级扩展：
+
+### 13.1 核心改动要点
+
+1. **可行走面积扩至 8.13 倍 + 240×240 m 分块地形 LOD**（[src/game/ocean-star.ts](../src/game/ocean-star.ts)、[src/render/assets/ocean-star/terrainChunks.ts](../src/render/assets/ocean-star/terrainChunks.ts)）：
+   - 打通南、西南、东南自然沙道与外环珊瑚浅滩，可行走总面积由基线 **`227 m²`** 扩展至 **`1,845.75 m²`**（**`8.13×`**，远超 `≥ 4×` / `908 m²` 门禁）；`0.5 m` Flood Fill 覆盖率 **`99.96%`**、最大可走坡度 **`11.70° ≤ 12°`**、逃逸格数 **`0`**（58 块实体环周礁岩 1:1 绑定碰撞体，零空气墙）。
+   - 高度场与网格同步扩至 **`240 × 240 m`**，切分为 **`5 × 5 = 25` 块 `48 × 48 m` 分块地形**，实现 3 级距离 LOD（近 `LOD0` / 中 `LOD1` / 远 `LOD2`）+ 无缝解析法线 + 四周 `-1.6 m` 防裂缝裙边，外缘由 `r = 110–380 m` 深海盆地自然承接；四周 360° 地形向远处平滑抬升为海床礁坡，彻底杜绝“地面断掉”。
+2. **360° 4 层实体远景 + 逐层雾化（越远越青越淡）**（[src/render/assets/ocean-star/landmarks.ts](../src/render/assets/ocean-star/landmarks.ts)、[src/render/assets/ocean-star/materials.ts](../src/render/assets/ocean-star/materials.ts)）：
+   - 保留 `ridge-backdrop` 北向 4 层以锁死 REF1/REF5/REF6 构图，同时新建 `buildExpanded360Horizon` 环绕 360° 四层实体远景：近外环层理礁脊（`r ≈ 60 m`，`horizonNear`）→ 中远环礁脊 + **8 座实体巨型海蚀石拱门** + **20 处珊瑚林/海草林剪影冠**（`r ≈ 84 m`，`horizonMid`）→ 远环青雾海峰与远景珊瑚塔（`r ≈ 128 m`，`horizonFar`）→ 深渊远山剪影（`r ≈ 174 m`，`horizonAbyss`），逐层增加青蓝散射与水雾衰减（`fogScale: 0.56 → 0.86 → 1.18 → 1.52`），彻底消除纯蓝空地平线。
+3. **18 处可走近地标：远景 3D 剪影 ↔ 近景真实 GLB 几何平滑切换**（[src/render/ocean-star.ts](../src/render/ocean-star.ts)）：
+   - 在全部 8 个罗盘扇区（`N/NE/E/SE/S/SW/W/NW`）的扩展浅滩外围（`r = 22–38 m`）布置 **18 处可步行抵达地标**（海蚀拱门 `reef-arch`、珊瑚林 `coral-forest`、海草林 `kelp-forest`、礁岩峰 `rock-spire`、沉没符文门 `ruin-gate`、水晶礁 `crystal-reef`）。
+   - 远距渲染低面数 3D 雾化剪影（非永远平面贴片），玩家步行靠近至 `switchDist`（`22–26 m`）以内自动切换为真实高模 GLB 与多件实体组合几何；同步对全部高频 GLB 实例化批次引入视锥 + 距离 LOD 剔除，确保全开 LOD 预算稳控在 `≤ 400 calls / ≤ 1.5M tris`。
+4. **中远景自然密度梯度（近 > 中 > 远 > 0）**：
+   - 在扩展浅滩与外围海床按距心递减布置 **15 处中景礁群岛**、沙丘起伏、散落分支珊瑚、海草丛、卵石、贝壳、蘑菇与晶簇（近区 `397` 件 / 中区 `280` 件 / 远区 `64` 件，单位面积密度严格递减）。
+5. **360° 远景体积光柱与水体体积感**：
+   - 单 Draw Call 实例化体积光柱由 8 道扩至 **32 道**（保留北向核心 8 道不变，新增 12 道中环与 12 道远环 360° 光柱，采用双段距离衰减 `近亮远淡` 延伸至 `118 m`），配合水面穹顶 360° 远景水体光幕与深度雾化、13 柱上升气泡、4 群 36 条鱼群与 320 粒水下微粒，令每个方向均呈现真实水下体积光感。
+
+### 13.2 8 方向 360° 远景截图与 REF5 / REF6 并排对照
+
+![海洋星 360° 八方向远景总览（N/NE/E/SE/S/SW/W/NW）](./reference/oceanstar/shots/world-8dir-horizon.png)
+
+- **8 方向单张高清原图（1280×720）**：[N 北](./reference/oceanstar/shots/world-dir-N.png) ｜ [NE 东北](./reference/oceanstar/shots/world-dir-NE.png) ｜ [E 东](./reference/oceanstar/shots/world-dir-E.png) ｜ [SE 东南](./reference/oceanstar/shots/world-dir-SE.png) ｜ [S 南（原真机反馈方向）](./reference/oceanstar/shots/world-dir-S.png) ｜ [SW 西南](./reference/oceanstar/shots/world-dir-SW.png) ｜ [W 西](./reference/oceanstar/shots/world-dir-W.png) ｜ [NW 西北](./reference/oceanstar/shots/world-dir-NW.png)
+
+![REF5 | REF6 | OS-WORLD 扩展世界主视角三栏对照](./reference/oceanstar/shots/world-ref5-ref6-cmp.png)
+
+![REF5 | REF6 | OS-WORLD 南向扩展远景三栏对照](./reference/oceanstar/shots/world-south-ref5-ref6-cmp.png)
+
+![远景 3D 雾化剪影 LOD（30m）→ 走近切换真实 3D GLB 几何（10.5m）](./reference/oceanstar/shots/world-proximity-lod-cmp.png)
+
+### 13.3 8 方向空白背景、面积与渲染预算实测（`scripts/shoot-world-horizon.mjs` & `e2e/smoke.mjs`）
+
+| 方向 / 验收项 | 空白背景占比（门禁 `≤ 15%`） | 画面亮度标准差 `lumaStd` | Draw Calls（门禁 `≤ 400`） | Triangles（门禁 `≤ 1.5M`） | 结论 |
+| --- | ---: | ---: | ---: | ---: | :---: |
+| *改造前真机反馈截图（南向）* | *`24.81%`（FAIL）* | — | — | — | *改造前基线* |
+| **N 北（REF1 主向）** | **`4.02%`** | `53.60` | `106` | `1,231,472` | **PASS** |
+| **NE 东北** | **`4.91%`** | `53.31` | `103` | `1,228,408` | **PASS** |
+| **E 东** | **`5.42%`** | `51.06` | `107` | `1,203,032` | **PASS** |
+| **SE 东南** | **`4.77%`** | `47.60` | `110` | `1,203,628` | **PASS** |
+| **S 南（原反馈方向）** | **`6.10%`** | `50.97` | `103` | `1,176,788` | **PASS** |
+| **SW 西南** | **`10.16%`** | `51.22` | `103` | `1,159,858` | **PASS** |
+| **W 西** | **`8.24%`** | `46.87` | `101` | `1,111,160` | **PASS** |
+| **NW 西北** | **`3.65%`** | `48.91` | `104` | `1,210,542` | **PASS** |
+| **可行走面积与扩展倍率** | **`1,845.75 m²`**（基线 `227 m²` 的 **`8.13× ≥ 4×`**） | 坡度 `11.70° ≤ 12°` | 25 分块地形（`4×LOD0 + 12×LOD1 + 9×LOD2`） | `36,760` 地形三角面 | **PASS** |
+| **近/中/远三层与走近切换 LOD** | 近 `397` / 中 `280` / 远 `64`（密度严格递减） | `pl-south-arch`：`far-silhouette@30m → near-real@10.5m` | 32 道 360° 体积光柱（`1 draw call`） | 4 层 360° 远景 + 8 拱门 + 32 冠层剪影 | **PASS** |
+| **REF5/REF6 色彩与核心区守恒** | 8 锚点全 `= 1`，`medSat ratio = 1.063 ≤ 1.250` | 5 区色相 Δ：`11.2° / 23.7° / 9.5° / 18.8° / 5.8°`（全 `≤ 25°`） | `122`（横屏 `844×390`） | `1,375,070`（横屏 `844×390`） | **PASS** |

@@ -67,7 +67,7 @@ renderer.shadowMap.enabled = initialQuality !== 'low';
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(OCEAN_STAR_CAMERAS.freePlay.fovLandscape, 1, 0.12, 320);
+const camera = new THREE.PerspectiveCamera(OCEAN_STAR_CAMERAS.freePlay.fovLandscape, 1, 0.12, 480);
 scene.add(camera);
 
 const post = new OceanStarPostPipeline(renderer, scene, camera, initialQuality);
