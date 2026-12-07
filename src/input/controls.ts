@@ -6,14 +6,17 @@ export class Controls {
   /** -1..1 */
   moveX = 0;
   moveY = 0;
-  /** true when Shift is held, touch sprint button is held, or stick is pushed to its rim */
+  /** true when Shift is held or touch sprint button is held */
   run = false;
   /** set by touch sprint button in src/ui/ocean-star/TouchPad.ts */
   runBtn = false;
+  /** true while Space or touch jump button is currently depressed */
+  jumpHeld = false;
   onReset: () => void = () => {};
   onAnyGesture: () => void = () => {};
 
   private keys = new Set<string>();
+  private jumpQueued = false;
   private lookDX = 0;
   private lookDY = 0;
   private stickId = -1;
@@ -41,12 +44,21 @@ export class Controls {
       this.keys.add(e.code);
       this.onAnyGesture();
       if (e.code === 'KeyR') this.onReset();
+      if (e.code === 'Space') {
+        this.jumpQueued = true;
+        this.jumpHeld = true;
+      }
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+      if (e.code === 'Space') this.jumpHeld = false;
+    });
     window.addEventListener('blur', () => {
       this.keys.clear();
       this.runBtn = false;
+      this.jumpHeld = false;
+      this.jumpQueued = false;
     });
 
     surface.addEventListener('pointerdown', (e) => {
@@ -117,7 +129,26 @@ export class Controls {
     }
     this.moveX = x;
     this.moveY = y;
-    this.run = this.key('ShiftLeft', 'ShiftRight') || this.runBtn || stickLen > 0.92;
+    this.run = this.key('ShiftLeft', 'ShiftRight') || this.runBtn;
+  }
+
+  /** Trigger a rising-edge jump (called by touch jump button). */
+  triggerJump(): void {
+    this.onAnyGesture();
+    this.jumpQueued = true;
+    this.jumpHeld = true;
+  }
+
+  /** Release touch jump button hold state. */
+  releaseJump(): void {
+    this.jumpHeld = this.key('Space');
+  }
+
+  /** Consume pending rising-edge jump request once per press. */
+  consumeJump(): boolean {
+    const out = this.jumpQueued;
+    this.jumpQueued = false;
+    return out;
   }
 
   /** Accumulated look drag in CSS px since the last call. */

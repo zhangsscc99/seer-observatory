@@ -7,17 +7,24 @@
 import * as THREE from 'three';
 import {
   analyzeOceanStarWalkability,
+  buildCameraObstacles,
   buildOceanStarWorld,
+  CAMERA_COLLISION,
   countPlacementsInFrustum,
+  enforceCameraClearance,
   estimateHeroScreenHeightFraction,
+  evaluateCameraClearance,
   OCEAN_STAR,
   OCEAN_STAR_CAMERAS,
   OceanStarWalker,
   REQUIRED_ANCHORS,
+  supportHeightAt,
+  solveCameraArmOcclusion,
   terrainHeightAt,
   terrainMaterialWeightsAt,
   type AnchorName,
   type CameraMode,
+  type CameraObstacleVolume,
   type OceanStarWorld,
   type Placement,
   type WalkabilityReport,
@@ -275,43 +282,361 @@ function buildMarineParticulates(count: number): { points: THREE.Points; count: 
   return { points, count };
 }
 
-interface BubbleItem {
-  baseX: number;
-  baseZ: number;
-  minY: number;
+interface BubbleVentSpec {
+  x: number;
+  z: number;
+  ventY: number;
   spanY: number;
-  speed: number;
-  phase: number;
-  radius: number;
-  wobble: number;
+  count: number;
+  kind: 'sand' | 'crevice';
+  rippleRadius: number;
 }
 
-/** Rising underwater bubble streams driven by `world.atmosphere.bubbleColumns` (REF5/REF6). */
+interface BubbleItem {
+  ventIndex: number;
+  ventX: number;
+  ventZ: number;
+  mouthJitterX: number;
+  mouthJitterZ: number;
+  minY: number;
+  spanY: number;
+  tier: 0 | 1 | 2;
+  speed: number;
+  phase: number;
+  swayPhase: number;
+  swayFreq: number;
+  swayAmp: number;
+  radius: number;
+  oblateY: number;
+  wobbleAmp: number;
+  deformAmp: number;
+  seed: number;
+}
+
+interface BubbleSandPuffItem {
+  ventX: number;
+  ventY: number;
+  ventZ: number;
+  kind: 'sand' | 'crevice';
+  phase: number;
+  speed: number;
+  driftAngle: number;
+  driftRadius: number;
+  riseHeight: number;
+  size: number;
+  seed: number;
+}
+
+export interface BubblePixelMetrics {
+  coveredPixels: number;
+  alphaMedian: number;
+  alphaCenterMean: number;
+  alphaRimMean: number;
+  alphaMax: number;
+  centerLuma: number;
+  rimLuma: number;
+  centerEffectiveLuma: number;
+  rimEffectiveLuma: number;
+  specMaxLuma: number;
+  specBrightFraction: number;
+}
+
+export interface BubbleRuntimeReport {
+  count: number;
+  ventCount: number;
+  rippleCount: number;
+  sandPuffCount: number;
+  tierCounts: [number, number, number];
+  sizeTierCount: number;
+  minRadius: number;
+  maxRadius: number;
+  minAdjacentRisePhaseDelta: number;
+  minAdjacentSwayPhaseDelta: number;
+  allAdjacentPhasesDistinct: boolean;
+  deformRatioMin: number;
+  deformRatioMax: number;
+  material: {
+    blending: string;
+    centerAlpha: number;
+    hasSpecularPinpoint: boolean;
+    hasRefractionReflection: boolean;
+    hasCapillaryDeformation: boolean;
+  };
+}
+
+/**
+ * Rising underwater bubble trains emerging from reef crevices & seabed sand vents (A29):
+ * - 3 non-overlapping size tiers (small ~60% > medium ~28% > large ~12%)
+ * - Buoyancy-correlated rise speeds, staggered per-bubble rise & sway phases
+ * - Non-spherical oblate deformation + capillary wobble + helical/zigzag rising sway
+ * - Ground-conforming expanding vent ripples & rising sand-dust silt puffs at every emission point
+ */
 function buildBubbleStreams(
   mats: OceanStarMaterials,
   world: OceanStarWorld,
-): { mesh: THREE.InstancedMesh; items: BubbleItem[] } {
+): {
+  mesh: THREE.InstancedMesh;
+  paramsAttr: THREE.InstancedBufferAttribute;
+  items: BubbleItem[];
+  vents: BubbleVentSpec[];
+  rippleMesh: THREE.InstancedMesh;
+  rippleCount: number;
+  sandDustMesh: THREE.InstancedMesh;
+  sandDustAttr: THREE.InstancedBufferAttribute;
+  sandPuffs: BubbleSandPuffItem[];
+} {
   const rng = mulberry32(4419);
+
+  // Anchor world bubble columns to actual seabed / reef-crevice floor + add 3 midground sand/coral vents
+  // visible in both landscape (844x390) and portrait (390x844) views
+  const vents: BubbleVentSpec[] = [];
+  for (let idx = 0; idx < world.atmosphere.bubbleColumns.length; idx++) {
+    const col = world.atmosphere.bubbleColumns[idx];
+    const floorY = terrainHeightAt(col.x, col.z);
+    // Columns tucked against cliffs/caves emerge from rock crevices slightly above sand; floor columns emerge from sand
+    const isCrevice = idx === 0 || idx === 2 || idx === 3 || idx === 6;
+    const ventY = isCrevice ? Math.max(floorY + 0.08, Math.min(col.minY, floorY + 0.55)) : floorY + 0.03;
+    vents.push({
+      x: col.x,
+      z: col.z,
+      ventY,
+      spanY: col.spanY,
+      count: col.count,
+      kind: isCrevice ? 'crevice' : 'sand',
+      rippleRadius: isCrevice ? 0.68 : 0.60,
+    });
+  }
+
+  const extraVents: Array<{ x: number; z: number; spanY: number; count: number; kind: 'sand' | 'crevice' }> = [
+    // Left-mid sand/coral crevice (clearly visible in both portrait & landscape!)
+    { x: -2.15, z: -2.6, spanY: 10.6, count: 14, kind: 'sand' },
+    // Right-mid sand/coral crevice (clearly visible in both portrait & landscape!)
+    { x: 2.35, z: -4.0, spanY: 11.2, count: 14, kind: 'sand' },
+    // Orange-coral reef base crevice (central midground train in both portrait & landscape!)
+    { x: -0.35, z: -10.4, spanY: 12.4, count: 14, kind: 'crevice' },
+  ];
+  for (const ev of extraVents) {
+    const floorY = terrainHeightAt(ev.x, ev.z);
+    vents.push({
+      x: ev.x,
+      z: ev.z,
+      ventY: floorY + (ev.kind === 'crevice' ? 0.08 : 0.03),
+      spanY: ev.spanY,
+      count: ev.count,
+      kind: ev.kind,
+      rippleRadius: ev.kind === 'crevice' ? 0.66 : 0.58,
+    });
+  }
+
   const items: BubbleItem[] = [];
-  for (const col of world.atmosphere.bubbleColumns) {
-    for (let i = 0; i < col.count; i++) {
+  const GOLDEN_ANGLE = 2.399963229728653;
+
+  for (let vIdx = 0; vIdx < vents.length; vIdx++) {
+    const vent = vents[vIdx];
+    const n = vent.count;
+    // Build exact per-vent tier pool: ~60% small (tier 0), ~28% medium (tier 1), ~12% large (tier 2)
+    const largeCount = Math.max(1, Math.round(n * 0.12));
+    const medCount = Math.max(2, Math.round(n * 0.28));
+    const smallCount = Math.max(3, n - largeCount - medCount);
+    const tierPool: Array<0 | 1 | 2> = [];
+    for (let k = 0; k < smallCount; k++) tierPool.push(0);
+    for (let k = 0; k < medCount; k++) tierPool.push(1);
+    for (let k = 0; k < largeCount; k++) tierPool.push(2);
+    // Deterministic Fisher-Yates shuffle so bubble sizes interleave naturally in each rising train
+    for (let k = tierPool.length - 1; k > 0; k--) {
+      const swapIdx = Math.floor(rng() * (k + 1));
+      const tmp = tierPool[k];
+      tierPool[k] = tierPool[swapIdx];
+      tierPool[swapIdx] = tmp;
+    }
+
+    let prevPhase = -1;
+    let prevSwayPhase = -1;
+    for (let i = 0; i < n; i++) {
+      const tier = tierPool[i];
+      // Strictly separated size tiers (small < medium < large), clear & graceful at mobile & desktop viewports
+      const radius =
+        tier === 0
+          ? 0.042 + rng() * 0.026 // 0.042 .. 0.068 m (delicate sparkling micro-bubbles, majority)
+          : tier === 1
+            ? 0.090 + rng() * 0.040 // 0.090 .. 0.130 m (medium clear glass bubbles)
+            : 0.162 + rng() * 0.048; // 0.162 .. 0.210 m (large oblate wobbling hero bubbles)
+
+      // Buoyancy: larger bubbles ascend faster and flatten more under hydrostatic drag
+      const speed =
+        tier === 0
+          ? 0.58 + rng() * 0.26
+          : tier === 1
+            ? 0.86 + rng() * 0.30
+            : 1.18 + rng() * 0.30;
+
+      const oblateY =
+        tier === 0
+          ? 0.91 + rng() * 0.05
+          : tier === 1
+            ? 0.84 + rng() * 0.06
+            : 0.76 + rng() * 0.07;
+
+      const deformAmp =
+        tier === 0
+          ? 0.026 + rng() * 0.016
+          : tier === 1
+            ? 0.046 + rng() * 0.022
+            : 0.070 + rng() * 0.025;
+
+      const wobbleAmp =
+        tier === 0
+          ? 0.042 + rng() * 0.022
+          : tier === 1
+            ? 0.062 + rng() * 0.026
+            : 0.082 + rng() * 0.028;
+
+      // Guaranteed distinct staggered rising phase & out-of-phase lateral sway between adjacent bubbles
+      const baseSlot = (i + 0.15 + rng() * 0.55) / n;
+      let phase = (baseSlot + vIdx * 0.137) % 1;
+      if (prevPhase >= 0 && Math.abs(phase - prevPhase) < 0.03) {
+        phase = (phase + 0.065) % 1;
+      }
+      prevPhase = phase;
+
+      let swayPhase = (i * GOLDEN_ANGLE + vIdx * 1.17 + rng() * 0.55) % (Math.PI * 2);
+      if (prevSwayPhase >= 0) {
+        const diff = Math.abs(Math.atan2(Math.sin(swayPhase - prevSwayPhase), Math.cos(swayPhase - prevSwayPhase)));
+        if (diff < 0.45) swayPhase = (swayPhase + 1.2) % (Math.PI * 2);
+      }
+      prevSwayPhase = swayPhase;
+
+      const swayFreq = tier === 0 ? 2.15 + rng() * 0.80 : tier === 1 ? 1.80 + rng() * 0.65 : 1.48 + rng() * 0.48;
+      const swayAmp = tier === 0 ? 0.15 + rng() * 0.14 : tier === 1 ? 0.20 + rng() * 0.16 : 0.24 + rng() * 0.16;
+
       items.push({
-        baseX: col.x + (rng() - 0.5) * 0.95,
-        baseZ: col.z + (rng() - 0.5) * 0.95,
-        minY: col.minY,
-        spanY: col.spanY,
-        speed: 0.62 + rng() * 0.58,
-        phase: i / col.count + rng() * 0.14,
-        radius: 0.10 + rng() * 0.18,
-        wobble: 0.14 + rng() * 0.22,
+        ventIndex: vIdx,
+        ventX: vent.x,
+        ventZ: vent.z,
+        mouthJitterX: (rng() - 0.5) * 0.20,
+        mouthJitterZ: (rng() - 0.5) * 0.20,
+        minY: vent.ventY,
+        spanY: vent.spanY,
+        tier,
+        speed,
+        phase,
+        swayPhase,
+        swayFreq,
+        swayAmp,
+        radius,
+        oblateY,
+        wobbleAmp,
+        deformAmp,
+        seed: rng() * Math.PI * 2,
       });
     }
   }
-  const geo = new THREE.SphereGeometry(1, 10, 8);
+
+  // Smooth high-segment sphere (18x14 = 504 tris) eliminates faceted decagon silhouettes
+  const geo = new THREE.SphereGeometry(1, 18, 14);
+  const bubbleParams = new Float32Array(items.length * 4);
+  for (let i = 0; i < items.length; i++) {
+    const b = items[i];
+    bubbleParams[i * 4] = b.seed;
+    bubbleParams[i * 4 + 1] = b.deformAmp;
+    bubbleParams[i * 4 + 2] = b.tier * 0.5;
+    bubbleParams[i * 4 + 3] = 1.0;
+  }
+  const paramsAttr = new THREE.InstancedBufferAttribute(bubbleParams, 4);
+  paramsAttr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('aBubbleParams', paramsAttr);
+
   const mesh = new THREE.InstancedMesh(geo, mats.bubble, items.length);
   mesh.name = 'underwater-bubble-streams';
   mesh.renderOrder = 4;
-  return { mesh, items };
+  mesh.frustumCulled = false;
+
+  // ── Emission Point Concentric Ripples (2 staggered rings per vent, terrain-normal aligned) ──
+  const rippleCount = vents.length * 2;
+  const rippleGeo = new THREE.PlaneGeometry(1, 1);
+  rippleGeo.rotateX(-Math.PI / 2);
+  const rippleParams = new Float32Array(rippleCount * 4);
+  const rippleMesh = new THREE.InstancedMesh(rippleGeo, mats.bubbleRipple, rippleCount);
+  rippleMesh.name = 'underwater-bubble-ripples';
+  rippleMesh.renderOrder = 3;
+  rippleMesh.frustumCulled = false;
+
+  const dummy = new THREE.Object3D();
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const surfNorm = new THREE.Vector3();
+  const qAlign = new THREE.Quaternion();
+  const qSpin = new THREE.Quaternion();
+
+  for (let vIdx = 0; vIdx < vents.length; vIdx++) {
+    const v = vents[vIdx];
+    const hL = terrainHeightAt(v.x - 0.25, v.z);
+    const hR = terrainHeightAt(v.x + 0.25, v.z);
+    const hD = terrainHeightAt(v.x, v.z - 0.25);
+    const hU = terrainHeightAt(v.x, v.z + 0.25);
+    surfNorm.set(hL - hR, 0.5, hD - hU).normalize();
+    qAlign.setFromUnitVectors(upVec, surfNorm);
+
+    for (let k = 0; k < 2; k++) {
+      const rIdx = vIdx * 2 + k;
+      const scale = v.rippleRadius * (k === 0 ? 1.0 : 1.38);
+      dummy.position.set(v.x, v.ventY + 0.015 + k * 0.004, v.z);
+      qSpin.setFromAxisAngle(upVec, rng() * Math.PI * 2);
+      dummy.quaternion.copy(qAlign).multiply(qSpin);
+      dummy.scale.set(scale, 1, scale);
+      dummy.updateMatrix();
+      rippleMesh.setMatrixAt(rIdx, dummy.matrix);
+
+      rippleParams[rIdx * 4] = (vIdx * 0.29 + k * 0.51 + rng() * 0.15) % 1;
+      rippleParams[rIdx * 4 + 1] = 0.52 + rng() * 0.24;
+      rippleParams[rIdx * 4 + 2] = k === 0 ? 0.85 : 0.55;
+      rippleParams[rIdx * 4 + 3] = v.kind === 'crevice' ? 1.0 : 0.0;
+    }
+  }
+  rippleGeo.setAttribute('aRippleParams', new THREE.InstancedBufferAttribute(rippleParams, 4));
+  rippleMesh.instanceMatrix.needsUpdate = true;
+
+  // ── Emission Point Sand-Dust / Silt Disturbance Motes (5 subtle puffs per vent) ──
+  const sandPuffs: BubbleSandPuffItem[] = [];
+  for (let vIdx = 0; vIdx < vents.length; vIdx++) {
+    const v = vents[vIdx];
+    for (let k = 0; k < 5; k++) {
+      sandPuffs.push({
+        ventX: v.x,
+        ventY: v.ventY,
+        ventZ: v.z,
+        kind: v.kind,
+        phase: (k / 5 + vIdx * 0.19 + rng() * 0.12) % 1,
+        speed: 0.34 + rng() * 0.24,
+        driftAngle: k * GOLDEN_ANGLE + rng() * 0.7,
+        driftRadius: 0.12 + rng() * 0.24,
+        riseHeight: 0.28 + rng() * 0.30,
+        size: 0.14 + rng() * 0.16,
+        seed: rng(),
+      });
+    }
+  }
+  const dustGeo = new THREE.PlaneGeometry(1, 1);
+  const dustParams = new Float32Array(sandPuffs.length * 4);
+  const sandDustAttr = new THREE.InstancedBufferAttribute(dustParams, 4);
+  sandDustAttr.setUsage(THREE.DynamicDrawUsage);
+  dustGeo.setAttribute('aDustParams', sandDustAttr);
+
+  const sandDustMesh = new THREE.InstancedMesh(dustGeo, mats.bubbleSandDust, sandPuffs.length);
+  sandDustMesh.name = 'underwater-bubble-sand-puffs';
+  sandDustMesh.renderOrder = 3;
+  sandDustMesh.frustumCulled = false;
+
+  return {
+    mesh,
+    paramsAttr,
+    items,
+    vents,
+    rippleMesh,
+    rippleCount,
+    sandDustMesh,
+    sandDustAttr,
+    sandPuffs,
+  };
 }
 
 interface FishItem {
@@ -490,18 +815,63 @@ function createUnderwaterEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
 
 // ── PROTAGONIST LOCOMOTION & THIRD-PERSON CAMERA DAMPING CONSTANTS ───────────────────
 const HERO_WALK_SPEED = 2.15; // m/s (~3.58 cm/frame @ 60fps <= 4cm; matches 1m chibi robot)
-const HERO_RUN_SPEED = 3.55; // m/s
+const HERO_RUN_SPEED = HERO_WALK_SPEED * OCEAN_STAR.sprintMultiplier; // ~4.085 m/s (1.90x walk >= 1.8x)
 const HERO_MOVE_TAU = 0.048; // s (start/stop/turn input transition <= 0.2s)
-const HERO_RUN_TAU = 0.065; // s (continuous walk <-> run blend)
 const HERO_POS_XZ_TAU = 0.015; // s (damped tracking within <4cm of physics walker)
-const HERO_POS_Y_TAU = 0.085; // s (smooth vertical step/slope glide)
+const HERO_POS_Y_TAU = 0.065; // s (smooth vertical step/slope glide with <= 0.4s settle)
 const HERO_HEADING_TAU = 0.055; // s (smooth turn <= 0.2s)
 const HERO_MAX_TURN_RAD_PER_FRAME = (7.2 * Math.PI) / 180; // <= 8 deg/frame hard bound
 const HERO_MAX_TURN_RAD_PER_SEC = (430 * Math.PI) / 180;
-const CAM_POS_XZ_SMOOTH = 0.13; // s (critically damped spring)
-const CAM_POS_Y_SMOOTH = 0.17; // s
-const CAM_LOOK_SMOOTH = 0.10; // s
-const CAM_ANGLE_SMOOTH = 0.075; // s
+const CAM_PIVOT_XZ_SMOOTH = 0.072; // s (critically damped pivot — converges < 0.01m & < 0.1m/s within 0.4s)
+const CAM_PIVOT_Y_SMOOTH = 0.095; // s (critically damped vertical glide on steps/slopes)
+const CAM_LOOK_SMOOTH = 0.082; // s (critically damped continuous lookAt)
+const CAM_ANGLE_SMOOTH = 0.060; // s (critically damped orbit yaw/pitch)
+const CAM_ARM_PULL_SMOOTH = 0.075; // s (smooth critically damped occlusion pull-in, zero 1-frame teleport)
+const CAM_ARM_RECOVER_SMOOTH = 0.125; // s (graceful distance recovery & portrait<->landscape blend, settles <= 0.4s)
+const CAM_LIFT_UP_SMOOTH = 0.095; // s (smooth upward glide over low rocks)
+const CAM_LIFT_DOWN_SMOOTH = 0.16; // s (smooth settle back down)
+const CAM_FOV_ORIENT_SMOOTH = 0.14; // s (critically damped portrait<->landscape FOV transition, zero jump)
+const CAM_FOV_SPRINT_SMOOTH = 0.075; // s (smooth sprint FOV push-in & <=0.3s release fallback)
+const CAM_FOV_SPRINT_DELTA_LANDSCAPE = -3.4; // 39° -> 35.6° slight FOV push-in while sprinting
+const CAM_FOV_SPRINT_DELTA_PORTRAIT = -4.0; // 54° -> 50.0° slight FOV push-in while sprinting
+const CAM_DIST_SPRINT_PULL = 0.055; // 5.5% slight camera follow pull-in during sprint
+
+const FOOT_DUST_POOL_SIZE = 44;
+const FOOT_BUBBLE_POOL_SIZE = 32;
+
+interface FootParticle {
+  alive: boolean;
+  age: number;
+  life: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  scale0: number;
+  scale1: number;
+  wobblePhase: number;
+}
+
+export interface MovementTelemetry {
+  speed: number;
+  walkSpeed: number;
+  runSpeed: number;
+  sprintBlend: number;
+  grounded: boolean;
+  vy: number;
+  airTime: number;
+  lastAirTime: number;
+  lastJumpHeight: number;
+  jumpCount: number;
+  landCrouch: number;
+  cameraFov: number;
+  activeDustCount: number;
+  activeBubbleCount: number;
+  totalDustSpawned: number;
+  totalBubblesSpawned: number;
+}
 
 function expDampAlpha(dt: number, tau: number): number {
   if (dt <= 0) return 0;
@@ -515,23 +885,41 @@ function wrapAngleRad(angle: number): number {
   return a;
 }
 
-/** Critically damped spring (zero overshoot, C1 continuous velocity — eliminates camera spikes). */
+/** Critically damped spring (zero overshoot, C1 continuous velocity, optional maxSpeed clamp). */
 function smoothDampScalar(
   current: number,
   target: number,
   vel: { v: number },
   smoothTime: number,
   dt: number,
+  maxSpeed = Infinity,
 ): number {
   if (dt <= 0) return current;
   const st = Math.max(0.0001, smoothTime);
   const omega = 2 / st;
   const x = omega * dt;
   const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
-  const change = current - target;
+  let change = current - target;
+  if (Number.isFinite(maxSpeed)) {
+    const maxChange = maxSpeed * st;
+    change = clamp(change, -maxChange, maxChange);
+  }
+  const clampedTarget = current - change;
   const temp = (vel.v + omega * change) * dt;
   vel.v = (vel.v - omega * temp) * exp;
-  return target + (change + temp) * exp;
+  return clampedTarget + (change + temp) * exp;
+}
+
+/** Critically damped angular spring using shortest wrapped arc (never spins 360°). */
+function smoothDampAngle(
+  current: number,
+  target: number,
+  vel: { v: number },
+  smoothTime: number,
+  dt: number,
+): number {
+  const delta = wrapAngleRad(target - current);
+  return smoothDampScalar(current, current + delta, vel, smoothTime, dt);
 }
 
 // ── RUNTIME REPORT & CONTROLLER ──────────────────────────────────────────────────────
@@ -578,6 +966,7 @@ export interface OceanStarRuntimeReport {
     hasSkyDome: boolean;
     godRayCount: number;
     bubbleCount: number;
+    bubbles: BubbleRuntimeReport;
     fishCount: number;
     moteCount: number;
     waterPhysics: {
@@ -631,9 +1020,29 @@ export class OceanStarController {
   private readonly godRayTotalCount: number;
   private godRayCount: number;
   private readonly bubbleMesh: THREE.InstancedMesh;
+  private readonly bubbleParamsAttr: THREE.InstancedBufferAttribute;
   private readonly bubbleItems: BubbleItem[];
+  private readonly bubbleVents: BubbleVentSpec[];
+  private readonly bubbleRippleMesh: THREE.InstancedMesh;
+  private readonly bubbleRippleCount: number;
+  private readonly bubbleSandDustMesh: THREE.InstancedMesh;
+  private readonly bubbleSandDustAttr: THREE.InstancedBufferAttribute;
+  private readonly bubbleSandPuffs: BubbleSandPuffItem[];
   private readonly fishMesh: THREE.InstancedMesh;
   private readonly fishItems: FishItem[];
+  private readonly footDustMesh: THREE.InstancedMesh;
+  private readonly footDustPool: FootParticle[] = [];
+  private readonly footBubbleMesh: THREE.InstancedMesh;
+  private readonly footBubbleParamsAttr: THREE.InstancedBufferAttribute;
+  private readonly footBubblePool: FootParticle[] = [];
+  private footDustCursor = 0;
+  private footBubbleCursor = 0;
+  private sprintParticleAccum = 0;
+  private sprintFootSide = 1;
+  private totalDustSpawned = 0;
+  private totalBubblesSpawned = 0;
+  private activeDustCount = 0;
+  private activeBubbleCount = 0;
   private readonly animDummy = new THREE.Object3D();
   private readonly lodBatches: LodManagedBatch[] = [];
   private contactShadowCount = 0;
@@ -651,38 +1060,64 @@ export class OceanStarController {
   private getRenderInfo: (() => { calls: number; triangles: number }) | null = null;
   private getPostStatus: (() => PostProcessStatus) | null = null;
   private getLodScale: (() => number) | null = null;
-  private lastSteps = 0;
   private cameraMode: CameraMode = 'free-play';
   private camOverride: { pos: THREE.Vector3; lookAt: THREE.Vector3; fov: number; showHero: boolean } | null = null;
   private readonly tmpLook = new THREE.Vector3();
   private readonly tmpFoot = new THREE.Vector3();
   private readonly tmpHead = new THREE.Vector3();
 
-  // Damped protagonist input, visual transform, and third-person camera follow state
+  // Damped protagonist input, visual transform, and third-person spring-arm camera state
+  private readonly camObstacles: CameraObstacleVolume[];
+  private readonly camOccluderEntries: Array<{ mesh: THREE.Object3D; box: THREE.Box3 }> = [];
+  private readonly camRaycaster = new THREE.Raycaster();
+  private readonly camRayOrigin = new THREE.Vector3();
+  private readonly camRayDir = new THREE.Vector3();
   private smoothMoveX = 0;
   private smoothMoveY = 0;
   private smoothRun = 0;
   private readonly heroPos = new THREE.Vector3();
   private heroHeading = Math.PI;
   private heroInitialized = false;
+  private readonly camPivot = new THREE.Vector3();
   private readonly camCurPos = new THREE.Vector3();
   private readonly camCurLook = new THREE.Vector3();
-  private readonly camPosVelX = { v: 0 };
-  private readonly camPosVelY = { v: 0 };
-  private readonly camPosVelZ = { v: 0 };
+  private readonly camPivotVelX = { v: 0 };
+  private readonly camPivotVelY = { v: 0 };
+  private readonly camPivotVelZ = { v: 0 };
   private readonly camLookVelX = { v: 0 };
   private readonly camLookVelY = { v: 0 };
   private readonly camLookVelZ = { v: 0 };
   private camYawSmooth = 0;
-  private camPitchSmooth = 0.22;
+  private camPitchSmooth = 0.09;
   private camYawVel = { v: 0 };
   private camPitchVel = { v: 0 };
+  private camArmDistSmooth = OCEAN_STAR_CAMERAS.freePlay.distLandscape;
+  private camArmDistVel = { v: 0 };
+  private camLiftSmooth = 0;
+  private camLiftVel = { v: 0 };
+  private camEyeHeightSmooth = OCEAN_STAR_CAMERAS.freePlay.eyeHeightOffset;
+  private camEyeHeightVel = { v: 0 };
+  private camFovSmooth = OCEAN_STAR_CAMERAS.freePlay.fovLandscape;
+  private camFovVel = { v: 0 };
+  private readonly camSidestep = new THREE.Vector3();
+  private readonly camSidestepVelX = { v: 0 };
+  private readonly camSidestepVelY = { v: 0 };
+  private readonly camSidestepVelZ = { v: 0 };
   private camInitialized = false;
+  private camLastDiag = {
+    occluded: false,
+    hitId: '',
+    nominalDist: OCEAN_STAR_CAMERAS.freePlay.distLandscape,
+    armDist: OCEAN_STAR_CAMERAS.freePlay.distLandscape,
+    extraLift: 0,
+    minClearance: 1,
+    minClearanceSource: 'none',
+  };
 
   constructor() {
     this.world = buildOceanStarWorld();
+    this.camObstacles = buildCameraObstacles(this.world);
     this.walker = new OceanStarWalker(this.world.spawn);
-    this.lastSteps = this.walker.steps;
     this.mats = getOceanStarMaterials();
 
     this.group = new THREE.Group();
@@ -733,7 +1168,16 @@ export class OceanStarController {
 
     const bubbles = buildBubbleStreams(this.mats, this.world);
     this.bubbleMesh = bubbles.mesh;
+    this.bubbleParamsAttr = bubbles.paramsAttr;
     this.bubbleItems = bubbles.items;
+    this.bubbleVents = bubbles.vents;
+    this.bubbleRippleMesh = bubbles.rippleMesh;
+    this.bubbleRippleCount = bubbles.rippleCount;
+    this.bubbleSandDustMesh = bubbles.sandDustMesh;
+    this.bubbleSandDustAttr = bubbles.sandDustAttr;
+    this.bubbleSandPuffs = bubbles.sandPuffs;
+    this.group.add(this.bubbleRippleMesh);
+    this.group.add(this.bubbleSandDustMesh);
     this.group.add(this.bubbleMesh);
 
     const fish = buildFishSchools(this.mats, this.world.atmosphere.fishCount);
@@ -747,6 +1191,74 @@ export class OceanStarController {
     this.godRayTotalCount = rays.totalCount;
     this.godRayCount = rays.totalCount;
     this.group.add(rays.mesh);
+
+    // Pooled sprint/jump foot sand-dust puffs & underwater bubble wake (2 lightweight InstancedMeshes; 0 count at idle)
+    const dustGeo = new THREE.IcosahedronGeometry(0.13, 1);
+    const dustMat = new THREE.MeshStandardMaterial({
+      color: 0xe6cb94,
+      roughness: 0.95,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+    });
+    this.footDustMesh = new THREE.InstancedMesh(dustGeo, dustMat, FOOT_DUST_POOL_SIZE);
+    this.footDustMesh.name = 'hero-foot-dust';
+    this.footDustMesh.count = 0;
+    this.footDustMesh.frustumCulled = false;
+    this.footDustMesh.renderOrder = 5;
+    for (let i = 0; i < FOOT_DUST_POOL_SIZE; i++) {
+      this.footDustPool.push({
+        alive: false,
+        age: 0,
+        life: 0.5,
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        scale0: 0.5,
+        scale1: 1.5,
+        wobblePhase: i * 1.37,
+      });
+    }
+    this.group.add(this.footDustMesh);
+
+    const trailBubbleGeo = new THREE.SphereGeometry(0.095, 16, 12);
+    const trailBubbleParams = new Float32Array(FOOT_BUBBLE_POOL_SIZE * 4);
+    for (let i = 0; i < FOOT_BUBBLE_POOL_SIZE; i++) {
+      trailBubbleParams[i * 4 + 0] = i * 2.13;
+      trailBubbleParams[i * 4 + 1] = 0.042;
+      trailBubbleParams[i * 4 + 2] = 0.25;
+      trailBubbleParams[i * 4 + 3] = 1.0;
+    }
+    this.footBubbleParamsAttr = new THREE.InstancedBufferAttribute(trailBubbleParams, 4);
+    this.footBubbleParamsAttr.setUsage(THREE.DynamicDrawUsage);
+    trailBubbleGeo.setAttribute('aBubbleParams', this.footBubbleParamsAttr);
+    this.footBubbleMesh = new THREE.InstancedMesh(trailBubbleGeo, this.mats.bubble, FOOT_BUBBLE_POOL_SIZE);
+    this.footBubbleMesh.name = 'hero-foot-bubbles';
+    this.footBubbleMesh.count = 0;
+    this.footBubbleMesh.frustumCulled = false;
+    this.footBubbleMesh.renderOrder = 6;
+    for (let i = 0; i < FOOT_BUBBLE_POOL_SIZE; i++) {
+      this.footBubblePool.push({
+        alive: false,
+        age: 0,
+        life: 0.7,
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        scale0: 0.6,
+        scale1: 1.2,
+        wobblePhase: i * 2.13,
+      });
+    }
+    this.group.add(this.footBubbleMesh);
+
     this.animateUnderwaterLife(0);
   }
 
@@ -1530,25 +2042,98 @@ export class OceanStarController {
     }
 
     this.group.add(root);
+
+    // Cache static hero-landmark solid meshes with world AABBs for fast secondary raycast occlusion
+    this.group.updateMatrixWorld(true);
+    this.camOccluderEntries.length = 0;
+    const occluderNames = new Set([
+      'pitted-cliff-glb',
+      'emblem-slab-glb',
+      'orange-coral-glb',
+      'sandstone-terrace-monolithic',
+      'cave-opening-glb',
+      'blob-coral-glb',
+    ]);
+    root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh && occluderNames.has(obj.name)) {
+        const box = new THREE.Box3().setFromObject(obj);
+        if (!box.isEmpty()) {
+          this.camOccluderEntries.push({ mesh: obj, box });
+        }
+      }
+    });
   }
 
   private animateUnderwaterLife(time: number): void {
     const d = this.animDummy;
+    const bParams = this.bubbleParamsAttr.array as Float32Array;
     for (let i = 0; i < this.bubbleItems.length; i++) {
       const b = this.bubbleItems[i];
-      const frac = ((time * b.speed) / b.spanY + b.phase) % 1;
+      const frac = (((time * b.speed) / b.spanY + b.phase) % 1 + 1) % 1;
       const y = b.minY + frac * b.spanY;
-      const x = b.baseX + Math.sin(time * 1.8 + b.phase * 18.0) * b.wobble;
-      const z = b.baseZ + Math.cos(time * 1.4 + b.phase * 14.0) * b.wobble * 0.7;
-      const scaleFade = Math.min(1, frac * 6) * Math.min(1, (1 - frac) * 5);
-      const r = b.radius * (0.85 + frac * 0.35) * scaleFade;
+
+      // Narrow emergence right out of reef crevice / sand vent, widening smoothly as bubbles sway upward
+      const swayEnv = 0.14 + 0.86 * Math.min(1, Math.pow(frac * 2.4, 0.72));
+      const ang1 = time * b.swayFreq + b.swayPhase;
+      const ang2 = time * b.swayFreq * 1.73 + b.swayPhase * 2.13;
+      const swayX = (Math.sin(ang1) + 0.32 * Math.sin(ang2)) * b.swayAmp * swayEnv;
+      const swayZ = (Math.cos(ang1 * 0.87 + 0.6) + 0.28 * Math.cos(ang2 * 0.91)) * b.swayAmp * 0.78 * swayEnv;
+      const x = b.ventX + b.mouthJitterX * (0.45 + 0.55 * swayEnv) + swayX;
+      const z = b.ventZ + b.mouthJitterZ * (0.45 + 0.55 * swayEnv) + swayZ;
+
+      // Smooth birth expansion at crevice mouth & gentle dissolution near water surface
+      const birthScale = Math.min(1, 0.30 + frac * 10.0);
+      const lifeAlpha = Math.min(1, frac * 11.0) * Math.min(1, (1 - frac) * 6.5);
+      // Slight pressure expansion as bubble rises toward surface
+      const r = b.radius * (0.88 + frac * 0.28) * birthScale;
+
+      // Non-spherical oblate deformation + capillary breathing wobble (volume-preserving)
+      const cap1 = Math.sin(time * (3.2 + b.swayFreq * 0.8) + b.seed) * b.wobbleAmp;
+      const cap2 = Math.cos(time * (2.6 + b.swayFreq * 0.65) + b.seed * 1.7) * b.wobbleAmp * 0.75;
+      const xzStretch = 1.0 / Math.sqrt(Math.max(0.55, b.oblateY));
+      const sx = Math.max(0.001, r * xzStretch * (1.0 + cap1));
+      const sy = Math.max(0.001, r * b.oblateY * (1.0 - cap1 * 0.85));
+      const sz = Math.max(0.001, r * xzStretch * (1.0 + cap2));
+
+      // Gentle aerodynamic tilt leaning into instantaneous horizontal sway velocity
+      const velX = Math.cos(ang1) * b.swayAmp * swayEnv;
+      const velZ = -Math.sin(ang1 * 0.87 + 0.6) * b.swayAmp * 0.78 * swayEnv;
       d.position.set(x, y, z);
-      d.rotation.set(0, 0, 0);
-      d.scale.setScalar(Math.max(0.001, r));
+      d.rotation.set(clamp(velZ * 0.45, -0.22, 0.22), b.seed * 0.5, clamp(-velX * 0.45, -0.22, 0.22));
+      d.scale.set(sx, sy, sz);
       d.updateMatrix();
       this.bubbleMesh.setMatrixAt(i, d.matrix);
+      bParams[i * 4 + 3] = lifeAlpha;
     }
     this.bubbleMesh.instanceMatrix.needsUpdate = true;
+    this.bubbleParamsAttr.needsUpdate = true;
+
+    // Subtle swirling sand-dust / silt disturbance around bubble emission vents
+    const dParams = this.bubbleSandDustAttr.array as Float32Array;
+    for (let i = 0; i < this.bubbleSandPuffs.length; i++) {
+      const p = this.bubbleSandPuffs[i];
+      const frac = (((time * p.speed + p.phase) % 1) + 1) % 1;
+      const spread = Math.pow(frac, 0.75) * p.driftRadius;
+      const swirlAng = p.driftAngle + frac * 1.4 + Math.sin(time * 1.2 + p.seed * 6.28) * 0.35;
+      const px = p.ventX + Math.cos(swirlAng) * spread;
+      const pz = p.ventZ + Math.sin(swirlAng) * spread;
+      const py = p.ventY + 0.03 + frac * p.riseHeight;
+      const lifeAlpha = Math.sin(frac * Math.PI) * (1.0 - frac * 0.35);
+      const curSize = p.size * (0.65 + frac * 1.15);
+
+      d.position.set(px, py, pz);
+      d.rotation.set(0, 0, 0);
+      d.scale.setScalar(1);
+      d.updateMatrix();
+      this.bubbleSandDustMesh.setMatrixAt(i, d.matrix);
+
+      dParams[i * 4] = lifeAlpha;
+      dParams[i * 4 + 1] = p.seed;
+      dParams[i * 4 + 2] = p.kind === 'crevice' ? 1.0 : 0.0;
+      dParams[i * 4 + 3] = curSize;
+    }
+    this.bubbleSandDustMesh.instanceMatrix.needsUpdate = true;
+    this.bubbleSandDustAttr.needsUpdate = true;
 
     for (let i = 0; i < this.fishItems.length; i++) {
       const f = this.fishItems[i];
@@ -1590,27 +2175,284 @@ export class OceanStarController {
     }
   }
 
-  resetToSpawn(camState?: OceanStarCameraState): void {
-    this.walker.reset(this.world.spawn, this.world.spawn.heading);
-    this.lastSteps = this.walker.steps;
-    this.cameraMode = 'free-play';
-    this.camOverride = null;
-    this.smoothMoveX = 0;
-    this.smoothMoveY = 0;
-    this.smoothRun = 0;
-    this.heroPos.set(this.walker.x, this.walker.y, this.walker.z);
-    this.heroHeading = this.walker.heading;
-    this.heroInitialized = true;
-    this.camInitialized = false;
-    this.camPosVelX.v = 0;
-    this.camPosVelY.v = 0;
-    this.camPosVelZ.v = 0;
+  private spawnFootDust(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    scale0: number,
+    scale1: number,
+    life: number,
+  ): void {
+    const p = this.footDustPool[this.footDustCursor];
+    this.footDustCursor = (this.footDustCursor + 1) % FOOT_DUST_POOL_SIZE;
+    p.alive = true;
+    p.age = 0;
+    p.life = life;
+    p.x = x;
+    p.y = y;
+    p.z = z;
+    p.vx = vx;
+    p.vy = vy;
+    p.vz = vz;
+    p.scale0 = scale0;
+    p.scale1 = scale1;
+    this.totalDustSpawned++;
+  }
+
+  private spawnFootBubble(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    scale0: number,
+    life: number,
+  ): void {
+    const p = this.footBubblePool[this.footBubbleCursor];
+    this.footBubbleCursor = (this.footBubbleCursor + 1) % FOOT_BUBBLE_POOL_SIZE;
+    p.alive = true;
+    p.age = 0;
+    p.life = life;
+    p.x = x;
+    p.y = y;
+    p.z = z;
+    p.vx = vx;
+    p.vy = vy;
+    p.vz = vz;
+    p.scale0 = scale0;
+    p.scale1 = scale0 * 1.35;
+    this.totalBubblesSpawned++;
+  }
+
+  private spawnTakeoffBurst(x: number, y: number, z: number): void {
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + 0.35;
+      const spd = 0.85 + (i % 3) * 0.25;
+      this.spawnFootDust(
+        x + Math.cos(ang) * 0.22,
+        y + 0.08,
+        z + Math.sin(ang) * 0.22,
+        Math.cos(ang) * spd,
+        0.55 + (i % 2) * 0.25,
+        Math.sin(ang) * spd,
+        0.55,
+        1.45,
+        0.48,
+      );
+    }
+    for (let i = 0; i < 5; i++) {
+      const ang = (i / 5) * Math.PI * 2 + 0.12;
+      this.spawnFootBubble(
+        x + Math.cos(ang) * 0.26,
+        y + 0.16,
+        z + Math.sin(ang) * 0.26,
+        Math.cos(ang) * 0.45,
+        1.25 + (i % 3) * 0.32,
+        Math.sin(ang) * 0.45,
+        0.65 + (i % 2) * 0.3,
+        0.72,
+      );
+    }
+  }
+
+  private spawnLandingBurst(x: number, y: number, z: number): void {
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2;
+      const spd = 1.15 + (i % 3) * 0.35;
+      this.spawnFootDust(
+        x + Math.cos(ang) * 0.28,
+        y + 0.09,
+        z + Math.sin(ang) * 0.28,
+        Math.cos(ang) * spd,
+        0.48 + (i % 3) * 0.22,
+        Math.sin(ang) * spd,
+        0.68,
+        1.85,
+        0.58,
+      );
+    }
+    for (let i = 0; i < 7; i++) {
+      const ang = (i / 7) * Math.PI * 2 + 0.4;
+      this.spawnFootBubble(
+        x + Math.cos(ang) * 0.32,
+        y + 0.14,
+        z + Math.sin(ang) * 0.32,
+        Math.cos(ang) * 0.55,
+        1.35 + (i % 3) * 0.35,
+        Math.sin(ang) * 0.55,
+        0.7 + (i % 3) * 0.24,
+        0.82,
+      );
+    }
+  }
+
+  private clearFootParticles(): void {
+    for (const p of this.footDustPool) p.alive = false;
+    for (const p of this.footBubblePool) p.alive = false;
+    this.footDustMesh.count = 0;
+    this.footBubbleMesh.count = 0;
+    this.activeDustCount = 0;
+    this.activeBubbleCount = 0;
+    this.sprintParticleAccum = 0;
+  }
+
+  private updateFootParticles(dt: number, time: number): void {
+    const d = this.animDummy;
+
+    let dustCount = 0;
+    for (let i = 0; i < this.footDustPool.length; i++) {
+      const p = this.footDustPool[i];
+      if (!p.alive) continue;
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.alive = false;
+        continue;
+      }
+      const frac = p.age / p.life;
+      const drag = Math.exp(-dt * 2.8);
+      p.vx *= drag;
+      p.vz *= drag;
+      p.vy = p.vy * Math.exp(-dt * 1.9) + 0.18 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      const fade = Math.sin(Math.min(1, frac * 3.5) * Math.PI * 0.5) * (1 - frac * frac);
+      const s = (p.scale0 + (p.scale1 - p.scale0) * frac) * Math.max(0.01, fade);
+      d.position.set(p.x, p.y, p.z);
+      d.rotation.set(frac * 2.2, p.wobblePhase + frac * 3.1, 0);
+      d.scale.set(s * 1.15, s * 0.78, s * 1.15);
+      d.updateMatrix();
+      this.footDustMesh.setMatrixAt(dustCount++, d.matrix);
+    }
+    this.footDustMesh.count = dustCount;
+    this.activeDustCount = dustCount;
+    if (dustCount > 0) this.footDustMesh.instanceMatrix.needsUpdate = true;
+
+    let bubbleCount = 0;
+    for (let i = 0; i < this.footBubblePool.length; i++) {
+      const p = this.footBubblePool[i];
+      if (!p.alive) continue;
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.alive = false;
+        continue;
+      }
+      const frac = p.age / p.life;
+      p.vx *= Math.exp(-dt * 2.0);
+      p.vz *= Math.exp(-dt * 2.0);
+      p.x += (p.vx + Math.sin(time * 5.2 + p.wobblePhase) * 0.24) * dt;
+      p.y += p.vy * dt;
+      p.z += (p.vz + Math.cos(time * 4.4 + p.wobblePhase) * 0.24) * dt;
+      const fade = Math.min(1, frac * 6) * Math.max(0, 1 - Math.pow(frac, 2.2));
+      const s = (p.scale0 + (p.scale1 - p.scale0) * frac) * Math.max(0.01, fade);
+      d.position.set(p.x, p.y, p.z);
+      d.rotation.set(0, 0, 0);
+      d.scale.set(s * 1.05, s * 0.90, s * 1.05);
+      d.updateMatrix();
+      this.footBubbleParamsAttr.setXYZW(bubbleCount, p.wobblePhase, 0.042, 0.25, fade);
+      this.footBubbleMesh.setMatrixAt(bubbleCount++, d.matrix);
+    }
+    this.footBubbleMesh.count = bubbleCount;
+    this.activeBubbleCount = bubbleCount;
+    if (bubbleCount > 0) {
+      this.footBubbleMesh.instanceMatrix.needsUpdate = true;
+      this.footBubbleParamsAttr.needsUpdate = true;
+    }
+  }
+
+  getMovementTelemetry(): MovementTelemetry {
+    return {
+      speed: this.walker.speed,
+      walkSpeed: HERO_WALK_SPEED,
+      runSpeed: HERO_RUN_SPEED,
+      sprintBlend: this.smoothRun,
+      grounded: this.walker.grounded,
+      vy: this.walker.vy,
+      airTime: this.walker.airTime,
+      lastAirTime: this.walker.lastAirTime,
+      lastJumpHeight: this.walker.lastJumpHeight,
+      jumpCount: this.walker.jumpCount,
+      landCrouch: this.walker.landCrouch,
+      cameraFov: this.lastCameraRef?.fov ?? this.camFovSmooth,
+      activeDustCount: this.activeDustCount,
+      activeBubbleCount: this.activeBubbleCount,
+      totalDustSpawned: this.totalDustSpawned,
+      totalBubblesSpawned: this.totalBubblesSpawned,
+    };
+  }
+
+  private resetCameraSprings(): void {
+    this.camPivotVelX.v = 0;
+    this.camPivotVelY.v = 0;
+    this.camPivotVelZ.v = 0;
     this.camLookVelX.v = 0;
     this.camLookVelY.v = 0;
     this.camLookVelZ.v = 0;
     this.camYawVel.v = 0;
     this.camPitchVel.v = 0;
+    this.camArmDistVel.v = 0;
+    this.camLiftVel.v = 0;
+    this.camEyeHeightVel.v = 0;
+    this.camFovVel.v = 0;
+    this.camSidestep.set(0, 0, 0);
+    this.camSidestepVelX.v = 0;
+    this.camSidestepVelY.v = 0;
+    this.camSidestepVelZ.v = 0;
+  }
+
+  /** Secondary visual-mesh raycast check (AABB broadphase) against major hero rock/coral/terrace GLBs. */
+  private raycastLandmarkOcclusion(
+    ox: number,
+    oy: number,
+    oz: number,
+    tx: number,
+    ty: number,
+    tz: number,
+    nearSkip = 0.68,
+  ): { hit: boolean; dist: number; name: string } {
+    if (!this.camOccluderEntries.length) return { hit: false, dist: Infinity, name: '' };
+    this.camRayOrigin.set(ox, oy, oz);
+    this.camRayDir.set(tx - ox, ty - oy, tz - oz);
+    const len = this.camRayDir.length();
+    if (len < nearSkip + 0.1) return { hit: false, dist: Infinity, name: '' };
+    this.camRayDir.divideScalar(len);
+    this.camRaycaster.set(this.camRayOrigin, this.camRayDir);
+    this.camRaycaster.near = nearSkip;
+    this.camRaycaster.far = len;
+
+    let bestDist = Infinity;
+    let bestName = '';
+    for (let i = 0; i < this.camOccluderEntries.length; i++) {
+      const entry = this.camOccluderEntries[i];
+      if (!this.camRaycaster.ray.intersectsBox(entry.box)) continue;
+      const hits = this.camRaycaster.intersectObject(entry.mesh, false);
+      if (hits.length > 0 && hits[0].distance < bestDist) {
+        bestDist = hits[0].distance;
+        bestName = entry.mesh.name;
+      }
+    }
+    return bestDist < len ? { hit: true, dist: bestDist, name: bestName } : { hit: false, dist: Infinity, name: '' };
+  }
+
+  resetToSpawn(camState?: OceanStarCameraState): void {
+    this.walker.reset(this.world.spawn, this.world.spawn.heading);
+    this.cameraMode = 'free-play';
+    this.camOverride = null;
+    this.smoothMoveX = 0;
+    this.smoothMoveY = 0;
+    this.smoothRun = 0;
+    this.clearFootParticles();
+    this.heroPos.set(this.walker.x, this.walker.y, this.walker.z);
+    this.heroHeading = this.walker.heading;
+    this.heroInitialized = true;
+    this.camInitialized = false;
+    this.resetCameraSprings();
     if (this.robotView) {
+      this.robotView.group.visible = this.revealed;
       this.robotView.group.position.copy(this.heroPos);
       this.robotView.group.rotation.y = this.heroHeading;
       this.robotView.resetAnim();
@@ -1626,6 +2468,7 @@ export class OceanStarController {
 
   /** Switch between REF1 replica camera (`ref1-replica`) and third-person free-play camera (`free-play`). */
   setCameraMode(mode: CameraMode, opts: { showHero?: boolean } = {}): CameraMode {
+    const wasOverridden = this.camOverride !== null;
     this.cameraMode = mode;
     if (mode === 'ref1-replica') {
       const c = OCEAN_STAR_CAMERAS.ref1Replica;
@@ -1637,16 +2480,52 @@ export class OceanStarController {
       };
     } else {
       this.camOverride = null;
+      if (this.robotView && this.revealed) {
+        this.robotView.group.visible = true;
+      }
+      if (wasOverridden) {
+        // Resync cleanly to hero on exit from any fixed/preset override (zero stale velocity whip!)
+        this.resetCameraSprings();
+        this.camInitialized = false;
+      }
     }
     return this.cameraMode;
   }
 
   toggleCameraMode(): CameraMode {
-    return this.setCameraMode(this.cameraMode === 'ref1-replica' ? 'free-play' : 'ref1-replica');
+    // Any active camOverride (including custom setCamera/presets) MUST escape cleanly to free-play!
+    if (this.camOverride !== null || this.cameraMode === 'ref1-replica') {
+      return this.setCameraMode('free-play');
+    }
+    return this.setCameraMode('ref1-replica');
   }
 
   getCameraMode(): CameraMode {
     return this.cameraMode;
+  }
+
+  isCameraOverridden(): boolean {
+    return this.camOverride !== null;
+  }
+
+  getCameraDiagnostics(): {
+    mode: CameraMode;
+    overridden: boolean;
+    fov: number;
+    nominalDist: number;
+    armDist: number;
+    extraLift: number;
+    occluded: boolean;
+    hitId: string;
+    minClearance: number;
+    minClearanceSource: string;
+  } {
+    return {
+      mode: this.cameraMode,
+      overridden: this.camOverride !== null,
+      fov: this.lastCameraRef?.fov ?? this.camFovSmooth,
+      ...this.camLastDiag,
+    };
   }
 
   setCamera(
@@ -1655,6 +2534,7 @@ export class OceanStarController {
     fov = REF1_CAM.fov,
     showHero = false,
   ): void {
+    this.cameraMode = 'ref1-replica';
     this.camOverride = {
       pos: new THREE.Vector3(pos[0], pos[1], pos[2]),
       lookAt: new THREE.Vector3(lookAt[0], lookAt[1], lookAt[2]),
@@ -1671,20 +2551,16 @@ export class OceanStarController {
     const p = OCEAN_STAR_CAMERA_PRESETS.find((c) => c.name === name);
     if (!p) return false;
     if (name === 'ref1-replica') {
-      this.cameraMode = 'ref1-replica';
       this.setCamera(p.pos, p.lookAt, p.fov, opts.showHero ?? true);
     } else {
       // ref4-hero hides hero by default for pure REF5/REF6 colorimetric comparison
-      this.cameraMode = 'ref1-replica';
       this.setCamera(p.pos, p.lookAt, p.fov, opts.showHero ?? false);
     }
     return true;
   }
 
   clearCamera(): void {
-    this.cameraMode = 'free-play';
-    this.camOverride = null;
-    this.camInitialized = false;
+    this.setCameraMode('free-play');
   }
 
   getAssetSummary(): GlbLoadSummary {
@@ -1712,7 +2588,7 @@ export class OceanStarController {
     camera: THREE.PerspectiveCamera,
     controls: Controls,
     camState: OceanStarCameraState,
-    sfx: Sfx,
+    sfx?: Sfx,
     onZoneChange?: (zone: ZoneId) => void,
   ): void {
     if (!this.active) return;
@@ -1722,10 +2598,12 @@ export class OceanStarController {
 
     if (this.revealed) {
       const lookDrag = controls.consumeLook();
-      camState.yaw -= lookDrag.dx * 0.0055;
-      camState.pitch = clamp(camState.pitch + lookDrag.dy * 0.004, -0.22, 0.85);
+      if (!this.camOverride) {
+        camState.yaw -= lookDrag.dx * 0.0055;
+        camState.pitch = clamp(camState.pitch + lookDrag.dy * 0.004, -0.22, 0.85);
+      }
 
-      // Smooth movement vector & run blend so start/stop/turn/sprint have <= 0.2s continuous transition
+      // Smooth movement vector so start/stop/turn have <= 0.2s continuous transition
       const rawMag = Math.hypot(controls.moveX, controls.moveY);
       const normX = rawMag > 1 ? controls.moveX / rawMag : controls.moveX;
       const normY = rawMag > 1 ? controls.moveY / rawMag : controls.moveY;
@@ -1737,35 +2615,71 @@ export class OceanStarController {
         this.smoothMoveY = 0;
       }
 
-      const targetRun = controls.run && rawMag > 0.05 ? 1 : 0;
-      this.smoothRun += (targetRun - this.smoothRun) * expDampAlpha(safeDt, HERO_RUN_TAU);
-
-      // Convert desired continuous speed to OceanStarWalker input magnitude (walker uses mag^2 when mag < 1)
-      const smoothMag = Math.min(1, Math.hypot(this.smoothMoveX, this.smoothMoveY));
-      let walkerMoveX = 0;
-      let walkerMoveY = 0;
-      if (smoothMag > 0.005) {
-        const desiredSpeed = (HERO_WALK_SPEED + (HERO_RUN_SPEED - HERO_WALK_SPEED) * this.smoothRun) * smoothMag;
-        const speedRatio = clamp(desiredSpeed / OCEAN_STAR.walkSpeed, 0, 0.99);
-        const inputMag = Math.sqrt(speedRatio);
-        walkerMoveX = (this.smoothMoveX / smoothMag) * inputMag;
-        walkerMoveY = (this.smoothMoveY / smoothMag) * inputMag;
-      }
+      const wantsJump =
+        typeof controls.consumeJump === 'function'
+          ? controls.consumeJump()
+          : Boolean((controls as { jump?: boolean }).jump);
 
       this.walker.update(
         safeDt,
         {
-          moveX: walkerMoveX,
-          moveY: walkerMoveY,
-          run: false,
+          moveX: this.smoothMoveX,
+          moveY: this.smoothMoveY,
+          run: Boolean(controls.run),
+          jump: wantsJump,
           camYaw: camState.yaw,
+          baseWalkSpeed: HERO_WALK_SPEED,
         },
         this.world,
       );
+      this.smoothRun = this.walker.sprintBlend;
 
-      if (this.walker.steps !== this.lastSteps) {
-        this.lastSteps = this.walker.steps;
-        sfx.play('footstep');
+      if (this.walker.justJumped) {
+        sfx?.play('jump');
+        this.spawnTakeoffBurst(this.walker.x, this.walker.y, this.walker.z);
+      }
+      if (this.walker.justLanded) {
+        sfx?.play('land');
+        this.spawnLandingBurst(this.walker.x, this.walker.y, this.walker.z);
+      }
+
+      // Emit sand-dust & underwater bubble trail behind hero feet while sprinting on seabed
+      if (this.smoothRun > 0.22 && this.walker.grounded && this.walker.speed > 2.35) {
+        this.sprintParticleAccum += safeDt * (9 + 14 * this.smoothRun);
+        while (this.sprintParticleAccum >= 1) {
+          this.sprintParticleAccum -= 1;
+          this.sprintFootSide = -this.sprintFootSide;
+          const backX = -Math.sin(this.heroHeading);
+          const backZ = -Math.cos(this.heroHeading);
+          const sideX = Math.cos(this.heroHeading) * this.sprintFootSide;
+          const sideZ = -Math.sin(this.heroHeading) * this.sprintFootSide;
+          const fx = this.walker.x + backX * 0.24 + sideX * 0.16;
+          const fz = this.walker.z + backZ * 0.24 + sideZ * 0.16;
+          const fy = this.walker.y + 0.08;
+          this.spawnFootDust(
+            fx,
+            fy,
+            fz,
+            backX * (0.9 + 0.4 * this.smoothRun) + sideX * 0.32,
+            0.48 + 0.28 * this.smoothRun,
+            backZ * (0.9 + 0.4 * this.smoothRun) + sideZ * 0.32,
+            0.52,
+            1.42,
+            0.48,
+          );
+          this.spawnFootBubble(
+            fx + sideX * 0.08,
+            fy + 0.10,
+            fz + sideZ * 0.08,
+            backX * 0.45 + sideX * 0.22,
+            1.15 + 0.45 * this.smoothRun,
+            backZ * 0.45 + sideZ * 0.22,
+            0.58 + 0.28 * this.smoothRun,
+            0.78,
+          );
+        }
+      } else {
+        this.sprintParticleAccum = 0;
       }
     }
 
@@ -1776,13 +2690,18 @@ export class OceanStarController {
     }
 
     // Damped hero visual displacement & rate-limited smooth heading (no snapping, <= 8 deg/frame)
+    // Track ballistic jump Y directly while airborne & on touchdown so peak height and +-2cm landing stay exact
     const prevHeroX = this.heroPos.x;
     const prevHeroZ = this.heroPos.z;
     const posXZAlpha = expDampAlpha(safeDt, HERO_POS_XZ_TAU);
     const posYAlpha = expDampAlpha(safeDt, HERO_POS_Y_TAU);
     this.heroPos.x += (this.walker.x - this.heroPos.x) * posXZAlpha;
     this.heroPos.z += (this.walker.z - this.heroPos.z) * posXZAlpha;
-    this.heroPos.y += (this.walker.y - this.heroPos.y) * posYAlpha;
+    if (!this.walker.grounded || this.walker.justLanded) {
+      this.heroPos.y = this.walker.y;
+    } else {
+      this.heroPos.y += (this.walker.y - this.heroPos.y) * posYAlpha;
+    }
 
     const headDiff = wrapAngleRad(this.walker.heading - this.heroHeading);
     const rawHeadStep = headDiff * expDampAlpha(safeDt, HERO_HEADING_TAU);
@@ -1796,7 +2715,15 @@ export class OceanStarController {
       this.robotView.group.position.copy(this.heroPos);
       this.robotView.group.rotation.y = this.heroHeading;
       this.robotView.setHover(false);
-      this.robotView.animate(this.walker.walkPhase, visualSpeed, time, safeDt);
+      const groundYHere = supportHeightAt(this.walker.x, this.walker.z, this.world);
+      const airHeight = Math.max(0, this.heroPos.y - groundYHere);
+      this.robotView.animate(this.walker.walkPhase, visualSpeed, time, safeDt, {
+        grounded: this.walker.grounded,
+        vy: this.walker.vy,
+        airHeight,
+        landCrouch: this.walker.landCrouch,
+        sprintBlend: this.smoothRun,
+      });
     }
 
     const wantNear = 0.12;
@@ -1807,77 +2734,322 @@ export class OceanStarController {
       camera.lookAt(this.camOverride.lookAt);
       const aspect = camera.aspect || 1;
       wantFov = aspect < 1 ? clamp(this.camOverride.fov + 16, this.camOverride.fov, 64) : this.camOverride.fov;
+      this.camFovSmooth = wantFov;
+      this.camFovVel.v = 0;
+      const cl = evaluateCameraClearance(
+        camera.position.x,
+        camera.position.y,
+        camera.position.z,
+        this.world,
+        this.camObstacles,
+      );
+      this.camLastDiag = {
+        occluded: false,
+        hitId: '',
+        nominalDist: camera.position.distanceTo(this.heroPos),
+        armDist: camera.position.distanceTo(this.heroPos),
+        extraLift: 0,
+        minClearance: cl.minClearance,
+        minClearanceSource: cl.source,
+      };
     } else {
       const fp = OCEAN_STAR_CAMERAS.freePlay;
       const portrait = (camera.aspect || 1) < 1;
-      const dist = (portrait ? fp.distPortrait : fp.distLandscape) * (camState.zoom || 1);
+      const nominalDist =
+        (portrait ? fp.distPortrait : fp.distLandscape) *
+        clamp(camState.zoom || 1, 0.5, 1.5) *
+        (1 - CAM_DIST_SPRINT_PULL * this.smoothRun);
+      const baseFov = portrait ? fp.fovPortrait : fp.fovLandscape;
+      const sprintFovDelta = portrait ? CAM_FOV_SPRINT_DELTA_PORTRAIT : CAM_FOV_SPRINT_DELTA_LANDSCAPE;
+      const targetFov = baseFov + sprintFovDelta * this.smoothRun;
       const targetPitch = clamp(camState.pitch, -0.22, 0.85);
+
       if (!this.camInitialized) {
+        this.camPivot.copy(this.heroPos);
         this.camYawSmooth = camState.yaw;
         this.camPitchSmooth = targetPitch;
-        this.camYawVel.v = 0;
-        this.camPitchVel.v = 0;
+        this.camFovSmooth = targetFov;
+        this.resetCameraSprings();
       } else {
-        this.camYawSmooth = smoothDampScalar(
-          this.camYawSmooth,
-          camState.yaw,
-          this.camYawVel,
-          CAM_ANGLE_SMOOTH,
-          safeDt,
+        // Critically damped pivot in XZ & Y (zero overshoot, converges <= 0.4s on stop, tightens on sprint)
+        const pivotXZSmooth = CAM_PIVOT_XZ_SMOOTH * (1 - 0.28 * this.smoothRun);
+        this.camPivot.x = smoothDampScalar(this.camPivot.x, this.heroPos.x, this.camPivotVelX, pivotXZSmooth, safeDt);
+        this.camPivot.y = smoothDampScalar(this.camPivot.y, this.heroPos.y, this.camPivotVelY, CAM_PIVOT_Y_SMOOTH, safeDt);
+        this.camPivot.z = smoothDampScalar(this.camPivot.z, this.heroPos.z, this.camPivotVelZ, pivotXZSmooth, safeDt);
+        // Critically damped shortest-arc orbit angles (no chord-cutting, no tail-whip)
+        this.camYawSmooth = smoothDampAngle(this.camYawSmooth, camState.yaw, this.camYawVel, CAM_ANGLE_SMOOTH, safeDt);
+        this.camPitchSmooth = smoothDampScalar(this.camPitchSmooth, targetPitch, this.camPitchVel, CAM_ANGLE_SMOOTH, safeDt);
+        // Critically damped FOV transition: fast <=0.3s sprint push/return, smooth non-jumping portrait<->landscape blend
+        const fovSmooth = Math.abs(targetFov - this.camFovSmooth) > 5.0 ? CAM_FOV_ORIENT_SMOOTH : CAM_FOV_SPRINT_SMOOTH;
+        this.camFovSmooth = smoothDampScalar(this.camFovSmooth, targetFov, this.camFovVel, fovSmooth, safeDt, 75);
+      }
+
+      // C1-smooth orbit pitch floor & look-up transition (no C0 derivative kink at pitch=0.02)
+      const pitchBelow = Math.max(0, 0.06 - this.camPitchSmooth);
+      const orbitPitch = Math.max(0.02, this.camPitchSmooth + (0.25 * pitchBelow * pitchBelow) / 0.08);
+      const cp = Math.cos(orbitPitch);
+      const orbitDirX = Math.sin(this.camYawSmooth) * cp;
+      const orbitDirY = Math.sin(orbitPitch);
+      const orbitDirZ = Math.cos(this.camYawSmooth) * cp;
+
+      // Analytical terrain/collider/prop occlusion & clearance spring-arm solver
+      const armSol = solveCameraArmOcclusion(
+        this.heroPos,
+        this.camPivot,
+        orbitDirX,
+        orbitDirY,
+        orbitDirZ,
+        fp.eyeHeightOffset,
+        nominalDist,
+        this.world,
+        this.camObstacles,
+      );
+
+      // Secondary visual-mesh raycast against major landmark GLBs (uses chest+head rays above stair riser height)
+      let desiredArmDist = armSol.armDist;
+      let desiredLift = armSol.extraLift;
+      let occluded = armSol.occluded;
+      let hitId = armSol.hitId;
+      {
+        const candX = this.camPivot.x + orbitDirX * desiredArmDist;
+        const candY = this.camPivot.y + orbitDirY * desiredArmDist + fp.eyeHeightOffset + desiredLift;
+        const candZ = this.camPivot.z + orbitDirZ * desiredArmDist;
+        const meshHitChest = this.raycastLandmarkOcclusion(
+          this.heroPos.x,
+          this.heroPos.y + 0.74,
+          this.heroPos.z,
+          candX,
+          candY,
+          candZ,
+          0.72,
         );
-        this.camPitchSmooth = smoothDampScalar(
-          this.camPitchSmooth,
-          targetPitch,
-          this.camPitchVel,
-          CAM_ANGLE_SMOOTH,
+        const meshHitHead = this.raycastLandmarkOcclusion(
+          this.heroPos.x,
+          this.heroPos.y + 1.12,
+          this.heroPos.z,
+          candX,
+          candY,
+          candZ,
+          0.72,
+        );
+        if (meshHitChest.hit || meshHitHead.hit) {
+          const bestHitDist = Math.min(meshHitChest.dist, meshHitHead.dist);
+          const hitName = meshHitChest.dist <= meshHitHead.dist ? meshHitChest.name : meshHitHead.name;
+          const safeMeshDist = clamp(bestHitDist - CAMERA_COLLISION.safeClearance - 0.12, CAMERA_COLLISION.minArmDist, desiredArmDist);
+          if (safeMeshDist < desiredArmDist) {
+            desiredArmDist = safeMeshDist;
+            const pullF = clamp(
+              1 - (desiredArmDist - CAMERA_COLLISION.minArmDist) / Math.max(0.5, nominalDist - CAMERA_COLLISION.minArmDist),
+              0,
+              1,
+            );
+            desiredLift = Math.max(desiredLift, pullF * 0.28);
+            occluded = true;
+            hitId = `mesh:${hitName}`;
+          }
+        }
+      }
+
+      if (!this.camInitialized) {
+        this.camArmDistSmooth = desiredArmDist;
+        this.camLiftSmooth = desiredLift;
+      } else {
+        // Pure critically damped spring-arm with maxSpeed limit (fast horizontal convergence, zero vertical spikes)
+        const pullingIn = desiredArmDist < this.camArmDistSmooth;
+        const armSmooth = pullingIn ? CAM_ARM_PULL_SMOOTH : CAM_ARM_RECOVER_SMOOTH;
+        const armMaxSpeed = pullingIn ? 18.0 : 16.0;
+        this.camArmDistSmooth = smoothDampScalar(
+          this.camArmDistSmooth,
+          desiredArmDist,
+          this.camArmDistVel,
+          armSmooth,
           safeDt,
+          armMaxSpeed,
+        );
+
+        const liftSmooth = desiredLift > this.camLiftSmooth ? CAM_LIFT_UP_SMOOTH : CAM_LIFT_DOWN_SMOOTH;
+        this.camLiftSmooth = smoothDampScalar(
+          this.camLiftSmooth,
+          desiredLift,
+          this.camLiftVel,
+          liftSmooth,
+          safeDt,
+          1.2,
         );
       }
 
-      const orbitPitch = Math.max(0.02, this.camPitchSmooth);
-      const cp = Math.cos(orbitPitch);
-      const ox = Math.sin(this.camYawSmooth) * cp * dist;
-      const oy = Math.sin(orbitPitch) * dist + fp.eyeHeightOffset;
-      const oz = Math.cos(this.camYawSmooth) * cp * dist;
-      const targetCamX = this.heroPos.x + ox;
-      const targetCamZ = this.heroPos.z + oz;
-      const minCamY = terrainHeightAt(targetCamX, targetCamZ) + 0.65;
-      const targetCamY = Math.max(minCamY, this.heroPos.y + oy);
+      // Adaptive close-range framing with independently damped eyeHeight (decouples horizontal pull-in from vertical velocity!)
+      const closeT = clamp((5.2 - this.camArmDistSmooth) / Math.max(0.5, 5.2 - CAMERA_COLLISION.minArmDist), 0, 1);
+      const closeFactor = closeT * closeT * (3 - 2 * closeT);
+      const targetEyeHeight = fp.eyeHeightOffset * (1 - closeFactor) + 0.92 * closeFactor;
+      if (!this.camInitialized) {
+        this.camEyeHeightSmooth = targetEyeHeight;
+      } else {
+        this.camEyeHeightSmooth = smoothDampScalar(
+          this.camEyeHeightSmooth,
+          targetEyeHeight,
+          this.camEyeHeightVel,
+          0.11,
+          safeDt,
+          1.15,
+        );
+      }
+      const effEyeHeight = this.camEyeHeightSmooth;
+      const effLookAhead = fp.lookAheadDist * (1 - closeFactor) + 1.4 * closeFactor;
+      const effLookHeight = fp.lookHeightOffset * (1 - closeFactor) + OCEAN_STAR.heroVisualHeight * 0.68 * closeFactor;
 
-      const fwdX = -Math.sin(this.camYawSmooth) * fp.lookAheadDist;
-      const fwdZ = -Math.cos(this.camYawSmooth) * fp.lookAheadDist;
-      // Low camera looking gently upward (or steeply upward toward Snell's window when player pitches up!)
-      const lookUpExtra = Math.max(0, 0.02 - this.camPitchSmooth) * 32.0;
-      const targetLookX = this.heroPos.x + fwdX;
-      const targetLookY = this.heroPos.y + fp.lookHeightOffset + lookUpExtra;
-      const targetLookZ = this.heroPos.z + fwdZ;
+      const rawCamPos = {
+        x: this.camPivot.x + orbitDirX * this.camArmDistSmooth,
+        y: this.camPivot.y + orbitDirY * this.camArmDistSmooth + effEyeHeight + this.camLiftSmooth,
+        z: this.camPivot.z + orbitDirZ * this.camArmDistSmooth,
+      };
+      // Hard post-damping clearance guarantee: strictly >= 0.35m from terrain/steps/rocks/props on EVERY frame!
+      let safeCamPos = enforceCameraClearance(
+        rawCamPos,
+        this.heroPos,
+        this.world,
+        this.camObstacles,
+        CAMERA_COLLISION.safeClearance,
+      );
+
+      // If backed tightly against a sheer wall/cliff (e.g. pitted-cliff) so clearance pushed camera
+      // within 1.25m horizontally of the hero (or a close-range cliff lobe blocks sightline within 2.0m),
+      // evaluate open tangent candidates and smoothly damp a sidestep offset so hero stays cleanly framed!
+      const pushedHorizDist = Math.hypot(safeCamPos.x - this.heroPos.x, safeCamPos.z - this.heroPos.z);
+      const closeWallBlocked =
+        pushedHorizDist < 2.0 &&
+        this.raycastLandmarkOcclusion(
+          this.heroPos.x,
+          this.heroPos.y + 0.78,
+          this.heroPos.z,
+          safeCamPos.x,
+          safeCamPos.y,
+          safeCamPos.z,
+          0.45,
+        ).hit;
+      let wantSideX = 0;
+      let wantSideY = 0;
+      let wantSideZ = 0;
+      if (pushedHorizDist < 1.25 || closeWallBlocked) {
+        const tanX = Math.cos(this.camYawSmooth);
+        const tanZ = -Math.sin(this.camYawSmooth);
+        const fwdOpenX = -Math.sin(this.camYawSmooth);
+        const fwdOpenZ = -Math.cos(this.camYawSmooth);
+        const offsets: Array<[number, number, number]> = [
+          [tanX * 1.45, 0.15, tanZ * 1.45],
+          [-tanX * 1.45, 0.15, -tanZ * 1.45],
+          [fwdOpenX * 1.15 + tanX * 1.15, 0.25, fwdOpenZ * 1.15 + tanZ * 1.15],
+          [fwdOpenX * 1.15 - tanX * 1.15, 0.25, fwdOpenZ * 1.15 - tanZ * 1.15],
+          [fwdOpenX * 1.65, 0.35, fwdOpenZ * 1.65],
+        ];
+        let bestCand = safeCamPos;
+        let bestScore = -1e9;
+        for (const [ox, oy, oz] of offsets) {
+          const cand = enforceCameraClearance(
+            { x: this.heroPos.x + ox, y: safeCamPos.y + oy, z: this.heroPos.z + oz },
+            this.heroPos,
+            this.world,
+            this.camObstacles,
+            CAMERA_COLLISION.safeClearance,
+          );
+          const blocked = this.raycastLandmarkOcclusion(
+            this.heroPos.x,
+            this.heroPos.y + 0.78,
+            this.heroPos.z,
+            cand.x,
+            cand.y,
+            cand.z,
+            0.35,
+          ).hit;
+          const cl = evaluateCameraClearance(cand.x, cand.y, cand.z, this.world, this.camObstacles).minClearance;
+          const hDist = Math.hypot(cand.x - this.heroPos.x, cand.z - this.heroPos.z);
+          const score = (blocked ? -100 : 10) + Math.min(cl, 1.2) * 3 + Math.min(hDist, 2.2) * 2;
+          if (score > bestScore) {
+            bestScore = score;
+            bestCand = cand;
+          }
+        }
+        const blend = closeWallBlocked ? 1.0 : clamp((1.25 - pushedHorizDist) / 0.45, 0, 1);
+        wantSideX = (bestCand.x - safeCamPos.x) * blend;
+        wantSideY = (bestCand.y - safeCamPos.y) * blend;
+        wantSideZ = (bestCand.z - safeCamPos.z) * blend;
+      }
 
       if (!this.camInitialized) {
-        this.camCurPos.set(targetCamX, targetCamY, targetCamZ);
+        this.camSidestep.set(wantSideX, wantSideY, wantSideZ);
+      } else {
+        const sideSmooth = wantSideX !== 0 || wantSideZ !== 0 ? 0.08 : 0.14;
+        this.camSidestep.x = smoothDampScalar(this.camSidestep.x, wantSideX, this.camSidestepVelX, sideSmooth, safeDt);
+        this.camSidestep.y = smoothDampScalar(this.camSidestep.y, wantSideY, this.camSidestepVelY, sideSmooth, safeDt);
+        this.camSidestep.z = smoothDampScalar(this.camSidestep.z, wantSideZ, this.camSidestepVelZ, sideSmooth, safeDt);
+      }
+
+      if (this.camSidestep.lengthSq() > 1e-6) {
+        safeCamPos = enforceCameraClearance(
+          {
+            x: safeCamPos.x + this.camSidestep.x,
+            y: safeCamPos.y + this.camSidestep.y,
+            z: safeCamPos.z + this.camSidestep.z,
+          },
+          this.heroPos,
+          this.world,
+          this.camObstacles,
+          CAMERA_COLLISION.safeClearance,
+        );
+      }
+
+      this.camCurPos.set(safeCamPos.x, safeCamPos.y, safeCamPos.z);
+
+      // Compute final look target using ACTUAL post-clearance distance to hero so hero NEVER crops out!
+      const actualHorizDist = Math.hypot(safeCamPos.x - this.heroPos.x, safeCamPos.z - this.heroPos.z);
+      const tightT = clamp((2.4 - actualHorizDist) / 1.3, 0, 1);
+      const tightFactor = tightT * tightT * (3 - 2 * tightT);
+      const finalLookAhead = effLookAhead * (1 - tightFactor) + 0.35 * tightFactor;
+      const finalLookHeight = effLookHeight * (1 - tightFactor) + OCEAN_STAR.heroVisualHeight * 0.66 * tightFactor;
+
+      const fwdX = -Math.sin(this.camYawSmooth) * finalLookAhead;
+      const fwdZ = -Math.cos(this.camYawSmooth) * finalLookAhead;
+      const lookUpT = clamp((0.02 - this.camPitchSmooth) / 0.24, 0, 1);
+      const lookUpExtra = lookUpT * lookUpT * (3 - 2 * lookUpT) * 5.2 * (1 - tightFactor);
+      const targetLookX = this.camPivot.x + fwdX;
+      const targetLookY = this.camPivot.y + finalLookHeight + lookUpExtra;
+      const targetLookZ = this.camPivot.z + fwdZ;
+
+      const camLookSmooth = CAM_LOOK_SMOOTH * (1 - 0.28 * this.smoothRun);
+
+      if (!this.camInitialized) {
         this.camCurLook.set(targetLookX, targetLookY, targetLookZ);
-        this.camPosVelX.v = 0;
-        this.camPosVelY.v = 0;
-        this.camPosVelZ.v = 0;
-        this.camLookVelX.v = 0;
-        this.camLookVelY.v = 0;
-        this.camLookVelZ.v = 0;
         this.camInitialized = true;
       } else {
-        this.camCurPos.x = smoothDampScalar(this.camCurPos.x, targetCamX, this.camPosVelX, CAM_POS_XZ_SMOOTH, safeDt);
-        this.camCurPos.y = smoothDampScalar(this.camCurPos.y, targetCamY, this.camPosVelY, CAM_POS_Y_SMOOTH, safeDt);
-        this.camCurPos.z = smoothDampScalar(this.camCurPos.z, targetCamZ, this.camPosVelZ, CAM_POS_XZ_SMOOTH, safeDt);
-        this.camCurLook.x = smoothDampScalar(this.camCurLook.x, targetLookX, this.camLookVelX, CAM_LOOK_SMOOTH, safeDt);
-        this.camCurLook.y = smoothDampScalar(this.camCurLook.y, targetLookY, this.camLookVelY, CAM_LOOK_SMOOTH, safeDt);
-        this.camCurLook.z = smoothDampScalar(this.camCurLook.z, targetLookZ, this.camLookVelZ, CAM_LOOK_SMOOTH, safeDt);
+        this.camCurLook.x = smoothDampScalar(this.camCurLook.x, targetLookX, this.camLookVelX, camLookSmooth, safeDt);
+        this.camCurLook.y = smoothDampScalar(this.camCurLook.y, targetLookY, this.camLookVelY, camLookSmooth, safeDt);
+        this.camCurLook.z = smoothDampScalar(this.camCurLook.z, targetLookZ, this.camLookVelZ, camLookSmooth, safeDt);
       }
 
       camera.position.copy(this.camCurPos);
       this.tmpLook.copy(this.camCurLook);
       camera.lookAt(this.tmpLook);
-      wantFov = portrait ? fp.fovPortrait : fp.fovLandscape;
+      wantFov = this.camFovSmooth;
+
+      const finalCl = evaluateCameraClearance(
+        this.camCurPos.x,
+        this.camCurPos.y,
+        this.camCurPos.z,
+        this.world,
+        this.camObstacles,
+      );
+      this.camLastDiag = {
+        occluded,
+        hitId,
+        nominalDist,
+        armDist: this.camArmDistSmooth,
+        extraLift: this.camLiftSmooth,
+        minClearance: finalCl.minClearance,
+        minClearanceSource: finalCl.source,
+      };
     }
 
-    if (camera.near !== wantNear || camera.far !== wantFar || Math.abs(camera.fov - wantFov) > 0.01) {
+    if (camera.near !== wantNear || camera.far !== wantFar || Math.abs(camera.fov - wantFov) > 0.005) {
       camera.near = wantNear;
       camera.far = wantFar;
       camera.fov = wantFov;
@@ -1889,11 +3061,221 @@ export class OceanStarController {
     this.motes.position.y = Math.sin(time * 0.6) * 0.28;
     this.motes.rotation.y = time * 0.015;
     this.animateUnderwaterLife(time);
+    this.updateFootParticles(safeDt, time);
 
     if (this.assembled) {
       this.updateLod(camera.position);
     }
     onZoneChange?.(this.walker.zone);
+  }
+
+  /**
+   * Diagnostics: summarize bubble tier distribution, phase staggering, deformation, and vent disturbance.
+   */
+  getBubbleReport(): BubbleRuntimeReport {
+    const tierCounts: [number, number, number] = [0, 0, 0];
+    let minRadius = Infinity;
+    let maxRadius = 0;
+    let minAdjacentRisePhaseDelta = Infinity;
+    let minAdjacentSwayPhaseDelta = Infinity;
+    let deformRatioMin = Infinity;
+    let deformRatioMax = 0;
+
+    for (let i = 0; i < this.bubbleItems.length; i++) {
+      const b = this.bubbleItems[i];
+      tierCounts[b.tier]++;
+      if (b.radius < minRadius) minRadius = b.radius;
+      if (b.radius > maxRadius) maxRadius = b.radius;
+      if (b.oblateY < deformRatioMin) deformRatioMin = b.oblateY;
+      if (b.oblateY > deformRatioMax) deformRatioMax = b.oblateY;
+
+      if (i > 0 && this.bubbleItems[i - 1].ventIndex === b.ventIndex) {
+        const prev = this.bubbleItems[i - 1];
+        const rawRise = Math.abs(b.phase - prev.phase);
+        const dRise = Math.min(rawRise, 1 - rawRise);
+        if (dRise < minAdjacentRisePhaseDelta) minAdjacentRisePhaseDelta = dRise;
+        const dSway = Math.abs(
+          Math.atan2(Math.sin(b.swayPhase - prev.swayPhase), Math.cos(b.swayPhase - prev.swayPhase)),
+        );
+        if (dSway < minAdjacentSwayPhaseDelta) minAdjacentSwayPhaseDelta = dSway;
+      }
+    }
+
+    const sizeTierCount = tierCounts.filter((c) => c > 0).length;
+    const bp = (this.mats.bubble.userData?.bubblePhysics ?? {}) as Record<string, unknown>;
+    return {
+      count: this.bubbleItems.length,
+      ventCount: this.bubbleVents.length,
+      rippleCount: this.bubbleRippleCount,
+      sandPuffCount: this.bubbleSandPuffs.length,
+      tierCounts,
+      sizeTierCount,
+      minRadius: Number(minRadius.toFixed(4)),
+      maxRadius: Number(maxRadius.toFixed(4)),
+      minAdjacentRisePhaseDelta: Number(
+        (Number.isFinite(minAdjacentRisePhaseDelta) ? minAdjacentRisePhaseDelta : 0).toFixed(4),
+      ),
+      minAdjacentSwayPhaseDelta: Number(
+        (Number.isFinite(minAdjacentSwayPhaseDelta) ? minAdjacentSwayPhaseDelta : 0).toFixed(4),
+      ),
+      allAdjacentPhasesDistinct: minAdjacentRisePhaseDelta > 0.005 && minAdjacentSwayPhaseDelta > 0.05,
+      deformRatioMin: Number(deformRatioMin.toFixed(4)),
+      deformRatioMax: Number(deformRatioMax.toFixed(4)),
+      material: {
+        blending: String(bp.blending ?? (this.mats.bubble.blending === THREE.NormalBlending ? 'normal' : 'other')),
+        centerAlpha: Number(bp.centerAlpha ?? 0),
+        hasSpecularPinpoint: Boolean(bp.hasSpecularPinpoint),
+        hasRefractionReflection: Boolean(bp.hasRefractionReflection),
+        hasCapillaryDeformation: Boolean(bp.hasCapillaryDeformation),
+      },
+    };
+  }
+
+  /**
+   * Renders an isolated single bubble using the live `mats.bubble` ShaderMaterial to an offscreen
+   * 128x128 RGBA WebGLRenderTarget and measures actual GPU pixel alpha median & edge-vs-center luma.
+   */
+  measureRenderedBubblePixels(): BubblePixelMetrics | null {
+    const renderer = this.rendererRef;
+    if (!renderer) return null;
+
+    const size = 128;
+    const rt = new THREE.WebGLRenderTarget(size, size, {
+      type: THREE.UnsignedByteType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: true,
+    });
+
+    const tmpScene = new THREE.Scene();
+    const tmpCam = new THREE.PerspectiveCamera(32, 1, 0.1, 20);
+    tmpCam.position.set(0, 0, 4.4);
+    tmpCam.lookAt(0, 0, 0);
+    tmpCam.updateMatrixWorld();
+
+    const probeMesh = new THREE.Mesh(this.bubbleMesh.geometry, this.mats.bubble);
+    probeMesh.scale.set(1.06, 0.88, 1.06);
+    tmpScene.add(probeMesh);
+
+    const prevTarget = renderer.getRenderTarget();
+    const prevClearColor = new THREE.Color();
+    renderer.getClearColor(prevClearColor);
+    const prevClearAlpha = renderer.getClearAlpha();
+    const prevToneMapping = renderer.toneMapping;
+
+    const buf = new Uint8Array(size * size * 4);
+    try {
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.setRenderTarget(rt);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear(true, true, true);
+      renderer.render(tmpScene, tmpCam);
+      renderer.readRenderTargetPixels(rt, 0, 0, size, size, buf);
+    } finally {
+      renderer.setRenderTarget(prevTarget);
+      renderer.setClearColor(prevClearColor, prevClearAlpha);
+      renderer.toneMapping = prevToneMapping;
+      rt.dispose();
+    }
+
+    let minX = size;
+    let maxX = -1;
+    let minY = size;
+    let maxY = -1;
+    const alphas: number[] = [];
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const i = (y * size + x) * 4;
+        const a = buf[i + 3] / 255;
+        if (a > 0.005) {
+          alphas.push(a);
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (alphas.length === 0) {
+      return {
+        coveredPixels: 0,
+        alphaMedian: 1,
+        alphaCenterMean: 1,
+        alphaRimMean: 0,
+        alphaMax: 0,
+        centerLuma: 1,
+        rimLuma: 0,
+        centerEffectiveLuma: 1,
+        rimEffectiveLuma: 0,
+        specMaxLuma: 0,
+        specBrightFraction: 0,
+      };
+    }
+
+    alphas.sort((a, b) => a - b);
+    const alphaMedian = alphas[Math.floor(alphas.length * 0.5)];
+    const alphaMax = alphas[alphas.length - 1];
+
+    const cx = (minX + maxX) * 0.5;
+    const cy = (minY + maxY) * 0.5;
+    const rx = Math.max(1, (maxX - minX) * 0.5);
+    const ry = Math.max(1, (maxY - minY) * 0.5);
+
+    let centerCount = 0;
+    let centerAlphaSum = 0;
+    let centerLumaSum = 0;
+    let centerEffSum = 0;
+    let rimCount = 0;
+    let rimAlphaSum = 0;
+    let rimLumaSum = 0;
+    let rimEffSum = 0;
+    let specMaxLuma = 0;
+    let specBrightCount = 0;
+
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const i = (y * size + x) * 4;
+        const a = buf[i + 3] / 255;
+        if (a <= 0.005) continue;
+        const r = buf[i] / 255;
+        const g = buf[i + 1] / 255;
+        const b = buf[i + 2] / 255;
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        const eff = luma * a;
+        if (luma > specMaxLuma) specMaxLuma = luma;
+        if (luma > 0.85 && a > 0.45) specBrightCount++;
+
+        const rn = Math.hypot((x - cx) / rx, (y - cy) / ry);
+        if (rn <= 0.38) {
+          centerCount++;
+          centerAlphaSum += a;
+          centerLumaSum += luma;
+          centerEffSum += eff;
+        } else if (rn >= 0.72 && rn <= 0.96) {
+          rimCount++;
+          rimAlphaSum += a;
+          rimLumaSum += luma;
+          rimEffSum += eff;
+        }
+      }
+    }
+
+    return {
+      coveredPixels: alphas.length,
+      alphaMedian: Number(alphaMedian.toFixed(4)),
+      alphaCenterMean: Number((centerCount ? centerAlphaSum / centerCount : 0).toFixed(4)),
+      alphaRimMean: Number((rimCount ? rimAlphaSum / rimCount : 0).toFixed(4)),
+      alphaMax: Number(alphaMax.toFixed(4)),
+      centerLuma: Number((centerCount ? centerLumaSum / centerCount : 0).toFixed(4)),
+      rimLuma: Number((rimCount ? rimLumaSum / rimCount : 0).toFixed(4)),
+      centerEffectiveLuma: Number((centerCount ? centerEffSum / centerCount : 0).toFixed(4)),
+      rimEffectiveLuma: Number((rimCount ? rimEffSum / rimCount : 0).toFixed(4)),
+      specMaxLuma: Number(specMaxLuma.toFixed(4)),
+      specBrightFraction: Number((specBrightCount / alphas.length).toFixed(4)),
+    };
   }
 
   /** Detect any leftover primitive procedural robot nodes/materials anywhere in the scene. */
@@ -2007,6 +3389,7 @@ export class OceanStarController {
         hasSkyDome: Boolean(this.group.getObjectByName('ocean-star-sky')),
         godRayCount: this.godRayCount,
         bubbleCount: this.bubbleItems.length,
+        bubbles: this.getBubbleReport(),
         fishCount: this.fishItems.length,
         moteCount: this.moteCount,
         waterPhysics: {

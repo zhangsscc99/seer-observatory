@@ -4,14 +4,19 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {
   analyzeOceanStarWalkability,
+  buildCameraObstacles,
   buildOceanStarWorld,
+  CAMERA_COLLISION,
   countPlacementsInFrustum,
+  enforceCameraClearance,
   estimateHeroScreenHeightFraction,
+  evaluateCameraClearance,
   OCEAN_STAR,
   OCEAN_STAR_CAMERAS,
   OceanStarWalker,
   overlapsCollider,
   REQUIRED_ANCHORS,
+  solveCameraArmOcclusion,
   supportHeightAt,
   terrainHeightAt,
   terrainMaterialWeightsAt,
@@ -108,6 +113,121 @@ test('OceanStarWalker walks across clearing, climbs sandstone terrace step, and 
     w.update(1 / 60, { moveX: -1, moveY: 0, run: true, camYaw: 0 }, world);
   }
   assert.ok(w.x > -10.0, `walker clipped through pitted-cliff: x=${w.x}`);
+});
+
+test('OceanStarWalker sprint is >= 1.8x walk speed and smoothly falls back within 0.3s on release', () => {
+  const dt = 1 / 60;
+
+  // Measure steady walking speed along open central path
+  const walkW = new OceanStarWalker(world.spawn);
+  for (let i = 0; i < 30; i++) {
+    walkW.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0 }, world);
+  }
+  const walkSpeed = walkW.speed;
+  assert.ok(walkSpeed > 4.0, `unexpectedly low walkSpeed=${walkSpeed}`);
+
+  // Measure steady sprint speed along open central path
+  const runW = new OceanStarWalker(world.spawn);
+  let prevSprintSpeed = 0;
+  let maxRiseStep = 0;
+  for (let i = 0; i < 30; i++) {
+    runW.update(dt, { moveX: 0, moveY: 1, run: true, camYaw: 0 }, world);
+    if (i > 0) maxRiseStep = Math.max(maxRiseStep, Math.abs(runW.speed - prevSprintSpeed));
+    prevSprintSpeed = runW.speed;
+  }
+  const sprintSpeed = runW.speed;
+  const ratio = sprintSpeed / walkSpeed;
+  assert.ok(
+    ratio >= 1.8,
+    `sprint/walk speed ratio ${ratio.toFixed(3)}x < 1.8x (walk=${walkSpeed.toFixed(2)}, sprint=${sprintSpeed.toFixed(2)})`,
+  );
+  assert.ok(
+    maxRiseStep < (sprintSpeed - walkSpeed) * 0.45,
+    `sprint ramp had abrupt jump: maxRiseStep=${maxRiseStep.toFixed(3)}`,
+  );
+
+  // Release sprint while continuing to walk: must fall back smoothly within 0.3s (18 frames @ 60fps)
+  let prevFallSpeed = runW.speed;
+  let maxFallStep = 0;
+  for (let i = 0; i < 18; i++) {
+    runW.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0 }, world);
+    maxFallStep = Math.max(maxFallStep, Math.abs(runW.speed - prevFallSpeed));
+    prevFallSpeed = runW.speed;
+  }
+  const speedAfter300ms = runW.speed;
+  assert.ok(
+    maxFallStep < (sprintSpeed - walkSpeed) * 0.45,
+    `sprint release snapped abruptly: maxFallStep=${maxFallStep.toFixed(3)}`,
+  );
+  assert.ok(
+    speedAfter300ms <= walkSpeed * 1.05 && speedAfter300ms >= walkSpeed * 0.92,
+    `sprint did not smoothly return to walk within 0.3s: after300ms=${speedAfter300ms.toFixed(2)} vs walk=${walkSpeed.toFixed(2)}`,
+  );
+});
+
+test('OceanStarWalker jump physics: peak 0.9-1.6m, airtime 0.5-0.9s, landing +-2cm, no mid-air double jump, landing crouch', () => {
+  const dt = 1 / 60;
+  const w = new OceanStarWalker(world.spawn);
+  const startGroundY = supportHeightAt(w.x, w.z, world);
+  assert.equal(w.grounded, true);
+
+  // Trigger takeoff
+  w.update(dt, { moveX: 0, moveY: 0, run: false, jump: true, camYaw: 0 }, world);
+  assert.equal(w.grounded, false, 'walker must leave ground immediately on jump');
+  assert.equal(w.justJumped, true, 'justJumped flag must fire on takeoff');
+  assert.equal(w.jumpCount, 1);
+
+  let maxY = w.y;
+  let airFrames = 1;
+  let landed = false;
+
+  for (let f = 1; f < 120; f++) {
+    // Attempt mid-air double jumps during both ascent (f=10) and descent (f=28)
+    const tryDoubleJump = f === 10 || f === 28;
+    const prevVy = w.vy;
+    w.update(dt, { moveX: 0, moveY: 0, run: false, jump: tryDoubleJump, camYaw: 0 }, world);
+    if (tryDoubleJump && !w.grounded) {
+      assert.ok(w.vy < prevVy, `mid-air double jump altered vy upward at f=${f}: ${prevVy} -> ${w.vy}`);
+      assert.equal(w.jumpCount, 1, `double jump incremented jumpCount to ${w.jumpCount}`);
+    }
+    if (w.y > maxY) maxY = w.y;
+    if (!w.grounded) {
+      airFrames++;
+    } else {
+      landed = true;
+      assert.equal(w.justLanded, true, 'justLanded flag must fire on touchdown frame');
+      assert.ok(w.landCrouch > 0.8, `landing crouch cushion not triggered: ${w.landCrouch}`);
+      break;
+    }
+  }
+
+  assert.equal(landed, true, 'walker never landed within 2s');
+  const peakHeight = maxY - startGroundY;
+  const airTime = airFrames * dt;
+  const endGroundY = supportHeightAt(w.x, w.z, world);
+  const yError = Math.abs(w.y - endGroundY);
+
+  assert.ok(
+    peakHeight >= 0.9 && peakHeight <= 1.6,
+    `jump peakHeight ${peakHeight.toFixed(3)}m outside 0.9..1.6m`,
+  );
+  assert.ok(
+    airTime >= 0.5 && airTime <= 0.9,
+    `jump airtime ${airTime.toFixed(3)}s outside 0.5..0.9s`,
+  );
+  assert.ok(
+    yError <= 0.02,
+    `post-landing y error ${(yError * 100).toFixed(2)}cm > 2cm (y=${w.y.toFixed(4)}, ground=${endGroundY.toFixed(4)})`,
+  );
+
+  // Confirm crouch cushion smoothly recovers to 0 and a fresh ground jump works after landing
+  for (let i = 0; i < 20; i++) {
+    w.update(dt, { moveX: 0, moveY: 0, run: false, jump: false, camYaw: 0 }, world);
+  }
+  assert.equal(w.landCrouch, 0, 'landing crouch must recover to 0');
+  w.update(dt, { moveX: 0, moveY: 0, run: false, jump: true, camYaw: 0 }, world);
+  assert.equal(w.grounded, false, 'walker should be able to jump again after landing');
+  assert.equal(w.jumpCount, 2);
 });
 
 test('ocean-star compressed GLB pack has 20 assets, each <= 1.6MB and total <= 14MB', () => {
@@ -371,5 +491,119 @@ test('6-ladder LOOK-PROMPTS methodology is enforced via dispatch template, look-
   const runner = readFileSync(runnerPath, 'utf8');
   for (const gate of ['tsc', 'build-tests.sh', 'src/game/', 'shoot-ocean-star.mjs', 'e2e/smoke.mjs', 'measure-look.mjs']) {
     assert.ok(runner.includes(gate), `scripts/look-round.mjs missing mandatory gate "${gate}"`);
+  }
+});
+
+test('A29 realistic bubble shader, multi-tier streams, emission disturbance, and e2e assertions are wired', () => {
+  const root = process.cwd();
+  const matSrc = readFileSync(path.resolve(root, 'src/render/assets/ocean-star/materials.ts'), 'utf8');
+  const renderSrc = readFileSync(path.resolve(root, 'src/render/ocean-star.ts'), 'utf8');
+  const smokeSrc = readFileSync(path.resolve(root, 'e2e/smoke.mjs'), 'utf8');
+
+  // Bubble material must use NormalBlending + Fresnel grazing attenuation + reflection/refraction + specular pinpoint
+  const bubbleFnStart = matSrc.indexOf('function createBubbleMaterial');
+  const bubbleFnEnd = matSrc.indexOf('function createBubbleRippleMaterial');
+  assert.ok(bubbleFnStart >= 0 && bubbleFnEnd > bubbleFnStart, 'createBubbleMaterial / createBubbleRippleMaterial missing');
+  const bubbleFn = matSrc.slice(bubbleFnStart, bubbleFnEnd);
+  assert.ok(bubbleFn.includes('THREE.NormalBlending'), 'bubble material must use NormalBlending');
+  assert.equal(bubbleFn.includes('THREE.AdditiveBlending'), false, 'bubble material must not use AdditiveBlending');
+  assert.ok(bubbleFn.includes('refract(') && bubbleFn.includes('reflect('), 'bubble shader must model reflection & refraction');
+  assert.ok(bubbleFn.includes('evalBubbleDisp'), 'bubble shader must include capillary deformation');
+  assert.ok(matSrc.includes('createBubbleSandDustMaterial'), 'bubble emission sand-dust material missing');
+
+  // Renderer must build 3 size tiers, staggered phases, emission ripples & sand puffs, and GPU pixel measurement
+  assert.ok(renderSrc.includes('underwater-bubble-ripples'), 'bubble emission ripples mesh missing');
+  assert.ok(renderSrc.includes('underwater-bubble-sand-puffs'), 'bubble emission sand-dust mesh missing');
+  assert.ok(renderSrc.includes('measureRenderedBubblePixels'), 'bubble GPU pixel measurement helper missing');
+  assert.ok(renderSrc.includes('allAdjacentPhasesDistinct'), 'bubble adjacent phase distinctness check missing');
+
+  // e2e smoke gate must assert all 4 mandatory A29 invariants
+  for (const tok of [
+    'alphaMedian <= 0.45',
+    'rimLuma > bPix.centerLuma',
+    'sizeTierCount >= 3',
+    'allAdjacentPhasesDistinct',
+  ]) {
+    assert.ok(smokeSrc.includes(tok), `e2e/smoke.mjs missing A29 bubble assertion "${tok}"`);
+  }
+});
+
+test('ocean-star camera collision & occlusion solver enforces >= 0.35m clearance and portrait/landscape framing', () => {
+  const obstacles = buildCameraObstacles(world);
+  assert.ok(obstacles.length >= world.colliders.length, 'camera obstacles must include all world colliders');
+
+  const fp = OCEAN_STAR_CAMERAS.freePlay;
+  const sp = world.spawn;
+  const cp = Math.cos(fp.defaultPitch);
+  const sy = Math.sin(fp.defaultPitch);
+
+  // Spawn framing & clearance in BOTH landscape (844x390) and portrait (390x844)
+  for (const [label, dist, fov, aspect] of [
+    ['landscape', fp.distLandscape, fp.fovLandscape, 844 / 390],
+    ['portrait', fp.distPortrait, fp.fovPortrait, 390 / 844],
+  ] as const) {
+    const sol = solveCameraArmOcclusion(sp, sp, 0, sy, cp, fp.eyeHeightOffset, dist, world, obstacles);
+    assert.equal(sol.occluded, false, `${label} spawn must not be falsely occluded (hit=${sol.hitId})`);
+    assert.ok(Math.abs(sol.armDist - dist) < 0.05, `${label} spawn armDist ${sol.armDist} !== ${dist}`);
+    const camPos = {
+      x: sp.x,
+      y: sp.y + sy * sol.armDist + fp.eyeHeightOffset + sol.extraLift,
+      z: sp.z + cp * sol.armDist,
+    };
+    const cl = evaluateCameraClearance(camPos.x, camPos.y, camPos.z, world, obstacles);
+    assert.ok(
+      cl.minClearance >= CAMERA_COLLISION.minClearance,
+      `${label} spawn clearance ${cl.minClearance.toFixed(3)}m < 0.35m (${cl.source})`,
+    );
+    const look = { x: sp.x, y: sp.y + fp.lookHeightOffset, z: sp.z - fp.lookAheadDist };
+    const frac = estimateHeroScreenHeightFraction(camPos, look, fov, sp, OCEAN_STAR.heroVisualHeight, aspect);
+    assert.ok(
+      frac >= 0.18 && frac <= 0.26,
+      `${label} spawn hero height ${(frac * 100).toFixed(1)}% outside 18..26%`,
+    );
+  }
+
+  // Occlusion pull-in behind blob-coral, emblem-slab, and pitted-cliff
+  const occCases = [
+    { name: 'behind-blob-coral', hx: 4.9, hz: 2.6, yaw: 0 },
+    { name: 'behind-emblem-slab', hx: -5.3, hz: 1.6, yaw: 0 },
+    { name: 'into-pitted-cliff', hx: -5.8, hz: 0.5, yaw: -Math.PI * 0.5 },
+  ];
+  for (const c of occCases) {
+    const hy = supportHeightAt(c.hx, c.hz, world);
+    const hero = { x: c.hx, y: hy, z: c.hz };
+    const ox = Math.sin(c.yaw) * cp;
+    const oz = Math.cos(c.yaw) * cp;
+    const sol = solveCameraArmOcclusion(hero, hero, ox, sy, oz, fp.eyeHeightOffset, fp.distLandscape, world, obstacles);
+    assert.equal(sol.occluded, true, `${c.name} must detect occlusion`);
+    assert.ok(sol.armDist < fp.distLandscape - 1.5, `${c.name} must pull camera closer (${sol.armDist.toFixed(2)}m)`);
+    const rawPos = {
+      x: hero.x + ox * sol.armDist,
+      y: hero.y + sy * sol.armDist + fp.eyeHeightOffset + sol.extraLift,
+      z: hero.z + oz * sol.armDist,
+    };
+    const safe = enforceCameraClearance(rawPos, hero, world, obstacles, CAMERA_COLLISION.safeClearance);
+    const cl = evaluateCameraClearance(safe.x, safe.y, safe.z, world, obstacles);
+    assert.ok(
+      cl.minClearance >= CAMERA_COLLISION.minClearance,
+      `${c.name} safe clearance ${cl.minClearance.toFixed(3)}m < 0.35m (${cl.source})`,
+    );
+  }
+
+  // Stress test enforceCameraClearance on underground, inside-cliff, and on-step positions
+  const stressPts = [
+    { x: 0, y: -1.0, z: 2.0 },
+    { x: -11.2, y: 2.0, z: -1.2 },
+    { x: 13.4, y: 2.2, z: -2.2 },
+    { x: 4.9, y: 1.0, z: 5.7 },
+    { x: 6.1, y: 0.5, z: -8.3 },
+  ];
+  for (const pt of stressPts) {
+    const safe = enforceCameraClearance(pt, sp, world, obstacles, CAMERA_COLLISION.safeClearance);
+    const cl = evaluateCameraClearance(safe.x, safe.y, safe.z, world, obstacles);
+    assert.ok(
+      cl.minClearance >= CAMERA_COLLISION.minClearance,
+      `stress point (${pt.x},${pt.y},${pt.z}) resolved clearance ${cl.minClearance.toFixed(3)}m < 0.35m (${cl.source})`,
+    );
   }
 });

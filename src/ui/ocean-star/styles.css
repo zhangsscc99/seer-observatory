@@ -202,11 +202,18 @@
   color: var(--os-text-secondary);
 }
 
-/* ── Bottom-right Sprint Hold Button (>= 60px touch target, radius 22px) ──── */
-.os-sprint-btn {
+/* ── Bottom-right Action Cluster: Sprint + Jump (each >= 56px, >=48px min) ── */
+.os-bottom-actions {
   position: absolute;
-  right: calc(18px + var(--os-sr));
+  right: calc(16px + var(--os-sr));
   bottom: calc(20px + var(--os-sb));
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.os-action-pad-btn {
   width: 60px;
   height: 60px;
   min-width: var(--os-touch-min);
@@ -221,8 +228,54 @@
   line-height: 1.1;
 }
 
-.os-sprint-label {
+.os-sprint-btn.is-active,
+.os-jump-btn.is-active {
+  box-shadow: var(--os-shadow-active), 0 0 0 1.5px var(--os-indicator);
+}
+
+.os-jump-btn.is-airborne {
+  opacity: 0.72;
+  border-color: var(--os-border-hover);
+}
+
+.os-sprint-label,
+.os-jump-label {
   display: block;
+}
+
+/* ── Compact Movement Status Pill (Sprint / Jump live HUD feedback) ──────── */
+.os-move-status {
+  position: absolute;
+  left: calc(14px + var(--os-sl));
+  top: calc(74px + var(--os-st));
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: var(--os-radius-sm);
+  box-shadow: var(--os-shadow-subtle);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--os-text-primary);
+  pointer-events: none;
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+}
+
+.os-move-status.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+}
+
+.os-move-status-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--os-indicator);
 }
 
 /* ── Bottom-left Lightweight Controls Hint ────────────────────────────────── */
@@ -230,7 +283,7 @@
   position: absolute;
   left: calc(14px + var(--os-sl));
   bottom: calc(16px + var(--os-sb));
-  max-width: calc(100vw - 112px);
+  max-width: calc(100vw - 172px);
   padding: 8px 14px;
   border-radius: var(--os-radius-sm);
   box-shadow: var(--os-shadow-subtle);
@@ -460,19 +513,35 @@
     height: var(--os-touch-min);
   }
 
+  .os-bottom-actions {
+    right: calc(14px + var(--os-sr));
+    bottom: calc(24px + var(--os-sb));
+    gap: 12px;
+  }
+
   .os-sprint-btn {
+    width: 60px;
+    height: 60px;
+  }
+
+  .os-jump-btn {
     width: 64px;
     height: 64px;
-    right: calc(16px + var(--os-sr));
-    bottom: calc(24px + var(--os-sb));
+  }
+
+  .os-move-status {
+    left: calc(12px + var(--os-sl));
+    top: calc(78px + var(--os-st));
+    font-size: 11px;
+    padding: 5px 11px;
   }
 
   .os-hint {
     left: calc(12px + var(--os-sl));
     bottom: calc(32px + var(--os-sb));
-    max-width: calc(100vw - 108px);
+    max-width: calc(100vw - 172px);
     font-size: 11px;
-    padding: 7px 12px;
+    padding: 7px 11px;
   }
 
   .os-toast {
@@ -496,14 +565,27 @@
     font-size: 11px;
   }
 
-  .os-sprint-btn {
+  .os-bottom-actions {
+    right: calc(14px + var(--os-sr));
+    bottom: calc(16px + var(--os-sb));
+    gap: 10px;
+  }
+
+  .os-sprint-btn,
+  .os-jump-btn {
     width: 56px;
     height: 56px;
-    bottom: calc(16px + var(--os-sb));
+  }
+
+  .os-move-status {
+    top: calc(64px + var(--os-st));
+    font-size: 11px;
+    padding: 4px 10px;
   }
 
   .os-hint {
     bottom: calc(16px + var(--os-sb));
+    max-width: calc(100vw - 160px);
     font-size: 11px;
     padding: 7px 12px;
   }
