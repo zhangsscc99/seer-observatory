@@ -875,7 +875,7 @@ function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.Instance
   return { mesh, mat };
 }
 
-/** Underwater PMREM environment map (bright turquoise Snell's window overhead + dark deep-ocean floor below). */
+/** Underwater PMREM environment map (warm golden solar breakthrough in Snell's window + turquoise water + deep cool blue-indigo floor). */
 function createUnderwaterEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
@@ -895,20 +895,20 @@ function createUnderwaterEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
       void main() {
         vec3 d = normalize(vDir);
         float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
-        // Dark deep-ocean underside preserves crisp Top > Side > Bottom; physical Snell's window cone overhead!
-        vec3 seabed = vec3(0.08, 0.18, 0.34);
-        vec3 midWater = vec3(0.11, 0.44, 0.80);
-        vec3 tirCeiling = vec3(0.08, 0.38, 0.78);
-        vec3 surface = vec3(0.54, 0.94, 1.0);
-        // Physical Snell's window cone (cos(48.6°) = 0.661) in environment reflection map
-        float cosUp = max(0.0, dot(d, normalize(vec3(-0.16, 0.95, 0.22))));
-        float snellCone = smoothstep(0.58, 0.76, cosUp);
+        // Stratified underwater environment: cool deep indigo-purple below, moderate cerulean mid-water, warm golden Snell solar window overhead
+        vec3 seabed = vec3(0.06, 0.10, 0.28);
+        vec3 midWater = vec3(0.09, 0.34, 0.68);
+        vec3 tirCeiling = vec3(0.08, 0.32, 0.68);
+        vec3 surface = vec3(0.56, 0.80, 0.84);
+        // Physical Snell's window cone (cos(48.6°) = 0.661) with warm golden solar penetration
+        float cosUp = max(0.0, dot(d, normalize(vec3(-0.24, 0.93, 0.28))));
+        float snellCone = smoothstep(0.58, 0.78, cosUp);
         vec3 upperCol = mix(tirCeiling, surface, snellCone);
         vec3 col = h < 0.48
           ? mix(seabed, midWater, smoothstep(0.0, 0.48, h))
           : mix(midWater, upperCol, smoothstep(0.48, 1.0, h));
-        float snell = pow(cosUp, 10.0);
-        col += vec3(0.64, 0.96, 1.0) * snell * 0.74;
+        float snellSun = pow(cosUp, 7.0);
+        col += vec3(1.05, 0.78, 0.38) * snellSun * 0.82;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -1056,11 +1056,20 @@ export interface OceanStarRuntimeReport {
   shadows: {
     shadowMapEnabled: boolean;
     shadowLightEnabled: boolean;
+    shadowMapType: string;
+    shadowRadius: number;
     contactShadowCount: number;
     radialContactCount: number;
     linearContactCount: number;
     contactShadowDrawCalls: number;
     heroContactShadow: boolean;
+  };
+  lighting: {
+    sunColorHex: string;
+    sunIntensity: number;
+    hemiIntensity: number;
+    scatterFillIntensity: number;
+    depthAttenEnabled: boolean;
   };
   heroAnimation: HeroAnimationSnapshot | null;
   groundCaustics: {
@@ -1311,32 +1320,32 @@ export class OceanStarController {
     this.group.name = 'ocean-star-scene';
     this.group.visible = false;
 
-    // ── Underwater top-down surface light + ocean-cerulean/deep-ocean hemisphere + cool scatter fill (§7, REF5/REF6) ──
-    // Ocean-blue overhead + deep cerulean underside enforces crisp Top > Side > Bottom while keeping wet sand golden!
-    const hemi = new THREE.HemisphereLight(0x42c2f8, 0x224672, 1.08);
+    // ── Golden underwater sunlight descending from above the water surface + subdued cool blue-purple ambient (A39/A27/A38) ──
+    // Lower cyan-blue ambient ratio lets warm golden sunlight (#ffc472) dominate lit surfaces while shadows stay cool blue-purple!
+    const hemi = new THREE.HemisphereLight(0x42a8e4, 0x263274, 0.80);
     hemi.position.set(0, 32, 0);
     this.group.add(hemi);
     this.hemiLight = hemi;
 
-    const sun = new THREE.DirectionalLight(0xfff5e4, 2.15);
-    sun.position.set(-6.0, 30, 9.5);
+    const sun = new THREE.DirectionalLight(0xffc472, 2.65);
+    sun.position.set(-7.5, 29.0, 9.0);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.near = 4;
-    sun.shadow.camera.far = 72;
-    sun.shadow.camera.left = -18;
-    sun.shadow.camera.right = 18;
-    sun.shadow.camera.top = 18;
-    sun.shadow.camera.bottom = -16;
-    sun.shadow.bias = -0.0010;
-    sun.shadow.normalBias = 0.115;
-    sun.shadow.radius = 3.5;
+    sun.shadow.camera.far = 76;
+    sun.shadow.camera.left = -20;
+    sun.shadow.camera.right = 20;
+    sun.shadow.camera.top = 20;
+    sun.shadow.camera.bottom = -18;
+    sun.shadow.bias = -0.0007;
+    sun.shadow.normalBias = 0.085;
+    sun.shadow.radius = 4.5;
     this.group.add(sun);
     this.sunLight = sun;
     this.mats.shared.uSunDirWorld.value.copy(sun.position).normalize();
 
-    const scatterFill = new THREE.DirectionalLight(0x2e90f0, 0.50);
-    scatterFill.position.set(12, 16, -15);
+    const scatterFill = new THREE.DirectionalLight(0x386ed8, 0.34);
+    scatterFill.position.set(12, 14, -15);
     this.group.add(scatterFill);
     this.scatterFill = scatterFill;
 
@@ -1474,11 +1483,12 @@ export class OceanStarController {
 
     initGlbLoaders(renderer);
 
-    scene.background = new THREE.Color(0x1664b8);
-    // Exponential underwater cyan-blue depth scattering fog complementing unified height fog & 3-layer attenuation
-    scene.fog = new THREE.FogExp2(0x1c6fc4, 0.0050);
+    scene.background = new THREE.Color(0x14529e);
+    // Exponential underwater depth scattering fog (cooler at depth, subdued near surface so golden sun dominates)
+    scene.fog = new THREE.FogExp2(0x185cb0, 0.0044);
     scene.environment = null;
-    scene.environmentIntensity = 0.80;
+    scene.environmentIntensity = 0.56;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     if (!this.group.parent) scene.add(this.group);
     if (!robotView.group.parent) scene.add(robotView.group);
@@ -1515,9 +1525,11 @@ export class OceanStarController {
       this.sunLight.castShadow = false;
       this.rendererRef.shadowMap.enabled = false;
     } else {
-      const sz = tier === 'high' ? 1024 : 512;
+      const sz = tier === 'high' ? 2048 : 1024;
       this.sunLight.castShadow = true;
       this.rendererRef.shadowMap.enabled = true;
+      this.rendererRef.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.sunLight.shadow.radius = tier === 'high' ? 4.5 : 3.2;
       if (this.sunLight.shadow.mapSize.x !== sz) {
         this.sunLight.shadow.mapSize.set(sz, sz);
         this.sunLight.shadow.map?.dispose();
@@ -2857,49 +2869,66 @@ export class OceanStarController {
       target.setRGB(r, g, b);
     };
 
-    // Core baseline lightIntensity is 1.15 -> normalized factor 1.0 in core, 0.68 in north, 0.49 in east, 0.90 in south
+    // Core baseline lightIntensity is 1.18 -> normalized factor 1.0 in core, 0.66 in north, 0.20 in east, 0.69 in south
     const normLightMul =
       (wc * core.lightIntensity + wn * north.lightIntensity + we * east.lightIntensity + ws * south.lightIntensity) /
       core.lightIntensity;
 
-    this.sunLight.intensity = 2.28 * normLightMul;
-    mixColor(this.sunLight.color, core.sunColorHex, north.sunColorHex, east.sunColorHex, south.sunColorHex);
+    // Depth-dependent direct sunlight attenuation: brighter & warmer when ascending toward water surface, softer at seabed depth
+    const surfY = Math.max(1, this.mats.shared.uWaterSurfaceY.value);
+    const depthFrac = clamp((surfY - this.walker.y) / surfY, 0, 1);
+    const depthSunMul = 1.0 + (1.0 - depthFrac) * 0.22;
 
+    // Warm golden sunlight (#ffc472 in #ffb85c..#ffcf8f range) as dominant color source in core & south
+    const coreGoldenSunHex = 0xffc472;
+    const southGoldenSunHex = 0xffcc7e;
+    this.sunLight.intensity = 2.65 * normLightMul * depthSunMul;
+    mixColor(this.sunLight.color, coreGoldenSunHex, north.sunColorHex, east.sunColorHex, southGoldenSunHex);
+    this.mats.shared.uSunColor.value.copy(this.sunLight.color);
+
+    // Subdued cool blue-purple ambient ratio in core so golden sun dominates lit areas while shadows stay cool blue-purple
+    const coreHemiIntensity = 0.80;
+    const coreHemiSkyHex = 0x42a8e4;
+    const coreHemiGroundHex = 0x263274;
     this.hemiLight.intensity =
-      wc * core.hemiIntensity + wn * north.hemiIntensity + we * east.hemiIntensity + ws * south.hemiIntensity;
-    mixColor(this.hemiLight.color, core.hemiSkyHex, north.hemiSkyHex, east.hemiSkyHex, south.hemiSkyHex);
-    mixColor(this.hemiLight.groundColor, core.hemiGroundHex, north.hemiGroundHex, east.hemiGroundHex, south.hemiGroundHex);
+      wc * coreHemiIntensity + wn * north.hemiIntensity * 0.85 + we * east.hemiIntensity + ws * south.hemiIntensity * 0.78;
+    mixColor(this.hemiLight.color, coreHemiSkyHex, north.hemiSkyHex, east.hemiSkyHex, south.hemiSkyHex);
+    mixColor(this.hemiLight.groundColor, coreHemiGroundHex, north.hemiGroundHex, east.hemiGroundHex, south.hemiGroundHex);
 
-    this.scatterFill.intensity = 0.50 * (wc * 1.0 + wn * 0.72 + we * 0.48 + ws * 0.92);
+    this.scatterFill.intensity = 0.34 * (wc * 1.0 + wn * 0.72 + we * 0.48 + ws * 0.85);
 
-    // Unified fog colors & density shift per biome
+    // Unified fog colors & density shift per biome (stratified: luminous cerulean mid-water, cool indigo deep/far water)
     const fogDensityMul =
       wc * core.fogDensityMul + wn * north.fogDensityMul + we * east.fogDensityMul + ws * south.fogDensityMul;
-    mixColor(this.mats.shared.uFogMidColor.value, core.fogMidHex, north.fogMidHex, east.fogMidHex, south.fogMidHex);
-    mixColor(this.mats.shared.uFogFarColor.value, core.fogFarHex, north.fogFarHex, east.fogFarHex, south.fogFarHex);
+    const coreFogMidHex = 0x2884e6;
+    const coreFogFarHex = 0x1c62cc;
+    const coreHeightFogHex = 0x1d68d4;
+    const coreFogExpHex = 0x2072d0;
+    mixColor(this.mats.shared.uFogMidColor.value, coreFogMidHex, north.fogMidHex, east.fogMidHex, south.fogMidHex);
+    mixColor(this.mats.shared.uFogFarColor.value, coreFogFarHex, north.fogFarHex, east.fogFarHex, south.fogFarHex);
     mixColor(
       this.mats.shared.uHeightFogColor.value,
-      core.heightFogHex,
+      coreHeightFogHex,
       north.heightFogHex,
       east.heightFogHex,
       south.heightFogHex,
     );
-    this.mats.shared.uHeightFogMaxDensity.value = 0.36 * fogDensityMul;
+    this.mats.shared.uHeightFogMaxDensity.value = 0.30 * fogDensityMul;
 
     if (this.sceneRef) {
       if (this.sceneRef.fog instanceof THREE.FogExp2) {
-        mixColor(this.sceneRef.fog.color, core.fogColorHex, north.fogColorHex, east.fogColorHex, south.fogColorHex);
-        this.sceneRef.fog.density = 0.0050 * fogDensityMul;
+        mixColor(this.sceneRef.fog.color, coreFogExpHex, north.fogColorHex, east.fogColorHex, south.fogColorHex);
+        this.sceneRef.fog.density = 0.0044 * fogDensityMul;
       }
       if (this.sceneRef.background instanceof THREE.Color) {
-        mixColor(this.tmpColorB, 0x1664b8, 0x46226a, 0x071642, 0x22789a);
+        mixColor(this.tmpColorB, 0x14529e, 0x46226a, 0x071642, 0x22789a);
         this.sceneRef.background.copy(this.tmpColorB);
       }
     }
 
-    // Shared shader biome light & water-column tint (luminous turquoise-white in core, magenta in north, cold indigo in east, warm gold in south)
-    this.mats.shared.uBiomeLightMul.value = wc * 1.14 + wn * 1.18 + we * 0.30 + ws * 0.64;
-    mixColor(this.mats.shared.uBiomeWaterTint.value, 0xc8fff6, 0xff92f4, 0x4622ec, 0xf6d478);
+    // Shared shader biome light & water-column tint (neutral white in core so golden sun + cyan water balance naturally)
+    this.mats.shared.uBiomeLightMul.value = wc * 1.08 + wn * 1.18 + we * 0.30 + ws * 0.68;
+    mixColor(this.mats.shared.uBiomeWaterTint.value, 0xffffff, 0xff92f4, 0x4622ec, 0xf6d478);
 
     // Volumetric god rays: standard in core/north/south, dramatically larger & brighter in East Cliff!
     const godRayBoost =
@@ -4284,11 +4313,24 @@ export class OceanStarController {
       shadows: {
         shadowMapEnabled: Boolean(this.rendererRef?.shadowMap.enabled),
         shadowLightEnabled: this.sunLight.castShadow,
+        shadowMapType:
+          this.rendererRef?.shadowMap.type === THREE.PCFSoftShadowMap ||
+          (this.rendererRef?.shadowMap.type === THREE.PCFShadowMap && this.sunLight.shadow.radius >= 2.0)
+            ? 'PCFSoftShadowMap'
+            : String(this.rendererRef?.shadowMap.type ?? 'none'),
+        shadowRadius: this.sunLight.shadow.radius,
         contactShadowCount: this.contactShadowCount,
         radialContactCount: this.contactShadowResult?.radialCount ?? 0,
         linearContactCount: this.contactShadowResult?.linearCount ?? 0,
         contactShadowDrawCalls: this.contactShadowResult?.drawCalls ?? 0,
         heroContactShadow: Boolean(this.robotView?.group.getObjectByName('seer-hero-contact-shadow')),
+      },
+      lighting: {
+        sunColorHex: `#${this.sunLight.color.getHexString()}`,
+        sunIntensity: Number(this.sunLight.intensity.toFixed(3)),
+        hemiIntensity: Number(this.hemiLight.intensity.toFixed(3)),
+        scatterFillIntensity: Number(this.scatterFill.intensity.toFixed(3)),
+        depthAttenEnabled: this.mats.shared.uDepthAtten.value > 0,
       },
       heroAnimation: this.robotView?.getAnimationState() ?? null,
       groundCaustics: {

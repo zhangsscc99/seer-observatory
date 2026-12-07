@@ -773,3 +773,52 @@
 | **竖屏悬浮 (`390×844`)** | [os-swim-hover-390x844.png](./reference/oceanstar/shots/os-swim-hover-390x844.png) | 离地 **`+3.928 m`**（`vy = 0.000 m/s`、`hoverBobY = +7.1 cm`）、`9` 粒微气泡、左上 `水中悬浮 · +3.9m`、`calls = 102` | **PASS** |
 | **竖屏下沉落地 (`390×844`)** | [os-swim-descend-land-390x844.png](./reference/oceanstar/shots/os-swim-descend-land-390x844.png) | 稳落海床（`y = 0.113 m`，误差 **`0.00 cm`**、`grounded = true`）、`10` 团沙尘 + `27` 粒气泡尾迹、自动恢复地面行走 | **PASS** |
 | **全门禁总验** | — | `tsc --noEmit`、`build-tests.sh`、`52/52` 单测、`npm run build`、`e2e/smoke.mjs`（`SMOKE OK`）、`measure-look.mjs`（`LOOK OK`）全绿 | **PASS** |
+
+---
+
+## 23. 海底金色日光与自然冷暖光照升级（A39 / A27 / A38，`os-sun` 车道）
+
+针对用户原话 **「光照不是特别自然 感觉 而且没有太阳光金色那种颜色」**，严格限定改动范围为 **灯光 / 体积光 / 雾（[src/render/ocean-star.ts](../src/render/ocean-star.ts)）与光照相关着色（[src/render/assets/ocean-star/materials.ts](../src/render/assets/ocean-star/materials.ts)）**（零触碰地形几何、UI、生态粒子），并将 5 项机器断言写入 [scripts/measure-look.mjs](../scripts/measure-look.mjs) 与 [src/game/ocean-star.test.ts](../src/game/ocean-star.test.ts)。
+
+### 23.1 六项核心光照改动
+
+1. **暖金主直射光与深度衰减**（`ocean-star.ts` + `materials.ts`）：
+   - 主直射光由冷白 `#fff8ec` 改为暖金 **`#ffc472`**（位于 `#ffb85c ~ #ffcf8f` 区间），自水面偏上方向 `(-7.5, 29.0, 9.0)` 射入，强度由 `2.28 → 2.65` 并随水深（`uWaterSurfaceY = 16.5 m`）作 Beer-Lambert 衰减与上浮增亮，使金色日光成为主色源。
+2. **暖金色体积光柱**（`materials.ts` `createGodRayMaterial`）：
+   - 彻底告别纯青/纯白 `AdditiveBlending` 泛白光束，改为暖金渐变（`uColorSurface = #ffd676` → `uColorDeep = #f4aa3a`）+ `NormalBlending` 柔光体积散射；保留水面波纹轻摆（双频相位延迟顶点摆动 + 内部流光丝）、柔化边缘（`pow(ndv, 2.75) * smoothstep(0, 0.22, ndv)`）、近亮远淡（`distAtten` 两段衰减）与珊瑚/岩体深度遮挡。
+3. **暖金焦散光斑 × 冷蓝紫阴影冷暖对比**（`materials.ts` 地形 / 分层岩体 / GLB / 通用卡通着色器）：
+   - 利用 `MeshToonMaterial` 实时 `reflectedLight.directDiffuse` 识别真实投射阴影与受光面；受光沙地与岩体/台地顶面叠加流动暖金焦散光斑（`#ffd272 ~ #ffd87c`）与暖金湿沙高光/顶缘光；投射阴影、岩缝、洞窟与底面抑制焦散并转入深邃冷蓝紫（`B/R = 1.990`），形成清晰的冷暖明暗层次。
+4. **水下散射分层与环境青蓝降比**（`ocean-star.ts` + `materials.ts`）：
+   - 核心区半球环境光强度由 `1.22 → 0.80`（天光 `#42a8e4`、地反冷蓝紫 `#263274`）、补光 `0.50 → 0.34`（`#386ed8`）、环境反射强度 `0.80 → 0.56`，让金色主光主导受光面；水下 PMREM 与水面穹顶在 Snell 窗核心融入暖金透光、外围保留清澈青蓝全内反射，近水面偏暖亮、中远与深处自然过渡为青蓝水下散射雾，整体仍明确读作水下。
+5. **柔和阴影（`PCFSoftShadowMap` + 半径）**（`ocean-star.ts`）：
+   - 显式锁定 `THREE.PCFSoftShadowMap`（Three.js r187 统一软 PCF 管线），高档阴影贴图提至 `2048×2048`、`sun.shadow.radius = 4.5`、`bias = -0.0007`、`normalBias = 0.085`，阴影边缘自然柔化、无锯齿无悬浮。
+6. **机器断言接入测试与门禁**（`scripts/measure-look.mjs` + `src/game/ocean-star.test.ts`）：
+   - 在 `measure-look.mjs` 的 `1280×720` 主视角门禁新增光柱区 `R/B ≥ 1.15`、阴影区 `B/R ≥ 1.10`、水面到地面 5 帯亮度单调递减，叠加既有中位饱和度比 `≤ 1.25` 与 5 区色相偏差 `≤ 25°` 共同作为强阻断门禁；单测同步校验暖金主光色域、`PCFSoftShadowMap` + 阴影半径、暖金体积光色相与门禁接线。
+
+### 23.2 横屏 `1280×720` 与竖屏 `390×844` 前后对照截图
+
+#### 横屏 `1280×720` 前后对照（左：改前纯青环境光 ｜ 右：改后暖金日光 + 冷蓝紫阴影）
+
+![横屏 1280x720 光照前后对照](./reference/oceanstar/shots/os-sun-cmp-landscape-1280x720.png)
+
+#### 竖屏 `390×844` 前后对照（左：改前 ｜ 右：改后暖金体积光柱 + 沙地暖金焦散）
+
+![竖屏 390x844 光照前后对照](./reference/oceanstar/shots/os-sun-cmp-portrait-390x844.png)
+
+| 视图 | 改前存档 | 改后存档 | 并排对照 |
+| --- | --- | --- | --- |
+| **横屏 `1280×720`** | [os-sun-before-1280x720.png](./reference/oceanstar/shots/os-sun-before-1280x720.png) | [os-sun-after-1280x720.png](./reference/oceanstar/shots/os-sun-after-1280x720.png) | [os-sun-cmp-landscape-1280x720.png](./reference/oceanstar/shots/os-sun-cmp-landscape-1280x720.png) |
+| **竖屏 `390×844`** | [os-sun-before-390x844.png](./reference/oceanstar/shots/os-sun-before-390x844.png) | [os-sun-after-390x844.png](./reference/oceanstar/shots/os-sun-after-390x844.png) | [os-sun-cmp-portrait-390x844.png](./reference/oceanstar/shots/os-sun-cmp-portrait-390x844.png) |
+
+### 23.3 实测指标与门禁总表（Mac Metal GPU）
+
+| 断言项 | 目标要求 | 改后实测结果 | 结论 |
+| --- | --- | --- | :---: |
+| **主直射光色域** | `#ffb85c ~ #ffcf8f` 暖金 | `#ffc472`（强度 `2.65` + 水深衰减） | **PASS** |
+| **柔和阴影** | `PCFSoftShadowMap` + 柔化半径 | `PCFSoftShadowMap`、`2048×2048`、`radius = 4.5` | **PASS** |
+| **光柱区 `R/B`** | `≥ 1.15` | **`1.251`**（`n = 5,871` 核心像素，`meanR = 215.6 / meanB = 172.4`） | **PASS** |
+| **阴影区 `B/R`** | `≥ 1.10` | **`1.990`**（`n = 51,058` 阴影像素，`luma ≤ 83.5`） | **PASS** |
+| **水面到地面亮度单调递减** | 5 帯严格递减 `b0 > b1 > b2 > b3 > b4` | **`[182.30 > 156.25 > 102.09 > 99.49 > 85.33]`**（降幅 `96.97`） | **PASS** |
+| **中位饱和度比** | `≤ 1.25` | **`1.082`**（`0.474 / ref6 0.439`） | **PASS** |
+| **5 区色相偏差（vs REF6）** | 全部 `≤ 25°` | 左岩 **`7.6°`** / 中珊瑚 **`18.8°`** / 右台地 **`7.8°`** / 湿沙 **`4.3°`** / 水面 **`4.3°`**（均值 **`8.6°`**） | **PASS** |
+| **横/竖屏亮度与预算** | 横屏 `mean ∈ [110, 215]`、`calls ≤ 400`、`tris ≤ 1.5M` | 横屏 `mean = 121.80`（`p95 = 208.43`、`calls = 130`、`tris = 1.35M`）；竖屏 `mean = 131.96`（`calls = 104`、`tris = 1.24M`） | **PASS** |
