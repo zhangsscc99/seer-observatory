@@ -1060,7 +1060,6 @@ export class OceanStarController {
   private getRenderInfo: (() => { calls: number; triangles: number }) | null = null;
   private getPostStatus: (() => PostProcessStatus) | null = null;
   private getLodScale: (() => number) | null = null;
-  private lastSteps = 0;
   private cameraMode: CameraMode = 'free-play';
   private camOverride: { pos: THREE.Vector3; lookAt: THREE.Vector3; fov: number; showHero: boolean } | null = null;
   private readonly tmpLook = new THREE.Vector3();
@@ -1119,7 +1118,6 @@ export class OceanStarController {
     this.world = buildOceanStarWorld();
     this.camObstacles = buildCameraObstacles(this.world);
     this.walker = new OceanStarWalker(this.world.spawn);
-    this.lastSteps = this.walker.steps;
     this.mats = getOceanStarMaterials();
 
     this.group = new THREE.Group();
@@ -2442,7 +2440,6 @@ export class OceanStarController {
 
   resetToSpawn(camState?: OceanStarCameraState): void {
     this.walker.reset(this.world.spawn, this.world.spawn.heading);
-    this.lastSteps = this.walker.steps;
     this.cameraMode = 'free-play';
     this.camOverride = null;
     this.smoothMoveX = 0;
@@ -2591,7 +2588,7 @@ export class OceanStarController {
     camera: THREE.PerspectiveCamera,
     controls: Controls,
     camState: OceanStarCameraState,
-    sfx: Sfx,
+    sfx?: Sfx,
     onZoneChange?: (zone: ZoneId) => void,
   ): void {
     if (!this.active) return;
@@ -2638,17 +2635,12 @@ export class OceanStarController {
       this.smoothRun = this.walker.sprintBlend;
 
       if (this.walker.justJumped) {
-        sfx.play('jump');
+        sfx?.play('jump');
         this.spawnTakeoffBurst(this.walker.x, this.walker.y, this.walker.z);
       }
       if (this.walker.justLanded) {
-        sfx.play('land');
+        sfx?.play('land');
         this.spawnLandingBurst(this.walker.x, this.walker.y, this.walker.z);
-      }
-
-      if (this.walker.steps !== this.lastSteps) {
-        this.lastSteps = this.walker.steps;
-        sfx.play('footstep');
       }
 
       // Emit sand-dust & underwater bubble trail behind hero feet while sprinting on seabed
