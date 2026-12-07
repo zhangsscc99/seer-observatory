@@ -39,7 +39,7 @@
 **A19** ✅ 「还有就是 你确定这样一个场景是neon high做的不是dsflash做的吗 太垃圾了吧 技术到底用对了吗 为什么庞镇可以做那么好」
 — 已核对并回复：场景骨架为 neon-medium，接资产与重构为 neon-high，画质迭代此前未开始；技术诊断见 `OCEAN-STAR-QUALITY-GAP.md`。
 
-**A20** ✅ 「不用移植庞镇 就看看用了什么技术 webgl啥的都用了吗」
+**A20** 🚫 「不用移植庞镇 就看看用了什么技术 webgl啥的都用了吗」— 已被 A24 取代（本人后续允许复刻复用）；此处保留原话。
 — **不移植庞镇代码**；只参考其技术清单（WebGL2 + three r187、shadowMap PCF、onBeforeCompile 25 处、ShaderMaterial 18 个文件、InstancedMesh 14 个文件、PMREM 22 个文件、Worker、meshopt）。
 
 **A21** ✅ 「地形是可以参考开源项目优质源码的。用好看的材质和地形」
@@ -50,6 +50,11 @@
 
 **A23** ✅ 「注意是海底的场景 所以你现在做的场景其实也是错的」
 — 场景世界观纠正为**海底**：无天空/云，上方为水面穹顶（波纹 + 透过水面的光），主光自水面 downward，体积光束 + 水下散射 + 青蓝雾化衰减；湿沙 + 流动焦散；悬浮微粒/气泡/鱼群/海草摆动；颜色按 REF5/REF6 的青蓝基调，暖色只作地标点缀；版式与 8 地标仍按 REF1。见 `OCEAN-STAR-REFERENCE.md` §7。
+
+**A24** ✅ 「可以照抄复刻的直接拿过来用」
+— 允许直接从自有项目 web3A（庞镇）复刻/改编可复用系统：高度雾（`fogRig`）、接触阴影（`contactShadow`）、环境粒子（`ambientParticles`）、
+  远景山脊（`distantMountains`）、水面（`pondWater`）、地面材质分层（`ground`）。源码副本已入库 `docs/reference/port-source/web3A/`（不参与构建），
+  改编后须在 README 与 `THIRD_PARTY_NOTICES.md` 标注来源与改动。同时允许直接采用 MIT/CC0 的开源实现。
 
 ---
 
