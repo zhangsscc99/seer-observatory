@@ -126,6 +126,128 @@ function circularHueDiffDeg(a, b) {
   const d = Math.abs(a - b) % 360;
   return d > 180 ? 360 - d : d;
 }
+var MATERIAL_SATURATION_CAPS = {
+  coral: 0.45,
+  rock: 0.3,
+  sand: 0.25,
+  seagrass: 0.4
+};
+var OCEAN_STAR_COLOR_SPEC = {
+  /** Global rendered median HSV saturation must stay <= REF6 * 0.95 */
+  globalMedianSatRatioMax: 0.95,
+  /** Pixel area with HSV saturation > 0.85 must stay <= 2% */
+  highSatThreshold: 0.85,
+  highSatMaxAreaFrac: 0.02,
+  /** Per-category material-layer saturation caps */
+  categoryCaps: MATERIAL_SATURATION_CAPS,
+  /** Distance desaturation: 8% toward fog color per 20m, monotonic into distant mist */
+  distanceDesat: {
+    stepMeters: 20,
+    ratePerStep: 0.08,
+    maxDesat: 0.9
+  },
+  /** Global self-emissive multiplier (x0.7) to eliminate neon/fluorescent blowouts */
+  emissiveScale: 0.7,
+  /** Raised bloom threshold & lowered strength (no big fluorescent halos) */
+  bloom: {
+    threshold: 1.28,
+    strengthHigh: 0.08,
+    strengthMedium: 0.06,
+    radius: 0.24
+  },
+  /** Low-saturation warm-gold key light + low-saturation cool-blue fill/shadow */
+  lighting: {
+    sunColorHex: 16181450,
+    hemiSkyHex: 11717856,
+    hemiGroundHex: 7110804,
+    scatterFillHex: 10401484,
+    maxKeySat: 0.22,
+    maxCoolLightSat: 0.32
+  }
+};
+function rgb01ToHsv(r, g, b) {
+  const rf = Math.max(0, Math.min(1, r));
+  const gf = Math.max(0, Math.min(1, g));
+  const bf = Math.max(0, Math.min(1, b));
+  const max = Math.max(rf, gf, bf);
+  const min = Math.min(rf, gf, bf);
+  const d = max - min;
+  const s = max > 1e-6 ? d / max : 0;
+  let h = 0;
+  if (d > 1e-6) {
+    if (max === rf) h = ((gf - bf) / d + (gf < bf ? 6 : 0)) * 60;
+    else if (max === gf) h = ((bf - rf) / d + 2) * 60;
+    else h = ((rf - gf) / d + 4) * 60;
+  }
+  return { h: (h % 360 + 360) % 360, s, v: max };
+}
+function rgbHexToHsv(hex) {
+  const r = (hex >> 16 & 255) / 255;
+  const g = (hex >> 8 & 255) / 255;
+  const b = (hex & 255) / 255;
+  return rgb01ToHsv(r, g, b);
+}
+function clampRgb01Saturation(r, g, b, maxSat) {
+  const rf = Math.max(0, Math.min(1, r));
+  const gf = Math.max(0, Math.min(1, g));
+  const bf = Math.max(0, Math.min(1, b));
+  const cap = Math.max(0, Math.min(1, maxSat));
+  const mx = Math.max(rf, gf, bf);
+  const mn = Math.min(rf, gf, bf);
+  const delta = mx - mn;
+  if (mx <= 1e-6 || delta <= mx * cap) {
+    return [rf, gf, bf];
+  }
+  const luma = 0.2126 * rf + 0.7152 * gf + 0.0722 * bf;
+  const denom = Math.max(delta - cap * (mx - luma), 1e-6);
+  const k = Math.max(0, Math.min(1, cap * luma / denom));
+  return [
+    luma + (rf - luma) * k,
+    luma + (gf - luma) * k,
+    luma + (bf - luma) * k
+  ];
+}
+function clampRgbHexSaturation(hex, maxSat) {
+  const r = (hex >> 16 & 255) / 255;
+  const g = (hex >> 8 & 255) / 255;
+  const b = (hex & 255) / 255;
+  const safeCap = Math.max(0, maxSat - 4e-3);
+  const [cr, cg, cb] = clampRgb01Saturation(r, g, b, safeCap);
+  let ri = Math.max(0, Math.min(255, Math.round(cr * 255)));
+  let gi = Math.max(0, Math.min(255, Math.round(cg * 255)));
+  let bi = Math.max(0, Math.min(255, Math.round(cb * 255)));
+  for (let guard = 0; guard < 4; guard++) {
+    const mx = Math.max(ri, gi, bi);
+    const mn = Math.min(ri, gi, bi);
+    if (mx === 0 || (mx - mn) / mx <= maxSat) break;
+    if (ri === mn) ri = Math.min(mx, ri + 1);
+    if (gi === mn) gi = Math.min(mx, gi + 1);
+    if (bi === mn) bi = Math.min(mx, bi + 1);
+  }
+  return ri << 16 | gi << 8 | bi;
+}
+function evaluateDistanceDesatFactor(distanceM) {
+  const d = Math.max(0, distanceM);
+  const { stepMeters, ratePerStep, maxDesat } = OCEAN_STAR_COLOR_SPEC.distanceDesat;
+  const raw = 1 - Math.pow(1 - ratePerStep, d / stepMeters);
+  return Math.max(0, Math.min(maxDesat, raw));
+}
+function applyDistanceDesaturation(rgb, fogRgb, distanceM) {
+  const t = evaluateDistanceDesatFactor(distanceM);
+  const luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  const fogLuma = Math.max(1e-4, 0.2126 * fogRgb[0] + 0.7152 * fogRgb[1] + 0.0722 * fogRgb[2]);
+  const scale = luma / fogLuma * 0.45 + 0.55;
+  const target = [
+    luma * 0.52 + Math.min(1, fogRgb[0] * scale) * 0.48,
+    luma * 0.52 + Math.min(1, fogRgb[1] * scale) * 0.48,
+    luma * 0.52 + Math.min(1, fogRgb[2] * scale) * 0.48
+  ];
+  return [
+    rgb[0] + (target[0] - rgb[0]) * t,
+    rgb[1] + (target[1] - rgb[1]) * t,
+    rgb[2] + (target[2] - rgb[2]) * t
+  ];
+}
 var CORE_PRIMARY_RGB = { r: 108, g: 224, b: 238 };
 var NORTH_PRIMARY_RGB = { r: 196, g: 82, b: 172 };
 var EAST_PRIMARY_RGB = { r: 44, g: 72, b: 156 };
@@ -151,16 +273,16 @@ var BIOME_SPECS = {
     groundRockTint: [1, 1, 1],
     groundRoughness: 0.52,
     sandRippleAmp: 1,
-    fogColorHex: 1733324,
-    fogMidHex: 1733844,
-    fogFarHex: 1331888,
-    heightFogHex: 1334462,
+    fogColorHex: 8294303,
+    fogMidHex: 8163234,
+    fogFarHex: 8556702,
+    heightFogHex: 8294304,
     fogDensityMul: 0.96,
     lightIntensity: 1.18,
-    sunColorHex: 16775404,
-    hemiSkyHex: 4375807,
-    hemiGroundHex: 2510460,
-    hemiIntensity: 1.22,
+    sunColorHex: 16181450,
+    hemiSkyHex: 11717856,
+    hemiGroundHex: 7110804,
+    hemiIntensity: 1.24,
     godRayBoost: 1.06,
     densityTier: "medium",
     targetDensityMin: 0.9,
@@ -186,15 +308,15 @@ var BIOME_SPECS = {
     groundRockTint: [1.38, 0.66, 1.28],
     groundRoughness: 0.74,
     sandRippleAmp: 0.65,
-    fogColorHex: 10240692,
-    fogMidHex: 11423430,
-    fogFarHex: 7744660,
-    heightFogHex: 9583790,
+    fogColorHex: 8284294,
+    fogMidHex: 8547466,
+    fogFarHex: 6837874,
+    heightFogHex: 7758464,
     fogDensityMul: 1.16,
     lightIntensity: 0.78,
-    sunColorHex: 16769272,
-    hemiSkyHex: 16753916,
-    hemiGroundHex: 9320616,
+    sunColorHex: 15721192,
+    hemiSkyHex: 12759240,
+    hemiGroundHex: 6969972,
     hemiIntensity: 1.46,
     godRayBoost: 0.82,
     densityTier: "highest",
@@ -221,15 +343,15 @@ var BIOME_SPECS = {
     groundRockTint: [0.22, 0.24, 1.02],
     groundRoughness: 0.88,
     sandRippleAmp: 0.45,
-    fogColorHex: 789064,
-    fogMidHex: 1314916,
-    fogFarHex: 460340,
-    heightFogHex: 723264,
+    fogColorHex: 3819108,
+    fogMidHex: 4345968,
+    fogFarHex: 3161176,
+    heightFogHex: 3687520,
     fogDensityMul: 1.78,
     lightIntensity: 0.24,
-    sunColorHex: 7761151,
-    hemiSkyHex: 2891960,
-    hemiGroundHex: 394540,
+    sunColorHex: 12765404,
+    hemiSkyHex: 6846104,
+    hemiGroundHex: 2897486,
     hemiIntensity: 0.26,
     godRayBoost: 1.95,
     densityTier: "low",
@@ -256,15 +378,15 @@ var BIOME_SPECS = {
     groundRockTint: [1.1, 0.88, 0.56],
     groundRoughness: 0.42,
     sandRippleAmp: 2.35,
-    fogColorHex: 6065290,
-    fogMidHex: 7249046,
-    fogFarHex: 4353654,
-    heightFogHex: 6984328,
+    fogColorHex: 8031886,
+    fogMidHex: 8689300,
+    fogFarHex: 6848132,
+    heightFogHex: 8162954,
     fogDensityMul: 0.78,
     lightIntensity: 0.82,
-    sunColorHex: 16767102,
-    hemiSkyHex: 9357498,
-    hemiGroundHex: 7755808,
+    sunColorHex: 16049346,
+    hemiSkyHex: 11453118,
+    hemiGroundHex: 7892056,
     hemiIntensity: 0.71,
     godRayBoost: 0.96,
     densityTier: "low",
@@ -4239,4 +4361,101 @@ test("A35+A37 high ledges via ascend-then-descend (0.48-0.58m), auto-step <=0.35
   }
   assert.ok(wallSlideDist >= 2.2, `failed to slide along angled wall: dist=${wallSlideDist.toFixed(2)}m`);
   assert.ok(Math.abs(wallW.x - 6) >= 0.8, `did not slide laterally along wall: x=${wallW.x.toFixed(2)}`);
+});
+test("A39/A40 color & saturation discipline: per-category caps, 8%/20m monotonic distance desat, emissive x0.7, bloom & warm-cool low-sat lighting", () => {
+  assert.ok(
+    OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax <= 0.95,
+    `globalMedianSatRatioMax ${OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax} > 0.95`
+  );
+  assert.equal(OCEAN_STAR_COLOR_SPEC.highSatThreshold, 0.85);
+  assert.ok(
+    OCEAN_STAR_COLOR_SPEC.highSatMaxAreaFrac <= 0.02,
+    `highSatMaxAreaFrac ${OCEAN_STAR_COLOR_SPEC.highSatMaxAreaFrac} > 0.02`
+  );
+  assert.ok(MATERIAL_SATURATION_CAPS.coral <= 0.45, `coral cap ${MATERIAL_SATURATION_CAPS.coral} > 0.45`);
+  assert.ok(MATERIAL_SATURATION_CAPS.rock <= 0.3, `rock cap ${MATERIAL_SATURATION_CAPS.rock} > 0.30`);
+  assert.ok(MATERIAL_SATURATION_CAPS.sand <= 0.25, `sand cap ${MATERIAL_SATURATION_CAPS.sand} > 0.25`);
+  assert.ok(MATERIAL_SATURATION_CAPS.seagrass <= 0.4, `seagrass cap ${MATERIAL_SATURATION_CAPS.seagrass} > 0.40`);
+  const toxicSamples = [16711935, 65535, 16733440, 2293538, 1131775, 16720554];
+  for (const [cat, cap] of Object.entries(MATERIAL_SATURATION_CAPS)) {
+    for (const hex of toxicSamples) {
+      const clampedHex = clampRgbHexSaturation(hex, cap);
+      const hsv = rgbHexToHsv(clampedHex);
+      assert.ok(
+        hsv.s <= cap + 1e-4,
+        `${cat} hex clamp failed for #${hex.toString(16)}: sat=${hsv.s.toFixed(4)} > ${cap}`
+      );
+      const origHsv = rgbHexToHsv(hex);
+      assert.ok(
+        circularHueDiffDeg(origHsv.h, hsv.h) <= 2.5,
+        `${cat} hex clamp drifted hue too much: ${origHsv.h.toFixed(1)}\xB0 -> ${hsv.h.toFixed(1)}\xB0`
+      );
+    }
+    const [cr, cg, cb] = clampRgb01Saturation(0.92, 0.12, 0.84, cap);
+    const clampedHsv = rgb01ToHsv(cr, cg, cb);
+    assert.ok(Math.abs(clampedHsv.s - cap) < 1e-4, `${cat} exact float clamp ${clampedHsv.s} !== ${cap}`);
+    const origLuma = 0.2126 * 0.92 + 0.7152 * 0.12 + 0.0722 * 0.84;
+    const newLuma = 0.2126 * cr + 0.7152 * cg + 0.0722 * cb;
+    assert.ok(Math.abs(origLuma - newLuma) < 1e-4, `${cat} clamp altered luma: ${origLuma} -> ${newLuma}`);
+  }
+  assert.equal(OCEAN_STAR_COLOR_SPEC.distanceDesat.stepMeters, 20);
+  assert.equal(OCEAN_STAR_COLOR_SPEC.distanceDesat.ratePerStep, 0.08);
+  assert.equal(evaluateDistanceDesatFactor(0), 0);
+  assert.ok(
+    Math.abs(evaluateDistanceDesatFactor(20) - 0.08) < 1e-6,
+    `20m desat expected 0.08, got ${evaluateDistanceDesatFactor(20)}`
+  );
+  const dists = [0, 20, 40, 60, 80, 100, 140];
+  let prevDesat = -1;
+  let prevSat = 1;
+  const fogRgb = [92 / 255, 116 / 255, 140 / 255];
+  const nearCoralRgb = [220 / 255, 162 / 255, 114 / 255];
+  for (const d of dists) {
+    const f = evaluateDistanceDesatFactor(d);
+    assert.ok(f > prevDesat, `distance desat factor not strictly increasing at ${d}m: ${f} <= ${prevDesat}`);
+    prevDesat = f;
+    const out = applyDistanceDesaturation(nearCoralRgb, fogRgb, d);
+    const outSat = rgb01ToHsv(out[0], out[1], out[2]).s;
+    assert.ok(outSat < prevSat, `desaturated coral sat not strictly decreasing at ${d}m: ${outSat} >= ${prevSat}`);
+    prevSat = outSat;
+  }
+  assert.ok(
+    Math.abs(OCEAN_STAR_COLOR_SPEC.emissiveScale - 0.7) < 1e-6,
+    `emissiveScale expected 0.7, got ${OCEAN_STAR_COLOR_SPEC.emissiveScale}`
+  );
+  assert.ok(
+    OCEAN_STAR_COLOR_SPEC.bloom.threshold >= 1.2,
+    `bloom threshold ${OCEAN_STAR_COLOR_SPEC.bloom.threshold} not raised >= 1.20`
+  );
+  assert.ok(
+    OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh <= 0.1 && OCEAN_STAR_COLOR_SPEC.bloom.strengthMedium <= 0.08,
+    `bloom strength not lowered: high=${OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh}, med=${OCEAN_STAR_COLOR_SPEC.bloom.strengthMedium}`
+  );
+  const sunHsv = rgbHexToHsv(OCEAN_STAR_COLOR_SPEC.lighting.sunColorHex);
+  const hemiSkyHsv = rgbHexToHsv(OCEAN_STAR_COLOR_SPEC.lighting.hemiSkyHex);
+  const hemiGroundHsv = rgbHexToHsv(OCEAN_STAR_COLOR_SPEC.lighting.hemiGroundHex);
+  const scatterHsv = rgbHexToHsv(OCEAN_STAR_COLOR_SPEC.lighting.scatterFillHex);
+  assert.ok(
+    sunHsv.h >= 25 && sunHsv.h <= 58 && sunHsv.s > 0.05 && sunHsv.s <= OCEAN_STAR_COLOR_SPEC.lighting.maxKeySat,
+    `warm-gold key light out of low-sat warm band: hue=${sunHsv.h.toFixed(1)}\xB0, sat=${sunHsv.s.toFixed(3)}`
+  );
+  for (const [label, hsv] of [
+    ["hemiSky", hemiSkyHsv],
+    ["hemiGround", hemiGroundHsv],
+    ["scatterFill", scatterHsv]
+  ]) {
+    assert.ok(
+      hsv.h >= 190 && hsv.h <= 235 && hsv.s <= OCEAN_STAR_COLOR_SPEC.lighting.maxCoolLightSat,
+      `${label} cool-blue light out of low-sat cool band: hue=${hsv.h.toFixed(1)}\xB0, sat=${hsv.s.toFixed(3)}`
+    );
+  }
+  const matsSrc = readFileSync(path.resolve("src/render/assets/ocean-star/materials.ts"), "utf8");
+  const glbSrc = readFileSync(path.resolve("src/render/assets/ocean-star/glb-loader.ts"), "utf8");
+  const fogSrc = readFileSync(path.resolve("src/render/assets/ocean-star/fogRig.ts"), "utf8");
+  const postSrc = readFileSync(path.resolve("src/render/postprocess.ts"), "utf8");
+  assert.ok(fogSrc.includes("osClampSrgbSaturation"), "fogRig.ts must export osClampSrgbSaturation GLSL helper");
+  assert.ok(fogSrc.includes("osDesatAmt"), "fogRig.ts must apply 8%/20m distance desaturation in GLSL");
+  assert.ok(matsSrc.includes("osClampSrgbSaturation") && matsSrc.includes("uSandMaxSat"), "materials.ts must enforce per-category shader clamp");
+  assert.ok(glbSrc.includes("osClampSrgbSaturation") && glbSrc.includes("OCEAN_STAR_COLOR_SPEC.emissiveScale"), "glb-loader.ts must clamp saturation & scale emissive x0.7");
+  assert.ok(postSrc.includes("OceanStarColorGradeShader") && postSrc.includes("OCEAN_STAR_COLOR_SPEC.bloom.threshold"), "postprocess.ts must wire ColorGradePass & A40 bloom spec");
 });

@@ -436,8 +436,8 @@ export function createBoulderGeometry(variant: number): THREE.BufferGeometry {
   }
 
   return bakeRockCurvatureAttributes(geo, {
-    botHex: 0x5c688a,
-    topHex: 0xc8d0e4,
+    botHex: 0x626c7e,
+    topHex: 0xc2c8d4,
     strataFreq: sp.strataFreq,
     strataTiltX: sp.tiltX,
     strataTiltZ: sp.tiltZ,
@@ -485,8 +485,8 @@ export function createPebbleGeometry(variant = 0): THREE.BufferGeometry {
   }
 
   return bakeRockCurvatureAttributes(geo, {
-    botHex: 0x52648c,
-    topHex: 0xc2d4ec,
+    botHex: 0x606b7e,
+    topHex: 0xc0cad8,
     strataFreq: 16.0,
     seed,
   });
@@ -520,7 +520,7 @@ export function createGrassTuftGeometry(bladeCount = 10, height = 0.54): THREE.B
   }
   const merged = safeMerge(parts, true);
   for (const p of parts) p.dispose();
-  return paintVerticalGradient(merged, 0x486e22, 0xb4dc4a, 0, height);
+  return paintVerticalGradient(merged, 0x6a8252, 0xb0c888, 0, height);
 }
 
 /** Taller multi-segmented undulating underwater seagrass / kelp ribbon cluster (REF5/REF6). */
@@ -556,7 +556,7 @@ export function createSeagrassBladeGeometry(ribbonCount = 6, height = 1.05): THR
   }
   const merged = safeMerge(parts, true);
   for (const p of parts) p.dispose();
-  return paintVerticalGradient(merged, 0x2c6638, 0x86c85c, 0, height);
+  return paintVerticalGradient(merged, 0x5a7e60, 0x96ba8c, 0, height);
 }
 
 /**
@@ -596,8 +596,8 @@ export function createSmallCoralGeometry(variant: number): THREE.BufferGeometry 
 
   const merged = safeMerge(parts, true);
   for (const p of parts) p.dispose();
-  const botCols = [0x8e3866, 0x5c3688, 0x9c4824, 0x1c668e];
-  const topCols = [0xffb4d2, 0xe8b4ff, 0xffd088, 0x96f6ff];
+  const botCols = [0x86566a, 0x68567e, 0x92644e, 0x4a6e7c];
+  const topCols = [0xdcb6c4, 0xc8b6d4, 0xdec4a4, 0xa8ccd6];
   return paintVerticalGradient(merged, botCols[variant % 4], topCols[variant % 4], 0, 0.72);
 }
 

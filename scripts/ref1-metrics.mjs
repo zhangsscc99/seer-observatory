@@ -1,9 +1,10 @@
 // Underwater seabed colorimetric comparison & side-by-side composite helper (REF5 / REF6 + §0.5).
 // Evaluates against REF6 (Underwater 3D Clear, primary) & REF5 (Underwater 3D Lite, companion):
-//   1. Median HSV saturation <= REF6 median saturation * 1.25
-//   2. 5-region circular mean hue delta vs REF6 <= 25 deg
+//   1. Median HSV saturation <= REF6 median saturation * 0.95 (A40 global desaturation)
+//   2. High-saturation pixels (HSV sat > 0.85) <= 2.0% of frame area (A40 anti-neon gate)
+//   3. 5-region circular mean hue delta vs REF6 <= 25 deg
 //      (left-cliff / center-coral / right-terrace / foreground-sand / water-surface)
-//   3. Renders equal-width 2880x540 3-panel side-by-side PNG: REF5 | REF6 | ROUND N (16:9 each).
+//   4. Renders equal-width 2880x540 3-panel side-by-side PNG: REF5 | REF6 | ROUND N (16:9 each).
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -80,6 +81,7 @@ export async function compareWithRef1(page, shotPngBuffer, opts = {}) {
         const sats = new Float32Array((W >> 1) * (H >> 1));
         let k = 0;
         let lumaSum = 0;
+        let highSatCount = 0;
         for (let y = 0; y < H; y += 2) {
           for (let x = 0; x < W; x += 2) {
             const idx = (y * W + x) * 4;
@@ -88,12 +90,14 @@ export async function compareWithRef1(page, shotPngBuffer, opts = {}) {
             const b = data[idx + 2];
             const [, s] = rgbToHsv(r, g, b);
             sats[k++] = s;
+            if (s > 0.85) highSatCount++;
             lumaSum += 0.299 * r + 0.587 * g + 0.114 * b;
           }
         }
         sats.sort();
         const medianSat = sats[Math.floor(k * 0.5)];
         const p90Sat = sats[Math.floor(k * 0.9)];
+        const highSatFrac = highSatCount / Math.max(1, k);
 
         const regStats = {};
         for (const reg of regions) {
@@ -131,6 +135,7 @@ export async function compareWithRef1(page, shotPngBuffer, opts = {}) {
         return {
           medianSat,
           p90Sat,
+          highSatFrac,
           meanLuma: lumaSum / Math.max(1, k),
           regions: regStats,
         };
@@ -172,7 +177,9 @@ export async function compareWithRef1(page, shotPngBuffer, opts = {}) {
       }
 
       const satRatio = shotStats.medianSat / Math.max(1e-5, ref6Stats.medianSat);
-      const satPass = satRatio <= 1.25;
+      const satPass = satRatio <= 0.95;
+      const highSatFrac = shotStats.highSatFrac;
+      const highSatPass = highSatFrac <= 0.02;
       const avgHueDelta = sumHueDelta / regions.length;
       const huePass = Object.values(regionDeltas).every((d) => d.pass);
 
@@ -213,6 +220,9 @@ export async function compareWithRef1(page, shotPngBuffer, opts = {}) {
         shotMedianSat: Number(shotStats.medianSat.toFixed(4)),
         satRatio: Number(satRatio.toFixed(3)),
         satPass,
+        highSatFrac: Number(highSatFrac.toFixed(5)),
+        highSatPct: Number((highSatFrac * 100).toFixed(2)),
+        highSatPass,
         refMeanLuma: Number(ref6Stats.meanLuma.toFixed(1)),
         ref5MeanLuma: Number(ref5Stats.meanLuma.toFixed(1)),
         shotMeanLuma: Number(shotStats.meanLuma.toFixed(1)),

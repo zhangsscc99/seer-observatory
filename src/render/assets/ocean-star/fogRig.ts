@@ -6,6 +6,7 @@
 //   2. Exposes unified GLSL uniforms & scattering snippet for custom Genshin toon, 4-layer terrain,
 //      and calibrated GLB shaders so the entire scene shares one coherent underwater height-fog model.
 import * as THREE from 'three';
+import { OCEAN_STAR_COLOR_SPEC } from '../../../game/ocean-star.ts';
 
 export interface UnderwaterHeightFogUniforms {
   uFogMidColor: { value: THREE.Color };
@@ -28,6 +29,8 @@ export interface HeightFogConfigSnapshot {
   topY: number;
   seabedDensity: number;
   upperDensity: number;
+  distanceDesatStepM: number;
+  distanceDesatRate: number;
 }
 
 let underwaterFogChunkPatched = false;
@@ -38,13 +41,36 @@ export const HEIGHT_FOG_DEFAULTS = {
   topY: 5.8,
   seabedDensity: 0.36,
   upperDensity: 0.06,
-  fogMidColor: 0x1e74d0,
-  fogFarColor: 0x164ea8,
-  heightFogColor: 0x1557b8,
+  // Luminous low-saturation misty oceanic cerulean-slate fog (far sat 0.177 < mid sat 0.235 for monotonic desat)
+  fogMidColor: 0x7c8fa2,
+  fogFarColor: 0x82909e,
+  heightFogColor: 0x7e8fa0,
   fogNearStart: 18.0,
   fogMidEnd: 48.0,
   fogFarEnd: 118.0,
+  distanceDesatStepM: OCEAN_STAR_COLOR_SPEC.distanceDesat.stepMeters,
+  distanceDesatRate: OCEAN_STAR_COLOR_SPEC.distanceDesat.ratePerStep,
 } as const;
+
+/**
+ * Shared GLSL hue- & luminance-preserving sRGB HSV saturation clamp (A40).
+ * Operates on linear RGB inputs and guarantees post-gamma sRGB saturation <= maxSat.
+ */
+export const OS_SAT_CLAMP_GLSL = /* glsl */ `
+vec3 osClampSrgbSaturation(vec3 rgbLin, float maxSat) {
+  vec3 c = pow(max(rgbLin, vec3(0.0)), vec3(1.0 / 2.2));
+  float mx = max(c.r, max(c.g, c.b));
+  float mn = min(c.r, min(c.g, c.b));
+  float delta = mx - mn;
+  if (mx > 1e-5 && delta > mx * maxSat) {
+    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float denom = max(delta - maxSat * (mx - luma), 1e-5);
+    float k = clamp((maxSat * luma) / denom, 0.0, 1.0);
+    c = mix(vec3(luma), c, k);
+  }
+  return pow(max(c, vec3(0.0)), vec3(2.2));
+}
+`;
 
 /**
  * Patches Three.js's global fog_fragment once (adapted from `web3A/fogRig.ts` `patchNearClearFogChunk`)
@@ -76,7 +102,11 @@ export function patchUnderwaterHeightFogChunk(): boolean {
 		float osChunkHeightBoost = mix( 0.68, 1.42, osChunkLowSeabed );
 		float osChunkBenthicMist = osChunkLowSeabed * 0.26 * smoothstep( 18.5, 58.0, vFogDepth );
 		float osChunkExpFog = 1.0 - exp( - (osChunkWaterDepth * osChunkHeightBoost) * (osChunkWaterDepth * osChunkHeightBoost) );
-		float fogFactor = clamp( 1.0 - (1.0 - osChunkBenthicMist) * (1.0 - osChunkExpFog), 0.0, 0.92 );`,
+		float fogFactor = clamp( 1.0 - (1.0 - osChunkBenthicMist) * (1.0 - osChunkExpFog), 0.0, 0.92 );
+		// A40 distance desaturation: 8% per 20m toward fog color
+		float osChunkDesatAmt = clamp( 1.0 - pow( 0.92, max( 0.0, vFogDepth ) / 20.0 ), 0.0, 0.90 );
+		float osChunkPreLuma = dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+		gl_FragColor.rgb = mix( gl_FragColor.rgb, mix( vec3( osChunkPreLuma ), fogColor, 0.42 ), osChunkDesatAmt );`,
     );
     underwaterFogChunkPatched = true;
   }
@@ -145,21 +175,36 @@ export function buildUnderwaterHeightFogGlsl(opts: {
   nearStartOffset?: number;
 }): string {
   const nearOff = opts.nearStartOffset ?? 0;
+  const stepM = OCEAN_STAR_COLOR_SPEC.distanceDesat.stepMeters.toFixed(1);
+  const keepPerStep = (1.0 - OCEAN_STAR_COLOR_SPEC.distanceDesat.ratePerStep).toFixed(4);
+  const maxDesat = OCEAN_STAR_COLOR_SPEC.distanceDesat.maxDesat.toFixed(2);
   return /* glsl */ `{
     float osCamDist = length(cameraPosition - vOsWorldPos);
     float osFogScale = ${opts.fogScaleExpr};
+    // A40 distance desaturation: 8% per 20m toward muted fog color, strictly monotonic with distance
+    float osDesatAmt = clamp(1.0 - pow(${keepPerStep}, max(0.0, osCamDist) / ${stepM}), 0.0, ${maxDesat});
+    float osPreLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    vec3 osDistFogCol = mix(uFogMidColor, uFogFarColor, smoothstep(20.0, 95.0, osCamDist));
+    float osFogLuma = max(dot(osDistFogCol, vec3(0.2126, 0.7152, 0.0722)), 0.001);
+    vec3 osDesatTarget = mix(vec3(osPreLuma), osDistFogCol * clamp(osPreLuma / osFogLuma * 0.45 + 0.55, 0.40, 1.45), 0.38);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, osDesatTarget, osDesatAmt);
+
     float osNearClear = max(0.0, osCamDist - uHeightFogNearClear);
     // Seabed height factor: 1.0 near seabed floor, smoothly clearing to 0.0 in upper water column
     float osLowSeabed = 1.0 - smoothstep(uHeightFogBaseY, uHeightFogTopY, vOsWorldPos.y);
     float osHeightDist = smoothstep(0.0, 34.0, osNearClear);
     float osHeightFog = osLowSeabed * osHeightDist * uHeightFogMaxDensity * ${opts.heightScale.toFixed(3)} * osFogScale;
-    // Mid & far pelagic water-column distance scattering
+    // Mid & far pelagic water-column distance scattering (distant silhouettes approach fog color cleanly)
     float osMidFog = smoothstep(uFogNearStart + ${nearOff.toFixed(1)}, uFogMidEnd, osCamDist) * ${opts.midStrength.toFixed(3)} * osFogScale;
-    float osFarFog = smoothstep(uFogMidEnd * 0.74, uFogFarEnd, osCamDist) * ${opts.farStrength.toFixed(3)} * osFogScale;
-    // Apply benthic floor mist first, then pelagic distance blue-shift
+    float osFarFog = smoothstep(uFogMidEnd * 0.62, uFogFarEnd, osCamDist) * ${opts.farStrength.toFixed(3)} * osFogScale;
+    // Apply benthic floor mist first, then pelagic distance mist
     gl_FragColor.rgb = mix(gl_FragColor.rgb, uHeightFogColor, clamp(osHeightFog, 0.0, 0.36));
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogMidColor, clamp(osMidFog, 0.0, ${opts.midClamp.toFixed(3)}));
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogFarColor, clamp(osFarFog, 0.0, ${opts.farClamp.toFixed(3)}));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogMidColor, clamp(osMidFog, 0.0, ${Math.min(0.85, opts.midClamp + 0.06).toFixed(3)}));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogFarColor, clamp(osFarFog, 0.0, ${Math.min(0.92, opts.farClamp + 0.14).toFixed(3)}));
+    // Guarantee smooth monotonic desaturation into distant fog mist beyond 20m
+    float osFarNeutral = clamp(smoothstep(24.0, 110.0, osCamDist) * 0.24, 0.0, 0.26);
+    float osPostLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(osPostLuma), osFarNeutral);
   }`;
 }
 
@@ -172,5 +217,7 @@ export function getHeightFogSnapshot(fog: UnderwaterHeightFogUniforms): HeightFo
     topY: fog.uHeightFogTopY.value,
     seabedDensity: fog.uHeightFogMaxDensity.value,
     upperDensity: HEIGHT_FOG_DEFAULTS.upperDensity,
+    distanceDesatStepM: HEIGHT_FOG_DEFAULTS.distanceDesatStepM,
+    distanceDesatRate: HEIGHT_FOG_DEFAULTS.distanceDesatRate,
   };
 }

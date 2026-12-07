@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   analyzeBiomeMetrics,
   analyzeOceanStarWalkability,
+  applyDistanceDesaturation,
   BIOME_IDS,
   BIOME_SPECS,
   biomeAt,
@@ -13,20 +14,27 @@ import {
   buildOceanStarWorld,
   CAMERA_COLLISION,
   circularHueDiffDeg,
+  clampRgb01Saturation,
+  clampRgbHexSaturation,
   CORAL_PULSE_SPEC,
   coralBreathIntensityAt,
   countPlacementsInFrustum,
   enforceCameraClearance,
   estimateHeroScreenHeightFraction,
   evaluateCameraClearance,
+  evaluateDistanceDesatFactor,
   evaluateFishLoopPos,
   evaluateFishScatterOffset,
   isSlopeWalkable,
+  MATERIAL_SATURATION_CAPS,
   OCEAN_STAR,
   OCEAN_STAR_CAMERAS,
+  OCEAN_STAR_COLOR_SPEC,
   OceanStarWalker,
   overlapsCollider,
   REQUIRED_ANCHORS,
+  rgb01ToHsv,
+  rgbHexToHsv,
   rgbToHueDeg,
   rgbToLuma,
   SANDSTONE_TERRACE_SPEC,
@@ -1175,4 +1183,115 @@ test('A35+A37 high ledges via ascend-then-descend (0.48-0.58m), auto-step <=0.35
   }
   assert.ok(wallSlideDist >= 2.2, `failed to slide along angled wall: dist=${wallSlideDist.toFixed(2)}m`);
   assert.ok(Math.abs(wallW.x - 6) >= 0.8, `did not slide laterally along wall: x=${wallW.x.toFixed(2)}`);
+});
+
+test('A39/A40 color & saturation discipline: per-category caps, 8%/20m monotonic distance desat, emissive x0.7, bloom & warm-cool low-sat lighting', () => {
+  // 1) Global saturation & high-saturation pixel area budgets
+  assert.ok(
+    OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax <= 0.95,
+    `globalMedianSatRatioMax ${OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax} > 0.95`,
+  );
+  assert.equal(OCEAN_STAR_COLOR_SPEC.highSatThreshold, 0.85);
+  assert.ok(
+    OCEAN_STAR_COLOR_SPEC.highSatMaxAreaFrac <= 0.02,
+    `highSatMaxAreaFrac ${OCEAN_STAR_COLOR_SPEC.highSatMaxAreaFrac} > 0.02`,
+  );
+
+  // 2) Per-category material saturation caps: coral<=0.45, rock<=0.30, sand<=0.25, seagrass<=0.40
+  assert.ok(MATERIAL_SATURATION_CAPS.coral <= 0.45, `coral cap ${MATERIAL_SATURATION_CAPS.coral} > 0.45`);
+  assert.ok(MATERIAL_SATURATION_CAPS.rock <= 0.30, `rock cap ${MATERIAL_SATURATION_CAPS.rock} > 0.30`);
+  assert.ok(MATERIAL_SATURATION_CAPS.sand <= 0.25, `sand cap ${MATERIAL_SATURATION_CAPS.sand} > 0.25`);
+  assert.ok(MATERIAL_SATURATION_CAPS.seagrass <= 0.40, `seagrass cap ${MATERIAL_SATURATION_CAPS.seagrass} > 0.40`);
+
+  // Verify clampRgb01Saturation & clampRgbHexSaturation preserve hue/luma and strictly enforce every category cap
+  const toxicSamples = [0xff00ff, 0x00ffff, 0xff5500, 0x22ff22, 0x1144ff, 0xff22aa];
+  for (const [cat, cap] of Object.entries(MATERIAL_SATURATION_CAPS)) {
+    for (const hex of toxicSamples) {
+      const clampedHex = clampRgbHexSaturation(hex, cap);
+      const hsv = rgbHexToHsv(clampedHex);
+      assert.ok(
+        hsv.s <= cap + 1e-4,
+        `${cat} hex clamp failed for #${hex.toString(16)}: sat=${hsv.s.toFixed(4)} > ${cap}`,
+      );
+      const origHsv = rgbHexToHsv(hex);
+      assert.ok(
+        circularHueDiffDeg(origHsv.h, hsv.h) <= 2.5,
+        `${cat} hex clamp drifted hue too much: ${origHsv.h.toFixed(1)}° -> ${hsv.h.toFixed(1)}°`,
+      );
+    }
+    const [cr, cg, cb] = clampRgb01Saturation(0.92, 0.12, 0.84, cap);
+    const clampedHsv = rgb01ToHsv(cr, cg, cb);
+    assert.ok(Math.abs(clampedHsv.s - cap) < 1e-4, `${cat} exact float clamp ${clampedHsv.s} !== ${cap}`);
+    const origLuma = 0.2126 * 0.92 + 0.7152 * 0.12 + 0.0722 * 0.84;
+    const newLuma = 0.2126 * cr + 0.7152 * cg + 0.0722 * cb;
+    assert.ok(Math.abs(origLuma - newLuma) < 1e-4, `${cat} clamp altered luma: ${origLuma} -> ${newLuma}`);
+  }
+
+  // 3) Distance desaturation: 8% per 20m toward fog color, strictly monotonic with distance
+  assert.equal(OCEAN_STAR_COLOR_SPEC.distanceDesat.stepMeters, 20);
+  assert.equal(OCEAN_STAR_COLOR_SPEC.distanceDesat.ratePerStep, 0.08);
+  assert.equal(evaluateDistanceDesatFactor(0), 0);
+  assert.ok(
+    Math.abs(evaluateDistanceDesatFactor(20) - 0.08) < 1e-6,
+    `20m desat expected 0.08, got ${evaluateDistanceDesatFactor(20)}`,
+  );
+  const dists = [0, 20, 40, 60, 80, 100, 140];
+  let prevDesat = -1;
+  let prevSat = 1.0;
+  const fogRgb: [number, number, number] = [0x5c / 255, 0x74 / 255, 0x8c / 255];
+  const nearCoralRgb: [number, number, number] = [0xdc / 255, 0xa2 / 255, 0x72 / 255];
+  for (const d of dists) {
+    const f = evaluateDistanceDesatFactor(d);
+    assert.ok(f > prevDesat, `distance desat factor not strictly increasing at ${d}m: ${f} <= ${prevDesat}`);
+    prevDesat = f;
+    const out = applyDistanceDesaturation(nearCoralRgb, fogRgb, d);
+    const outSat = rgb01ToHsv(out[0], out[1], out[2]).s;
+    assert.ok(outSat < prevSat, `desaturated coral sat not strictly decreasing at ${d}m: ${outSat} >= ${prevSat}`);
+    prevSat = outSat;
+  }
+
+  // 4) Emissive x0.7, raised bloom threshold (>1.05), lowered bloom strength (<0.14)
+  assert.ok(
+    Math.abs(OCEAN_STAR_COLOR_SPEC.emissiveScale - 0.7) < 1e-6,
+    `emissiveScale expected 0.7, got ${OCEAN_STAR_COLOR_SPEC.emissiveScale}`,
+  );
+  assert.ok(
+    OCEAN_STAR_COLOR_SPEC.bloom.threshold >= 1.20,
+    `bloom threshold ${OCEAN_STAR_COLOR_SPEC.bloom.threshold} not raised >= 1.20`,
+  );
+  assert.ok(
+    OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh <= 0.10 && OCEAN_STAR_COLOR_SPEC.bloom.strengthMedium <= 0.08,
+    `bloom strength not lowered: high=${OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh}, med=${OCEAN_STAR_COLOR_SPEC.bloom.strengthMedium}`,
+  );
+
+  // 5) Low-saturation warm-gold key light + low-saturation cool-blue fill/shadow lighting
+  const sunHsv = rgbHexToHsv(OCEAN_STAR_COLOR_SPEC.lighting.sunColorHex);
+  const hemiSkyHsv = rgbHexToHsv(OCEAN_STAR_COLOR_SPEC.lighting.hemiSkyHex);
+  const hemiGroundHsv = rgbHexToHsv(OCEAN_STAR_COLOR_SPEC.lighting.hemiGroundHex);
+  const scatterHsv = rgbHexToHsv(OCEAN_STAR_COLOR_SPEC.lighting.scatterFillHex);
+  assert.ok(
+    sunHsv.h >= 25 && sunHsv.h <= 58 && sunHsv.s > 0.05 && sunHsv.s <= OCEAN_STAR_COLOR_SPEC.lighting.maxKeySat,
+    `warm-gold key light out of low-sat warm band: hue=${sunHsv.h.toFixed(1)}°, sat=${sunHsv.s.toFixed(3)}`,
+  );
+  for (const [label, hsv] of [
+    ['hemiSky', hemiSkyHsv],
+    ['hemiGround', hemiGroundHsv],
+    ['scatterFill', scatterHsv],
+  ] as const) {
+    assert.ok(
+      hsv.h >= 190 && hsv.h <= 235 && hsv.s <= OCEAN_STAR_COLOR_SPEC.lighting.maxCoolLightSat,
+      `${label} cool-blue light out of low-sat cool band: hue=${hsv.h.toFixed(1)}°, sat=${hsv.s.toFixed(3)}`,
+    );
+  }
+
+  // 6) Verify material-layer shader clamp, distance desaturation & bloom wiring in rendering modules
+  const matsSrc = readFileSync(path.resolve('src/render/assets/ocean-star/materials.ts'), 'utf8');
+  const glbSrc = readFileSync(path.resolve('src/render/assets/ocean-star/glb-loader.ts'), 'utf8');
+  const fogSrc = readFileSync(path.resolve('src/render/assets/ocean-star/fogRig.ts'), 'utf8');
+  const postSrc = readFileSync(path.resolve('src/render/postprocess.ts'), 'utf8');
+  assert.ok(fogSrc.includes('osClampSrgbSaturation'), 'fogRig.ts must export osClampSrgbSaturation GLSL helper');
+  assert.ok(fogSrc.includes('osDesatAmt'), 'fogRig.ts must apply 8%/20m distance desaturation in GLSL');
+  assert.ok(matsSrc.includes('osClampSrgbSaturation') && matsSrc.includes('uSandMaxSat'), 'materials.ts must enforce per-category shader clamp');
+  assert.ok(glbSrc.includes('osClampSrgbSaturation') && glbSrc.includes('OCEAN_STAR_COLOR_SPEC.emissiveScale'), 'glb-loader.ts must clamp saturation & scale emissive x0.7');
+  assert.ok(postSrc.includes('OceanStarColorGradeShader') && postSrc.includes('OCEAN_STAR_COLOR_SPEC.bloom.threshold'), 'postprocess.ts must wire ColorGradePass & A40 bloom spec');
 });
