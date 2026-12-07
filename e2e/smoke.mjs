@@ -147,7 +147,34 @@ try {
   assert.equal(report.assets.loaded, 20);
   assert.equal(report.assets.failed, 0);
   assert.ok(report.walkability.reachableRatio >= 0.9, `reachable ${report.walkability.reachableRatio}`);
-  assert.ok(report.walkability.walkableAreaM2 >= 100, `walkable area ${report.walkability.walkableAreaM2}`);
+  assert.ok(
+    report.walkability.walkableAreaM2 >= 227 * 4,
+    `walkable area ${report.walkability.walkableAreaM2}m² < 4x baseline (908m²)`,
+  );
+  assert.ok(
+    (report.worldExpansion?.expansionRatio ?? 0) >= 4.0,
+    `world expansion ratio ${report.worldExpansion?.expansionRatio} < 4.0`,
+  );
+  assert.ok(
+    (report.worldExpansion?.terrainChunks?.chunkCount ?? 0) >= 25,
+    `chunked terrain count ${report.worldExpansion?.terrainChunks?.chunkCount} < 25`,
+  );
+  assert.ok(
+    (report.worldExpansion?.tiers?.near ?? 0) > 0 &&
+      (report.worldExpansion?.tiers?.mid ?? 0) > 0 &&
+      (report.worldExpansion?.tiers?.far ?? 0) > 0,
+    `near/mid/far solid geometry missing: ${JSON.stringify(report.worldExpansion?.tiers)}`,
+  );
+  assert.ok(
+    (report.worldExpansion?.horizon360?.layers ?? 0) >= 4 &&
+      (report.worldExpansion?.horizon360?.arches ?? 0) >= 4 &&
+      (report.worldExpansion?.horizon360?.silhouettes ?? 0) >= 12,
+    `360° horizon layers incomplete: ${JSON.stringify(report.worldExpansion?.horizon360)}`,
+  );
+  assert.ok(
+    (report.worldExpansion?.godRays360Count ?? 0) >= 20,
+    `360° distant god rays ${report.worldExpansion?.godRays360Count} < 20`,
+  );
   for (const a of ANCHORS) {
     assert.equal(report.anchors[a], 1, `anchor ${a} count=${report.anchors[a]}`);
   }
@@ -305,6 +332,146 @@ try {
   assert.equal(tiers.l.enabled, false);
   assert.equal(tiers.h.aa, 'smaa');
   step('quality tier degradation (high/medium/low) verified');
+
+  // World Expansion 8-direction 360° horizon gate + Proximity-LOD silhouette->real geometry gate
+  {
+    const COMPASS = [
+      { id: 'N', dx: 0, dz: -1 },
+      { id: 'NE', dx: 0.707, dz: -0.707 },
+      { id: 'E', dx: 1, dz: 0 },
+      { id: 'SE', dx: 0.707, dz: 0.707 },
+      { id: 'S', dx: 0, dz: 1 },
+      { id: 'SW', dx: -0.707, dz: 0.707 },
+      { id: 'W', dx: -1, dz: 0 },
+      { id: 'NW', dx: -0.707, dz: -0.707 },
+    ];
+    await E(() => {
+      document.getElementById('ocean-star-hud').style.display = 'none';
+    });
+
+    let maxBlankPct = 0;
+    let maxCalls8 = 0;
+    let maxTris8 = 0;
+
+    for (const dir of COMPASS) {
+      await page.evaluate(
+        ({ dx, dz }) => {
+          const cx = 0.25;
+          const cy = 2.75;
+          const cz = 6.0;
+          window.__seer.oceanStar.setCamera([cx, cy, cz], [cx + dx * 32, cy + 0.35, cz + dz * 32], 46, false);
+        },
+        { dx: dir.dx, dz: dir.dz },
+      );
+      const f0 = await E(() => window.__frames);
+      await page.waitForFunction((t) => window.__frames >= t, f0 + 2, { timeout: 15000 });
+      const dirRt = await E(() => window.__seer.oceanStar.verifyRuntime());
+      const png = await page.screenshot({ timeout: 60000 });
+      const stats = await page.evaluate(async (b64) => {
+        const img = new Image();
+        await new Promise((res, rej) => {
+          img.onload = res;
+          img.onerror = rej;
+          img.src = `data:image/png;base64,${b64}`;
+        });
+        const W = 420;
+        const H = Math.max(100, Math.round((img.naturalHeight / Math.max(1, img.naturalWidth)) * W));
+        const c = document.createElement('canvas');
+        c.width = W;
+        c.height = H;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, W, H);
+        const { data } = ctx.getImageData(0, 0, W, H);
+        const luma = new Float32Array(W * H);
+        let sumL = 0;
+        let sumL2 = 0;
+        for (let i = 0; i < W * H; i++) {
+          const l = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+          luma[i] = l;
+          sumL += l;
+          sumL2 += l * l;
+        }
+        const meanL = sumL / (W * H);
+        const lumaStd = Math.sqrt(Math.max(0, sumL2 / (W * H) - meanL * meanL));
+        const y0 = Math.floor(H * 0.16);
+        const y1 = Math.floor(H * 0.90);
+        let blank = 0;
+        let total = 0;
+        for (let y = y0; y < y1; y++) {
+          for (let x = 2; x < W - 2; x++) {
+            total++;
+            const idx = (y * W + x) * 4;
+            const r = data[idx];
+            const g = data[idx + 1];
+            const b = data[idx + 2];
+            const max = Math.max(r, g, b);
+            const min = Math.min(r, g, b);
+            const d = max - min;
+            const sat = max > 0 ? d / max : 0;
+            if (sat < 0.42 || b < r + 45 || b < g + 12) continue;
+            let h = 0;
+            if (d > 0) {
+              if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+              else if (max === g) h = ((b - r) / d + 2) * 60;
+              else h = ((r - g) / d + 4) * 60;
+            }
+            if (h < 192 || h > 248) continue;
+            const cL = luma[y * W + x];
+            const gx = Math.abs(luma[y * W + (x + 2)] - luma[y * W + (x - 2)]);
+            const gy = Math.abs(luma[Math.min(H - 1, y + 2) * W + x] - luma[Math.max(0, y - 2) * W + x]);
+            const gx2 = Math.abs(luma[y * W + Math.min(W - 1, x + 4)] - luma[y * W + Math.max(0, x - 4)]);
+            const gy2 = Math.abs(luma[Math.min(H - 1, y + 4) * W + x] - luma[Math.max(0, y - 4) * W + x]);
+            const grad = Math.max(gx, gy, gx2 * 0.6, gy2 * 0.6);
+            if (grad < 4.5 && cL < 118) blank++;
+          }
+        }
+        return { blankPct: (blank / Math.max(1, total)) * 100, lumaStd };
+      }, png.toString('base64'));
+
+      assert.ok(stats.lumaStd >= 14, `dir ${dir.id} flat/invalid render (lumaStd=${stats.lumaStd.toFixed(1)})`);
+      assert.ok(stats.blankPct <= 15.0, `dir ${dir.id} blank background ${stats.blankPct.toFixed(2)}% > 15%`);
+      if (dirRt.renderInfo) {
+        assert.ok(dirRt.renderInfo.calls <= 400, `dir ${dir.id} draw calls ${dirRt.renderInfo.calls} > 400`);
+        assert.ok(dirRt.renderInfo.triangles <= 1500000, `dir ${dir.id} tris ${dirRt.renderInfo.triangles} > 1.5M`);
+        maxCalls8 = Math.max(maxCalls8, dirRt.renderInfo.calls);
+        maxTris8 = Math.max(maxTris8, dirRt.renderInfo.triangles);
+      }
+      maxBlankPct = Math.max(maxBlankPct, stats.blankPct);
+    }
+
+    // Proximity-LOD switching check: pl-south-arch transitions from far-silhouette -> near-real when approached
+    await E(() => {
+      window.__seer.oceanStar.setCamera([0.5, 2.8, 1.5], [0.5, 3.2, 31.5], 40, false);
+    });
+    const fFar = await E(() => window.__frames);
+    await page.waitForFunction((t) => window.__frames >= t, fFar + 2, { timeout: 15000 });
+    const farArch = await E(() =>
+      window.__seer.oceanStar.verifyRuntime().worldExpansion.proximityLod.landmarks.find((l) => l.id === 'pl-south-arch'),
+    );
+    assert.equal(farArch?.mode, 'far-silhouette', `expected far-silhouette at ${farArch?.distM}m, got ${farArch?.mode}`);
+
+    await E(() => {
+      window.__seer.oceanStar.teleportTo(0.5, 22.5, 0);
+      window.__seer.oceanStar.setCamera([0.5, 2.4, 21.0], [0.5, 3.0, 31.5], 46, true);
+    });
+    const fNear = await E(() => window.__frames);
+    await page.waitForFunction((t) => window.__frames >= t, fNear + 2, { timeout: 15000 });
+    const nearArch = await E(() =>
+      window.__seer.oceanStar.verifyRuntime().worldExpansion.proximityLod.landmarks.find((l) => l.id === 'pl-south-arch'),
+    );
+    assert.equal(nearArch?.mode, 'near-real', `expected near-real at ${nearArch?.distM}m, got ${nearArch?.mode}`);
+
+    // Restore spawn, free-play camera & HUD cleanly
+    await E(() => {
+      window.__seer.oceanStar.resetToSpawn(window.__seer.cam);
+      document.getElementById('ocean-star-hud').style.display = '';
+    });
+    const fRest = await E(() => window.__frames);
+    await page.waitForFunction((t) => window.__frames >= t, fRest + 2, { timeout: 15000 });
+    step(
+      `360° 8-dir horizon & proximity-LOD ok (maxBlank=${maxBlankPct.toFixed(1)}%<=15%, maxCalls=${maxCalls8}<=400, maxTris=${maxTris8}<=1.5M, pl-south-arch ${farArch.mode}@${farArch.distM}m -> ${nearArch.mode}@${nearArch.distM}m)`,
+    );
+  }
 
   // Walk forward on the coral shoal ground and verify hero moves & animates walk state with zero footstep SFX
   const z0 = await E(() => window.__seer.walker.z);

@@ -70,7 +70,7 @@ const scene = new THREE.Scene();
 const initW = Math.max(1, Math.round(canvas.clientWidth || window.innerWidth || 1280));
 const initH = Math.max(1, Math.round(canvas.clientHeight || window.innerHeight || 720));
 const initFov = initW < initH ? OCEAN_STAR_CAMERAS.freePlay.fovPortrait : OCEAN_STAR_CAMERAS.freePlay.fovLandscape;
-const camera = new THREE.PerspectiveCamera(initFov, initW / initH, 0.12, 320);
+const camera = new THREE.PerspectiveCamera(initFov, initW / initH, 0.12, 480);
 scene.add(camera);
 
 const post = new OceanStarPostPipeline(renderer, scene, camera, initialQuality);

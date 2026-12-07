@@ -3,6 +3,7 @@
 // Matches REF1 layout & REF5/REF6 smooth-beveled geological strata, rocky sweeping reef arch,
 // progressive layer-by-layer underwater fogging, and unobstructed upper Snell water window.
 import * as THREE from 'three';
+import type { ProximityLandmarkKind } from '../../../game/ocean-star.ts';
 import type { OceanStarMaterials } from './materials.ts';
 import { bakeRockCurvatureAttributes, paintVerticalGradient, safeMerge } from './props.ts';
 
@@ -163,14 +164,14 @@ function buildSculptedRockArch(
 }
 
 /**
- * Seamless outer abyssal seabed basin floor extending beyond the 72x66m playable heightfield
- * out to 155m radius, adapted from `web3A/distantMountains.ts` (`createMountainBasin`, A24).
- * Fades smoothly into benthic height fog so no horizon seam or void ever shows.
+ * Seamless outer abyssal seabed basin floor extending beyond the 240x240m chunked heightfield
+ * out to 380m radius, adapted from `web3A/distantMountains.ts` (`createMountainBasin`, A24).
+ * Fades smoothly into benthic height fog so no horizon seam or void ever shows in any 360° direction.
  */
 function createUnderwaterAbyssalBasin(mats: OceanStarMaterials): THREE.Mesh {
   const segments = 96;
-  const innerRadius = 31.0;
-  const outerRadius = 155.0;
+  const innerRadius = 110.0;
+  const outerRadius = 380.0;
   const positions: number[] = [];
   const indices: number[] = [];
 
@@ -178,8 +179,10 @@ function createUnderwaterAbyssalBasin(mats: OceanStarMaterials): THREE.Mesh {
     const angle = (i / segments) * Math.PI * 2;
     const cx = Math.sin(angle);
     const cz = -Math.cos(angle);
-    positions.push(cx * innerRadius, -2.4, cz * innerRadius + 24.5);
-    positions.push(cx * outerRadius, -4.6, cz * outerRadius + 24.5);
+    // Slight organic outer rim lift merges the distant seabed floor softly into horizon mist
+    const rimWave = Math.sin(angle * 5.0 + 0.7) * 2.5 + Math.cos(angle * 3.0 - 0.4) * 2.0;
+    positions.push(cx * innerRadius, -2.0, cz * innerRadius + 26.5);
+    positions.push(cx * outerRadius, 6.5 + rimWave, cz * outerRadius + 26.5);
   }
   for (let i = 0; i < segments; i++) {
     const a = i * 2;
@@ -209,7 +212,7 @@ function createUnderwaterAbyssalBasin(mats: OceanStarMaterials): THREE.Mesh {
       uniform float uNearClear;
       void main() {
         float dist = length(vWorldPoint - cameraPosition);
-        float depth = 0.0175 * max(0.0, dist - uNearClear);
+        float depth = 0.0115 * max(0.0, dist - uNearClear);
         float mistFactor = 1.0 - exp(-depth * depth);
         gl_FragColor = vec4(mix(uBasinColor, uHorizonColor, clamp(mistFactor, 0.0, 1.0)), 1.0);
         #include <colorspace_fragment>
@@ -217,7 +220,7 @@ function createUnderwaterAbyssalBasin(mats: OceanStarMaterials): THREE.Mesh {
     `,
     uniforms: {
       uHorizonColor: { value: mats.shared.uFogFarColor.value.clone() },
-      uBasinColor: { value: new THREE.Color(0x123e8c) },
+      uBasinColor: { value: new THREE.Color(0x134796) },
       uNearClear: mats.shared.uHeightFogNearClear,
     },
     fog: false,
@@ -662,4 +665,534 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
   colAttr.needsUpdate = true;
 
   return baked;
+}
+
+// ── 360° MULTI-LAYER EXPANDED DISTANT UNDERWATER HORIZON & PROXIMITY-LOD SILHOUETTES ──
+
+/**
+ * Build a 3D inward-facing sculpted geological reef ridge arc wrapping around center `(centerX, centerZ)`
+ * from `startAngle` to `endAngle` (angle 0 = +Z South, +PI/2 = +X East, ±PI = -Z North, -PI/2 = -X West).
+ * Uses stepped rock strata rows so every compass direction reads as sculpted layered seabed mountains.
+ */
+function buildRadialSculptedRidgeArc(opts: {
+  centerX: number;
+  centerZ: number;
+  startAngle: number;
+  endAngle: number;
+  segments: number;
+  baseRadius: number;
+  radiusWaveAmp: number;
+  minHeight: number;
+  maxHeight: number;
+  frontSpread: number;
+  backSpread: number;
+  baseY: number;
+  seed: number;
+  dipNorthWindow?: boolean;
+}): THREE.BufferGeometry {
+  const cols = opts.segments + 1;
+  const rows = 6; // inner-toe -> lower-terrace -> mid-strata -> upper-shoulder -> crest -> back-toe
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const frac = c / opts.segments;
+      const ang = opts.startAngle + (opts.endAngle - opts.startAngle) * frac;
+      const sinA = Math.sin(ang);
+      const cosA = Math.cos(ang);
+
+      // Multi-harmonic organic mountain ridge silhouette (broad peaks + secondary reef pinnacles + crags)
+      const peakA = Math.sin(ang * 5.0 + opts.seed) * 0.42;
+      const peakB = Math.cos(ang * 9.0 - opts.seed * 0.7) * 0.28;
+      const peakC = Math.sin(ang * 15.0 + opts.seed * 1.4) * 0.16;
+      const peakD = Math.cos(ang * 23.0 - opts.seed * 1.9) * 0.08;
+      let hNorm = clamp01(0.52 + peakA + peakB + peakC + peakD);
+
+      // Smoothly taper ends if arc is not a full 360° loop
+      const fullLoop = Math.abs(opts.endAngle - opts.startAngle) >= Math.PI * 1.99;
+      if (!fullLoop) {
+        const edgeFade = sstep(0.0, 0.08, frac) * (1 - sstep(0.92, 1.0, frac));
+        hNorm *= 0.25 + 0.75 * edgeFade;
+      }
+
+      // Optional dip behind the northern REF1 arch window so northern REF5/REF6 framing stays 100% pure
+      if (opts.dipNorthWindow) {
+        const northAlign = Math.max(0, -cosA);
+        const northMask = sstep(0.74, 0.94, northAlign);
+        hNorm *= 1.0 - northMask * 0.78;
+      }
+
+      const crestY = opts.minHeight + (opts.maxHeight - opts.minHeight) * hNorm;
+      const rad =
+        opts.baseRadius +
+        (Math.sin(ang * 4.0 + opts.seed * 0.6) * 0.6 + Math.cos(ang * 7.0 - opts.seed) * 0.4) *
+          opts.radiusWaveAmp;
+
+      const strataWave = Math.sin(ang * 13.0 + opts.seed * 1.1) * 0.9 + Math.cos(ang * 21.0 - opts.seed) * 0.45;
+
+      let localR = rad;
+      let y = crestY;
+      if (r === 0) {
+        localR = rad - opts.frontSpread - strataWave * 0.9;
+        y = opts.baseY;
+      } else if (r === 1) {
+        localR = rad - opts.frontSpread * 0.74 - strataWave * 0.6;
+        y = opts.baseY + (crestY - opts.baseY) * (0.28 + 0.04 * Math.sin(ang * 11.0 + opts.seed));
+      } else if (r === 2) {
+        localR = rad - opts.frontSpread * 0.44 - strataWave * 0.5;
+        y = opts.baseY + (crestY - opts.baseY) * (0.58 + 0.05 * Math.cos(ang * 17.0 - opts.seed));
+      } else if (r === 3) {
+        localR = rad - opts.frontSpread * 0.16 - strataWave * 0.25;
+        y = opts.baseY + (crestY - opts.baseY) * 0.86;
+      } else if (r === 4) {
+        localR = rad;
+        y = crestY;
+      } else {
+        localR = rad + opts.backSpread;
+        y = opts.baseY;
+      }
+
+      const wx = opts.centerX + sinA * localR;
+      const wz = opts.centerZ + cosA * localR;
+      positions.push(wx, y, wz);
+      uvs.push(frac * 12.0, r / (rows - 1));
+    }
+  }
+
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const a = r * cols + c;
+      const b = a + 1;
+      const d = (r + 1) * cols + c;
+      const e = d + 1;
+      // Inward & upward facing winding!
+      indices.push(a, d, e, a, e, b);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Build a stylized 3D branching coral tree silhouette with rounded coral tips (~140 tris). */
+function buildBranchingCoralSilhouetteGeo(scale = 1.0, seed = 0): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const trunk = new THREE.CylinderGeometry(0.36 * scale, 0.64 * scale, 2.2 * scale, 6, 1);
+  trunk.translate(0, 1.05 * scale, 0);
+  parts.push(trunk);
+
+  const branchSpecs: Array<[number, number, number, number, number, number]> = [
+    [0.0, 1.9, 0.0, 0.42, 0.25, 2.3],
+    [-0.28, 1.7, 0.16, -0.56, -0.32, 2.1],
+    [0.30, 1.8, -0.18, 0.50, -0.38, 2.2],
+    [-0.14, 2.1, -0.22, -0.32, 0.50, 1.95],
+    [0.20, 2.1, 0.24, 0.34, 0.44, 1.85],
+  ];
+  for (let i = 0; i < branchSpecs.length; i++) {
+    const [ox, oy, oz, rz, rx, len] = branchSpecs[i];
+    const rza = rz + Math.sin(seed + i * 1.7) * 0.12;
+    const rxa = rx + Math.cos(seed - i * 1.3) * 0.12;
+    const b = new THREE.CylinderGeometry(0.24 * scale, 0.34 * scale, len * scale, 6, 1);
+    b.translate(0, len * 0.5 * scale, 0);
+    b.rotateZ(rza);
+    b.rotateX(rxa);
+    b.translate(ox * scale, oy * scale, oz * scale);
+    parts.push(b);
+
+    // Rounded coral bulb tip (eliminates sharp clipped cylinder tops!)
+    const tip = new THREE.IcosahedronGeometry(0.30 * scale, 1);
+    const tipVec = new THREE.Vector3(0, len * scale, 0);
+    tipVec.applyEuler(new THREE.Euler(rxa, 0, rza));
+    tip.translate(ox * scale + tipVec.x, oy * scale + tipVec.y, oz * scale + tipVec.z);
+    parts.push(tip);
+  }
+  const merged = safeMerge(parts, false);
+  for (const p of parts) p.dispose();
+  return merged;
+}
+
+/** Build a stylized 3D sweeping underwater kelp forest cluster silhouette with organic curving fronds (~70 tris). */
+function buildKelpForestSilhouetteGeo(scale = 1.0, seed = 0): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const bladeCount = 6;
+  for (let i = 0; i < bladeCount; i++) {
+    const a = (i / bladeCount) * Math.PI * 2 + seed;
+    const dist = (0.42 + (i % 3) * 0.45) * scale;
+    const h = (2.8 + (i % 3) * 0.9) * scale;
+    const w = (0.72 + (i % 2) * 0.24) * scale;
+    const blade = new THREE.PlaneGeometry(w, h, 1, 5);
+    const pos = blade.attributes.position;
+    for (let k = 0; k < pos.count; k++) {
+      const ly = pos.getY(k) + h * 0.5;
+      const t = clamp01(ly / h);
+      // Leaf-shaped broad middle, gentle arched droop & softly tapered rounded tip (zero needle spikes!)
+      const widthEnv = Math.sin(Math.pow(t, 0.72) * Math.PI * 0.96) * 0.85 + (1 - t) * 0.25;
+      const archX = Math.sin(t * 2.2 + i * 1.1 + seed) * 0.55 * scale * t + t * t * 0.55 * scale;
+      const archZ = Math.cos(t * 1.8 - i * 0.9) * 0.28 * scale * t;
+      pos.setXYZ(k, pos.getX(k) * widthEnv + archX, ly * (1.0 - t * t * 0.12), pos.getZ(k) + archZ);
+    }
+    blade.rotateY(a);
+    blade.translate(Math.cos(a) * dist, 0, Math.sin(a) * dist);
+    blade.computeVertexNormals();
+    parts.push(blade);
+  }
+  const merged = safeMerge(parts, false);
+  for (const p of parts) p.dispose();
+  return merged;
+}
+
+/** Build a sculpted stratified rock mound / pinnacle silhouette (zero primitive cones!). */
+function buildSculptedSpireSilhouetteGeo(rx: number, ry: number, rz: number, seed: number): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(1.0, 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let vx = pos.getX(i);
+    let vy = pos.getY(i);
+    let vz = pos.getZ(i);
+    const h01 = clamp01(vy * 0.5 + 0.5);
+    // Broad grounded base tapering organically to weathered terraced rock crest
+    const taper = 1.18 - h01 * 0.58 + Math.sin(h01 * Math.PI * 3.0 + seed) * 0.08;
+    const crag =
+      1.0 +
+      0.16 * Math.sin(vx * 3.2 + vz * 2.7 + seed) +
+      0.10 * Math.cos(vy * 4.5 - vx * 2.1 + seed * 1.4);
+    vx *= rx * taper * crag;
+    vz *= rz * taper * crag;
+    vy = Math.max(-0.25, (vy * 0.5 + 0.45) * ry * (0.94 + 0.08 * Math.sin(vx * 1.4 + seed)));
+    pos.setXYZ(i, vx, vy, vz);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Build lightweight 3D sculpted far-silhouette proxy geometry for each of the 6 explorable
+ * Proximity-LOD landmark archetypes (used when player is far; switches to real GLB/detailed
+ * multi-part geometry when player walks close!).
+ */
+export function buildLandmarkSilhouetteGeometry(kind: ProximityLandmarkKind): THREE.BufferGeometry {
+  if (kind === 'reef-arch') {
+    const geo = buildSculptedRockArch(
+      [
+        new THREE.Vector3(-4.2, -0.4, 0),
+        new THREE.Vector3(-2.6, 4.4, 0.3),
+        new THREE.Vector3(0.0, 6.2, 0.0),
+        new THREE.Vector3(2.8, 4.2, -0.2),
+        new THREE.Vector3(4.3, -0.4, 0),
+      ],
+      {
+        tubularSegs: 16,
+        radialSegs: 7,
+        baseRadiusX: 1.12,
+        baseRadiusY: 0.96,
+        midThinning: 0.28,
+        cragSeed: 2.2,
+      },
+    );
+    return paintVerticalGradient(geo, 0x224ea0, 0x62a8ec, -0.5, 6.5);
+  }
+
+  if (kind === 'coral-forest') {
+    const parts = [
+      buildBranchingCoralSilhouetteGeo(1.05, 0.4),
+      buildBranchingCoralSilhouetteGeo(0.76, 2.1).translate(-1.8, -0.1, 0.9),
+      buildBranchingCoralSilhouetteGeo(0.82, 4.2).translate(1.7, -0.1, -0.8),
+    ];
+    const merged = paintVerticalGradient(safeMerge(parts, false), 0x2456a8, 0x72b6f0, 0, 5.2);
+    for (const p of parts) p.dispose();
+    return merged;
+  }
+
+  if (kind === 'kelp-forest') {
+    const parts = [
+      buildKelpForestSilhouetteGeo(1.15, 0.6),
+      buildKelpForestSilhouetteGeo(0.90, 2.7).translate(-1.7, 0, 1.0),
+      buildKelpForestSilhouetteGeo(0.95, 4.8).translate(1.6, 0, -0.9),
+    ];
+    const merged = paintVerticalGradient(safeMerge(parts, false), 0x1a5c94, 0x4ec4da, 0, 5.0);
+    for (const p of parts) p.dispose();
+    return merged;
+  }
+
+  if (kind === 'ruin-gate') {
+    // Sculpted weathered underwater stone portal arch (replaces boxy T-bar!)
+    const arch = buildSculptedRockArch(
+      [
+        new THREE.Vector3(-2.6, -0.3, 0),
+        new THREE.Vector3(-2.2, 3.6, 0.1),
+        new THREE.Vector3(0.0, 5.2, 0.0),
+        new THREE.Vector3(2.2, 3.6, -0.1),
+        new THREE.Vector3(2.6, -0.3, 0),
+      ],
+      {
+        tubularSegs: 14,
+        radialSegs: 6,
+        baseRadiusX: 0.92,
+        baseRadiusY: 0.85,
+        midThinning: 0.12,
+        cragSeed: 5.1,
+      },
+    );
+    const baseL = buildSculptedSpireSilhouetteGeo(1.3, 1.9, 1.2, 1.2).translate(-2.5, 0, 0);
+    const baseR = buildSculptedSpireSilhouetteGeo(1.25, 1.8, 1.2, 3.4).translate(2.5, 0, 0);
+    const merged = paintVerticalGradient(safeMerge([arch, baseL, baseR], false), 0x2450a0, 0x6cb4ee, -0.3, 5.6);
+    arch.dispose();
+    baseL.dispose();
+    baseR.dispose();
+    return merged;
+  }
+
+  if (kind === 'crystal-reef') {
+    // Sculpted reef rock plinth crowned with stubby beveled seabed crystals (zero needle cones!)
+    const parts: THREE.BufferGeometry[] = [
+      buildSculptedSpireSilhouetteGeo(2.4, 2.8, 2.1, 2.7),
+      buildSculptedSpireSilhouetteGeo(1.6, 2.1, 1.5, 5.2).translate(-1.6, -0.1, 0.7),
+      buildSculptedSpireSilhouetteGeo(1.5, 1.9, 1.4, 7.1).translate(1.5, -0.1, -0.6),
+    ];
+    const shardSpecs: Array<[number, number, number, number, number, number]> = [
+      [0.1, 2.2, 0.0, 0.45, 2.1, 0.12],
+      [-0.7, 1.7, 0.5, 0.36, 1.6, -0.30],
+      [0.8, 1.6, -0.4, 0.38, 1.7, 0.28],
+    ];
+    for (const [x, y, z, r, h, tilt] of shardSpecs) {
+      const c = new THREE.CylinderGeometry(r * 0.28, r, h, 5, 1);
+      c.translate(0, h * 0.45, 0);
+      c.rotateZ(tilt);
+      c.translate(x, y, z);
+      parts.push(c);
+    }
+    const merged = paintVerticalGradient(safeMerge(parts, false), 0x1e56a4, 0x72dcf8, 0, 4.6);
+    for (const p of parts) p.dispose();
+    return merged;
+  }
+
+  // rock-spire -> organic multi-tier sculpted seabed massif
+  const spireA = buildSculptedSpireSilhouetteGeo(2.5, 5.4, 2.2, 1.9);
+  const spireB = buildSculptedSpireSilhouetteGeo(1.8, 3.6, 1.7, 4.6).translate(1.9, -0.15, 0.6);
+  const spireC = buildSculptedSpireSilhouetteGeo(1.5, 2.8, 1.5, 7.3).translate(-1.7, -0.15, -0.5);
+  const merged = paintVerticalGradient(safeMerge([spireA, spireB, spireC], false), 0x224c9e, 0x62a2ea, 0, 5.6);
+  spireA.dispose();
+  spireB.dispose();
+  spireC.dispose();
+  return merged;
+}
+
+export interface ExpandedHorizonResult {
+  group: THREE.Group;
+  layerCount: number;
+  ringNames: string[];
+  archCount: number;
+  silhouetteFeatureCount: number;
+}
+
+/**
+ * Full 360° 4-layer sculpted underwater distant horizon surrounding the expanded 240x240m world:
+ * - Ring 1 (Near-Outer, r ~ 58..68m): Sculpted stratified reef ridges wrapping East, South, West
+ * - Ring 2 (Mid-Far, r ~ 78..98m): Sculpted ridges + 7 monumental 3D rock arches + coral-forest & kelp-forest silhouettes
+ * - Ring 3 (Far, r ~ 116..144m): Complete 360° misty cyan sea-mountain peaks & distant coral spires
+ * - Ring 4 (Abyssal, r ~ 158..192m): Complete 360° deep pelagic misty horizon silhouettes
+ * Preserves the exact REF1 northern `ridge-backdrop` window while eliminating every empty blue horizon in all 8 directions!
+ */
+export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHorizonResult {
+  const group = new THREE.Group();
+  group.name = 'ocean-star-360-horizon';
+  const centerX = 0.0;
+  const centerZ = 6.0;
+  const ringNames: string[] = [];
+  let archCount = 0;
+  let silhouetteFeatureCount = 0;
+
+  // ── Ring 1 (Near-outer, r ~ 58..68m, East -> South -> West arc, tucks smoothly into NW/NE flanks) ──
+  {
+    const arc = buildRadialSculptedRidgeArc({
+      centerX,
+      centerZ,
+      startAngle: -Math.PI * 0.76,
+      endAngle: Math.PI * 0.76,
+      segments: 72,
+      baseRadius: 60.0,
+      radiusWaveAmp: 6.5,
+      minHeight: 11.5,
+      maxHeight: 22.5,
+      frontSpread: 11.0,
+      backSpread: 8.5,
+      baseY: -2.0,
+      seed: 1.7,
+    });
+    const colored = paintVerticalGradient(arc, 0x2654a8, 0x62a4e8, -1.0, 22.5);
+    const mesh = new THREE.Mesh(colored, mats.horizonNear);
+    mesh.name = 'horizon-ring-1-near';
+    group.add(mesh);
+    ringNames.push(mesh.name);
+  }
+
+  // ── Ring 2 (Mid-far, r ~ 80..96m): Sculpted ridge arc + 8 giant underwater rock arches + coral & kelp silhouettes ──
+  {
+    const parts: THREE.BufferGeometry[] = [];
+    parts.push(
+      buildRadialSculptedRidgeArc({
+        centerX,
+        centerZ,
+        startAngle: -Math.PI * 0.84,
+        endAngle: Math.PI * 0.84,
+        segments: 76,
+        baseRadius: 84.0,
+        radiusWaveAmp: 8.5,
+        minHeight: 15.5,
+        maxHeight: 29.0,
+        frontSpread: 12.5,
+        backSpread: 9.0,
+        baseY: -2.5,
+        seed: 4.3,
+      }),
+    );
+
+    // 8 monumental sculpted 3D reef arches spanning across S, SE, E, NE, SW, W, NW mid-far horizons
+    const archAngles = [
+      -Math.PI * 0.68, // NW
+      -Math.PI * 0.48, // W
+      -Math.PI * 0.30, // WSW
+      -Math.PI * 0.16, // SW
+      0.03, // S (directly frames the south vista from phone feedback!)
+      Math.PI * 0.24, // SE
+      Math.PI * 0.48, // E
+      Math.PI * 0.69, // NE
+    ];
+    for (let i = 0; i < archAngles.length; i++) {
+      const ang = archAngles[i];
+      const rad = 70.0 + (i % 3) * 5.5;
+      const span = 18.0 + (i % 2) * 5.0;
+      const peakH = 16.0 + (i % 3) * 3.6;
+      const sinA = Math.sin(ang);
+      const cosA = Math.cos(ang);
+      const tanX = cosA;
+      const tanZ = -sinA;
+      const cx = centerX + sinA * rad;
+      const cz = centerZ + cosA * rad;
+
+      const pts = [
+        new THREE.Vector3(cx - tanX * span * 0.52, -1.5, cz - tanZ * span * 0.52),
+        new THREE.Vector3(cx - tanX * span * 0.30, peakH * 0.72, cz - tanZ * span * 0.30),
+        new THREE.Vector3(cx, peakH, cz),
+        new THREE.Vector3(cx + tanX * span * 0.30, peakH * 0.76, cz + tanZ * span * 0.30),
+        new THREE.Vector3(cx + tanX * span * 0.52, -1.5, cz + tanZ * span * 0.52),
+      ];
+      parts.push(
+        buildSculptedRockArch(pts, {
+          tubularSegs: 20,
+          radialSegs: 7,
+          baseRadiusX: 2.4,
+          baseRadiusY: 2.0,
+          midThinning: 0.65,
+          cragSeed: 1.5 + i * 2.1,
+        }),
+      );
+      archCount++;
+    }
+
+    // 20 sculpted 3D distant coral-forest & kelp-forest canopies along the E/S/W/SE/SW/NE/NW mid-far shelves
+    const canopyCount = 20;
+    for (let i = 0; i < canopyCount; i++) {
+      const frac = i / (canopyCount - 1);
+      const ang = -Math.PI * 0.66 + frac * Math.PI * 1.32;
+      const rad = 63.0 + (i % 3) * 8.0;
+      const wx = centerX + Math.sin(ang) * rad;
+      const wz = centerZ + Math.cos(ang) * rad;
+      const baseH = 4.2 + (i % 4) * 1.8;
+      const sc = 1.6 + (i % 3) * 0.45;
+      const g =
+        i % 2 === 0
+          ? buildBranchingCoralSilhouetteGeo(sc, i * 1.7)
+          : buildKelpForestSilhouetteGeo(sc * 1.08, i * 2.3);
+      g.rotateY(ang + i * 0.7);
+      g.translate(wx, baseH, wz);
+      parts.push(g);
+      silhouetteFeatureCount++;
+    }
+
+    const merged = paintVerticalGradient(safeMerge(parts, false), 0x2c68bc, 0x6cb8f0, -1.0, 29.0);
+    for (const p of parts) p.dispose();
+    const mesh = new THREE.Mesh(merged, mats.horizonMid);
+    mesh.name = 'horizon-ring-2-mid';
+    group.add(mesh);
+    ringNames.push(mesh.name);
+  }
+
+  // ── Ring 3 (Far, r ~ 118..142m, full 360° misty cyan sea-mountain silhouettes + tall distant coral peaks) ──
+  {
+    const parts: THREE.BufferGeometry[] = [];
+    parts.push(
+      buildRadialSculptedRidgeArc({
+        centerX,
+        centerZ,
+        startAngle: -Math.PI * 0.86,
+        endAngle: Math.PI * 0.86,
+        segments: 88,
+        baseRadius: 128.0,
+        radiusWaveAmp: 12.0,
+        minHeight: 22.0,
+        maxHeight: 38.0,
+        frontSpread: 16.0,
+        backSpread: 12.0,
+        baseY: -3.5,
+        seed: 7.2,
+      }),
+    );
+
+    // Subtle distant coral-spire silhouettes crowning the far 360° reef peaks (outside REF1 northern window)
+    for (let i = 0; i < 12; i++) {
+      const ang = -Math.PI * 0.64 + (i / 11) * Math.PI * 1.28;
+      const rad = 114.0 + (i % 2) * 9.0;
+      const g = buildBranchingCoralSilhouetteGeo(2.35 + (i % 3) * 0.55, i * 3.1);
+      g.rotateY(ang);
+      g.translate(centerX + Math.sin(ang) * rad, 8.5 + (i % 3) * 2.4, centerZ + Math.cos(ang) * rad);
+      parts.push(g);
+      silhouetteFeatureCount++;
+    }
+
+    const merged = paintVerticalGradient(safeMerge(parts, false), 0x2c7ac8, 0x6ec8f2, -2.0, 38.0);
+    for (const p of parts) p.dispose();
+    const mesh = new THREE.Mesh(merged, mats.horizonFar);
+    mesh.name = 'horizon-ring-3-far';
+    group.add(mesh);
+    ringNames.push(mesh.name);
+  }
+
+  // ── Ring 4 (Abyssal ultra-far horizon, r ~ 162..192m, full 360° pelagic cyan mist peaks) ──
+  {
+    const arc = buildRadialSculptedRidgeArc({
+      centerX,
+      centerZ,
+      startAngle: -Math.PI * 0.88,
+      endAngle: Math.PI * 0.88,
+      segments: 72,
+      baseRadius: 174.0,
+      radiusWaveAmp: 14.0,
+      minHeight: 30.0,
+      maxHeight: 48.0,
+      frontSpread: 20.0,
+      backSpread: 14.0,
+      baseY: -5.0,
+      seed: 11.4,
+    });
+    const colored = paintVerticalGradient(arc, 0x2e88d4, 0x74d8f8, -3.0, 48.0);
+    const mesh = new THREE.Mesh(colored, mats.horizonAbyss);
+    mesh.name = 'horizon-ring-4-abyss';
+    group.add(mesh);
+    ringNames.push(mesh.name);
+  }
+
+  return {
+    group,
+    layerCount: ringNames.length,
+    ringNames,
+    archCount,
+    silhouetteFeatureCount,
+  };
 }

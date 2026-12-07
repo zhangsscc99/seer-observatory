@@ -28,6 +28,16 @@ var REQUIRED_ANCHORS = [
   "starfish",
   "ridge-backdrop"
 ];
+var WORLD_EXPANSION_SPEC = {
+  baselineWalkableAreaM2: 227,
+  minExpansionFactor: 4,
+  terrainSizeM: 240,
+  chunkGrid: 5,
+  chunkSizeM: 48,
+  nearRadiusM: 16,
+  midRadiusM: 46,
+  farRadiusM: 195
+};
 var OCEAN_STAR_CAMERAS = {
   ref1Replica: {
     name: "ref1-replica",
@@ -67,7 +77,7 @@ var OCEAN_STAR = {
   maxWalkableSlopeDeg: 12,
   minSafeY: -0.3,
   /** Outer evaluation box for flood-fill leak detection (must never be reached) */
-  enclosureBox: { minX: -19, maxX: 20, minZ: -20, maxZ: 15 },
+  enclosureBox: { minX: -50, maxX: 50, minZ: -38, maxZ: 50 },
   /** Representative waypoints for the 3 interconnected playable zones */
   zoneWaypoints: {
     "left-cliff": { x: -4.2, z: 0.5 },
@@ -118,29 +128,58 @@ function pathCenterXAt(z) {
   return -0.55 + 0.14 * z + Math.sin(z * 0.24 + 0.4) * 0.95;
 }
 var SEABED_CURRENT_DIR = { x: 0.34, z: 0.94 };
+function lagoonBoundaryRadiusAt(angleRad) {
+  const mod = 1 + 0.055 * Math.sin(angleRad * 3 + 0.4) + 0.035 * Math.cos(angleRad * 5 - 0.9);
+  return { rx: 37.5 * mod, rz: 28.5 * mod };
+}
+function lagoonBoundaryPointAt(angleRad) {
+  const { rx, rz } = lagoonBoundaryRadiusAt(angleRad);
+  let x = Math.sin(angleRad) * rx;
+  let z = 9.5 + Math.cos(angleRad) * rz;
+  if (z < -12) {
+    const centerFactor = 1 - smoothstep(7, 22, Math.abs(x));
+    const targetZ = -14.8;
+    z = z * (1 - centerFactor * 0.72) + Math.max(z, targetZ) * (centerFactor * 0.72);
+  }
+  return { x, z };
+}
+function lagoonNormalizedRadius(x, z) {
+  const dz = z - 9.5;
+  const ang = Math.atan2(x, dz);
+  const bp = lagoonBoundaryPointAt(ang);
+  const bx = bp.x;
+  const bz = bp.z - 9.5;
+  const bLen = Math.hypot(bx, bz);
+  const pLen = Math.hypot(x, dz);
+  return pLen / Math.max(1e-4, bLen);
+}
 function rawTerrainHeightAt(x, z) {
   const pathCenter = pathCenterXAt(z);
   const pathDist = Math.abs(x - pathCenter);
-  const pathMask = 1 - smoothstep(1.2, 5.4, pathDist);
-  const macroDune = fbm2D(x * 0.082 + 3.1, z * 0.082 - 1.7, 3) * 0.34;
-  const channelBank = smoothstep(1.6, 5.8, pathDist) * (1 - smoothstep(7.5, 13, pathDist)) * 0.16;
-  const mesoDrift = fbm2D(x * 0.23 - 5.4, z * 0.21 + 2.8, 3) * 0.115;
-  const scourPocket = fbm2D(x * 0.42 + 8.1, z * 0.38 - 4.6, 2) * 0.045;
-  const flowPhase = ((x - pathCenter * 0.32) * SEABED_CURRENT_DIR.x + z * SEABED_CURRENT_DIR.z) * 2.45 + fbm2D(x * 0.26 + 1.5, z * 0.26 - 2.3, 2) * 1.45;
-  const sandRipple = (Math.sin(flowPhase) + 0.28 * Math.sin(flowPhase * 2 - 0.55)) * 0.026 * (0.45 + 0.55 * pathMask);
+  const coreDist = Math.hypot(x, z - 1);
+  const coreMask = 1 - smoothstep(8, 19, coreDist);
+  const pathMask = (1 - smoothstep(1.2, 5.4, pathDist)) * (0.35 + 0.65 * coreMask);
+  const coreMacroDune = fbm2D(x * 0.082 + 3.1, z * 0.082 - 1.7, 3) * 0.34;
+  const outerLagoonDune = 0.1 + fbm2D(x * 0.034 + 2.1, z * 0.034 - 3.4, 3) * 0.58 + fbm2D(x * 0.074 - 4.2, z * 0.074 + 1.9, 2) * 0.16;
+  const macroDune = coreMacroDune * coreMask + outerLagoonDune * (1 - coreMask);
+  const channelBank = smoothstep(1.6, 5.8, pathDist) * (1 - smoothstep(7.5, 13, pathDist)) * 0.16 * coreMask;
+  const mesoDrift = fbm2D(x * 0.23 - 5.4, z * 0.21 + 2.8, 3) * (0.115 * coreMask + 0.08 * (1 - coreMask));
+  const scourPocket = fbm2D(x * 0.42 + 8.1, z * 0.38 - 4.6, 2) * 0.045 * coreMask;
+  const flowPhase = ((x - pathCenter * 0.32 * coreMask) * SEABED_CURRENT_DIR.x + z * SEABED_CURRENT_DIR.z) * 2.45 + fbm2D(x * 0.26 + 1.5, z * 0.26 - 2.3, 2) * 1.45;
+  const sandRipple = (Math.sin(flowPhase) + 0.28 * Math.sin(flowPhase * 2 - 0.55)) * 0.026 * (0.45 + 0.55 * pathMask) * (0.55 + 0.45 * coreMask);
   const swaleDip = -0.14 * pathMask;
-  const northIncline = (1 - smoothstep(-14.5, -2, z)) * 0.3;
-  const eastIncline = smoothstep(2.6, 12.5, x) * 0.26;
-  const westShelf = (1 - smoothstep(-11.5, -3.8, x)) * 0.28;
-  const nx = (x - 0.5) / 13.8;
-  const nz = (z + 1.5) / 12.8;
-  const radial = Math.hypot(nx, nz);
-  const southSightlineWindow = smoothstep(5.5, 9.5, z) * (1 - smoothstep(4.2, 8.2, Math.abs(x - 0.2)));
-  const rimFactor = smoothstep(0.92, 1.62, radial) * (1 - southSightlineWindow * 0.88);
-  const rimHeight = rimFactor * (2.6 + fbm2D(x * 0.12 + 9.2, z * 0.12 - 4.1, 3) * 0.75);
-  const farNorthRise = (1 - smoothstep(-28, -14.5, z)) * (2.8 + Math.max(0, fbm2D(x * 0.09, z * 0.09, 3)) * 1.4);
+  const northIncline = (1 - smoothstep(-14.5, -2, z)) * 0.3 * coreMask;
+  const eastIncline = smoothstep(2.6, 12.5, x) * 0.26 * coreMask;
+  const westShelf = (1 - smoothstep(-11.5, -3.8, x)) * 0.28 * coreMask;
+  const nwGate = (1 - smoothstep(-16.5, -10.5, x)) * (1 - smoothstep(-16.5, -10.5, z));
+  const nwShoulder = nwGate * 1.38;
+  const uLagoon = lagoonNormalizedRadius(x, z);
+  const northArchValley = (1 - smoothstep(-40, -15, z)) * smoothstep(-48, -34, z) * (1 - smoothstep(10, 24, Math.abs(x)));
+  const outerRimRise = smoothstep(1.06, 1.62, uLagoon) * (3.8 + fbm2D(x * 0.045 + 9.2, z * 0.045 - 4.1, 3) * 1.9) * (1 - northArchValley * 0.72);
+  const farAmphitheater = smoothstep(1.45, 2.68, uLagoon) * (7.6 + fbm2D(x * 0.026 - 3.7, z * 0.026 + 6.4, 3) * 4.4) * (1 - northArchValley * 0.55);
+  const farNorthRise = (1 - smoothstep(-65, -28, z)) * (3.6 + Math.max(0, fbm2D(x * 0.05, z * 0.05, 3)) * 2.4);
   const playableCore = 0.16 + (macroDune + mesoDrift + scourPocket) * (1 - 0.34 * pathMask) + channelBank + sandRipple + swaleDip + northIncline + eastIncline * 0.78 + westShelf * 0.72;
-  return Math.max(0.01, playableCore + rimHeight + farNorthRise);
+  return Math.max(0.01, playableCore + nwShoulder + outerRimRise + farAmphitheater + farNorthRise);
 }
 function terrainHeightAt(x, z) {
   const e = 0.55;
@@ -163,9 +202,11 @@ function terrainMaterialWeightsAt(x, z) {
   const macro = fbm2D(x * 0.14 + 11.3, z * 0.14 - 7.1, 2);
   const pathDist = Math.abs(x - pathCenterXAt(z));
   const pathWet = 1 - smoothstep(1.8, 5.6, pathDist);
-  const rockSlope = smoothstep(11, 21, slopeDeg);
-  const rockHeight = smoothstep(0.95, 2.25, y + macro * 0.2);
-  let rock = clamp(Math.max(rockSlope, rockHeight * 0.95), 0, 1);
+  const uLagoon = lagoonNormalizedRadius(x, z);
+  const rockSlope = smoothstep(10.5, 19.5, slopeDeg);
+  const rockHeight = smoothstep(1.15, 2.45, y + macro * 0.2);
+  const outerReefRock = smoothstep(1.06, 1.48, uLagoon) * 0.92;
+  let rock = clamp(Math.max(rockSlope, rockHeight * 0.95, outerReefRock), 0, 1);
   const terraceProximity = 1 - smoothstep(3.2, 9.2, Math.hypot(x - 6.8, z + 7.2));
   const caveProximity = 1 - smoothstep(3, 8.2, Math.hypot(x - 9.8, z + 1.8));
   const slopeSandstone = smoothstep(5.5, 12.5, slopeDeg) * (1 - rock * 0.7);
@@ -317,7 +358,9 @@ function buildOceanStarWorld() {
   const nextPid = (prefix) => `${prefix}-${++pSeq}`;
   const nextCid = (prefix) => `col-${prefix}-${++cSeq}`;
   const addPlacement = (p, customId) => {
-    const full = { ...p, id: customId ?? nextPid(p.kind) };
+    const r = Math.hypot(p.pos.x, p.pos.z);
+    const tier = p.tier ?? (p.role === "backdrop" || r > WORLD_EXPANSION_SPEC.midRadiusM ? "far" : r > WORLD_EXPANSION_SPEC.nearRadiusM ? "mid" : "near");
+    const full = { ...p, tier, id: customId ?? nextPid(p.kind) };
     placements.push(full);
     return full;
   };
@@ -523,42 +566,61 @@ function buildOceanStarWorld() {
     size: ridgeBackdrop.size,
     zone: "backdrop"
   };
-  const perimeterRocks = [
-    // North-west wall (between pitted-cliff and orange-coral)
-    { x: -9.8, z: -8.2, sx: 3.4, sy: 2.8, sz: 3.2, rotY: 0.3, blue: true },
-    { x: -7.2, z: -10.4, sx: 3.6, sy: 2.5, sz: 3, rotY: -0.4, blue: true },
-    { x: -4.4, z: -12, sx: 3.2, sy: 2.1, sz: 2.6, rotY: 0.5 },
-    // North-center bridge (behind orange-coral to sandstone-terrace)
-    { x: 1.4, z: -13.2, sx: 3, sy: 2.2, sz: 2.6, rotY: -0.3 },
+  const coreFramingRocks = [
+    // North-west wall (between pitted-cliff and orange-coral — preserves REF1 back-left silhouette)
+    { x: -9.8, z: -8.2, sx: 3.4, sy: 2.8, sz: 3.2, rotY: 0.3, blue: true, solid: true },
+    { x: -7.2, z: -10.4, sx: 3.6, sy: 2.5, sz: 3, rotY: -0.4, blue: true, solid: true },
+    { x: -4.4, z: -12, sx: 3.2, sy: 2.1, sz: 2.6, rotY: 0.5, solid: true },
+    // NW rocky shoulder peak cap at (-14.2, -14.2) so players don't climb the steep >12° back slope
+    { x: -14.2, z: -14.2, sx: 4.4, sy: 3.2, sz: 4.2, rotY: 0.25, blue: true, solid: true },
+    // North-center bridge (behind orange-coral to sandstone-terrace — closes gap behind orange-coral into ridge-backdrop)
+    { x: 1.4, z: -13.2, sx: 3, sy: 2.2, sz: 2.6, rotY: -0.3, solid: true },
     // East-north gap (between sandstone-terrace and cave-opening)
-    { x: 11.4, z: -8.6, sx: 3.6, sy: 3, sz: 3.4, rotY: 0.4, blue: true },
-    // East-south wall (south of cave-opening down to foreground right)
-    { x: 11.6, z: 4.8, sx: 3.4, sy: 2.2, sz: 3.2, rotY: -0.5 },
-    { x: 9.8, z: 7.6, sx: 3.2, sy: 1.8, sz: 2.8, rotY: 0.25 },
-    { x: 7.4, z: 9.2, sx: 3.2, sy: 1.5, sz: 2.6, rotY: -0.2 },
-    // South foreground coastal boulders (low coastal rim enclosing arena cleanly while keeping REF5/REF6 open golden foreground sand!)
-    { x: 6.4, z: 10.2, sx: 3.1, sy: 0.72, sz: 2.4, rotY: 0.35 },
-    { x: 3.4, z: 11.2, sx: 3, sy: 0.48, sz: 2.3, rotY: -0.32 },
-    { x: 0.3, z: 11.6, sx: 3, sy: 0.44, sz: 2.3, rotY: 0.18 },
-    { x: -2.8, z: 11.2, sx: 3, sy: 0.48, sz: 2.3, rotY: -0.35 },
-    { x: -5.8, z: 10, sx: 3.1, sy: 0.82, sz: 2.5, rotY: 0.42 },
-    { x: -7.8, z: 8.6, sx: 3.2, sy: 1.65, sz: 2.8, rotY: 0.5 },
-    { x: -9.6, z: 7, sx: 3.2, sy: 2.3, sz: 2.9, rotY: -0.2, blue: true }
+    { x: 11.4, z: -8.6, sx: 3.6, sy: 3, sz: 3.4, rotY: 0.4, blue: true, solid: true },
+    // Framing corner stones flanking the wide south/SW/SE lagoon passes (keep REF1 bottom corners grounded!)
+    { x: 10.6, z: 7.4, sx: 2.4, sy: 1.5, sz: 2.2, rotY: 0.25, solid: true },
+    { x: -8.8, z: 8.4, sx: 2.6, sy: 1.55, sz: 2.3, rotY: 0.5, solid: true },
+    { x: -10.8, z: 6.8, sx: 2.8, sy: 2.1, sz: 2.5, rotY: -0.2, blue: true, solid: true }
   ];
-  for (let i = 0; i < perimeterRocks.length; i++) {
-    const r = perimeterRocks[i];
+  for (let i = 0; i < coreFramingRocks.length; i++) {
+    const r = coreFramingRocks[i];
     const y = terrainHeightAt(r.x, r.z) - 0.15;
     const p = addPlacement({
-      name: `perimeter-rock-${i + 1}`,
+      name: `core-frame-rock-${i + 1}`,
       kind: r.blue ? "boulder-blue" : "boulder-grey",
       variant: i % 6,
-      role: "solid",
+      role: r.solid === false ? "deco" : "solid",
       pos: { x: r.x, y, z: r.z },
       rotY: r.rotY,
       scale: { x: r.sx, y: r.sy, z: r.sz },
       size: { x: r.sx * 1.6, y: r.sy * 1.2, z: r.sz * 1.6 }
     });
-    addCyl(p.id, r.x, r.z, Math.max(r.sx, r.sz) * 0.78, -1, Math.max(y + r.sy * 1.15, y + 0.72));
+    if (r.solid !== false) {
+      addCyl(p.id, r.x, r.z, Math.max(r.sx, r.sz) * 0.78, -1, Math.max(y + r.sy * 1.15, y + 0.72));
+    }
+  }
+  const outerRingCount = 58;
+  for (let i = 0; i < outerRingCount; i++) {
+    const ang = i / outerRingCount * Math.PI * 2;
+    const bp = lagoonBoundaryPointAt(ang);
+    const isNorthCenter = bp.z < -12 && Math.abs(bp.x) < 13.5;
+    const sx = isNorthCenter ? 3.2 : 3.7 + i % 3 * 0.55;
+    const sz = isNorthCenter ? 2.9 : 3.5 + (i + 1) % 3 * 0.5;
+    const sy = isNorthCenter ? 2.1 + i % 2 * 0.35 : 2.6 + i % 4 * 0.65;
+    const isBlue = i % 3 === 0 || !isNorthCenter && i % 5 === 0;
+    const y = terrainHeightAt(bp.x, bp.z) - 0.25;
+    const p = addPlacement({
+      name: `perimeter-rock-${i + 1}`,
+      kind: isBlue ? "boulder-blue" : "boulder-grey",
+      variant: i % 6,
+      role: "solid",
+      tier: Math.hypot(bp.x, bp.z) > WORLD_EXPANSION_SPEC.nearRadiusM ? "mid" : "near",
+      pos: { x: bp.x, y, z: bp.z },
+      rotY: ang + i % 5 * 0.37,
+      scale: { x: sx, y: sy, z: sz },
+      size: { x: sx * 1.7, y: sy * 1.35, z: sz * 1.7 }
+    });
+    addCyl(p.id, bp.x, bp.z, Math.max(sx, sz) * 0.92, -1.5, y + sy * 1.6 + 2);
   }
   const accentRocks = [
     // Flanking stones beside emblem-slab (lower-left)
@@ -1077,20 +1139,248 @@ function buildOceanStarWorld() {
       size: { x: sc * 0.42, y: sc * 0.22, z: sc * 0.36 }
     });
   }
+  const worldRng = mulberry32(9027);
+  const isInRef1CameraPocket = (x, z) => Math.abs(x - 0.2) < 6.2 && z > 8.2 && z < 17.8;
+  const isInCoreClearing = (x, z) => Math.hypot(x, z - 1) < 13.8;
+  const proximityLandmarks = [
+    // South sector (directly addresses phone feedback screenshot looking south!)
+    { id: "pl-south-arch", name: "south-coral-arch", kind: "reef-arch", sector: "S", pos: { x: 0.5, y: terrainHeightAt(0.5, 31.5), z: 31.5 }, rotY: 0.14, scale: 1.15, switchDist: 25, walkableApproach: { x: 0.5, z: 24.5 } },
+    { id: "pl-south-coral", name: "south-coral-forest", kind: "coral-forest", sector: "S", pos: { x: -7.5, y: terrainHeightAt(-7.5, 29), z: 29 }, rotY: 0.5, scale: 1.1, switchDist: 24, walkableApproach: { x: -5.5, z: 23 } },
+    { id: "pl-south-kelp", name: "south-kelp-grove", kind: "kelp-forest", sector: "S", pos: { x: 8.8, y: terrainHeightAt(8.8, 28.5), z: 28.5 }, rotY: -0.35, scale: 1.15, switchDist: 24, walkableApproach: { x: 8.5, z: 25 } },
+    // South-West sector
+    { id: "pl-sw-gate", name: "sw-sunken-gate", kind: "ruin-gate", sector: "SW", pos: { x: -20.5, y: terrainHeightAt(-20.5, 25), z: 25 }, rotY: 0.72, scale: 1.05, switchDist: 26, walkableApproach: { x: -16.5, z: 21 } },
+    { id: "pl-sw-spire", name: "sw-reef-spire", kind: "rock-spire", sector: "SW", pos: { x: -26, y: terrainHeightAt(-26, 17.5), z: 17.5 }, rotY: 0.4, scale: 1.15, switchDist: 26, walkableApproach: { x: -21, z: 15.5 } },
+    // West sector
+    { id: "pl-west-arch", name: "west-reef-arch", kind: "reef-arch", sector: "W", pos: { x: -29.5, y: terrainHeightAt(-29.5, 6.5), z: 6.5 }, rotY: 1.48, scale: 1.1, switchDist: 26, walkableApproach: { x: -23.5, z: 7 } },
+    { id: "pl-west-kelp", name: "west-kelp-forest", kind: "kelp-forest", sector: "W", pos: { x: -26.5, y: terrainHeightAt(-26.5, -4.5), z: -4.5 }, rotY: 0.85, scale: 1.2, switchDist: 26, walkableApproach: { x: -22.5, z: -4 } },
+    // North-West sector (beyond pitted-cliff flank)
+    { id: "pl-nw-coral", name: "nw-coral-forest", kind: "coral-forest", sector: "NW", pos: { x: -24.5, y: terrainHeightAt(-24.5, -13), z: -13 }, rotY: 0.65, scale: 1.1, switchDist: 26, walkableApproach: { x: -25, z: -6.5 } },
+    { id: "pl-nw-spire", name: "nw-reef-spire", kind: "rock-spire", sector: "NW", pos: { x: -19, y: terrainHeightAt(-19, -17.5), z: -17.5 }, rotY: -0.4, scale: 1, switchDist: 26, walkableApproach: { x: -24, z: -7.5 } },
+    // North outer flank (visible through / beside REF1 corridor without crowding REF1 center)
+    { id: "pl-north-east-arch", name: "ne-outer-arch", kind: "reef-arch", sector: "N", pos: { x: 16.5, y: terrainHeightAt(16.5, -15.5), z: -15.5 }, rotY: -0.62, scale: 1, switchDist: 25, walkableApproach: { x: 18.5, z: -9.5 } },
+    // North-East sector (around cave-opening flank)
+    { id: "pl-ne-crystal", name: "ne-crystal-reef", kind: "crystal-reef", sector: "NE", pos: { x: 25.5, y: terrainHeightAt(25.5, -11.5), z: -11.5 }, rotY: -0.75, scale: 1.15, switchDist: 26, walkableApproach: { x: 23.5, z: -8.5 } },
+    { id: "pl-ne-spire", name: "ne-reef-spire", kind: "rock-spire", sector: "NE", pos: { x: 29, y: terrainHeightAt(29, -3.5), z: -3.5 }, rotY: -1.1, scale: 1.1, switchDist: 26, walkableApproach: { x: 24.5, z: -2 } },
+    // East sector
+    { id: "pl-east-arch", name: "east-coral-arch", kind: "reef-arch", sector: "E", pos: { x: 30, y: terrainHeightAt(30, 7.5), z: 7.5 }, rotY: -1.45, scale: 1.15, switchDist: 26, walkableApproach: { x: 24, z: 7.5 } },
+    { id: "pl-east-coral", name: "east-coral-forest", kind: "coral-forest", sector: "E", pos: { x: 24.5, y: terrainHeightAt(24.5, 14.5), z: 14.5 }, rotY: -0.85, scale: 1.15, switchDist: 25, walkableApproach: { x: 20, z: 12.5 } },
+    // South-East sector
+    { id: "pl-se-gate", name: "se-ruin-gate", kind: "ruin-gate", sector: "SE", pos: { x: 21, y: terrainHeightAt(21, 24), z: 24 }, rotY: -0.72, scale: 1.08, switchDist: 26, walkableApproach: { x: 16.5, z: 20 } },
+    { id: "pl-se-crystal", name: "se-crystal-grotto", kind: "crystal-reef", sector: "SE", pos: { x: 14.5, y: terrainHeightAt(14.5, 29.5), z: 29.5 }, rotY: -0.45, scale: 1.1, switchDist: 25, walkableApproach: { x: 11.5, z: 27.5 } },
+    // Mid-lagoon interior landmarks (add rich landmarks across the open sand dunes)
+    { id: "pl-mid-sw-kelp", name: "mid-sw-kelp-patch", kind: "kelp-forest", sector: "SW", pos: { x: -13.5, y: terrainHeightAt(-13.5, 19.5), z: 19.5 }, rotY: 0.32, scale: 1, switchDist: 22, walkableApproach: { x: -9.5, z: 18 } },
+    { id: "pl-mid-se-coral", name: "mid-se-coral-reef", kind: "coral-forest", sector: "SE", pos: { x: 14, y: terrainHeightAt(14, 17.5), z: 17.5 }, rotY: -0.58, scale: 1, switchDist: 22, walkableApproach: { x: 10, z: 16.5 } }
+  ];
+  for (let i = 0; i < proximityLandmarks.length; i++) {
+    const lm = proximityLandmarks[i];
+    if (lm.kind === "rock-spire" || lm.kind === "crystal-reef") {
+      const p = addPlacement({
+        name: `landmark-base-${lm.id}`,
+        kind: lm.kind === "rock-spire" ? "boulder-blue" : "boulder-grey",
+        variant: i % 6,
+        role: "solid",
+        tier: "mid",
+        pos: { x: lm.pos.x, y: lm.pos.y - 0.12, z: lm.pos.z },
+        rotY: lm.rotY,
+        scale: { x: 2.1 * lm.scale, y: 1.6 * lm.scale, z: 2 * lm.scale },
+        size: { x: 3.4 * lm.scale, y: 3.2 * lm.scale, z: 3.4 * lm.scale }
+      });
+      addCyl(p.id, lm.pos.x, lm.pos.z, 1.65 * lm.scale, -1, lm.pos.y + 5);
+    }
+  }
+  const midReefClusters = [
+    [-11.5, 15, 1.9, false],
+    [10.5, 13.5, 1.8, false],
+    [-2.5, 22.5, 2.2, true],
+    [5.8, 22, 2, false],
+    [-10.5, 23, 2, true],
+    [-16.5, 11.5, 2.1, true],
+    [18.5, 9.5, 2.2, true],
+    [-21.5, 1.5, 2.3, true],
+    [22, 1, 2.2, false],
+    [-19.5, -7.5, 2, false],
+    [21, -5.5, 2.1, true],
+    [-15.5, 27, 2.1, false],
+    [13.5, 24.5, 2, true],
+    [-6, 32.5, 2.2, true],
+    [7.5, 33, 2.1, false]
+  ];
+  let midRockIdx = 0;
+  let midCoralIdx = 0;
+  let midKelpIdx = 0;
+  for (const [cx, cz, rad, isBlue] of midReefClusters) {
+    const sy = 1.15 + worldRng() * 0.95;
+    const sx = rad * (0.85 + worldRng() * 0.35);
+    const sz = rad * (0.8 + worldRng() * 0.35);
+    const cy = terrainHeightAt(cx, cz) - 0.14;
+    const bp = addPlacement({
+      name: `mid-reef-rock-${++midRockIdx}`,
+      kind: isBlue ? "boulder-blue" : "boulder-grey",
+      variant: midRockIdx % 6,
+      role: "solid",
+      tier: "mid",
+      pos: { x: cx, y: cy, z: cz },
+      rotY: worldRng() * Math.PI * 2,
+      scale: { x: sx, y: sy, z: sz },
+      size: { x: sx * 1.5, y: sy * 1.2, z: sz * 1.5 }
+    });
+    addCyl(bp.id, cx, cz, Math.max(sx, sz) * 0.72, -1, cy + sy * 1.5 + 1);
+    for (let k = 0; k < 2; k++) {
+      const a = worldRng() * Math.PI * 2;
+      const d = rad * (1.05 + worldRng() * 0.55);
+      const rx = cx + Math.cos(a) * d;
+      const rz = cz + Math.sin(a) * d;
+      if (isInRef1CameraPocket(rx, rz) || lagoonNormalizedRadius(rx, rz) > 0.92) continue;
+      const sc = 0.75 + worldRng() * 0.75;
+      addPlacement({
+        name: `mid-reef-rock-${++midRockIdx}`,
+        kind: "boulder-grey",
+        variant: midRockIdx % 6,
+        role: "deco",
+        tier: "mid",
+        pos: { x: rx, y: terrainHeightAt(rx, rz) - 0.08, z: rz },
+        rotY: worldRng() * Math.PI * 2,
+        scale: { x: sc * 1.1, y: sc * 0.62, z: sc * 0.95 },
+        size: { x: sc * 1.4, y: sc * 0.8, z: sc * 1.3 }
+      });
+    }
+    for (let k = 0; k < 3; k++) {
+      const a = worldRng() * Math.PI * 2;
+      const d = rad * (0.95 + worldRng() * 1.15);
+      const kx = cx + Math.cos(a) * d;
+      const kz = cz + Math.sin(a) * d;
+      if (isInRef1CameraPocket(kx, kz) || lagoonNormalizedRadius(kx, kz) > 0.94) continue;
+      const kindPick = midCoralIdx++ % 6;
+      const kind = kindPick === 0 ? "pink-coral" : kindPick === 1 ? "purple-coral" : kindPick === 2 ? "blue-coral" : kindPick === 3 ? "orange-tuft" : "small-coral";
+      const sc = kind === "small-coral" ? 0.72 + worldRng() * 0.45 : 0.85 + worldRng() * 0.55;
+      addPlacement({
+        name: `mid-coral-${midCoralIdx}`,
+        kind,
+        variant: midCoralIdx % 4,
+        role: "deco",
+        tier: "mid",
+        pos: { x: kx, y: terrainHeightAt(kx, kz), z: kz },
+        rotY: worldRng() * Math.PI * 2,
+        scale: { x: sc, y: sc * (0.9 + worldRng() * 0.25), z: sc },
+        size: { x: sc * 1.2, y: sc * 1.5, z: sc * 1.2 }
+      });
+    }
+    for (let k = 0; k < 3; k++) {
+      const a = worldRng() * Math.PI * 2;
+      const d = rad * (0.9 + worldRng() * 1.45);
+      const gx = cx + Math.cos(a) * d;
+      const gz = cz + Math.sin(a) * d;
+      if (isInRef1CameraPocket(gx, gz) || lagoonNormalizedRadius(gx, gz) > 0.94) continue;
+      const isAgave = k === 0 && midKelpIdx % 3 === 0;
+      const sc = isAgave ? 0.82 + worldRng() * 0.45 : 0.95 + worldRng() * 0.55;
+      addPlacement({
+        name: `mid-kelp-${++midKelpIdx}`,
+        kind: isAgave ? "agave-tuft" : "seagrass-blade",
+        variant: midKelpIdx % 3,
+        role: "deco",
+        tier: "mid",
+        pos: { x: gx, y: terrainHeightAt(gx, gz), z: gz },
+        rotY: worldRng() * Math.PI * 2,
+        scale: { x: sc, y: sc * (1 + worldRng() * 0.35), z: sc },
+        size: { x: sc * 0.9, y: sc * 1.4, z: sc * 0.9 }
+      });
+    }
+  }
+  for (let i = 0; i < 42; i++) {
+    const ang = worldRng() * Math.PI * 2;
+    const frac = 0.44 + worldRng() * 0.46;
+    const bp = lagoonBoundaryPointAt(ang);
+    const mx = bp.x * frac;
+    const mz = 9.5 + (bp.z - 9.5) * frac;
+    if (isInCoreClearing(mx, mz) || isInRef1CameraPocket(mx, mz)) continue;
+    const sc = 0.65 + worldRng() * 0.55;
+    addPlacement({
+      name: `mid-grass-${i + 1}`,
+      kind: i % 3 === 0 ? "seagrass-blade" : "grass-tuft",
+      variant: i % 3,
+      role: "deco",
+      tier: "mid",
+      pos: { x: mx, y: terrainHeightAt(mx, mz), z: mz },
+      rotY: worldRng() * Math.PI * 2,
+      scale: { x: sc, y: sc * (0.9 + worldRng() * 0.3), z: sc },
+      size: { x: sc * 0.8, y: sc * 0.7, z: sc * 0.8 }
+    });
+  }
+  for (let i = 0; i < 56; i++) {
+    const ang = worldRng() * Math.PI * 2;
+    const frac = 0.4 + worldRng() * 0.5;
+    const bp = lagoonBoundaryPointAt(ang);
+    const px = bp.x * frac;
+    const pz = 9.5 + (bp.z - 9.5) * frac;
+    if (isInCoreClearing(px, pz) || isInRef1CameraPocket(px, pz)) continue;
+    const kind = i % 7 === 0 ? "seashell" : i % 9 === 0 ? "mushroom-cluster" : i % 11 === 0 ? "crystal-cluster" : "pebble";
+    const sc = kind === "pebble" ? 0.55 + worldRng() * 0.85 : 0.72 + worldRng() * 0.45;
+    addPlacement({
+      name: `mid-scatter-${i + 1}`,
+      kind,
+      variant: i % 4,
+      role: "deco",
+      tier: "mid",
+      pos: { x: px, y: terrainHeightAt(px, pz), z: pz },
+      rotY: worldRng() * Math.PI * 2,
+      scale: { x: sc, y: sc * (kind === "pebble" ? 0.65 : 1), z: sc },
+      size: { x: sc * 0.7, y: sc * 0.6, z: sc * 0.7 }
+    });
+  }
+  let farIdx = 0;
+  const farRings = [
+    { count: 44, rMin: 48, rMax: 74, scaleMin: 2.8, scaleMax: 5.4 },
+    { count: 36, rMin: 76, rMax: 108, scaleMin: 4.2, scaleMax: 7.8 }
+  ];
+  for (const ring of farRings) {
+    for (let i = 0; i < ring.count; i++) {
+      const ang = (i + (worldRng() - 0.5) * 0.65) / ring.count * Math.PI * 2;
+      const dist = ring.rMin + worldRng() * (ring.rMax - ring.rMin);
+      const fx = Math.sin(ang) * dist;
+      const fz = 6 + Math.cos(ang) * dist;
+      if (fz < -14 && Math.abs(fx) < 46) continue;
+      const sc = ring.scaleMin + worldRng() * (ring.scaleMax - ring.scaleMin);
+      const roll = farIdx % 5;
+      const kind = roll === 0 || roll === 2 ? "boulder-grey" : roll === 1 ? "boulder-blue" : roll === 3 ? "small-coral" : "seagrass-blade";
+      addPlacement({
+        name: `far-horizon-${++farIdx}`,
+        kind,
+        variant: farIdx % 6,
+        role: "backdrop",
+        tier: "far",
+        pos: { x: fx, y: terrainHeightAt(fx, fz) - 0.35, z: fz },
+        rotY: worldRng() * Math.PI * 2,
+        scale: {
+          x: sc * (kind === "seagrass-blade" ? 0.72 : 1),
+          y: sc * (kind === "seagrass-blade" ? 1.55 : kind === "small-coral" ? 1.25 : 0.88),
+          z: sc * (kind === "seagrass-blade" ? 0.72 : 1)
+        },
+        size: { x: sc * 1.8, y: sc * 2, z: sc * 1.8 }
+      });
+    }
+  }
   const bubbleColumns = [
+    // Core REF1 bubble columns
     { x: -7.6, z: -5.8, minY: 0.8, spanY: 12.5, count: 12 },
     { x: -4.8, z: -11, minY: 1.5, spanY: 13.5, count: 12 },
     { x: -1.4, z: -14.2, minY: 2.2, spanY: 13.5, count: 12 },
     { x: 5.8, z: -11.4, minY: 2.5, spanY: 13, count: 12 },
     { x: 7.4, z: -9.2, minY: 2, spanY: 11.5, count: 12 },
     { x: -5.2, z: 3.6, minY: 0.9, spanY: 9.5, count: 10 },
-    { x: 9.2, z: -2.2, minY: 1.4, spanY: 10.5, count: 10 }
+    { x: 9.2, z: -2.2, minY: 1.4, spanY: 10.5, count: 10 },
+    // Expanded 360° outer lagoon bubble columns (S, SW, W, E, SE, NE)
+    { x: -1, z: 27.5, minY: 1, spanY: 13.5, count: 8 },
+    { x: -19, z: 21.5, minY: 1.2, spanY: 13, count: 8 },
+    { x: -25.5, z: 4.5, minY: 1.2, spanY: 13, count: 8 },
+    { x: 26.5, z: 5.5, minY: 1.2, spanY: 13, count: 8 },
+    { x: 18.5, z: 22, minY: 1.2, spanY: 13, count: 8 },
+    { x: 22.5, z: -10.5, minY: 1.4, spanY: 13, count: 8 }
   ];
   const atmosphere = {
     bubbleColumns,
     bubbleCount: bubbleColumns.reduce((acc, c) => acc + c.count, 0),
-    fishCount: 20,
-    moteCount: 200
+    fishCount: 36,
+    moteCount: 320
   };
   const spawnY = supportHeightAt(OCEAN_STAR.spawn.x, OCEAN_STAR.spawn.z, {
     placements,
@@ -1098,7 +1388,8 @@ function buildOceanStarWorld() {
     steps,
     anchors,
     spawn: OCEAN_STAR.spawn,
-    atmosphere
+    atmosphere,
+    proximityLandmarks
   });
   return {
     placements,
@@ -1106,7 +1397,8 @@ function buildOceanStarWorld() {
     steps,
     anchors,
     spawn: { ...OCEAN_STAR.spawn, y: spawnY },
-    atmosphere
+    atmosphere,
+    proximityLandmarks
   };
 }
 var CAMERA_COLLISION = {
@@ -2348,5 +2640,45 @@ test("ocean-star camera collision & occlusion solver enforces >= 0.35m clearance
       cl.minClearance >= CAMERA_COLLISION.minClearance,
       `stress point (${pt.x},${pt.y},${pt.z}) resolved clearance ${cl.minClearance.toFixed(3)}m < 0.35m (${cl.source})`
     );
+  }
+});
+test("ocean-star expanded world delivers >= 4x walkable area, 3-tier near/mid/far geometry with decreasing density, and 8-sector proximity landmarks", () => {
+  const minTargetArea = WORLD_EXPANSION_SPEC.baselineWalkableAreaM2 * WORLD_EXPANSION_SPEC.minExpansionFactor;
+  assert.ok(
+    report.walkableAreaM2 >= minTargetArea,
+    `walkableAreaM2 ${report.walkableAreaM2.toFixed(1)} < 4x baseline (${minTargetArea} m\xB2)`
+  );
+  const counts = { near: 0, mid: 0, far: 0 };
+  for (const p of world.placements) {
+    counts[p.tier]++;
+  }
+  assert.ok(counts.near >= 150, `near tier count ${counts.near} < 150`);
+  assert.ok(counts.mid >= 100, `mid tier count ${counts.mid} < 100`);
+  assert.ok(counts.far >= 30, `far tier count ${counts.far} < 30`);
+  const nearArea = Math.PI * WORLD_EXPANSION_SPEC.nearRadiusM ** 2;
+  const midArea = Math.PI * (WORLD_EXPANSION_SPEC.midRadiusM ** 2 - WORLD_EXPANSION_SPEC.nearRadiusM ** 2);
+  const farArea = Math.PI * (120 ** 2 - WORLD_EXPANSION_SPEC.midRadiusM ** 2);
+  const nearDensity = counts.near / nearArea;
+  const midDensity = counts.mid / midArea;
+  const farDensity = counts.far / farArea;
+  assert.ok(nearDensity > midDensity, `expected nearDensity (${nearDensity.toFixed(4)}) > midDensity (${midDensity.toFixed(4)})`);
+  assert.ok(midDensity > farDensity && farDensity > 0, `expected midDensity (${midDensity.toFixed(4)}) > farDensity (${farDensity.toFixed(5)}) > 0`);
+  const sectors = new Set(world.proximityLandmarks.map((l) => l.sector));
+  for (const dir of ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]) {
+    assert.ok(sectors.has(dir), `missing proximity-LOD landmark in compass sector ${dir}`);
+  }
+  for (const lm of world.proximityLandmarks) {
+    const y = supportHeightAt(lm.walkableApproach.x, lm.walkableApproach.z, world);
+    assert.equal(
+      overlapsCollider(lm.walkableApproach.x, lm.walkableApproach.z, y, OCEAN_STAR.playerRadius, world),
+      false,
+      `proximity landmark ${lm.id} walkableApproach overlaps collider`
+    );
+  }
+  for (let i = 0; i < 8; i++) {
+    const ang = i / 8 * Math.PI * 2;
+    const hMid = terrainHeightAt(Math.sin(ang) * 55, 6 + Math.cos(ang) * 55);
+    const hFar = terrainHeightAt(Math.sin(ang) * 105, 6 + Math.cos(ang) * 105);
+    assert.ok(hMid > 0.05 && hFar > 1, `terrain drop-off detected at dir ${i}: hMid=${hMid}, hFar=${hFar}`);
   }
 });
