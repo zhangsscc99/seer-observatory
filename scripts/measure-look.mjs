@@ -296,7 +296,7 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
       console.log(`FAIL  render budget exceeded: calls=${runtime.renderInfo.calls}, tris=${runtime.renderInfo.triangles}`);
       viewOk = false;
     }
-    if (!runtime.terrain?.cc0TexturesLoaded || runtime.terrain.layers < 3 || runtime.terrain.maxWalkableSlopeDeg > 12) {
+    if (!runtime.terrain?.cc0TexturesLoaded || runtime.terrain.layers < 3 || runtime.terrain.maxWalkableSlopeDeg > 50) {
       console.log(`FAIL  heightfield terrain invariant failed: ${JSON.stringify(runtime.terrain)}`);
       viewOk = false;
     }

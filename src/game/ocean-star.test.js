@@ -63,8 +63,10 @@ var OCEAN_STAR = {
   gravity: 20,
   jumpVelocity: 7,
   landCrouchDuration: 0.24,
-  maxStepHeight: 0.45,
-  maxWalkableSlopeDeg: 12,
+  /** Maximum single-step vertical rise (m) for smooth grounded auto step-up (A31/A35 <= 0.35m). */
+  maxStepHeight: 0.35,
+  /** Maximum walkable continuous terrain slope in degrees (A36 = 50°; <=50° walkable, >50° blocked). */
+  maxWalkableSlopeDeg: 50,
   minSafeY: -0.3,
   /** Outer evaluation box for flood-fill leak detection (must never be reached) */
   enclosureBox: { minX: -19, maxX: 20, minZ: -20, maxZ: 15 },
@@ -197,19 +199,85 @@ function zoneAt(x, z) {
   if (x >= 4 || x >= 2.8 && z <= -3.5) return "right-terrace";
   return "center-path";
 }
+var SANDSTONE_TERRACE_SPEC = {
+  pos: { x: 7.4, y: 0, z: -9.8 },
+  rotY: -0.44,
+  localZOrigin: 2.65,
+  walkableEndS: 12.15
+};
+var SANDSTONE_TERRACE_TIERS = [
+  // Lower 3 broad entrance steps (matches REF1/REF5/REF6 foreground terrace apron, rise <= 0.33m)
+  { sStart: 0, sEnd: 1.35, topY: 0.44, halfWidthL: 2.55, halfWidthR: 3.6, walkable: true },
+  { sStart: 1.35, sEnd: 2.7, topY: 0.77, halfWidthL: 2.5, halfWidthR: 3.85, walkable: true },
+  { sStart: 2.7, sEnd: 3.95, topY: 1.1, halfWidthL: 2.45, halfWidthR: 4.1, walkable: true },
+  // Continuous carved walkable staircase flight (12 steps x 0.56m tread x 0.33m rise = 30.5° <= 50°)
+  { sStart: 3.95, sEnd: 4.51, topY: 1.43, halfWidthL: 2.44, halfWidthR: 4.22, walkable: true },
+  { sStart: 4.51, sEnd: 5.07, topY: 1.76, halfWidthL: 2.43, halfWidthR: 4.34, walkable: true },
+  { sStart: 5.07, sEnd: 5.63, topY: 2.09, halfWidthL: 2.42, halfWidthR: 4.45, walkable: true },
+  { sStart: 5.63, sEnd: 6.19, topY: 2.42, halfWidthL: 2.41, halfWidthR: 4.56, walkable: true },
+  { sStart: 6.19, sEnd: 6.75, topY: 2.75, halfWidthL: 2.4, halfWidthR: 4.66, walkable: true },
+  { sStart: 6.75, sEnd: 7.31, topY: 3.08, halfWidthL: 2.39, halfWidthR: 4.76, walkable: true },
+  { sStart: 7.31, sEnd: 7.87, topY: 3.41, halfWidthL: 2.38, halfWidthR: 4.85, walkable: true },
+  { sStart: 7.87, sEnd: 8.43, topY: 3.74, halfWidthL: 2.37, halfWidthR: 4.94, walkable: true },
+  { sStart: 8.43, sEnd: 8.99, topY: 4.07, halfWidthL: 2.36, halfWidthR: 5.02, walkable: true },
+  { sStart: 8.99, sEnd: 9.55, topY: 4.4, halfWidthL: 2.35, halfWidthR: 5.09, walkable: true },
+  { sStart: 9.55, sEnd: 10.11, topY: 4.73, halfWidthL: 2.35, halfWidthR: 5.15, walkable: true },
+  { sStart: 10.11, sEnd: 10.67, topY: 5.06, halfWidthL: 2.34, halfWidthR: 5.2, walkable: true },
+  // Scenic upper summit terrace landing (elevation gain ~5.0m >= 2.5m above seabed!)
+  { sStart: 10.67, sEnd: 12.15, topY: 5.39, halfWidthL: 2.34, halfWidthR: 5.24, walkable: true },
+  // Upper decorative sandstone crest rising behind the summit landing (matches REF5/REF6 silhouette)
+  { sStart: 12.15, sEnd: 13.05, topY: 6.75, halfWidthL: 2.32, halfWidthR: 5.3, walkable: false },
+  { sStart: 13.05, sEnd: 14, topY: 8.05, halfWidthL: 2.3, halfWidthR: 5.35, walkable: false },
+  { sStart: 14, sEnd: 15, topY: 9.3, halfWidthL: 2.26, halfWidthR: 5.4, walkable: false },
+  { sStart: 15, sEnd: 16.05, topY: 10.48, halfWidthL: 2.22, halfWidthR: 5.43, walkable: false },
+  { sStart: 16.05, sEnd: 17.2, topY: 11.55, halfWidthL: 2.2, halfWidthR: 5.45, walkable: false }
+];
+function sandstoneTerraceCenterU(s) {
+  return -2.85 + s * 0.44 + Math.sin(s * 0.26) * 0.24;
+}
+function worldToLocalXZ(dx, dz, rotY) {
+  const c = Math.cos(rotY);
+  const s = Math.sin(rotY);
+  return { lx: dx * c - dz * s, lz: dx * s + dz * c };
+}
+function localToWorldXZ(lx, lz, rotY) {
+  const c = Math.cos(rotY);
+  const s = Math.sin(rotY);
+  return { x: lx * c + lz * s, z: -lx * s + lz * c };
+}
+function terraceLocalToWorld(u, s) {
+  const lz = SANDSTONE_TERRACE_SPEC.localZOrigin - s;
+  const w = localToWorldXZ(u, lz, SANDSTONE_TERRACE_SPEC.rotY);
+  return {
+    x: SANDSTONE_TERRACE_SPEC.pos.x + w.x,
+    z: SANDSTONE_TERRACE_SPEC.pos.z + w.z
+  };
+}
+function worldTerrainHeightAt(x, z, world2) {
+  return world2?.terrainHeight ? world2.terrainHeight(x, z) : terrainHeightAt(x, z);
+}
+function terrainNormalAt(x, z, world2) {
+  const d = world2?.terrainHeight ? 0.08 : 0.25;
+  const dhdx = (worldTerrainHeightAt(x + d, z, world2) - worldTerrainHeightAt(x - d, z, world2)) / (2 * d);
+  const dhdz = (worldTerrainHeightAt(x, z + d, world2) - worldTerrainHeightAt(x, z - d, world2)) / (2 * d);
+  const invLen = 1 / Math.hypot(dhdx, 1, dhdz);
+  return { x: -dhdx * invLen, y: invLen, z: -dhdz * invLen };
+}
+function worldTerrainSlopeAt(x, z, world2) {
+  const n = terrainNormalAt(x, z, world2);
+  return Math.acos(clamp(n.y, -1, 1)) * 180 / Math.PI;
+}
+function isSlopeWalkable(slopeDeg) {
+  return slopeDeg <= OCEAN_STAR.maxWalkableSlopeDeg + 1e-3;
+}
 function pointInOrientedBox(x, z, cx, cz, halfX, halfZ, rotY, pad = 0) {
-  const dx = x - cx;
-  const dz = z - cz;
-  const c = Math.cos(-rotY);
-  const s = Math.sin(-rotY);
-  const lx = dx * c - dz * s;
-  const lz = dx * s + dz * c;
+  const { lx, lz } = worldToLocalXZ(x - cx, z - cz, rotY);
   return Math.abs(lx) <= halfX + pad && Math.abs(lz) <= halfZ + pad;
 }
 function supportHeightAt(x, z, world2) {
-  let y = terrainHeightAt(x, z);
+  let y = worldTerrainHeightAt(x, z, world2);
   for (const st of world2.steps) {
-    if (pointInOrientedBox(x, z, st.cx, st.cz, st.halfX, st.halfZ, st.rotY, 0.04)) {
+    if (pointInOrientedBox(x, z, st.cx, st.cz, st.halfX, st.halfZ, st.rotY, 0.03)) {
       if (st.topY > y) y = st.topY;
     }
   }
@@ -217,33 +285,37 @@ function supportHeightAt(x, z, world2) {
 }
 function isOnWalkStep(x, z, world2) {
   for (const st of world2.steps) {
-    if (pointInOrientedBox(x, z, st.cx, st.cz, st.halfX, st.halfZ, st.rotY, 0.08)) {
+    if (pointInOrientedBox(x, z, st.cx, st.cz, st.halfX, st.halfZ, st.rotY, 0.04)) {
       return true;
     }
   }
   return false;
 }
+function capsuleEffectiveRadius(y, r, minY, maxY) {
+  const yBot = y + r;
+  const yTop = y + Math.max(r, OCEAN_STAR.playerHeight - r);
+  let dv = 0;
+  if (yTop < minY) dv = minY - yTop;
+  else if (yBot > maxY) dv = yBot - maxY;
+  if (dv >= r - 1e-4) return 0;
+  return Math.sqrt(Math.max(0, r * r - dv * dv));
+}
 function overlapsCollider(x, z, y, r, world2) {
-  const topY = y + OCEAN_STAR.playerHeight;
   for (const col of world2.colliders) {
-    if (topY <= col.minY + 0.05 || y >= col.maxY - 0.05) continue;
+    const effR = capsuleEffectiveRadius(y, r, col.minY, col.maxY);
+    if (effR <= 1e-4) continue;
     if (col.kind === "cylinder") {
       const dx = x - col.x;
       const dz = z - col.z;
-      const rr = col.radius + r;
+      const rr = col.radius + effR;
       if (dx * dx + dz * dz < rr * rr) return true;
     } else {
-      const dx = x - col.cx;
-      const dz = z - col.cz;
-      const c = Math.cos(-col.rotY);
-      const s = Math.sin(-col.rotY);
-      const lx = dx * c - dz * s;
-      const lz = dx * s + dz * c;
+      const { lx, lz } = worldToLocalXZ(x - col.cx, z - col.cz, col.rotY);
       const clx = clamp(lx, -col.halfX, col.halfX);
       const clz = clamp(lz, -col.halfZ, col.halfZ);
       const ex = lx - clx;
       const ez = lz - clz;
-      if (ex * ex + ez * ez < r * r) return true;
+      if (ex * ex + ez * ez < effR * effR) return true;
     }
   }
   return false;
@@ -252,60 +324,83 @@ function resolveCollisions(x, z, y, r, world2) {
   let px = x;
   let pz = z;
   let collided = false;
-  const topY = y + OCEAN_STAR.playerHeight;
-  for (let pass = 0; pass < 3; pass++) {
+  let sumNx = 0;
+  let sumNz = 0;
+  let smallRockHit = false;
+  for (let pass = 0; pass < 4; pass++) {
+    let passMoved = false;
     for (const col of world2.colliders) {
-      if (topY <= col.minY + 0.05 || y >= col.maxY - 0.05) continue;
+      const effR = capsuleEffectiveRadius(y, r, col.minY, col.maxY);
+      if (effR <= 1e-4) continue;
       if (col.kind === "cylinder") {
         const dx = px - col.x;
         const dz = pz - col.z;
         const dist = Math.hypot(dx, dz);
-        const minDist = col.radius + r;
+        const minDist = col.radius + effR;
         if (dist < minDist) {
           collided = true;
+          passMoved = true;
           const nx = dist > 1e-5 ? dx / dist : 1;
           const nz = dist > 1e-5 ? dz / dist : 0;
           px = col.x + nx * minDist;
           pz = col.z + nz * minDist;
+          sumNx += nx;
+          sumNz += nz;
+          if (col.radius <= 1.35) smallRockHit = true;
         }
       } else {
-        const dx = px - col.cx;
-        const dz = pz - col.cz;
-        const c = Math.cos(-col.rotY);
-        const s = Math.sin(-col.rotY);
-        const lx = dx * c - dz * s;
-        const lz = dx * s + dz * c;
+        const { lx, lz } = worldToLocalXZ(px - col.cx, pz - col.cz, col.rotY);
         const clx = clamp(lx, -col.halfX, col.halfX);
         const clz = clamp(lz, -col.halfZ, col.halfZ);
         let ex = lx - clx;
         let ez = lz - clz;
         const dist = Math.hypot(ex, ez);
-        if (dist < r) {
+        if (dist < effR) {
           collided = true;
+          passMoved = true;
+          let nlx;
+          let nlz;
           if (dist > 1e-5) {
-            const push = r - dist;
-            ex = ex / dist * push;
-            ez = ez / dist * push;
+            nlx = ex / dist;
+            nlz = ez / dist;
+            const push = effR - dist;
+            ex = nlx * push;
+            ez = nlz * push;
           } else {
-            const ox = col.halfX - Math.abs(lx) + r;
-            const oz = col.halfZ - Math.abs(lz) + r;
+            const ox = col.halfX - Math.abs(lx) + effR;
+            const oz = col.halfZ - Math.abs(lz) + effR;
             if (ox < oz) {
-              ex = lx >= 0 ? ox : -ox;
+              nlx = lx >= 0 ? 1 : -1;
+              nlz = 0;
+              ex = nlx * ox;
               ez = 0;
             } else {
+              nlx = 0;
+              nlz = lz >= 0 ? 1 : -1;
               ex = 0;
-              ez = lz >= 0 ? oz : -oz;
+              ez = nlz * oz;
             }
           }
-          const wc = Math.cos(col.rotY);
-          const ws = Math.sin(col.rotY);
-          px += ex * wc - ez * ws;
-          pz += ex * ws + ez * wc;
+          const pushW = localToWorldXZ(ex, ez, col.rotY);
+          const normW = localToWorldXZ(nlx, nlz, col.rotY);
+          px += pushW.x;
+          pz += pushW.z;
+          sumNx += normW.x;
+          sumNz += normW.z;
         }
       }
     }
+    if (!passMoved) break;
   }
-  return { x: px, z: pz, collided };
+  const nLen = Math.hypot(sumNx, sumNz);
+  return {
+    x: px,
+    z: pz,
+    collided,
+    normalX: nLen > 1e-5 ? sumNx / nLen : 0,
+    normalZ: nLen > 1e-5 ? sumNz / nLen : 0,
+    smallRockHit
+  };
 }
 function buildOceanStarWorld() {
   const placements = [];
@@ -403,20 +498,63 @@ function buildOceanStarWorld() {
       kind: "sandstone-terrace",
       variant: 0,
       role: "hybrid",
-      pos: { x: 7.4, y: 0, z: -9.8 },
-      rotY: -0.44,
+      pos: { ...SANDSTONE_TERRACE_SPEC.pos },
+      rotY: SANDSTONE_TERRACE_SPEC.rotY,
       scale: { x: 1, y: 1, z: 1 },
       size: { x: 9.6, y: 6.4, z: 10.4 }
     },
     "anchor-sandstone-terrace"
   );
-  steps.push(
-    { id: "step-terrace-1", tag: "terrace-step", cx: 5.2, cz: -7, halfX: 2.6, halfZ: 1.4, rotY: -0.44, topY: 0.42 },
-    { id: "step-terrace-2", tag: "terrace-step", cx: 6.1, cz: -8.3, halfX: 2.5, halfZ: 1.3, rotY: -0.44, topY: 0.78 },
-    { id: "step-terrace-3", tag: "terrace-step", cx: 7, cz: -9.6, halfX: 2.4, halfZ: 1.3, rotY: -0.44, topY: 1.14 }
-  );
-  addBox(sandstoneTerrace.id, 8.8, -11.6, 4.6, 2.2, -0.44, -0.5, 7.2);
-  addBox(sandstoneTerrace.id, 4.2, -13.2, 3.8, 2, -0.22, -0.5, 5.5);
+  let terraceStepIdx = 0;
+  for (const tier of SANDSTONE_TERRACE_TIERS) {
+    if (!tier.walkable) continue;
+    terraceStepIdx++;
+    const sm = (tier.sStart + tier.sEnd) * 0.5;
+    const cu = sandstoneTerraceCenterU(sm);
+    const midU = cu + (tier.halfWidthR - tier.halfWidthL) * 0.5;
+    const halfX = (tier.halfWidthL + tier.halfWidthR) * 0.5;
+    const halfZ = (tier.sEnd - tier.sStart) * 0.5;
+    const w = terraceLocalToWorld(midU, sm);
+    steps.push({
+      id: `step-terrace-${terraceStepIdx}`,
+      tag: "terrace-step",
+      cx: Number(w.x.toFixed(3)),
+      cz: Number(w.z.toFixed(3)),
+      halfX: Number(halfX.toFixed(3)),
+      halfZ: Number(halfZ.toFixed(3)),
+      rotY: SANDSTONE_TERRACE_SPEC.rotY,
+      topY: tier.topY
+    });
+  }
+  {
+    const backMidS = 14.9;
+    const backCenterU = sandstoneTerraceCenterU(backMidS) + 1.4;
+    const backW = terraceLocalToWorld(backCenterU, backMidS);
+    addBox(sandstoneTerrace.id, backW.x, backW.z, 5.8, 2.75, SANDSTONE_TERRACE_SPEC.rotY, -0.5, 12.2);
+    const leftWallSegs = [
+      [3.8, 1.35, 1.45],
+      [6.4, 1.4, 1.55],
+      [9.1, 1.45, 1.65],
+      [11.7, 1.5, 1.75]
+    ];
+    for (const [segS, halfW, halfD] of leftWallSegs) {
+      const uEdge = sandstoneTerraceCenterU(segS) - 2.45 - halfW - 0.12;
+      const lw = terraceLocalToWorld(uEdge, segS);
+      addBox(sandstoneTerrace.id, lw.x, lw.z, halfW, halfD, SANDSTONE_TERRACE_SPEC.rotY, -0.5, 7.5);
+    }
+    const nwBridge = terraceLocalToWorld(sandstoneTerraceCenterU(4.6) - 4.5, 4.6);
+    addBox(sandstoneTerrace.id, nwBridge.x, nwBridge.z, 2.1, 2.2, SANDSTONE_TERRACE_SPEC.rotY, -0.5, 5.5);
+    const rightWallSegs = [
+      [6.2, 1.4, 1.85],
+      [9.4, 1.4, 1.95],
+      [12.1, 1.4, 1.8]
+    ];
+    for (const [segS, halfW, halfD] of rightWallSegs) {
+      const uEdge = sandstoneTerraceCenterU(segS) + 4.95 + halfW;
+      const rw = terraceLocalToWorld(uEdge, segS);
+      addBox(sandstoneTerrace.id, rw.x, rw.z, halfW, halfD, SANDSTONE_TERRACE_SPEC.rotY, -0.5, 8.5);
+    }
+  }
   anchors["sandstone-terrace"] = {
     name: "sandstone-terrace",
     placementId: sandstoneTerrace.id,
@@ -602,7 +740,8 @@ function buildOceanStarWorld() {
       size: { x: r.sx * 1.4, y: r.sy * 1.1, z: r.sz * 1.4 }
     });
     if (r.solid) {
-      addCyl(p.id, r.x, r.z, Math.max(r.sx, r.sz) * 0.68, -0.5, Math.max(y + r.sy * 1.15, y + 0.72));
+      const radFactor = r.sy <= 0.75 ? 0.42 : 0.58;
+      addCyl(p.id, r.x, r.z, Math.max(r.sx, r.sz) * radFactor, -0.5, Math.max(y + r.sy * 1.05, y + 0.68));
     }
   }
   const pinkCorals = [
@@ -1177,12 +1316,7 @@ function cameraVolumeSignedDist(px, py, pz, vol) {
   if (vol.kind === "cylinder") {
     horizDist = Math.hypot(px - vol.x, pz - vol.z) - vol.radius;
   } else {
-    const dx = px - vol.x;
-    const dz = pz - vol.z;
-    const c = Math.cos(-vol.rotY);
-    const s = Math.sin(-vol.rotY);
-    const lx = dx * c - dz * s;
-    const lz = dx * s + dz * c;
+    const { lx, lz } = worldToLocalXZ(px - vol.x, pz - vol.z, vol.rotY);
     const ox = Math.abs(lx) - vol.halfX;
     const oz = Math.abs(lz) - vol.halfZ;
     horizDist = ox > 0 || oz > 0 ? Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) : Math.max(ox, oz);
@@ -1286,12 +1420,7 @@ function enforceCameraClearance(pos, heroPos, world2, obstacles, minClear = CAME
           hDirZ = hz / hLen;
         }
       } else {
-        const dx = px - vol.x;
-        const dz = pz - vol.z;
-        const c = Math.cos(-vol.rotY);
-        const s = Math.sin(-vol.rotY);
-        const lx = dx * c - dz * s;
-        const lz = dx * s + dz * c;
+        const { lx, lz } = worldToLocalXZ(px - vol.x, pz - vol.z, vol.rotY);
         const ox = Math.abs(lx) - vol.halfX;
         const oz = Math.abs(lz) - vol.halfZ;
         let nlx = 0;
@@ -1309,10 +1438,9 @@ function enforceCameraClearance(pos, heroPos, world2, obstacles, minClear = CAME
           horizDist = oz;
           nlz = lz >= 0 ? 1 : -1;
         }
-        const wc = Math.cos(vol.rotY);
-        const ws = Math.sin(vol.rotY);
-        hDirX = nlx * wc - nlz * ws;
-        hDirZ = nlx * ws + nlz * wc;
+        const dirW = localToWorldXZ(nlx, nlz, vol.rotY);
+        hDirX = dirW.x;
+        hDirZ = dirW.z;
       }
       const topDist = py - vol.maxY;
       const botDist = vol.minY - py;
@@ -1520,6 +1648,14 @@ var OceanStarWalker = class {
   speed = 0;
   vy = 0;
   grounded = true;
+  /** Exact physical support height beneath the walker (m). */
+  groundY;
+  /** Unit surface normal of the ground under the walker ({0,1,0} on flat treads). */
+  surfaceNormal = { x: 0, y: 1, z: 0 };
+  /** Current ground slope angle in degrees (0° on flat treads, <= 50° on walkable slopes). */
+  slopeDeg = 0;
+  /** Vertical visual elevation change during the latest update tick (m). */
+  lastStepDeltaY = 0;
   /** Smooth 0..1 sprint blend (rises on hold, decays smoothly <= 0.3s on release). */
   sprintBlend = 0;
   airTime = 0;
@@ -1541,6 +1677,7 @@ var OceanStarWalker = class {
     this.x = spawn.x;
     this.y = spawn.y;
     this.z = spawn.z;
+    this.groundY = spawn.y;
     this.heading = spawn.heading;
     this.jumpStartY = spawn.y;
     this.jumpPeakY = spawn.y;
@@ -1550,6 +1687,10 @@ var OceanStarWalker = class {
     this.x = pos.x;
     this.y = pos.y;
     this.z = pos.z;
+    this.groundY = pos.y;
+    this.surfaceNormal = { x: 0, y: 1, z: 0 };
+    this.slopeDeg = 0;
+    this.lastStepDeltaY = 0;
     this.heading = heading;
     this.speed = 0;
     this.vy = 0;
@@ -1569,19 +1710,86 @@ var OceanStarWalker = class {
     this.prevJumpInput = false;
     this.zone = zoneAt(this.x, this.z);
   }
+  /**
+   * Evaluate whether a horizontal substep from (px, pz) to (rx, rz) is traversable
+   * considering auto-step limit (<= 0.35m), walkable slope limit (<= 50°), and mid-air clearance.
+   */
+  canEnterPoint(px, pz, rx, rz, curSupY, world2) {
+    const candSupY = supportHeightAt(rx, rz, world2);
+    const candOnStep = isOnWalkStep(rx, rz, world2);
+    if (!this.grounded) {
+      if (candSupY <= this.y + 0.12) {
+        return { ok: true, candSupY, candOnStep, blockNormX: 0, blockNormZ: 0 };
+      }
+      const g2 = this.supportGradNormal(rx, rz, world2);
+      return { ok: false, candSupY, candOnStep, blockNormX: -g2.x, blockNormZ: -g2.z };
+    }
+    const refY = Math.max(this.y, curSupY);
+    const rise = candSupY - refY;
+    if (candOnStep) {
+      if (rise <= OCEAN_STAR.maxStepHeight + 1e-4) {
+        return { ok: true, candSupY, candOnStep, blockNormX: 0, blockNormZ: 0 };
+      }
+      const g2 = this.supportGradNormal(rx, rz, world2);
+      return { ok: false, candSupY, candOnStep, blockNormX: -g2.x, blockNormZ: -g2.z };
+    }
+    const goingUphill = candSupY > curSupY + 1e-4;
+    if (!goingUphill) {
+      return { ok: true, candSupY, candOnStep, blockNormX: 0, blockNormZ: 0 };
+    }
+    const segDist = Math.hypot(rx - px, rz - pz);
+    const dirX = segDist > 1e-5 ? (rx - px) / segDist : 0;
+    const dirZ = segDist > 1e-5 ? (rz - pz) / segDist : 0;
+    const slopeHere = worldTerrainSlopeAt(rx, rz, world2);
+    const slopeAhead = worldTerrainSlopeAt(rx + dirX * 0.08, rz + dirZ * 0.08, world2);
+    const segSlopeDeg = segDist > 1e-4 ? Math.atan((candSupY - curSupY) / segDist) * 180 / Math.PI : 0;
+    const effSlopeDeg = Math.max(slopeHere, slopeAhead, segSlopeDeg);
+    if (isSlopeWalkable(effSlopeDeg) && rise <= OCEAN_STAR.maxStepHeight + 1e-4) {
+      return { ok: true, candSupY, candOnStep, blockNormX: 0, blockNormZ: 0 };
+    }
+    const n = terrainNormalAt(rx + dirX * 0.08, rz + dirZ * 0.08, world2);
+    const hLen = Math.hypot(n.x, n.z);
+    if (hLen > 1e-5) {
+      return { ok: false, candSupY, candOnStep, blockNormX: n.x / hLen, blockNormZ: n.z / hLen };
+    }
+    const g = this.supportGradNormal(rx, rz, world2);
+    return { ok: false, candSupY, candOnStep, blockNormX: -g.x, blockNormZ: -g.z };
+  }
+  supportGradNormal(x, z, world2) {
+    const e = 0.14;
+    const gx = supportHeightAt(x + e, z, world2) - supportHeightAt(x - e, z, world2);
+    const gz = supportHeightAt(x, z + e, world2) - supportHeightAt(x, z - e, world2);
+    const len = Math.hypot(gx, gz);
+    return len > 1e-5 ? { x: gx / len, z: gz / len } : { x: 0, z: 0 };
+  }
+  refreshSurfaceMetrics(world2) {
+    this.groundY = supportHeightAt(this.x, this.z, world2);
+    if (isOnWalkStep(this.x, this.z, world2)) {
+      this.surfaceNormal = { x: 0, y: 1, z: 0 };
+      this.slopeDeg = 0;
+    } else {
+      const n = terrainNormalAt(this.x, this.z, world2);
+      this.surfaceNormal = n;
+      this.slopeDeg = Math.acos(clamp(n.y, -1, 1)) * 180 / Math.PI;
+    }
+  }
   update(dt, input, world2) {
     const safeDt = Math.max(0, dt);
+    const prevVisualY = this.y;
     this.justJumped = false;
     this.justLanded = false;
     const jumpNow = Boolean(input.jump);
     const jumpEdge = jumpNow && !this.prevJumpInput;
     this.prevJumpInput = jumpNow;
     if (jumpEdge && this.grounded) {
+      const takeoffY = Math.max(this.y, supportHeightAt(this.x, this.z, world2));
+      this.y = takeoffY;
+      this.groundY = takeoffY;
       this.grounded = false;
       this.vy = OCEAN_STAR.jumpVelocity;
       this.airTime = 0;
-      this.jumpStartY = this.y;
-      this.jumpPeakY = this.y;
+      this.jumpStartY = takeoffY;
+      this.jumpPeakY = takeoffY;
       this.jumpCount++;
       this.justJumped = true;
       this.landCrouch = 0;
@@ -1603,44 +1811,98 @@ var OceanStarWalker = class {
       const wx = ix * cy - iy * sy;
       const wz = -ix * sy - iy * cy;
       const moveSpeed = maxSpeed * Math.min(1, mag);
-      const nx = this.x + wx * moveSpeed * safeDt;
-      const nz = this.z + wz * moveSpeed * safeDt;
-      if (this.grounded) {
-        const nextY = supportHeightAt(nx, nz, world2);
-        const canStep = nextY - this.y <= OCEAN_STAR.maxStepHeight;
-        if (canStep) {
-          const res = resolveCollisions(nx, nz, this.y, OCEAN_STAR.playerRadius, world2);
-          const resY = supportHeightAt(res.x, res.z, world2);
-          if (resY - this.y <= OCEAN_STAR.maxStepHeight) {
-            const moved = Math.hypot(res.x - this.x, res.z - this.z);
-            this.x = res.x;
-            this.z = res.z;
-            this.y += (resY - this.y) * Math.min(1, safeDt * 14);
-            this.speed = moved / Math.max(safeDt, 1e-4);
-            this.stepAccum += moved;
-            const strideLen = 1.35 * (1 - 0.14 * this.sprintBlend);
-            if (this.stepAccum >= strideLen) {
-              this.stepAccum -= strideLen;
-              this.steps++;
+      let slopeSpeedScale = 1;
+      if (this.grounded && !isOnWalkStep(this.x, this.z, world2)) {
+        const n = terrainNormalAt(this.x, this.z, world2);
+        const dirTan = -(n.x * wx + n.z * wz) / Math.max(0.2, n.y);
+        slopeSpeedScale = 1 / Math.sqrt(1 + dirTan * dirTan);
+      }
+      const totalDist = moveSpeed * slopeSpeedScale * safeDt;
+      const subSteps = Math.max(1, Math.ceil(totalDist / 0.14));
+      const subDx = wx * totalDist / subSteps;
+      const subDz = wz * totalDist / subSteps;
+      const startX = this.x;
+      const startZ = this.z;
+      let px = this.x;
+      let pz = this.z;
+      for (let s = 0; s < subSteps; s++) {
+        const curSupY = supportHeightAt(px, pz, world2);
+        const colY = this.grounded ? Math.max(this.y, curSupY) : this.y;
+        let res = resolveCollisions(px + subDx, pz + subDz, colY, OCEAN_STAR.playerRadius, world2);
+        if (res.collided && res.smallRockHit) {
+          const movedSub = Math.hypot(res.x - px, res.z - pz);
+          const wantedSub = Math.hypot(subDx, subDz);
+          if (wantedSub > 1e-5 && movedSub < wantedSub * 0.28) {
+            const dotN = (subDx * res.normalX + subDz * res.normalZ) / wantedSub;
+            if (dotN < -0.92) {
+              const t1x = -res.normalZ;
+              const t1z = res.normalX;
+              const dotT = wx * t1x + wz * t1z;
+              const sign = dotT >= 0 ? 1 : -1;
+              const slideX = px + t1x * sign * wantedSub * 0.85;
+              const slideZ = pz + t1z * sign * wantedSub * 0.85;
+              res = resolveCollisions(slideX, slideZ, colY, OCEAN_STAR.playerRadius, world2);
             }
-            this.walkPhase += moved * 2.6;
-          } else {
-            this.speed = 0;
           }
-        } else {
-          this.speed = 0;
         }
-      } else {
-        const res = resolveCollisions(nx, nz, this.y, OCEAN_STAR.playerRadius, world2);
-        const resY = supportHeightAt(res.x, res.z, world2);
-        if (resY <= this.y + OCEAN_STAR.maxStepHeight) {
-          const moved = Math.hypot(res.x - this.x, res.z - this.z);
-          this.x = res.x;
-          this.z = res.z;
-          this.speed = moved / Math.max(safeDt, 1e-4);
+        const check = this.canEnterPoint(px, pz, res.x, res.z, curSupY, world2);
+        if (check.ok) {
+          px = res.x;
+          pz = res.z;
         } else {
-          this.speed = 0;
+          const bnx = check.blockNormX;
+          const bnz = check.blockNormZ;
+          const bLen = Math.hypot(bnx, bnz);
+          if (bLen > 1e-4) {
+            const unx = bnx / bLen;
+            const unz = bnz / bLen;
+            const dot = subDx * unx + subDz * unz;
+            if (dot < 0) {
+              const sdx = subDx - dot * unx;
+              const sdz = subDz - dot * unz;
+              if (Math.hypot(sdx, sdz) > 1e-5) {
+                const slideRes = resolveCollisions(px + sdx, pz + sdz, colY, OCEAN_STAR.playerRadius, world2);
+                const slideCheck = this.canEnterPoint(px, pz, slideRes.x, slideRes.z, curSupY, world2);
+                if (slideCheck.ok) {
+                  px = slideRes.x;
+                  pz = slideRes.z;
+                }
+              }
+            }
+          }
         }
+      }
+      const moved = Math.hypot(px - startX, pz - startZ);
+      this.x = px;
+      this.z = pz;
+      this.speed = moved / Math.max(safeDt, 1e-4);
+      if (this.grounded) {
+        const prevGround = this.groundY;
+        this.refreshSurfaceMetrics(world2);
+        const onStep = isOnWalkStep(this.x, this.z, world2);
+        const drop = prevGround - this.groundY;
+        if (drop > 0.55) {
+          this.grounded = false;
+          this.vy = 0;
+          this.airTime = 0;
+          this.jumpStartY = this.y;
+          this.jumpPeakY = this.y;
+        } else if (!onStep && Math.abs(this.groundY - this.y) <= 0.25) {
+          this.y = this.groundY;
+        } else {
+          const alpha = 1 - Math.exp(-safeDt / 0.048);
+          const desiredDelta = (this.groundY - this.y) * alpha;
+          const maxStepRate = Math.max(0.065, moveSpeed * safeDt * 1.45);
+          this.y += clamp(desiredDelta, -maxStepRate, maxStepRate);
+          if (Math.abs(this.groundY - this.y) < 2e-3) this.y = this.groundY;
+        }
+        this.stepAccum += moved;
+        const strideLen = 1.35 * (1 - 0.14 * this.sprintBlend);
+        if (this.stepAccum >= strideLen) {
+          this.stepAccum -= strideLen;
+          this.steps++;
+        }
+        this.walkPhase += moved * 2.6;
       }
       const targetHeading = Math.atan2(wx, wz);
       let diff = targetHeading - this.heading;
@@ -1650,8 +1912,10 @@ var OceanStarWalker = class {
     } else {
       this.speed = Math.max(0, this.speed - safeDt * 18);
       if (this.grounded) {
-        const groundY = supportHeightAt(this.x, this.z, world2);
-        this.y += (groundY - this.y) * Math.min(1, safeDt * 12);
+        this.refreshSurfaceMetrics(world2);
+        const alpha = 1 - Math.exp(-safeDt / 0.048);
+        this.y += (this.groundY - this.y) * alpha;
+        if (Math.abs(this.groundY - this.y) < 1e-3) this.y = this.groundY;
       }
     }
     if (!this.grounded) {
@@ -1662,7 +1926,8 @@ var OceanStarWalker = class {
       this.vy = nextVy;
       if (this.y > this.jumpPeakY) this.jumpPeakY = this.y;
       const groundY = supportHeightAt(this.x, this.z, world2);
-      if (this.vy <= 0 && this.y <= groundY) {
+      this.groundY = groundY;
+      if (this.vy <= 0 && this.y <= groundY + 1e-4) {
         this.y = groundY;
         this.vy = 0;
         this.grounded = true;
@@ -1670,10 +1935,12 @@ var OceanStarWalker = class {
         this.lastAirTime = this.airTime;
         this.lastJumpHeight = Math.max(0, this.jumpPeakY - this.jumpStartY);
         this.landCrouch = 1;
+        this.refreshSurfaceMetrics(world2);
       }
     } else if (this.landCrouch > 0) {
       this.landCrouch = Math.max(0, this.landCrouch - safeDt / OCEAN_STAR.landCrouchDuration);
     }
+    this.lastStepDeltaY = this.y - prevVisualY;
     this.zone = zoneAt(this.x, this.z);
   }
 };
@@ -1741,7 +2008,11 @@ function analyzeOceanStarWalkability(world2, cellSize = 0.5) {
       const ni = idx(nc, nr);
       if (visited[ni] || !walkable[ni]) continue;
       const dy = Math.abs(heights[ni] - y);
-      if (dy <= OCEAN_STAR.maxStepHeight) {
+      const nx = cellX(nc);
+      const nz = cellZ(nr);
+      const canCrossStep = dy <= OCEAN_STAR.maxStepHeight + 1e-6;
+      const canCrossSlope = !isOnWalkStep(x, z, world2) && !isOnWalkStep(nx, nz, world2) && isSlopeWalkable(worldTerrainSlopeAt(nx, nz, world2)) && isSlopeWalkable(Math.atan(dy / cellSize) * 180 / Math.PI);
+      if (canCrossStep || canCrossSlope) {
         if (dy > maxStepDiff) maxStepDiff = dy;
         visited[ni] = 1;
         queue.push(nc, nr);
@@ -2094,7 +2365,9 @@ test("src/ contains zero placeholder/fallback robot or scene swap logic (\xA70)"
   assert.deepEqual(offenders, [], `Found forbidden placeholder logic:
 ${offenders.join("\n")}`);
 });
-test("ocean-star true heightfield has walkable slope <= 12 deg and 4 blended terrain material layers", () => {
+test("ocean-star true heightfield has walkable slope <= 50 deg and 4 blended terrain material layers", () => {
+  assert.equal(OCEAN_STAR.maxWalkableSlopeDeg, 50, "maxWalkableSlopeDeg must be 50\xB0 (A36)");
+  assert.equal(OCEAN_STAR.maxStepHeight, 0.35, "maxStepHeight auto-step must be 0.35m (A31/A35)");
   assert.ok(
     report.maxWalkableSlopeDeg <= OCEAN_STAR.maxWalkableSlopeDeg + 1e-6,
     `maxWalkableSlopeDeg ${report.maxWalkableSlopeDeg.toFixed(2)}\xB0 > ${OCEAN_STAR.maxWalkableSlopeDeg}\xB0`
@@ -2349,4 +2622,238 @@ test("ocean-star camera collision & occlusion solver enforces >= 0.35m clearance
       `stress point (${pt.x},${pt.y},${pt.z}) resolved clearance ${cl.minClearance.toFixed(3)}m < 0.35m (${cl.source})`
     );
   }
+});
+function makeSyntheticWorld(opts) {
+  return {
+    placements: [],
+    colliders: opts.colliders ?? [],
+    steps: opts.steps ?? [],
+    anchors: world.anchors,
+    spawn: { x: 0, y: 0, z: 2, heading: Math.PI },
+    atmosphere: world.atmosphere,
+    terrainHeight: opts.terrainHeight ?? (() => 0)
+  };
+}
+test("A36 walkable slope: 50\xB0 passable (straight, diagonal, zero slip on stop) and 55\xB0 blocked", () => {
+  const dt = 1 / 60;
+  assert.equal(isSlopeWalkable(50), true, "50\xB0 must be walkable");
+  assert.equal(isSlopeWalkable(55), false, "55\xB0 must NOT be walkable");
+  const tan50 = Math.tan(50 * Math.PI / 180);
+  const w50 = makeSyntheticWorld({
+    terrainHeight: (_x, z) => z < 0 ? -z * tan50 : 0
+  });
+  const walker50 = new OceanStarWalker({ x: 0, y: 0, z: 1, heading: Math.PI });
+  for (let i = 0; i < 120; i++) {
+    walker50.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0 }, w50);
+  }
+  assert.ok(walker50.z < -2, `failed to climb 50\xB0 slope: z=${walker50.z.toFixed(2)}`);
+  assert.ok(walker50.y > 2.5, `insufficient height gain on 50\xB0 slope: y=${walker50.y.toFixed(2)}`);
+  assert.ok(
+    Math.abs(walker50.y - supportHeightAt(walker50.x, walker50.z, w50)) <= 0.02,
+    `walker drifted off 50\xB0 surface normal: y=${walker50.y} vs ground=${supportHeightAt(walker50.x, walker50.z, w50)}`
+  );
+  assert.equal(walker50.grounded, true, "walker must stay grounded on 50\xB0 slope");
+  const diagStartX = walker50.x;
+  const diagStartY = walker50.y;
+  for (let i = 0; i < 60; i++) {
+    walker50.update(dt, { moveX: 0.707, moveY: 0.707, run: false, camYaw: 0 }, w50);
+  }
+  assert.ok(walker50.x > diagStartX + 1, `diagonal 50\xB0 climb stalled in X: ${diagStartX} -> ${walker50.x}`);
+  assert.ok(walker50.y > diagStartY + 1, `diagonal 50\xB0 climb stalled in Y: ${diagStartY} -> ${walker50.y}`);
+  const stopX = walker50.x;
+  const stopY = walker50.y;
+  const stopZ = walker50.z;
+  for (let i = 0; i < 90; i++) {
+    walker50.update(dt, { moveX: 0, moveY: 0, run: false, camYaw: 0 }, w50);
+  }
+  assert.equal(walker50.x, stopX, `slid in X on 50\xB0 slope: ${stopX} -> ${walker50.x}`);
+  assert.equal(walker50.z, stopZ, `slid in Z on 50\xB0 slope: ${stopZ} -> ${walker50.z}`);
+  assert.ok(Math.abs(walker50.y - stopY) < 5e-3, `slid in Y on 50\xB0 slope: ${stopY} -> ${walker50.y}`);
+  const tan55 = Math.tan(55 * Math.PI / 180);
+  const w55 = makeSyntheticWorld({
+    terrainHeight: (_x, z) => z < 0 ? -z * tan55 : 0
+  });
+  const walker55 = new OceanStarWalker({ x: 0, y: 0, z: 1, heading: Math.PI });
+  for (let i = 0; i < 120; i++) {
+    walker55.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0 }, w55);
+  }
+  assert.ok(
+    walker55.y < 0.25 && walker55.z > -0.2,
+    `55\xB0 slope must be unwalkable, but climbed to z=${walker55.z.toFixed(2)}, y=${walker55.y.toFixed(2)}`
+  );
+  const slideStartX = walker55.x;
+  for (let i = 0; i < 60; i++) {
+    walker55.update(dt, { moveX: 0.707, moveY: 0.707, run: false, camYaw: 0 }, w55);
+  }
+  assert.ok(walker55.x > slideStartX + 1, `failed to slide along 55\xB0 slope contour: dx=${(walker55.x - slideStartX).toFixed(2)}`);
+  assert.ok(walker55.y < 0.25, `climbed 55\xB0 slope during diagonal slide: y=${walker55.y.toFixed(2)}`);
+});
+test("A31/A35 stairs bottom-to-top (>=2.5m climb), front-of-stairs 2s forward never stalls, smooth <=0.35m auto-step", () => {
+  const dt = 1 / 60;
+  const walkableTiers = SANDSTONE_TERRACE_TIERS.filter((t) => t.walkable);
+  assert.ok(walkableTiers.length >= 10, `expected >= 10 walkable stair tiers, got ${walkableTiers.length}`);
+  assert.ok(
+    report.maxReachableY >= 3,
+    `flood-fill maxReachableY ${report.maxReachableY.toFixed(2)}m < 3.0m (stairs summit unreachable!)`
+  );
+  const startPt = terraceLocalToWorld(sandstoneTerraceCenterU(-0.8), -0.8);
+  const summitPt = terraceLocalToWorld(sandstoneTerraceCenterU(11.4), 11.4);
+  const startY = supportHeightAt(startPt.x, startPt.z, world);
+  const w = new OceanStarWalker({ x: startPt.x, y: startY, z: startPt.z, heading: Math.PI });
+  let maxStallSec = 0;
+  let curStallSec = 0;
+  let maxVisualStepDeltaY = 0;
+  for (let f = 0; f < 120; f++) {
+    const px = w.x;
+    const pz = w.z;
+    const toDx = summitPt.x - w.x;
+    const toDz = summitPt.z - w.z;
+    const aimYaw = Math.atan2(-toDx, -toDz);
+    w.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: aimYaw, baseWalkSpeed: 2.15 }, world);
+    const moved = Math.hypot(w.x - px, w.z - pz);
+    if (moved < 4e-3) {
+      curStallSec += dt;
+      if (curStallSec > maxStallSec) maxStallSec = curStallSec;
+    } else {
+      curStallSec = 0;
+    }
+    if (Math.abs(w.lastStepDeltaY) > maxVisualStepDeltaY) maxVisualStepDeltaY = Math.abs(w.lastStepDeltaY);
+  }
+  const dist2s = Math.hypot(w.x - startPt.x, w.z - startPt.z);
+  assert.ok(dist2s >= 2.5, `stalled in front of stairs during 2s forward: dist=${dist2s.toFixed(2)}m`);
+  assert.ok(w.y > startY + 0.5, `did not climb stairs during 2s forward: ${startY.toFixed(2)} -> ${w.y.toFixed(2)}`);
+  assert.ok(maxStallSec <= 0.5, `stalled ${maxStallSec.toFixed(2)}s > 0.5s in front of stairs`);
+  for (let f = 0; f < 420; f++) {
+    const px = w.x;
+    const pz = w.z;
+    const toDx = summitPt.x - w.x;
+    const toDz = summitPt.z - w.z;
+    const rem = Math.hypot(toDx, toDz);
+    if (rem < 0.35) break;
+    const aimYaw = Math.atan2(-toDx, -toDz);
+    w.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: aimYaw, baseWalkSpeed: 2.15 }, world);
+    const moved = Math.hypot(w.x - px, w.z - pz);
+    if (moved < 4e-3) {
+      curStallSec += dt;
+      if (curStallSec > maxStallSec) maxStallSec = curStallSec;
+    } else {
+      curStallSec = 0;
+    }
+    if (Math.abs(w.lastStepDeltaY) > maxVisualStepDeltaY) maxVisualStepDeltaY = Math.abs(w.lastStepDeltaY);
+  }
+  for (let f = 0; f < 20; f++) {
+    w.update(dt, { moveX: 0, moveY: 0, run: false, camYaw: 0 }, world);
+  }
+  const climbGain = w.y - startY;
+  assert.ok(climbGain >= 2.5, `stair climb elevation gain ${climbGain.toFixed(2)}m < 2.5m (start=${startY.toFixed(2)}, top=${w.y.toFixed(2)})`);
+  assert.ok(maxStallSec <= 0.5, `stalled ${maxStallSec.toFixed(2)}s > 0.5s during stair climb`);
+  assert.ok(
+    maxVisualStepDeltaY <= 0.14,
+    `auto-step visual Y teleported ${maxVisualStepDeltaY.toFixed(3)}m in 1 frame (> 0.14m)`
+  );
+  assert.ok(
+    Math.abs(w.y - supportHeightAt(w.x, w.z, world)) <= 0.02,
+    `summit standing y error > 2cm: y=${w.y.toFixed(3)} vs ground=${supportHeightAt(w.x, w.z, world).toFixed(3)}`
+  );
+  let downStallSec = 0;
+  let curDownStall = 0;
+  for (let f = 0; f < 540; f++) {
+    const px = w.x;
+    const pz = w.z;
+    const toDx = startPt.x - w.x;
+    const toDz = startPt.z - w.z;
+    if (Math.hypot(toDx, toDz) < 0.45) break;
+    const aimYaw = Math.atan2(-toDx, -toDz);
+    w.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: aimYaw, baseWalkSpeed: 2.15 }, world);
+    const moved = Math.hypot(w.x - px, w.z - pz);
+    if (moved < 4e-3) {
+      curDownStall += dt;
+      if (curDownStall > downStallSec) downStallSec = curDownStall;
+    } else {
+      curDownStall = 0;
+    }
+  }
+  for (let f = 0; f < 20; f++) {
+    w.update(dt, { moveX: 0, moveY: 0, run: false, camYaw: 0 }, world);
+  }
+  assert.ok(w.y < startY + 0.5, `failed to descend stairs cleanly: y=${w.y.toFixed(2)} vs start=${startY.toFixed(2)}`);
+  assert.ok(downStallSec <= 0.5, `stalled ${downStallSec.toFixed(2)}s > 0.5s descending stairs`);
+});
+test("A35 jump lands on 0.3-0.6m elevated steps/ledges, auto-step <=0.35m, no double jump, capsule slides past small rocks", () => {
+  const dt = 1 / 60;
+  const wStep = makeSyntheticWorld({
+    steps: [
+      { id: "s-35", tag: "terrace-step", cx: 0, cz: -1.5, halfX: 2, halfZ: 1, rotY: 0, topY: 0.35 },
+      { id: "s-48", tag: "terrace-step", cx: 6, cz: -1.5, halfX: 2, halfZ: 1, rotY: 0, topY: 0.48 },
+      { id: "s-58", tag: "terrace-step", cx: 12, cz: -1.5, halfX: 2, halfZ: 1, rotY: 0, topY: 0.58 }
+    ]
+  });
+  const autoW = new OceanStarWalker({ x: 0, y: 0, z: 0.2, heading: Math.PI });
+  let maxAutoJumpY = 0;
+  for (let i = 0; i < 60; i++) {
+    autoW.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0, baseWalkSpeed: 2.15 }, wStep);
+    maxAutoJumpY = Math.max(maxAutoJumpY, Math.abs(autoW.lastStepDeltaY));
+  }
+  assert.ok(autoW.z < -0.6 && Math.abs(autoW.y - 0.35) <= 0.02, `failed 0.35m auto-step: z=${autoW.z.toFixed(2)}, y=${autoW.y.toFixed(3)}`);
+  assert.ok(maxAutoJumpY < 0.14, `0.35m auto-step snapped vertically: max\u0394Y=${maxAutoJumpY.toFixed(3)}m`);
+  const walk48 = new OceanStarWalker({ x: 6, y: 0, z: 0.2, heading: Math.PI });
+  for (let i = 0; i < 45; i++) {
+    walk48.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0, baseWalkSpeed: 2.15 }, wStep);
+  }
+  assert.ok(walk48.y < 0.05, `should not auto-step 0.48m ledge without jump: y=${walk48.y.toFixed(3)}`);
+  for (const [label, x0, expectedY] of [
+    ["0.48m ledge", 6, 0.48],
+    ["0.58m ledge", 12, 0.58]
+  ]) {
+    const jw = new OceanStarWalker({ x: x0, y: 0, z: 0.2, heading: Math.PI });
+    let landedOnLedge = false;
+    for (let f = 0; f < 90; f++) {
+      const wantJump = f === 0 || f === 12;
+      jw.update(dt, { moveX: 0, moveY: 1, run: false, jump: wantJump, camYaw: 0, baseWalkSpeed: 2.6 }, wStep);
+      if (f === 12) {
+        assert.equal(jw.jumpCount, 1, `${label}: mid-air double jump was allowed!`);
+      }
+      if (f > 5 && jw.grounded && jw.z < -0.5) {
+        landedOnLedge = true;
+        break;
+      }
+    }
+    assert.equal(landedOnLedge, true, `failed to jump onto ${label}: pos=(${jw.x.toFixed(2)}, ${jw.y.toFixed(2)}, ${jw.z.toFixed(2)})`);
+    assert.ok(
+      Math.abs(jw.y - expectedY) <= 0.02,
+      `${label} landing y=${jw.y.toFixed(3)} !== ${expectedY} (\xB12cm)`
+    );
+  }
+  const wRock = makeSyntheticWorld({
+    colliders: [
+      { kind: "cylinder", id: "small-rock", placementId: "r1", x: 0, z: -1.5, radius: 0.65, minY: -0.5, maxY: 0.9 },
+      { kind: "box", id: "diag-wall", placementId: "w1", cx: 6, cz: -2, halfX: 2.5, halfZ: 0.4, rotY: 0.4, minY: -0.5, maxY: 4 }
+    ]
+  });
+  const rockW = new OceanStarWalker({ x: 0, y: 0, z: 0.5, heading: Math.PI });
+  let maxRockStall = 0;
+  let curRockStall = 0;
+  for (let f = 0; f < 150; f++) {
+    const px = rockW.x;
+    const pz = rockW.z;
+    rockW.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0, baseWalkSpeed: 2.15 }, wRock);
+    if (Math.hypot(rockW.x - px, rockW.z - pz) < 4e-3) {
+      curRockStall += dt;
+      maxRockStall = Math.max(maxRockStall, curRockStall);
+    } else {
+      curRockStall = 0;
+    }
+  }
+  assert.ok(rockW.z < -2.4, `stuck on small rock: final pos=(${rockW.x.toFixed(2)}, ${rockW.z.toFixed(2)})`);
+  assert.ok(maxRockStall <= 0.5, `stalled ${maxRockStall.toFixed(2)}s > 0.5s on small rock`);
+  const wallW = new OceanStarWalker({ x: 6, y: 0, z: 0, heading: Math.PI });
+  let wallSlideDist = 0;
+  for (let f = 0; f < 120; f++) {
+    const px = wallW.x;
+    const pz = wallW.z;
+    wallW.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0, baseWalkSpeed: 2.15 }, wRock);
+    wallSlideDist += Math.hypot(wallW.x - px, wallW.z - pz);
+  }
+  assert.ok(wallSlideDist >= 2.2, `failed to slide along angled wall: dist=${wallSlideDist.toFixed(2)}m`);
+  assert.ok(Math.abs(wallW.x - 6) >= 0.8, `did not slide laterally along wall: x=${wallW.x.toFixed(2)}`);
 });

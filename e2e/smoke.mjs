@@ -159,8 +159,8 @@ try {
   assert.ok(report.terrain?.layers >= 3, `terrain layers ${report.terrain?.layers} < 3`);
   assert.equal(report.terrain?.cc0TexturesLoaded, true, 'CC0 terrain PBR textures must load before reveal');
   assert.ok(
-    report.terrain.maxWalkableSlopeDeg <= 12.0 + 1e-6,
-    `walkable slope ${report.terrain.maxWalkableSlopeDeg}° > 12°`,
+    report.terrain.maxWalkableSlopeDeg <= 50.0 + 1e-6,
+    `walkable slope ${report.terrain.maxWalkableSlopeDeg}° > 50°`,
   );
   assert.ok(report.density?.visibleInRef1 >= 150, `visible elements in REF1 ${report.density?.visibleInRef1} < 150`);
   assert.ok(report.density?.instancedElements >= 150, `instanced elements ${report.density?.instancedElements} < 150`);
@@ -870,6 +870,242 @@ try {
 
   step(
     `sprint (${moveGate.sprintRatio.toFixed(2)}x, FOV ${moveGate.walkFov.toFixed(1)}°->${moveGate.sprintFov.toFixed(1)}°->${moveGate.fovAfter300ms.toFixed(1)}° in 0.3s, dust=${moveGate.sprintDustSpawned}, bub=${moveGate.sprintBubblesSpawned}) & jump (peak=${moveGate.peakHeroHeight.toFixed(2)}m, air=${moveGate.airTime.toFixed(2)}s, landErr=${moveGate.landedHeroErrCm.toFixed(2)}cm, crouchScale=${moveGate.landMinScaleY.toFixed(2)}, Space+#osJumpBtn) ok`,
+  );
+
+  // A31/A35/A36 Climb, 50°/55° Slope, Stairs Bottom->Top (>=2.5m), Jump-onto-Step (0.3-0.5m), 2s Front-of-Stairs & Capsule Wall-Slide gate
+  const climbGate = await E(() => {
+    const { oceanStar, walker, robotView, sfx, cam } = window.__seer;
+    const camera = window.__seer.camera || robotView.group.parent.children.find((c) => c.isPerspectiveCamera);
+    const dt = 1 / 60;
+    const ctrl = {
+      moveX: 0,
+      moveY: 0,
+      run: false,
+      jump: false,
+      consumeLook: () => ({ dx: 0, dy: 0 }),
+      consumeJump() {
+        const j = this.jump;
+        this.jump = false;
+        return j;
+      },
+    };
+    let simT = 230.0;
+    const tick = () => {
+      simT += dt;
+      oceanStar.update(simT, dt, camera, ctrl, cam, sfx);
+    };
+
+    const telemetry = oceanStar.getMovementTelemetry();
+    const terraceSteps = oceanStar.world.steps
+      .filter((s) => s.tag === 'terrace-step')
+      .sort((a, b) => a.topY - b.topY);
+    const step1 = terraceSteps[0];
+    const step2 = terraceSteps[1];
+    const topStep = terraceSteps[terraceSteps.length - 1];
+
+    // 1) Directly in front of stairs: hold forward for 2.0s (120 frames) -> must advance & climb, never stay in place!
+    oceanStar.resetToSpawn(cam);
+    const rotY = -0.44;
+    const toWorld = (u, s) => {
+      const lz = 2.65 - s;
+      const c = Math.cos(rotY);
+      const sn = Math.sin(rotY);
+      return { x: 7.4 + u * c + lz * sn, z: -9.8 - u * sn + lz * c };
+    };
+    const centerU = (s) => -2.85 + s * 0.44 + Math.sin(s * 0.26) * 0.24;
+    const stairStart = toWorld(centerU(-0.8), -0.8);
+    const stairSummit = toWorld(centerU(11.4), 11.4);
+
+    walker.reset({ x: stairStart.x, y: 0.35, z: stairStart.z }, Math.PI);
+    ctrl.moveX = 0;
+    ctrl.moveY = 0;
+    for (let i = 0; i < 6; i++) tick();
+    const startY = walker.y;
+
+    let maxStallSec = 0;
+    let curStallSec = 0;
+    let maxHeroStepDY = 0;
+    let prevHeroY = robotView.group.position.y;
+
+    for (let f = 0; f < 120; f++) {
+      const px = walker.x;
+      const pz = walker.z;
+      const dx = stairSummit.x - walker.x;
+      const dz = stairSummit.z - walker.z;
+      cam.yaw = Math.atan2(-dx, -dz);
+      ctrl.moveY = 1.0;
+      tick();
+      const moved = Math.hypot(walker.x - px, walker.z - pz);
+      if (moved < 0.004) {
+        curStallSec += dt;
+        if (curStallSec > maxStallSec) maxStallSec = curStallSec;
+      } else {
+        curStallSec = 0;
+      }
+      const hdy = Math.abs(robotView.group.position.y - prevHeroY);
+      if (hdy > maxHeroStepDY) maxHeroStepDY = hdy;
+      prevHeroY = robotView.group.position.y;
+    }
+    const dist2s = Math.hypot(walker.x - stairStart.x, walker.z - stairStart.z);
+    const yAfter2s = walker.y;
+
+    // 2) Continue walking from stairs bottom all the way to summit (height gain >= 2.5m, zero >0.5s stall)
+    for (let f = 0; f < 460; f++) {
+      const dx = stairSummit.x - walker.x;
+      const dz = stairSummit.z - walker.z;
+      if (Math.hypot(dx, dz) < 0.4) break;
+      const px = walker.x;
+      const pz = walker.z;
+      cam.yaw = Math.atan2(-dx, -dz);
+      ctrl.moveY = 1.0;
+      tick();
+      const moved = Math.hypot(walker.x - px, walker.z - pz);
+      if (moved < 0.004) {
+        curStallSec += dt;
+        if (curStallSec > maxStallSec) maxStallSec = curStallSec;
+      } else {
+        curStallSec = 0;
+      }
+      const hdy = Math.abs(robotView.group.position.y - prevHeroY);
+      if (hdy > maxHeroStepDY) maxHeroStepDY = hdy;
+      prevHeroY = robotView.group.position.y;
+    }
+    ctrl.moveY = 0;
+    for (let i = 0; i < 18; i++) tick();
+    const summitY = walker.y;
+    const summitHeroY = robotView.group.position.y;
+
+    // 3) Jump onto an elevated 0.33-0.5m terrace step (stand near step-1 edge, jump forward onto step-2, +0.33m..+0.48m!)
+    const jumpFrom = toWorld(centerU(0.45), 0.45);
+    const jumpTarget = toWorld(centerU(2.05), 2.05);
+    walker.reset({ x: jumpFrom.x, y: step1.topY, z: jumpFrom.z }, Math.PI);
+    ctrl.moveX = 0;
+    ctrl.moveY = 0;
+    for (let i = 0; i < 6; i++) tick();
+    const jumpBaseY = walker.y;
+    const jdx = jumpTarget.x - walker.x;
+    const jdz = jumpTarget.z - walker.z;
+    cam.yaw = Math.atan2(-jdx, -jdz);
+    ctrl.moveY = 1.0;
+    ctrl.jump = true;
+    let jumpLandedHigher = false;
+    let jumpDoubleBlocked = true;
+    let jumpLandedY = jumpBaseY;
+    for (let f = 0; f < 90; f++) {
+      if (f === 12) {
+        const jc = walker.jumpCount;
+        ctrl.jump = true;
+        tick();
+        if (walker.jumpCount !== jc) jumpDoubleBlocked = false;
+      } else {
+        tick();
+      }
+      if (f > 5 && walker.grounded) {
+        jumpLandedY = walker.y;
+        jumpLandedHigher = jumpLandedY >= jumpBaseY + 0.3;
+        break;
+      }
+    }
+    ctrl.moveY = 0;
+
+    // 4) Small rock / boulder capsule wall-slide check (walk toward blob-coral at (4.9, 5.7) and accent-rock-3 at (1.55, 8.2))
+    oceanStar.resetToSpawn(cam);
+    walker.reset({ x: 3.6, y: 0.15, z: 7.4 }, Math.PI);
+    cam.yaw = -0.55; // walk diagonally across foreground stones directly into blob-coral flank
+    ctrl.moveY = 1.0;
+    let rockMaxStall = 0;
+    let rockCurStall = 0;
+    for (let f = 0; f < 120; f++) {
+      const px = walker.x;
+      const pz = walker.z;
+      tick();
+      if (Math.hypot(walker.x - px, walker.z - pz) < 0.004) {
+        rockCurStall += dt;
+        if (rockCurStall > rockMaxStall) rockMaxStall = rockCurStall;
+      } else {
+        rockCurStall = 0;
+      }
+    }
+    const slidPastCoralZ = walker.z;
+    ctrl.moveY = 0;
+
+    // 5) Runtime 50° slope passable vs 55° slope blocked verification on live OceanStarWalker
+    const makeSlopeWorld = (deg) => {
+      const tanA = Math.tan((deg * Math.PI) / 180);
+      return {
+        ...oceanStar.world,
+        colliders: [],
+        steps: [],
+        terrainHeight: (_x, z) => (z < 0 ? -z * tanA : 0),
+      };
+    };
+    const w50 = makeSlopeWorld(50);
+    walker.reset({ x: 0, y: 0, z: 0.8 }, Math.PI);
+    for (let f = 0; f < 120; f++) {
+      walker.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0, baseWalkSpeed: 2.15 }, w50);
+    }
+    const slope50ClimbY = walker.y;
+    const slope50StopZ = walker.z;
+    for (let f = 0; f < 60; f++) {
+      walker.update(dt, { moveX: 0, moveY: 0, run: false, camYaw: 0, baseWalkSpeed: 2.15 }, w50);
+    }
+    const slope50SlipZ = Math.abs(walker.z - slope50StopZ);
+
+    const w55 = makeSlopeWorld(55);
+    walker.reset({ x: 0, y: 0, z: 0.8 }, Math.PI);
+    for (let f = 0; f < 120; f++) {
+      walker.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0, baseWalkSpeed: 2.15 }, w55);
+    }
+    const slope55ClimbY = walker.y;
+
+    // Restore spawn cleanly
+    oceanStar.resetToSpawn(cam);
+    tick();
+
+    return {
+      maxWalkableSlopeDeg: telemetry.maxWalkableSlopeDeg,
+      maxAutoStepHeight: telemetry.maxAutoStepHeight,
+      terraceStepCount: terraceSteps.length,
+      step1TopY: step1.topY,
+      step2TopY: step2.topY,
+      topStepTopY: topStep.topY,
+      startY,
+      dist2s,
+      yAfter2s,
+      summitY,
+      summitHeroY,
+      climbGain: summitY - startY,
+      maxStallSec,
+      maxHeroStepDY,
+      jumpBaseY,
+      jumpLandedY,
+      jumpGain: jumpLandedY - jumpBaseY,
+      jumpLandedHigher,
+      jumpDoubleBlocked,
+      rockMaxStall,
+      slidPastCoralZ,
+      slope50ClimbY,
+      slope50SlipZ,
+      slope55ClimbY,
+    };
+  });
+
+  assert.equal(climbGate.maxWalkableSlopeDeg, 50, `maxWalkableSlopeDeg=${climbGate.maxWalkableSlopeDeg} !== 50`);
+  assert.equal(climbGate.maxAutoStepHeight, 0.35, `maxAutoStepHeight=${climbGate.maxAutoStepHeight} !== 0.35`);
+  assert.ok(climbGate.slope50ClimbY >= 1.5, `runtime 50° slope failed to climb: y=${climbGate.slope50ClimbY.toFixed(2)}`);
+  assert.ok(climbGate.slope50SlipZ < 0.001, `runtime 50° slope slipped on stop: dz=${climbGate.slope50SlipZ}`);
+  assert.ok(climbGate.slope55ClimbY < 0.25, `runtime 55° slope must be blocked: y=${climbGate.slope55ClimbY.toFixed(2)}`);
+  assert.ok(climbGate.dist2s >= 2.5, `stalled in front of stairs over 2s: dist=${climbGate.dist2s.toFixed(2)}m`);
+  assert.ok(climbGate.yAfter2s > climbGate.startY + 0.5, `did not ascend stairs in 2s: ${climbGate.startY.toFixed(2)} -> ${climbGate.yAfter2s.toFixed(2)}`);
+  assert.ok(climbGate.climbGain >= 2.5, `stair bottom-to-top gain ${climbGate.climbGain.toFixed(2)}m < 2.5m`);
+  assert.ok(climbGate.maxStallSec <= 0.5, `stair climb stalled ${climbGate.maxStallSec.toFixed(2)}s > 0.5s`);
+  assert.ok(climbGate.maxHeroStepDY <= 0.08, `hero visual Y jumped ${climbGate.maxHeroStepDY.toFixed(3)}m in 1 frame on stairs`);
+  assert.equal(climbGate.jumpLandedHigher, true, `jump onto elevated step failed: ${climbGate.jumpBaseY.toFixed(2)} -> ${climbGate.jumpLandedY.toFixed(2)}`);
+  assert.ok(climbGate.jumpGain >= 0.3 && climbGate.jumpGain <= 0.65, `jump step gain ${climbGate.jumpGain.toFixed(2)}m outside 0.3..0.65m`);
+  assert.equal(climbGate.jumpDoubleBlocked, true, 'mid-air double jump must remain blocked during step jump');
+  assert.ok(climbGate.rockMaxStall <= 0.5, `stalled ${climbGate.rockMaxStall.toFixed(2)}s > 0.5s against foreground coral/rock`);
+  step(
+    `A31/A35/A36 climb gate ok (50° climb=${climbGate.slope50ClimbY.toFixed(2)}m slip=0, 55° blocked=${climbGate.slope55ClimbY.toFixed(2)}m, autoStep=0.35m, 2sFront=${climbGate.dist2s.toFixed(2)}m, stairs ${climbGate.startY.toFixed(2)}->${climbGate.summitY.toFixed(2)}m [+${climbGate.climbGain.toFixed(2)}m], maxStall=${climbGate.maxStallSec.toFixed(2)}s, maxHeroΔY=${(climbGate.maxHeroStepDY * 100).toFixed(1)}cm, jumpStep=+${climbGate.jumpGain.toFixed(2)}m, rockSlideStall=${climbGate.rockMaxStall.toFixed(2)}s)`,
   );
 
   // Third-person camera 6-invariant gate (① no-clip >=0.35m, ② stair/slope smoothness, ③ occlusion >=12%,

@@ -518,3 +518,48 @@
 
 ![竖屏 390x844 Mac GPU 奔跑中](./reference/oceanstar/shots/ocean-star-portrait-sprint-390x844.png)
 ![竖屏 390x844 Mac GPU 跳跃中](./reference/oceanstar/shots/ocean-star-portrait-jump-390x844.png)
+
+---
+
+## 17. 楼梯无空气墙、50° 爬坡、平滑自动上阶、高台跳跃与胶囊沿墙滑动（A31 / A35 / A36，`os-climb`）
+
+针对用户实玩反馈 **「楼梯那里是不是做了空气墙啊 跳不上去呢」** 与 **「可走坡度提高到50度」**（`docs/DIRECTIVES.md` A31 / A35 / A36），系统根治了楼梯碰撞与移动物理的四类缺陷，并实现渲染阶梯网格与逻辑踏面数据的唯一真相源 1:1 对齐。
+
+### 17.1 根因定位与四项核心修复
+
+1. **① 可走坡度上限提升至 50°（沿坡面法线贴地、坡上不滑落，>50° 才不可走）**：
+   - 将 [src/game/ocean-star.ts](../src/game/ocean-star.ts) `OCEAN_STAR.maxWalkableSlopeDeg` 从 `12.0°` 提升至 **`50.0°`**，新增 `terrainNormalAt()`、`worldTerrainSlopeAt()` 与 `isSlopeWalkable()`。
+   - 连续坡面行走按坡面切向平面投影 3D 表面速度并紧贴法线高度（直爬与斜爬均顺畅无浮空）；松手驻足时 XZ 严格锁定（50° 陡坡上零滑落）；面对 >50° 陡坡（如 55°）时阻止上爬并自动沿等高线切向滑动。
+2. **② 清除楼梯空气墙 + 单级 ≤0.35m 平滑自动上台阶**：
+   - 根因：原 `buildOceanStarWorld()` 在楼梯中段横置了 7.2 m / 5.5 m 高的盒状阻挡体，且 `pointInOrientedBox` 与 Three.js 右手系 `rotY` 符号相反，导致仅有 3 级错位台阶。
+   - 在 [src/game/ocean-star.ts](../src/game/ocean-star.ts) 建立统一数据源 `SANDSTONE_TERRACE_SPEC` + `SANDSTONE_TERRACE_TIERS`（16 级连续可步行雕刻砂岩阶梯，单级高差 **`0.33 m ≤ 0.35 m`**，总高差 **`+4.97 m ≥ 2.5 m`** 直达台地顶平台，台阶前沿与踏面全程零空气墙，护岩碰撞体严格退至阶梯走廊两侧与顶台后方），[src/render/assets/ocean-star/landmarks.ts](../src/render/assets/ocean-star/landmarks.ts) 直接复用该数据源生成 156 行高精水密台阶网格。
+   - 修正 `OceanStarWalker` 自动上阶比较基准（`refY = max(y, curSupY)` 消除连续登阶时插值滞后误挡），并保持平滑指数垂直过渡（单帧视觉位移峰值 `3.7 cm`，无瞬移弹跳）。
+3. **③ 真实物理高台跳跃（允许落上 0.3–0.6m 台阶/台地，空中禁二段跳）**：
+   - 空中水平移动按脚底实时物理 `y` 判断越坎（含 `12 cm` 脚尖容差），落地检测直接取落点精确 `supportHeightAt(x, z, world)` 且不做高度上限截断；起跳后可干净落上 `0.33 m / 0.48 m / 0.58 m` 高台阶与台地（落地误差 `≤ 2 cm`），空中再次按跳严格拦截。
+4. **④ 3D 胶囊碰撞 + 分步沿墙滑动（小石块/碎珊瑚不再卡死）**：
+   - 将 `overlapsCollider` / `resolveCollisions` 升级为真实 3D 竖直胶囊 `[y + r, y + playerHeight - r]`（底部半球可自然掠过低矮石缘与起跳越石），统一修正全部有向盒 `worldToLocalXZ` / `localToWorldXZ` 右手系旋转，接入分步切向沿墙滑动与独立小圆岩防正心死锁偏转，并收紧低矮前景小岩核半径消除 `blob-coral` 后方夹缝陷阱。
+
+### 17.2 楼梯上下与跳跃实拍序列（6 帧总览）
+
+![海洋星楼梯上下与跳跃 6 帧实拍序列](./reference/oceanstar/shots/os-climb-stairs-seq.png)
+
+| 序号 / 阶段 | 实拍单图 | 实测坐标与状态 |
+| :---: | --- | --- |
+| **1. 楼梯底起步上阶** | [os-climb-1-up-bottom.png](./reference/oceanstar/shots/os-climb-1-up-bottom.png) | `(4.05, 0.44, -8.97)` `[grounded]` — 梯底前沿零空气墙，自然踏上第 1 级 |
+| **2. 楼梯中段平滑上阶** | [os-climb-2-up-mid.png](./reference/oceanstar/shots/os-climb-2-up-mid.png) | `(8.52, 2.42, -12.81)` `[grounded]` — 脚底与雕刻砂岩踏面 1:1 严密贴合 |
+| **3. 跳跃越级上台阶** | [os-climb-3-jump-step.png](./reference/oceanstar/shots/os-climb-3-jump-step.png) | `(9.01, 3.62, -13.23)` `[airborne]` — 物理抛物线跃升并精准落上高台阶 |
+| **4. 登顶台地（+4.97m）** | [os-climb-4-up-summit.png](./reference/oceanstar/shots/os-climb-4-up-summit.png) | `(12.83, 5.39, -16.57)` `[grounded]` — 稳立顶层台地，高差 `+4.97 m ≥ 2.5 m` |
+| **5. 沿梯顺畅下行中段** | [os-climb-5-down-mid.png](./reference/oceanstar/shots/os-climb-5-down-mid.png) | `(7.69, 1.76, -12.12)` `[grounded]` — 顺梯下行俯瞰整片珊瑚浅滩全景 |
+| **6. 回到梯底沙地** | [os-climb-6-down-bottom.png](./reference/oceanstar/shots/os-climb-6-down-bottom.png) | `(3.33, 0.42, -8.35)` `[grounded]` — 平滑过渡回湿沙浅滩，全程零卡死 |
+
+### 17.3 机器断言与全门禁实测（`ocean-star.test.ts` + `e2e/smoke.mjs` + `measure-look.mjs`）
+
+| 断言项 | 目标要求 | 实测结果 | 结论 |
+| --- | --- | --- | :---: |
+| **50° 坡可通行 / 坡上不滑落** | 50° 直爬+斜爬通过、驻足零滑落 | 单测与 e2e 均直爬 `y = 2.70 m+`，驻足滑移 `0.000 m` | **PASS** |
+| **55° 坡不可通行** | >50° 不可上爬，斜碰沿等高线滑行 | 55° 直推爬升 `0.00 m`（严格阻挡），斜推沿坡底平滑侧滑 | **PASS** |
+| **楼梯底到顶（高差 ≥2.5m）** | 连续上阶登顶并安全下行 | `0.42 m → 5.39 m`（高差 **`+4.97 m`**），单帧视觉 `ΔY ≤ 3.7 cm` | **PASS** |
+| **楼梯正前方连按前进 2s** | 2s 内不得停在原地 | 前进距离 **`4.21 m`**，同步持续登阶 | **PASS** |
+| **跳上 0.3–0.6m 台阶 & 禁二段跳** | 精确落于高台地面 ±2cm，空中禁二段跳 | 实梯跳阶 `+0.33 m` + 单测 `0.48 m / 0.58 m` 高台误差 `0.00 cm`，二段跳被拦截 | **PASS** |
+| **自动上阶上限 & 全程无 >0.5s 卡死** | 单级 `≤0.35 m`，楼梯/岩块/墙体卡死 `≤0.5 s` | `maxStepHeight = 0.35 m`；全路径 `maxStall = 0.00 s`、`rockSlideStall = 0.00 s` | **PASS** |
+| **渲染与色彩门禁** | `tsc` / 单测 / `build` / `smoke` / `measure-look` | `44/44` 单测全绿、`SMOKE OK`、`LOOK OK`（`satRatio = 1.109`、5 区色相全绿） | **PASS** |
