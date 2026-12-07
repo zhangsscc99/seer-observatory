@@ -602,7 +602,7 @@ try {
     `6s walk smoothness + silent footsteps ok (steps=${walkSmooth.walkerStepsIn6s}, footstepSfx=0, maxDisp=${walkSmooth.maxDispCm.toFixed(2)}cm<=4, maxHead=${walkSmooth.maxHeadingDeg.toFixed(2)}°<=8, maxΔφ=${walkSmooth.maxPhaseDelta.toFixed(3)}<=0.35, camSpike=${walkSmooth.camSpikeRatio.toFixed(2)}x<=3, bobΔ=${walkSmooth.maxBobDeltaMm.toFixed(2)}mm, limbΔ=${walkSmooth.maxLimbDelta.toFixed(3)})`,
   );
 
-  // Sprint & Jump full physics, visuals, camera FOV, particles & HUD feedback gate
+  // Sprint ("冲刺" 1.9x + trail) & Underwater 3D Ascend / Hover / Descend gate (A37 + A28 camera follow)
   const moveGate = await E(() => {
     const { oceanStar, robotView, sfx, cam, hud } = window.__seer;
     const camera = window.__seer.camera || robotView.group.parent.children.find((c) => c.isPerspectiveCamera);
@@ -611,14 +611,10 @@ try {
       moveX: 0,
       moveY: 0,
       run: false,
-      jump: false,
+      ascend: false,
+      descend: false,
       consumeLook() {
         return { dx: 0, dy: 0 };
-      },
-      consumeJump() {
-        const j = this.jump;
-        this.jump = false;
-        return j;
       },
     };
     const tick = (tSec) => {
@@ -626,12 +622,14 @@ try {
       hud.setMoveState({
         running: ctrl.run,
         sprintBlend: oceanStar.walker.sprintBlend,
-        airborne: !oceanStar.walker.grounded,
-        jumpHeld: false,
+        swimState: oceanStar.walker.swimState,
+        ascendHeld: ctrl.ascend,
+        descendHeld: ctrl.descend,
+        altitudeM: oceanStar.walker.altitude,
       });
     };
 
-    // 1) Measure steady walk vs sprint (speed >= 1.8x, stride/limb boost, FOV push-in, dust/bubble wake, HUD status)
+    // 1) Measure steady walk vs sprint (speed >= 1.8x, stride/limb boost, FOV push-in, dust/bubble trail, HUD status)
     oceanStar.resetToSpawn(cam);
     let simT = 200.0;
     ctrl.moveY = 1.0;
@@ -663,7 +661,9 @@ try {
     const sprintFov = camera.fov;
     const sprintAnim = robotView.getAnimationState();
     const sprintTelemetry = oceanStar.getMovementTelemetry();
-    const sprintBtnActive = document.getElementById('osSprintBtn').classList.contains('is-active');
+    const sprintBtn = document.getElementById('osSprintBtn');
+    const sprintBtnActive = sprintBtn.classList.contains('is-active');
+    const sprintBtnLabel = (sprintBtn.textContent || '').trim();
     const moveStatusEl = document.getElementById('osMoveStatus');
     const sprintHudVisible = !moveStatusEl.classList.contains('is-hidden') && moveStatusEl.dataset.mode === 'sprint';
     const sprintHudText = moveStatusEl.textContent || '';
@@ -683,70 +683,128 @@ try {
     const fovAfter300ms = camera.fov;
     const sprintHudHiddenAfterRelease = moveStatusEl.classList.contains('is-hidden');
 
-    // 2) Jump physics: peak 0.9-1.6m, airtime 0.5-0.9s, landing y +-2cm, no mid-air double jump, crouch + dust
+    // 2) Underwater ascend (3s) -> release (0.4s vy->0 & hover buoyancy bob) -> descend (3s -> seabed walk restore)
     oceanStar.resetToSpawn(cam);
     ctrl.moveX = 0;
     ctrl.moveY = 0;
     ctrl.run = false;
+    ctrl.ascend = false;
+    ctrl.descend = false;
     simT += dt;
     tick(simT);
     const startY = oceanStar.walker.y;
-    const dustBeforeJump = oceanStar.getMovementTelemetry().totalDustSpawned;
+    const startCamY = camera.position.y;
+    const bubBeforeAscend = oceanStar.getMovementTelemetry().totalBubblesSpawned;
 
-    // Trigger jump
-    ctrl.jump = true;
-    simT += dt;
-    tick(simT);
-    const leftGround = !oceanStar.walker.grounded;
-    let maxWalkerY = oceanStar.walker.y;
-    let maxHeroY = robotView.group.position.y;
-    let airFrames = 1;
-    let doubleJumpBlocked = true;
-    let landed = false;
-    let landCrouchPeak = 0;
-    let landMinScaleY = 1;
-    let jumpHudModeMidAir = '';
-
-    for (let f = 1; f < 120; f++) {
-      // Attempt double jump while airborne at ascending frame 10 and descending frame 28
-      if (f === 10 || f === 28) {
-        const vyBefore = oceanStar.walker.vy;
-        const jcBefore = oceanStar.walker.jumpCount;
-        ctrl.jump = true;
-        simT += dt;
-        tick(simT);
-        if (oceanStar.walker.jumpCount !== jcBefore || oceanStar.walker.vy >= vyBefore) {
-          doubleJumpBlocked = false;
-        }
-      } else {
-        simT += dt;
-        tick(simT);
-      }
-
-      if (f === 18) jumpHudModeMidAir = moveStatusEl.dataset.mode || '';
-      if (oceanStar.walker.y > maxWalkerY) maxWalkerY = oceanStar.walker.y;
-      if (robotView.group.position.y > maxHeroY) maxHeroY = robotView.group.position.y;
-
-      if (!oceanStar.walker.grounded) {
-        airFrames++;
-      } else {
-        landed = true;
-        break;
-      }
-    }
-
-    const landedWalkerY = oceanStar.walker.y;
-    const landedHeroY = robotView.group.position.y;
-    const dustAfterLand = oceanStar.getMovementTelemetry().totalDustSpawned;
-
-    // Step a few frames post-landing to observe landing crouch squash cushion
-    for (let i = 0; i < 10; i++) {
+    // Hold ascend for 3.0s (180 frames @ 60fps)
+    ctrl.ascend = true;
+    let swimMinClearance = Infinity;
+    let maxSwimCamDY = 0;
+    let maxSwimCamY = camera.position.y;
+    let prevCamY = camera.position.y;
+    let ascendLeanMin = 0;
+    for (let f = 0; f < 180; f++) {
       simT += dt;
       tick(simT);
+      const diag = oceanStar.getCameraDiagnostics();
+      if (diag.minClearance < swimMinClearance) swimMinClearance = diag.minClearance;
+      const dCamY = Math.abs(camera.position.y - prevCamY);
+      if (dCamY > maxSwimCamDY) maxSwimCamDY = dCamY;
+      if (camera.position.y > maxSwimCamY) maxSwimCamY = camera.position.y;
+      prevCamY = camera.position.y;
       const st = robotView.getAnimState();
-      if (st.crouch > landCrouchPeak) landCrouchPeak = st.crouch;
-      if (st.scaleY < landMinScaleY) landMinScaleY = st.scaleY;
+      if (st.leanX < ascendLeanMin) ascendLeanMin = st.leanX;
     }
+    const ascendY3s = oceanStar.walker.y;
+    const ascendRise3s = ascendY3s - startY;
+    const ascendCamY3s = camera.position.y;
+    const ascendBubblesSpawned = oceanStar.getMovementTelemetry().totalBubblesSpawned - bubBeforeAscend;
+    const ascendHudMode = moveStatusEl.dataset.mode || '';
+    const maxSwimY = oceanStar.getMovementTelemetry().maxSwimY;
+    const waterSurfaceY = oceanStar.getMovementTelemetry().waterSurfaceY;
+
+    // Release ascend -> verify smooth damping & vy == 0 within 0.4s (24 frames @ 60fps)
+    const vyBeforeRelease = oceanStar.walker.vy;
+    ctrl.ascend = false;
+    simT += dt;
+    tick(simT);
+    const vyAfter1Frame = oceanStar.walker.vy;
+    for (let f = 1; f < 24; f++) {
+      simT += dt;
+      tick(simT);
+      const diag = oceanStar.getCameraDiagnostics();
+      if (diag.minClearance < swimMinClearance) swimMinClearance = diag.minClearance;
+      const dCamY = Math.abs(camera.position.y - prevCamY);
+      if (dCamY > maxSwimCamDY) maxSwimCamDY = dCamY;
+      prevCamY = camera.position.y;
+    }
+    const vyAfter04s = oceanStar.walker.vy;
+    const hoverSwimState = oceanStar.walker.swimState;
+    const hoverHudMode = moveStatusEl.dataset.mode || '';
+
+    // Observe gentle hover buoyancy bobbing over 2.5s
+    let hoverBobMin = Infinity;
+    let hoverBobMax = -Infinity;
+    for (let f = 0; f < 150; f++) {
+      simT += dt;
+      tick(simT);
+      const b = oceanStar.walker.hoverBobY;
+      if (b < hoverBobMin) hoverBobMin = b;
+      if (b > hoverBobMax) hoverBobMax = b;
+      const dCamY = Math.abs(camera.position.y - prevCamY);
+      if (dCamY > maxSwimCamDY) maxSwimCamDY = dCamY;
+      prevCamY = camera.position.y;
+    }
+
+    // Hold descend for 3.0s (180 frames @ 60fps) -> lands on seabed & restores ground walking
+    const bubBeforeDescend = oceanStar.getMovementTelemetry().totalBubblesSpawned;
+    ctrl.descend = true;
+    let descendLeanMax = 0;
+    let landed = false;
+    for (let f = 0; f < 180; f++) {
+      simT += dt;
+      tick(simT);
+      const diag = oceanStar.getCameraDiagnostics();
+      if (diag.minClearance < swimMinClearance) swimMinClearance = diag.minClearance;
+      const dCamY = Math.abs(camera.position.y - prevCamY);
+      if (dCamY > maxSwimCamDY) maxSwimCamDY = dCamY;
+      prevCamY = camera.position.y;
+      const st = robotView.getAnimState();
+      if (!oceanStar.walker.grounded && st.leanX > descendLeanMax) descendLeanMax = st.leanX;
+      if (oceanStar.walker.grounded) landed = true;
+    }
+    ctrl.descend = false;
+    const descendBubblesSpawned = oceanStar.getMovementTelemetry().totalBubblesSpawned - bubBeforeDescend;
+    const landedGrounded = oceanStar.walker.grounded;
+    const landedSwimState = oceanStar.walker.swimState;
+    const landedWalkerErrCm = Math.abs(oceanStar.walker.y - startY) * 100;
+    const landedHeroErrCm = Math.abs(robotView.group.position.y - startY) * 100;
+
+    // Verify walking resumes normally after landing
+    const zBeforeResume = oceanStar.walker.z;
+    const stepsBeforeResume = oceanStar.walker.steps;
+    ctrl.moveY = 1.0;
+    for (let f = 0; f < 60; f++) {
+      simT += dt;
+      tick(simT);
+    }
+    ctrl.moveY = 0;
+    const walkedAfterLand = zBeforeResume - oceanStar.walker.z;
+    const stepsAfterLand = oceanStar.walker.steps - stepsBeforeResume;
+    const groundedAfterResume = oceanStar.walker.grounded;
+
+    // Sustained ascend to water surface ceiling: hero & camera must NEVER pierce waterSurfaceY
+    oceanStar.resetToSpawn(cam);
+    ctrl.ascend = true;
+    let ceilingMaxHeroY = 0;
+    let ceilingMaxCamY = 0;
+    for (let f = 0; f < 600; f++) {
+      simT += dt;
+      tick(simT);
+      if (oceanStar.walker.y > ceilingMaxHeroY) ceilingMaxHeroY = oceanStar.walker.y;
+      if (camera.position.y > ceilingMaxCamY) ceilingMaxCamY = camera.position.y;
+    }
+    ctrl.ascend = false;
 
     // Restore spawn cleanly
     oceanStar.resetToSpawn(cam);
@@ -768,26 +826,46 @@ try {
       sprintDustSpawned: sprintTelemetry.totalDustSpawned - dustBeforeSprint,
       sprintBubblesSpawned: sprintTelemetry.totalBubblesSpawned - bubBeforeSprint,
       sprintBtnActive,
+      sprintBtnLabel,
       sprintHudVisible,
       sprintHudText,
       maxFallDelta,
       speedAfter300ms,
       sprintHudHiddenAfterRelease,
-      leftGround,
+      ascendRise3s,
+      ascendY3s,
+      maxSwimY,
+      waterSurfaceY,
+      startCamY,
+      ascendCamY3s,
+      ascendLeanMin,
+      ascendBubblesSpawned,
+      ascendHudMode,
+      vyBeforeRelease,
+      vyAfter1Frame,
+      vyAfter04s,
+      hoverSwimState,
+      hoverHudMode,
+      hoverBobSpan: hoverBobMax - hoverBobMin,
+      descendLeanMax,
+      descendBubblesSpawned,
       landed,
-      peakWalkerHeight: maxWalkerY - startY,
-      peakHeroHeight: maxHeroY - startY,
-      airTime: airFrames * dt,
-      landedWalkerErrCm: Math.abs(landedWalkerY - startY) * 100,
-      landedHeroErrCm: Math.abs(landedHeroY - startY) * 100,
-      doubleJumpBlocked,
-      jumpHudModeMidAir,
-      landCrouchPeak,
-      landMinScaleY,
-      jumpDustSpawned: dustAfterLand - dustBeforeJump,
+      landedGrounded,
+      landedSwimState,
+      landedWalkerErrCm,
+      landedHeroErrCm,
+      walkedAfterLand,
+      stepsAfterLand,
+      groundedAfterResume,
+      swimMinClearance,
+      maxSwimCamDY,
+      maxSwimCamY,
+      ceilingMaxHeroY,
+      ceilingMaxCamY,
     };
   });
 
+  assert.equal(moveGate.sprintBtnLabel, '冲刺', `expected sprint button text '冲刺', got '${moveGate.sprintBtnLabel}'`);
   assert.ok(
     moveGate.sprintRatio >= 1.8,
     `e2e sprint ratio ${moveGate.sprintRatio.toFixed(2)}x < 1.8x (walk=${moveGate.walkSpeed.toFixed(2)}, sprint=${moveGate.sprintSpeed.toFixed(2)})`,
@@ -813,6 +891,7 @@ try {
   assert.equal(moveGate.sprintAnimState, 'run', `expected anim state 'run', got '${moveGate.sprintAnimState}'`);
   assert.equal(moveGate.sprintBtnActive, true, 'sprint button must show active HUD state');
   assert.equal(moveGate.sprintHudVisible, true, 'HUD sprint status pill must be visible during sprint');
+  assert.ok(moveGate.sprintHudText.includes('冲刺'), `expected HUD sprint status to say 冲刺, got '${moveGate.sprintHudText}'`);
   assert.ok(
     moveGate.maxFallDelta < (moveGate.sprintSpeed - moveGate.walkSpeed) * 0.45,
     `sprint release snapped abruptly: maxFallDelta=${moveGate.maxFallDelta.toFixed(3)}`,
@@ -823,53 +902,109 @@ try {
   );
   assert.equal(moveGate.sprintHudHiddenAfterRelease, true, 'HUD sprint status pill must hide after release');
 
-  assert.equal(moveGate.leftGround, true, 'hero did not leave ground on jump');
-  assert.equal(moveGate.landed, true, 'hero did not land from jump');
   assert.ok(
-    moveGate.peakWalkerHeight >= 0.9 && moveGate.peakWalkerHeight <= 1.6,
-    `walker jump peak ${moveGate.peakWalkerHeight.toFixed(3)}m outside 0.9..1.6m`,
+    moveGate.ascendRise3s >= 2.5,
+    `3s ascend rose only ${moveGate.ascendRise3s.toFixed(2)}m < 2.5m`,
   );
   assert.ok(
-    moveGate.peakHeroHeight >= 0.9 && moveGate.peakHeroHeight <= 1.6,
-    `hero mesh jump peak ${moveGate.peakHeroHeight.toFixed(3)}m outside 0.9..1.6m`,
+    moveGate.ascendY3s <= moveGate.maxSwimY + 0.01 && moveGate.ceilingMaxHeroY <= moveGate.maxSwimY + 0.01,
+    `ascend exceeded safe water surface ceiling: y3s=${moveGate.ascendY3s.toFixed(2)}, ceilY=${moveGate.ceilingMaxHeroY.toFixed(2)} > ${moveGate.maxSwimY}`,
   );
   assert.ok(
-    moveGate.airTime >= 0.5 && moveGate.airTime <= 0.9,
-    `jump airtime ${moveGate.airTime.toFixed(3)}s outside 0.5..0.9s`,
+    moveGate.ceilingMaxCamY < moveGate.waterSurfaceY,
+    `camera breached water surface dome: maxCamY=${moveGate.ceilingMaxCamY.toFixed(2)} >= ${moveGate.waterSurfaceY}`,
   );
+  assert.ok(
+    moveGate.ascendCamY3s - moveGate.startCamY >= 2.0,
+    `camera did not follow hero vertically during ascend: ΔcamY=${(moveGate.ascendCamY3s - moveGate.startCamY).toFixed(2)}m`,
+  );
+  assert.ok(
+    moveGate.ascendLeanMin <= -0.10,
+    `hero posture did not tilt upward on ascend: leanMin=${moveGate.ascendLeanMin.toFixed(3)}rad`,
+  );
+  assert.ok(moveGate.ascendBubblesSpawned >= 8, `ascend bubble trail too sparse: ${moveGate.ascendBubblesSpawned}`);
+  assert.equal(moveGate.ascendHudMode, 'ascend', `expected HUD mode 'ascend', got '${moveGate.ascendHudMode}'`);
+  assert.ok(
+    moveGate.vyAfter1Frame > moveGate.vyBeforeRelease * 0.4 && moveGate.vyAfter1Frame < moveGate.vyBeforeRelease,
+    `vertical stop snapped abruptly instead of damping: ${moveGate.vyBeforeRelease.toFixed(2)} -> ${moveGate.vyAfter1Frame.toFixed(2)}`,
+  );
+  assert.ok(
+    Math.abs(moveGate.vyAfter04s) <= 0.02,
+    `vertical velocity did not return to 0 within 0.4s: vy=${moveGate.vyAfter04s.toFixed(4)}`,
+  );
+  assert.equal(moveGate.hoverSwimState, 'hovering', `expected swimState='hovering', got '${moveGate.hoverSwimState}'`);
+  assert.equal(moveGate.hoverHudMode, 'hover', `expected HUD mode 'hover', got '${moveGate.hoverHudMode}'`);
+  assert.ok(
+    moveGate.hoverBobSpan >= 0.06 && moveGate.hoverBobSpan <= 0.24,
+    `hover buoyancy bobbing span invalid: ${moveGate.hoverBobSpan.toFixed(4)}m`,
+  );
+  assert.ok(
+    moveGate.descendLeanMax >= 0.12,
+    `hero posture did not tilt downward on descend: leanMax=${moveGate.descendLeanMax.toFixed(3)}rad`,
+  );
+  assert.ok(moveGate.descendBubblesSpawned >= 8, `descend bubble trail too sparse: ${moveGate.descendBubblesSpawned}`);
+  assert.equal(moveGate.landed, true, '3s descend did not reach seabed');
+  assert.equal(moveGate.landedGrounded, true, 'hero must be grounded after 3s descend');
+  assert.equal(moveGate.landedSwimState, 'ground');
   assert.ok(
     moveGate.landedWalkerErrCm <= 2.0 && moveGate.landedHeroErrCm <= 2.0,
-    `landing y error > 2cm (walker=${moveGate.landedWalkerErrCm.toFixed(2)}cm, hero=${moveGate.landedHeroErrCm.toFixed(2)}cm)`,
+    `seabed landing y error > 2cm (walker=${moveGate.landedWalkerErrCm.toFixed(2)}cm, hero=${moveGate.landedHeroErrCm.toFixed(2)}cm)`,
   );
-  assert.equal(moveGate.doubleJumpBlocked, true, 'mid-air double jump must be blocked');
-  assert.equal(moveGate.jumpHudModeMidAir, 'jump', `expected HUD mode 'jump' mid-air, got '${moveGate.jumpHudModeMidAir}'`);
   assert.ok(
-    moveGate.landCrouchPeak >= 0.3 && moveGate.landMinScaleY <= 0.95,
-    `landing crouch cushion missing (crouch=${moveGate.landCrouchPeak.toFixed(2)}, scaleY=${moveGate.landMinScaleY.toFixed(3)})`,
+    moveGate.walkedAfterLand >= 1.2 && moveGate.stepsAfterLand >= 1 && moveGate.groundedAfterResume,
+    `ground walking did not resume cleanly after descend (walked=${moveGate.walkedAfterLand.toFixed(2)}m, steps=${moveGate.stepsAfterLand}, grounded=${moveGate.groundedAfterResume})`,
   );
-  assert.ok(moveGate.jumpDustSpawned >= 10, `jump/landing dust burst too small: ${moveGate.jumpDustSpawned}`);
+  assert.ok(
+    moveGate.swimMinClearance >= 0.35,
+    `camera clipped obstacle/terrain during vertical swim: minClear=${moveGate.swimMinClearance.toFixed(3)}m < 0.35m`,
+  );
+  assert.ok(
+    moveGate.maxSwimCamDY <= 0.09,
+    `camera vertical follow jittered during swim: maxΔY=${moveGate.maxSwimCamDY.toFixed(4)}m/frame`,
+  );
 
-  // Also test real Space key + #osJumpBtn pointerdown & #osSprintBtn pointerdown/up wiring
-  const jc0 = await E(() => window.__seer.walker.jumpCount);
-  await page.keyboard.press('Space');
-  await page.waitForFunction((prev) => window.__seer.walker.jumpCount > prev, jc0, { timeout: 15000 });
-  await page.waitForFunction(() => window.__seer.walker.grounded === true, undefined, { timeout: 15000 });
-  const jc1 = await E(() => window.__seer.walker.jumpCount);
+  // Also test real Space key + #osAscendBtn & #osDescendBtn pointer hold wiring (zero jump button!)
+  const hasJumpBtn = await E(() => Boolean(document.getElementById('osJumpBtn')));
+  assert.equal(hasJumpBtn, false, '#osJumpBtn must be completely removed from HUD');
+  const yStartReal = await E(() => window.__seer.walker.y);
+  await page.keyboard.down('Space');
+  await page.waitForFunction((y0) => window.__seer.walker.y > y0 + 0.5, yStartReal, { timeout: 15000 });
+  await page.keyboard.up('Space');
+  await page.waitForFunction(() => Math.abs(window.__seer.walker.vy) < 0.02, undefined, { timeout: 15000 });
+  const hoverAfterSpace = await E(() => ({
+    y: window.__seer.walker.y,
+    grounded: window.__seer.walker.grounded,
+    swimState: window.__seer.walker.swimState,
+  }));
+  assert.equal(hoverAfterSpace.grounded, false, 'releasing Space must hover underwater, not fall like a jump');
+  assert.equal(hoverAfterSpace.swimState, 'hovering');
+
+  // Hold #osAscendBtn to rise further, then hold #osDescendBtn to return to seabed
   await E(() =>
     document
-      .getElementById('osJumpBtn')
+      .getElementById('osAscendBtn')
       .dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })),
   );
-  await page.waitForFunction((prev) => window.__seer.walker.jumpCount > prev, jc1, { timeout: 15000 });
+  await page.waitForFunction((yPrev) => window.__seer.walker.y > yPrev + 0.4, hoverAfterSpace.y, { timeout: 15000 });
   await E(() =>
     document
-      .getElementById('osJumpBtn')
+      .getElementById('osAscendBtn')
       .dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true })),
   );
+  await E(() =>
+    document
+      .getElementById('osDescendBtn')
+      .dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })),
+  );
   await page.waitForFunction(() => window.__seer.walker.grounded === true, undefined, { timeout: 15000 });
+  await E(() =>
+    document
+      .getElementById('osDescendBtn')
+      .dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true })),
+  );
 
   step(
-    `sprint (${moveGate.sprintRatio.toFixed(2)}x, FOV ${moveGate.walkFov.toFixed(1)}°->${moveGate.sprintFov.toFixed(1)}°->${moveGate.fovAfter300ms.toFixed(1)}° in 0.3s, dust=${moveGate.sprintDustSpawned}, bub=${moveGate.sprintBubblesSpawned}) & jump (peak=${moveGate.peakHeroHeight.toFixed(2)}m, air=${moveGate.airTime.toFixed(2)}s, landErr=${moveGate.landedHeroErrCm.toFixed(2)}cm, crouchScale=${moveGate.landMinScaleY.toFixed(2)}, Space+#osJumpBtn) ok`,
+    `sprint '${moveGate.sprintBtnLabel}' (${moveGate.sprintRatio.toFixed(2)}x, FOV ${moveGate.walkFov.toFixed(1)}°->${moveGate.sprintFov.toFixed(1)}°->${moveGate.fovAfter300ms.toFixed(1)}°, dust=${moveGate.sprintDustSpawned}, bub=${moveGate.sprintBubblesSpawned}) & underwater swim (3s rise=+${moveGate.ascendRise3s.toFixed(2)}m<=${moveGate.maxSwimY}m, stop@0.4s vy=${moveGate.vyAfter04s.toFixed(3)}, hoverBob=${moveGate.hoverBobSpan.toFixed(3)}m, tilt=${moveGate.ascendLeanMin.toFixed(2)}/${moveGate.descendLeanMax.toFixed(2)}, 3s descend landErr=${moveGate.landedHeroErrCm.toFixed(2)}cm, camClear=${moveGate.swimMinClearance.toFixed(2)}m, maxCamY=${moveGate.ceilingMaxCamY.toFixed(2)}m<${moveGate.waterSurfaceY}m, Space+#osAscendBtn+#osDescendBtn) ok`,
   );
 
   // Third-person camera 6-invariant gate (① no-clip >=0.35m, ② stair/slope smoothness, ③ occlusion >=12%,
@@ -878,7 +1013,7 @@ try {
     const { oceanStar, walker, robotView, sfx, cam, post } = window.__seer;
     const camera = window.__seer.camera || robotView.group.parent.children.find((c) => c.isPerspectiveCamera);
     const dt = 1 / 60;
-    const ctrl = { moveX: 0, moveY: 0, run: false, consumeLook: () => ({ dx: 0, dy: 0 }), consumeJump: () => false };
+    const ctrl = { moveX: 0, moveY: 0, run: false, ascend: false, descend: false, consumeLook: () => ({ dx: 0, dy: 0 }) };
     let simT = 260.0;
     const stepSim = () => {
       simT += dt;
@@ -1071,7 +1206,8 @@ try {
   assert.equal(muteState2.hasClass, false);
   step('Ocean Star HUD reset, UI confirm SFX & mute toggle controls work');
 
-  // Portrait 390x844 layout + smooth FOV/framing transition (⑥): no scroll, DPR <= 2, all buttons (incl. #osJumpBtn) >= 48px, non-overlapping, non-jumping FOV
+  // Portrait 390x844 layout + smooth FOV/framing transition (⑥): no scroll, DPR <= 2, ZERO jump button,
+  // 冲刺/上浮/下沉 3 bottom buttons all >= 48px, glassmorphism & non-overlapping, non-jumping FOV
   const fovBeforePortrait = await E(() => window.__seer.camera.fov);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(() => window.innerWidth === 390 && window.innerHeight === 844, undefined, {
@@ -1105,13 +1241,14 @@ try {
   assert.ok(orientFovSmooth.heroH >= 0.16 && orientFovSmooth.heroH <= 0.28, `portrait heroH ${(orientFovSmooth.heroH * 100).toFixed(1)}% outside 16..28%`);
   assert.equal(orientFovSmooth.mode, 'free-play', 'portrait switch must keep free-play mode');
   const portraitCheck = await E(() => {
-    const ids = ['osResetBtn', 'osMuteBtn', 'osSprintBtn', 'osJumpBtn'];
+    const ids = ['osResetBtn', 'osMuteBtn', 'osSprintBtn', 'osAscendBtn', 'osDescendBtn'];
     const btns = ids.map((id) => {
       const el = document.getElementById(id);
       if (!el) return null;
       const r = el.getBoundingClientRect();
       return {
         id,
+        text: (el.textContent || '').trim(),
         glass: el.classList.contains('os-glass'),
         left: r.left,
         right: r.right,
@@ -1121,6 +1258,9 @@ try {
         h: r.height,
       };
     });
+    const allHudButtonsText = Array.from(document.querySelectorAll('#ocean-star-hud button')).map((b) =>
+      (b.textContent || '').trim(),
+    );
     const bannerR = document.getElementById('osZoneBanner').getBoundingClientRect();
     const hintR = document.getElementById('osControlsHint').getBoundingClientRect();
     return {
@@ -1129,6 +1269,8 @@ try {
       dpr: window.__seer.dpr,
       vw: window.innerWidth,
       vh: window.innerHeight,
+      hasJumpBtn: Boolean(document.getElementById('osJumpBtn')),
+      allHudButtonsText,
       btns,
       banner: { left: bannerR.left, right: bannerR.right, top: bannerR.top, bottom: bannerR.bottom },
       hint: { left: hintR.left, right: hintR.right, top: hintR.top, bottom: hintR.bottom },
@@ -1137,6 +1279,16 @@ try {
   assert.equal(portraitCheck.overflowX, false, 'portrait has horizontal scroll');
   assert.equal(portraitCheck.overflowY, false, 'portrait has vertical scroll');
   assert.ok(portraitCheck.dpr <= 2, `dpr ${portraitCheck.dpr} > 2`);
+  assert.equal(portraitCheck.hasJumpBtn, false, 'portrait HUD must not have #osJumpBtn');
+  assert.equal(
+    portraitCheck.allHudButtonsText.some((t) => t.includes('跳跃') || t.includes('奔跑')),
+    false,
+    `portrait HUD contains forbidden old button text: ${JSON.stringify(portraitCheck.allHudButtonsText)}`,
+  );
+  const byId = Object.fromEntries(portraitCheck.btns.filter(Boolean).map((b) => [b.id, b]));
+  assert.equal(byId.osSprintBtn?.text, '冲刺', `portrait sprint label expected '冲刺', got '${byId.osSprintBtn?.text}'`);
+  assert.equal(byId.osAscendBtn?.text, '上浮', `portrait ascend label expected '上浮', got '${byId.osAscendBtn?.text}'`);
+  assert.equal(byId.osDescendBtn?.text, '下沉', `portrait descend label expected '下沉', got '${byId.osDescendBtn?.text}'`);
   for (const b of portraitCheck.btns) {
     assert.ok(b, 'missing required HUD button in portrait');
     assert.equal(b.glass, true, `${b.id} must use glassmorphism (.os-glass)`);
@@ -1165,7 +1317,7 @@ try {
     }
   }
   step(
-    `portrait 390x844: no scroll, DPR <= 2, all HUD buttons (incl. Jump >= 48px) glass & non-overlapping, smooth FOV ${fovBeforePortrait.toFixed(0)}°->${orientFovSmooth.endFov.toFixed(1)}° (maxStep=${orientFovSmooth.maxStep.toFixed(2)}°/f, heroH=${(orientFovSmooth.heroH * 100).toFixed(1)}%)`,
+    `portrait 390x844: no scroll, DPR <= 2, no Jump btn, 冲刺/上浮/下沉 (${byId.osSprintBtn.w}px/${byId.osAscendBtn.w}px/${byId.osDescendBtn.w}px >= 48px) glass & non-overlapping, smooth FOV ${fovBeforePortrait.toFixed(0)}°->${orientFovSmooth.endFov.toFixed(1)}° (maxStep=${orientFovSmooth.maxStep.toFixed(2)}°/f, heroH=${(orientFovSmooth.heroH * 100).toFixed(1)}%)`,
   );
 } finally {
   await s1.browser.close().catch(() => {});

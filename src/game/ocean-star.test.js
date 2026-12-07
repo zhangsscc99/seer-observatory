@@ -60,8 +60,25 @@ var OCEAN_STAR = {
   sprintMultiplier: 1.9,
   sprintRiseTau: 0.06,
   sprintFallTau: 0.065,
-  gravity: 20,
-  jumpVelocity: 7,
+  /** World Y height of the underwater surface dome (matches shader uWaterSurfaceY). */
+  waterSurfaceY: 16.5,
+  /** Safe underwater ceiling for hero feet so hero head (~+1.35m) stays safely below the water surface dome. */
+  maxSwimY: 13.5,
+  /** Soft ceiling cushion band (m) below maxSwimY for smooth deceleration before surface stop. */
+  swimCeilingCushion: 1.2,
+  /** Steady upward swim speed (m/s) when holding ascend (Space / #osAscendBtn). */
+  swimAscendSpeed: 1.85,
+  /** Steady downward swim speed (m/s) when holding descend (Ctrl / Q / #osDescendBtn). */
+  swimDescendSpeed: 2.45,
+  /** Smooth acceleration damping time constant (s) for vertical swim start (no instant snap). */
+  swimAccelTau: 0.11,
+  /** Smooth deceleration damping time constant (s) for vertical swim stop (reaches 0 within <=0.4s). */
+  swimStopTau: 0.068,
+  /** Gentle buoyancy float bobbing amplitude (m) and angular frequency (rad/s) while hovering mid-water. */
+  hoverBobAmp: 0.085,
+  hoverBobFreq: 1.65,
+  /** Outer horizontal soft swim bounds keeping mid-water swimming within the underwater cove. */
+  swimBounds: { minX: -14.5, maxX: 14.5, minZ: -15.5, maxZ: 11.5 },
   landCrouchDuration: 0.24,
   maxStepHeight: 0.45,
   maxWalkableSlopeDeg: 12,
@@ -1115,7 +1132,9 @@ var CAMERA_COLLISION = {
   /** Solver safety clearance (m) providing cushion above the 0.35m floor. */
   safeClearance: 0.42,
   /** Minimum third-person spring-arm distance (m) when pulled in to avoid occlusion/walls. */
-  minArmDist: 1.85
+  minArmDist: 1.85,
+  /** Safe underwater ceiling for camera Y so camera never pierces above the 16.5m water surface dome. */
+  maxCameraY: 15.85
 };
 function buildCameraObstacles(world2) {
   const out = [];
@@ -1339,6 +1358,9 @@ function enforceCameraClearance(pos, heroPos, world2, obstacles, minClear = CAME
   if (py < finalSurfY + minClear) {
     py = finalSurfY + minClear;
   }
+  if (py > CAMERA_COLLISION.maxCameraY) {
+    py = Math.max(finalSurfY + minClear, CAMERA_COLLISION.maxCameraY);
+  }
   return { x: px, y: py, z: pz };
 }
 function solveCameraArmOcclusion(heroPos, pivot, orbitDirX, orbitDirY, orbitDirZ, eyeHeightOffset, nominalDist, world2, obstacles) {
@@ -1518,32 +1540,36 @@ var OceanStarWalker = class {
   z;
   heading;
   speed = 0;
+  /** Smoothly damped vertical swim velocity (m/s); decays cleanly to 0 within <=0.4s on release. */
   vy = 0;
   grounded = true;
+  /** True whenever hero is off the seabed in 3D underwater swim/hover mode. */
+  swimming = false;
+  /** Current vertical locomotion state for HUD, posture tilt & trails. */
+  swimState = "ground";
   /** Smooth 0..1 sprint blend (rises on hold, decays smoothly <= 0.3s on release). */
   sprintBlend = 0;
-  airTime = 0;
-  lastAirTime = 0;
-  jumpStartY = 0;
-  jumpPeakY = 0;
-  lastJumpHeight = 0;
-  jumpCount = 0;
-  justJumped = false;
+  /** Smooth 0..1 buoyancy hover blend (rises when suspended with ~0 vertical velocity). */
+  hoverWeight = 0;
+  /** Continuous phase (rad) for gentle sinusoidal buoyancy bobbing while hovering. */
+  hoverPhase = 0;
+  /** Gentle visual buoyancy offset (m) around y while hovering (does not jitter vy). */
+  hoverBobY = 0;
+  /** Height above seabed support surface at current (x, z). */
+  altitude = 0;
+  /** Fired on the single frame hero smoothly settles back onto seabed from swimming. */
   justLanded = false;
-  /** 1..0 landing crouch cushion envelope triggered on touchdown. */
+  /** 1..0 soft touchdown cushion envelope triggered on seabed settle. */
   landCrouch = 0;
   walkPhase = 0;
   steps = 0;
   zone = "center-path";
   stepAccum = 0;
-  prevJumpInput = false;
   constructor(spawn) {
     this.x = spawn.x;
     this.y = spawn.y;
     this.z = spawn.z;
     this.heading = spawn.heading;
-    this.jumpStartY = spawn.y;
-    this.jumpPeakY = spawn.y;
     this.zone = zoneAt(this.x, this.z);
   }
   reset(pos, heading = Math.PI) {
@@ -1554,38 +1580,25 @@ var OceanStarWalker = class {
     this.speed = 0;
     this.vy = 0;
     this.grounded = true;
+    this.swimming = false;
+    this.swimState = "ground";
     this.sprintBlend = 0;
-    this.airTime = 0;
-    this.lastAirTime = 0;
-    this.jumpStartY = pos.y;
-    this.jumpPeakY = pos.y;
-    this.lastJumpHeight = 0;
-    this.jumpCount = 0;
-    this.justJumped = false;
+    this.hoverWeight = 0;
+    this.hoverPhase = 0;
+    this.hoverBobY = 0;
+    this.altitude = 0;
     this.justLanded = false;
     this.landCrouch = 0;
     this.walkPhase = 0;
     this.stepAccum = 0;
-    this.prevJumpInput = false;
     this.zone = zoneAt(this.x, this.z);
   }
   update(dt, input, world2) {
     const safeDt = Math.max(0, dt);
-    this.justJumped = false;
     this.justLanded = false;
-    const jumpNow = Boolean(input.jump);
-    const jumpEdge = jumpNow && !this.prevJumpInput;
-    this.prevJumpInput = jumpNow;
-    if (jumpEdge && this.grounded) {
-      this.grounded = false;
-      this.vy = OCEAN_STAR.jumpVelocity;
-      this.airTime = 0;
-      this.jumpStartY = this.y;
-      this.jumpPeakY = this.y;
-      this.jumpCount++;
-      this.justJumped = true;
-      this.landCrouch = 0;
-    }
+    const ascendHeld = Boolean(input.ascend);
+    const descendHeld = Boolean(input.descend);
+    const vertDir = (ascendHeld ? 1 : 0) - (descendHeld ? 1 : 0);
     const mag = Math.hypot(input.moveX, input.moveY);
     const wantsRun = Boolean(input.run) && mag > 0.05;
     const sprintTau = wantsRun ? OCEAN_STAR.sprintRiseTau : OCEAN_STAR.sprintFallTau;
@@ -1595,6 +1608,41 @@ var OceanStarWalker = class {
     if (wantsRun && this.sprintBlend > 0.998) this.sprintBlend = 1;
     const baseWalk = input.baseWalkSpeed ?? OCEAN_STAR.walkSpeed;
     const maxSpeed = baseWalk * (1 + (OCEAN_STAR.sprintMultiplier - 1) * this.sprintBlend);
+    const groundBefore = supportHeightAt(this.x, this.z, world2);
+    if (this.grounded && vertDir > 0) {
+      this.grounded = false;
+      this.swimming = true;
+      this.landCrouch = 0;
+    }
+    if (!this.grounded) {
+      let targetVy = 0;
+      if (vertDir > 0) {
+        const distToCeiling = Math.max(0, OCEAN_STAR.maxSwimY - this.y);
+        const ceilingFactor = clamp(distToCeiling / Math.max(0.1, OCEAN_STAR.swimCeilingCushion), 0, 1);
+        targetVy = OCEAN_STAR.swimAscendSpeed * ceilingFactor;
+      } else if (vertDir < 0) {
+        targetVy = -OCEAN_STAR.swimDescendSpeed;
+      }
+      const vertTau = targetVy === 0 ? OCEAN_STAR.swimStopTau : OCEAN_STAR.swimAccelTau;
+      const vertAlpha = safeDt > 0 ? 1 - Math.exp(-safeDt / Math.max(1e-4, vertTau)) : 0;
+      const prevVy = this.vy;
+      this.vy += (targetVy - this.vy) * vertAlpha;
+      if (targetVy === 0 && Math.abs(this.vy) < 0.018) {
+        this.vy = 0;
+      }
+      if (vertDir > 0 && this.y >= OCEAN_STAR.maxSwimY - 1e-4 && this.vy > 0) {
+        this.vy = 0;
+      }
+      this.y += 0.5 * (prevVy + this.vy) * safeDt;
+      if (this.y > OCEAN_STAR.maxSwimY) {
+        this.y = OCEAN_STAR.maxSwimY;
+        if (this.vy > 0) this.vy = 0;
+      }
+    } else {
+      this.vy = 0;
+      this.swimming = false;
+      if (this.y < groundBefore) this.y = groundBefore;
+    }
     if (mag > 0.05) {
       const ix = input.moveX / mag;
       const iy = input.moveY / mag;
@@ -1631,16 +1679,14 @@ var OceanStarWalker = class {
           this.speed = 0;
         }
       } else {
-        const res = resolveCollisions(nx, nz, this.y, OCEAN_STAR.playerRadius, world2);
-        const resY = supportHeightAt(res.x, res.z, world2);
-        if (resY <= this.y + OCEAN_STAR.maxStepHeight) {
-          const moved = Math.hypot(res.x - this.x, res.z - this.z);
-          this.x = res.x;
-          this.z = res.z;
-          this.speed = moved / Math.max(safeDt, 1e-4);
-        } else {
-          this.speed = 0;
-        }
+        const boundedX = clamp(nx, OCEAN_STAR.swimBounds.minX, OCEAN_STAR.swimBounds.maxX);
+        const boundedZ = clamp(nz, OCEAN_STAR.swimBounds.minZ, OCEAN_STAR.swimBounds.maxZ);
+        const res = resolveCollisions(boundedX, boundedZ, this.y, OCEAN_STAR.playerRadius, world2);
+        const moved = Math.hypot(res.x - this.x, res.z - this.z);
+        this.x = res.x;
+        this.z = res.z;
+        this.speed = moved / Math.max(safeDt, 1e-4);
+        this.walkPhase += moved * 2.2;
       }
       const targetHeading = Math.atan2(wx, wz);
       let diff = targetHeading - this.heading;
@@ -1650,29 +1696,56 @@ var OceanStarWalker = class {
     } else {
       this.speed = Math.max(0, this.speed - safeDt * 18);
       if (this.grounded) {
-        const groundY = supportHeightAt(this.x, this.z, world2);
-        this.y += (groundY - this.y) * Math.min(1, safeDt * 12);
+        const groundY2 = supportHeightAt(this.x, this.z, world2);
+        this.y += (groundY2 - this.y) * Math.min(1, safeDt * 12);
+      } else {
+        const res = resolveCollisions(this.x, this.z, this.y, OCEAN_STAR.playerRadius, world2);
+        this.x = res.x;
+        this.z = res.z;
       }
     }
+    const groundY = supportHeightAt(this.x, this.z, world2);
     if (!this.grounded) {
-      this.airTime += safeDt;
-      const prevVy = this.vy;
-      const nextVy = prevVy - OCEAN_STAR.gravity * safeDt;
-      this.y += 0.5 * (prevVy + nextVy) * safeDt;
-      this.vy = nextVy;
-      if (this.y > this.jumpPeakY) this.jumpPeakY = this.y;
-      const groundY = supportHeightAt(this.x, this.z, world2);
-      if (this.vy <= 0 && this.y <= groundY) {
+      if (this.y <= groundY && vertDir <= 0) {
+        const impactSpeed = Math.abs(this.vy);
         this.y = groundY;
         this.vy = 0;
         this.grounded = true;
+        this.swimming = false;
         this.justLanded = true;
-        this.lastAirTime = this.airTime;
-        this.lastJumpHeight = Math.max(0, this.jumpPeakY - this.jumpStartY);
-        this.landCrouch = 1;
+        this.landCrouch = clamp(impactSpeed / 3.4, 0.28, 0.72);
+      } else if (this.y < groundY) {
+        this.y = groundY;
       }
     } else if (this.landCrouch > 0) {
       this.landCrouch = Math.max(0, this.landCrouch - safeDt / OCEAN_STAR.landCrouchDuration);
+    }
+    this.altitude = Math.max(0, this.y - groundY);
+    if (this.grounded) {
+      this.swimming = false;
+      this.swimState = "ground";
+    } else {
+      this.swimming = true;
+      if (vertDir > 0 || this.vy > 0.14) {
+        this.swimState = "ascending";
+      } else if (vertDir < 0 || this.vy < -0.14) {
+        this.swimState = "descending";
+      } else {
+        this.swimState = "hovering";
+      }
+    }
+    const wantHover = !this.grounded && vertDir === 0 && Math.abs(this.vy) < 0.25 ? 1 : 0;
+    const hoverAlpha = safeDt > 0 ? 1 - Math.exp(-safeDt / 0.16) : 0;
+    this.hoverWeight += (wantHover - this.hoverWeight) * hoverAlpha;
+    if (wantHover === 0 && this.hoverWeight < 4e-3) this.hoverWeight = 0;
+    if (this.hoverWeight > 1e-3) {
+      this.hoverPhase += safeDt * OCEAN_STAR.hoverBobFreq;
+      const rawBob = Math.sin(this.hoverPhase) * OCEAN_STAR.hoverBobAmp * this.hoverWeight;
+      const maxUp = Math.max(0, OCEAN_STAR.maxSwimY - this.y);
+      const maxDown = Math.max(0, this.y - groundY);
+      this.hoverBobY = clamp(rawBob, -maxDown, maxUp);
+    } else {
+      this.hoverBobY = 0;
     }
     this.zone = zoneAt(this.x, this.z);
   }
@@ -1956,60 +2029,134 @@ test("OceanStarWalker sprint is >= 1.8x walk speed and smoothly falls back withi
     `sprint did not smoothly return to walk within 0.3s: after300ms=${speedAfter300ms.toFixed(2)} vs walk=${walkSpeed.toFixed(2)}`
   );
 });
-test("OceanStarWalker jump physics: peak 0.9-1.6m, airtime 0.5-0.9s, landing +-2cm, no mid-air double jump, landing crouch", () => {
+test("OceanStarWalker underwater ascend/hover/descend: 3s rise >=2.5m below surface, 0.4s stop, buoyancy bob, 3s descend restores ground walk", () => {
   const dt = 1 / 60;
   const w = new OceanStarWalker(world.spawn);
   const startGroundY = supportHeightAt(w.x, w.z, world);
   assert.equal(w.grounded, true);
-  w.update(dt, { moveX: 0, moveY: 0, run: false, jump: true, camYaw: 0 }, world);
-  assert.equal(w.grounded, false, "walker must leave ground immediately on jump");
-  assert.equal(w.justJumped, true, "justJumped flag must fire on takeoff");
-  assert.equal(w.jumpCount, 1);
-  let maxY = w.y;
-  let airFrames = 1;
+  assert.equal(w.swimState, "ground");
+  let maxAscendVyJump = 0;
+  let prevVy = 0;
+  for (let f = 0; f < 180; f++) {
+    w.update(dt, { moveX: 0, moveY: 0, run: false, ascend: true, descend: false, camYaw: 0 }, world);
+    maxAscendVyJump = Math.max(maxAscendVyJump, Math.abs(w.vy - prevVy));
+    prevVy = w.vy;
+  }
+  const heightAfter3s = w.y - startGroundY;
+  assert.equal(w.grounded, false, "walker must leave seabed when holding ascend");
+  assert.equal(w.swimming, true);
+  assert.equal(w.swimState, "ascending");
+  assert.ok(
+    heightAfter3s >= 2.5,
+    `3s ascend rose only ${heightAfter3s.toFixed(3)}m < 2.5m`
+  );
+  assert.ok(
+    w.y <= OCEAN_STAR.maxSwimY + 1e-4 && w.y + OCEAN_STAR.playerHeight < OCEAN_STAR.waterSurfaceY,
+    `3s ascend exceeded safe water surface height: y=${w.y.toFixed(3)}m vs max=${OCEAN_STAR.maxSwimY}m (surface=${OCEAN_STAR.waterSurfaceY}m)`
+  );
+  assert.ok(
+    maxAscendVyJump < OCEAN_STAR.swimAscendSpeed * 0.35,
+    `ascend start snapped abruptly: maxAscendVyJump=${maxAscendVyJump.toFixed(3)}m/s`
+  );
+  const vyBeforeRelease = w.vy;
+  assert.ok(vyBeforeRelease > 1, `expected steady upward vy before release, got ${vyBeforeRelease.toFixed(3)}`);
+  w.update(dt, { moveX: 0, moveY: 0, run: false, ascend: false, descend: false, camYaw: 0 }, world);
+  const vyAfter1Frame = w.vy;
+  assert.ok(
+    vyAfter1Frame > vyBeforeRelease * 0.45 && vyAfter1Frame < vyBeforeRelease,
+    `release snapped instead of smooth damping: ${vyBeforeRelease.toFixed(3)} -> ${vyAfter1Frame.toFixed(3)}`
+  );
+  for (let f = 1; f < 24; f++) {
+    w.update(dt, { moveX: 0, moveY: 0, run: false, ascend: false, descend: false, camYaw: 0 }, world);
+  }
+  assert.ok(
+    Math.abs(w.vy) <= 0.02,
+    `vertical velocity did not return to 0 within 0.4s: vy=${w.vy.toFixed(4)}m/s`
+  );
+  assert.equal(w.swimState, "hovering", `expected swimState='hovering', got '${w.swimState}'`);
+  let minBob = Infinity;
+  let maxBob = -Infinity;
+  for (let f = 0; f < 180; f++) {
+    w.update(dt, { moveX: 0, moveY: 0, run: false, ascend: false, descend: false, camYaw: 0 }, world);
+    if (w.hoverBobY < minBob) minBob = w.hoverBobY;
+    if (w.hoverBobY > maxBob) maxBob = w.hoverBobY;
+    assert.equal(w.vy, 0, "hovering must keep vy === 0");
+  }
+  assert.ok(
+    maxBob > 0.03 && minBob < -0.03 && maxBob - minBob <= 0.22,
+    `hover buoyancy bobbing out of gentle range: min=${minBob.toFixed(4)}, max=${maxBob.toFixed(4)}`
+  );
   let landed = false;
-  for (let f = 1; f < 120; f++) {
-    const tryDoubleJump = f === 10 || f === 28;
-    const prevVy = w.vy;
-    w.update(dt, { moveX: 0, moveY: 0, run: false, jump: tryDoubleJump, camYaw: 0 }, world);
-    if (tryDoubleJump && !w.grounded) {
-      assert.ok(w.vy < prevVy, `mid-air double jump altered vy upward at f=${f}: ${prevVy} -> ${w.vy}`);
-      assert.equal(w.jumpCount, 1, `double jump incremented jumpCount to ${w.jumpCount}`);
+  let landedFrame = -1;
+  let maxDescendStartJump = 0;
+  prevVy = 0;
+  for (let f = 0; f < 180; f++) {
+    w.update(dt, { moveX: 0, moveY: 0, run: false, ascend: false, descend: true, camYaw: 0 }, world);
+    if (f < 10 && !w.grounded) {
+      maxDescendStartJump = Math.max(maxDescendStartJump, Math.abs(w.vy - prevVy));
     }
-    if (w.y > maxY) maxY = w.y;
-    if (!w.grounded) {
-      airFrames++;
-    } else {
+    prevVy = w.vy;
+    if (w.grounded && !landed) {
       landed = true;
-      assert.equal(w.justLanded, true, "justLanded flag must fire on touchdown frame");
-      assert.ok(w.landCrouch > 0.8, `landing crouch cushion not triggered: ${w.landCrouch}`);
-      break;
+      landedFrame = f;
     }
   }
-  assert.equal(landed, true, "walker never landed within 2s");
-  const peakHeight = maxY - startGroundY;
-  const airTime = airFrames * dt;
+  assert.equal(landed, true, `3s descend failed to reach seabed (remaining y=${w.y.toFixed(3)}m)`);
+  assert.ok(landedFrame >= 0 && landedFrame < 180, `unexpected landing frame ${landedFrame}`);
+  assert.ok(
+    maxDescendStartJump < OCEAN_STAR.swimDescendSpeed * 0.35,
+    `descend start snapped abruptly: maxDescendStartJump=${maxDescendStartJump.toFixed(3)}m/s`
+  );
+  assert.equal(w.grounded, true, "walker must be grounded after 3s descend");
+  assert.equal(w.swimState, "ground");
+  assert.equal(w.vy, 0);
   const endGroundY = supportHeightAt(w.x, w.z, world);
-  const yError = Math.abs(w.y - endGroundY);
   assert.ok(
-    peakHeight >= 0.9 && peakHeight <= 1.6,
-    `jump peakHeight ${peakHeight.toFixed(3)}m outside 0.9..1.6m`
+    Math.abs(w.y - endGroundY) <= 0.02,
+    `post-descend landing y error ${(Math.abs(w.y - endGroundY) * 100).toFixed(2)}cm > 2cm`
   );
-  assert.ok(
-    airTime >= 0.5 && airTime <= 0.9,
-    `jump airtime ${airTime.toFixed(3)}s outside 0.5..0.9s`
-  );
-  assert.ok(
-    yError <= 0.02,
-    `post-landing y error ${(yError * 100).toFixed(2)}cm > 2cm (y=${w.y.toFixed(4)}, ground=${endGroundY.toFixed(4)})`
-  );
-  for (let i = 0; i < 20; i++) {
-    w.update(dt, { moveX: 0, moveY: 0, run: false, jump: false, camYaw: 0 }, world);
+  const zBeforeWalk = w.z;
+  const stepsBeforeWalk = w.steps;
+  for (let f = 0; f < 60; f++) {
+    w.update(dt, { moveX: 0, moveY: 1, run: false, ascend: false, descend: false, camYaw: 0 }, world);
   }
-  assert.equal(w.landCrouch, 0, "landing crouch must recover to 0");
-  w.update(dt, { moveX: 0, moveY: 0, run: false, jump: true, camYaw: 0 }, world);
-  assert.equal(w.grounded, false, "walker should be able to jump again after landing");
-  assert.equal(w.jumpCount, 2);
+  assert.equal(w.grounded, true, "ground walking must stay grounded after descend landing");
+  assert.ok(w.z < zBeforeWalk - 2, `walking did not resume after descend: z ${zBeforeWalk.toFixed(2)} -> ${w.z.toFixed(2)}`);
+  assert.ok(w.steps > stepsBeforeWalk, "ground step counter did not increment after resuming walk");
+  const highW = new OceanStarWalker(world.spawn);
+  for (let f = 0; f < 720; f++) {
+    highW.update(dt, { moveX: 0, moveY: 0, run: false, ascend: true, descend: false, camYaw: 0 }, world);
+    assert.ok(
+      highW.y <= OCEAN_STAR.maxSwimY + 1e-4,
+      `ascend breached maxSwimY at f=${f}: y=${highW.y.toFixed(4)} > ${OCEAN_STAR.maxSwimY}`
+    );
+  }
+  assert.ok(highW.y >= OCEAN_STAR.maxSwimY - 0.15, `sustained ascend stopped too low: y=${highW.y.toFixed(3)}`);
+  assert.ok(
+    highW.y + OCEAN_STAR.playerHeight < OCEAN_STAR.waterSurfaceY,
+    `hero head breached water surface dome: headY=${(highW.y + OCEAN_STAR.playerHeight).toFixed(3)} >= ${OCEAN_STAR.waterSurfaceY}`
+  );
+});
+test("A37 jump button/logic removed and sprint button labeled \u51B2\u523A with ascend/descend controls", () => {
+  const srcDir = path.resolve(process.cwd(), "src");
+  const forbiddenJump = /\b(?:osJumpBtn|iconJump|triggerJump|consumeJump|jumpVelocity|jumpHeld)\b/;
+  const offenders = [];
+  for (const file of walkSourceFiles(srcDir)) {
+    const text = readFileSync(file, "utf8");
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      if (forbiddenJump.test(lines[i])) {
+        offenders.push(`${path.relative(process.cwd(), file)}:${i + 1}: ${lines[i].trim()}`);
+      }
+    }
+  }
+  assert.deepEqual(offenders, [], `Found leftover jump logic/UI:
+${offenders.join("\n")}`);
+  const touchPadSrc = readFileSync(path.resolve(process.cwd(), "src/ui/ocean-star/TouchPad.ts"), "utf8");
+  assert.ok(touchPadSrc.includes("textContent = '\u51B2\u523A'"), "TouchPad sprint button label must be \u51B2\u523A");
+  assert.equal(touchPadSrc.includes("\u5954\u8DD1"), false, "TouchPad must not contain old \u5954\u8DD1 label");
+  assert.ok(touchPadSrc.includes("osAscendBtn") && touchPadSrc.includes("textContent = '\u4E0A\u6D6E'"), "TouchPad missing \u4E0A\u6D6E button");
+  assert.ok(touchPadSrc.includes("osDescendBtn") && touchPadSrc.includes("textContent = '\u4E0B\u6C89'"), "TouchPad missing \u4E0B\u6C89 button");
 });
 test("ocean-star compressed GLB pack has 20 assets, each <= 1.6MB and total <= 14MB", () => {
   const glbDir = path.resolve(process.cwd(), "public/models/oceanstar");
@@ -2339,7 +2486,8 @@ test("ocean-star camera collision & occlusion solver enforces >= 0.35m clearance
     { x: -11.2, y: 2, z: -1.2 },
     { x: 13.4, y: 2.2, z: -2.2 },
     { x: 4.9, y: 1, z: 5.7 },
-    { x: 6.1, y: 0.5, z: -8.3 }
+    { x: 6.1, y: 0.5, z: -8.3 },
+    { x: 0.25, y: 20, z: 6 }
   ];
   for (const pt of stressPts) {
     const safe = enforceCameraClearance(pt, sp, world, obstacles, CAMERA_COLLISION.safeClearance);
@@ -2347,6 +2495,10 @@ test("ocean-star camera collision & occlusion solver enforces >= 0.35m clearance
     assert.ok(
       cl.minClearance >= CAMERA_COLLISION.minClearance,
       `stress point (${pt.x},${pt.y},${pt.z}) resolved clearance ${cl.minClearance.toFixed(3)}m < 0.35m (${cl.source})`
+    );
+    assert.ok(
+      safe.y <= CAMERA_COLLISION.maxCameraY + 1e-4,
+      `stress point (${pt.x},${pt.y},${pt.z}) breached underwater camera ceiling: y=${safe.y.toFixed(3)} > ${CAMERA_COLLISION.maxCameraY}`
     );
   }
 });

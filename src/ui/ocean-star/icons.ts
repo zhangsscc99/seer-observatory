@@ -61,11 +61,19 @@ export function iconSprint(size = 15): SVGSVGElement {
   ]);
 }
 
-export function iconJump(size = 16): SVGSVGElement {
+export function iconAscend(size = 16): SVGSVGElement {
   return createIcon(size, [
-    { tag: 'path', attrs: { d: 'M12 16V5.5' } },
-    { tag: 'path', attrs: { d: 'M7.5 10 12 5.5 16.5 10' } },
-    { tag: 'path', attrs: { d: 'M6.5 19h11' } },
+    { tag: 'path', attrs: { d: 'M12 18V6' } },
+    { tag: 'path', attrs: { d: 'M7 11 12 6 17 11' } },
+    { tag: 'path', attrs: { d: 'M6 4.2c2-.9 4-.9 6 0s4 .9 6 0' } },
+  ]);
+}
+
+export function iconDescend(size = 16): SVGSVGElement {
+  return createIcon(size, [
+    { tag: 'path', attrs: { d: 'M12 6v12' } },
+    { tag: 'path', attrs: { d: 'M7 13l5 5 5-5' } },
+    { tag: 'path', attrs: { d: 'M6 20h12' } },
   ]);
 }
 

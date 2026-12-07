@@ -27,6 +27,7 @@ import {
   type CameraObstacleVolume,
   type OceanStarWorld,
   type Placement,
+  type SwimState,
   type WalkabilityReport,
   type ZoneId,
 } from '../game/ocean-star.ts';
@@ -837,7 +838,7 @@ const CAM_FOV_SPRINT_DELTA_PORTRAIT = -4.0; // 54° -> 50.0° slight FOV push-in
 const CAM_DIST_SPRINT_PULL = 0.055; // 5.5% slight camera follow pull-in during sprint
 
 const FOOT_DUST_POOL_SIZE = 44;
-const FOOT_BUBBLE_POOL_SIZE = 32;
+const FOOT_BUBBLE_POOL_SIZE = 56;
 
 interface FootParticle {
   alive: boolean;
@@ -860,11 +861,13 @@ export interface MovementTelemetry {
   runSpeed: number;
   sprintBlend: number;
   grounded: boolean;
+  swimming: boolean;
+  swimState: SwimState;
   vy: number;
-  airTime: number;
-  lastAirTime: number;
-  lastJumpHeight: number;
-  jumpCount: number;
+  altitude: number;
+  hoverBobY: number;
+  maxSwimY: number;
+  waterSurfaceY: number;
   landCrouch: number;
   cameraFov: number;
   activeDustCount: number;
@@ -1039,6 +1042,8 @@ export class OceanStarController {
   private footBubbleCursor = 0;
   private sprintParticleAccum = 0;
   private sprintFootSide = 1;
+  private swimBubbleAccum = 0;
+  private swimBubbleSide = 1;
   private totalDustSpawned = 0;
   private totalBubblesSpawned = 0;
   private activeDustCount = 0;
@@ -2228,64 +2233,33 @@ export class OceanStarController {
     this.totalBubblesSpawned++;
   }
 
-  private spawnTakeoffBurst(x: number, y: number, z: number): void {
-    for (let i = 0; i < 6; i++) {
-      const ang = (i / 6) * Math.PI * 2 + 0.35;
-      const spd = 0.85 + (i % 3) * 0.25;
-      this.spawnFootDust(
-        x + Math.cos(ang) * 0.22,
-        y + 0.08,
-        z + Math.sin(ang) * 0.22,
-        Math.cos(ang) * spd,
-        0.55 + (i % 2) * 0.25,
-        Math.sin(ang) * spd,
-        0.55,
-        1.45,
-        0.48,
-      );
-    }
-    for (let i = 0; i < 5; i++) {
-      const ang = (i / 5) * Math.PI * 2 + 0.12;
-      this.spawnFootBubble(
-        x + Math.cos(ang) * 0.26,
-        y + 0.16,
-        z + Math.sin(ang) * 0.26,
-        Math.cos(ang) * 0.45,
-        1.25 + (i % 3) * 0.32,
-        Math.sin(ang) * 0.45,
-        0.65 + (i % 2) * 0.3,
-        0.72,
-      );
-    }
-  }
-
   private spawnLandingBurst(x: number, y: number, z: number): void {
-    for (let i = 0; i < 12; i++) {
-      const ang = (i / 12) * Math.PI * 2;
-      const spd = 1.15 + (i % 3) * 0.35;
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2;
+      const spd = 0.95 + (i % 3) * 0.28;
       this.spawnFootDust(
-        x + Math.cos(ang) * 0.28,
-        y + 0.09,
-        z + Math.sin(ang) * 0.28,
+        x + Math.cos(ang) * 0.26,
+        y + 0.08,
+        z + Math.sin(ang) * 0.26,
         Math.cos(ang) * spd,
-        0.48 + (i % 3) * 0.22,
+        0.42 + (i % 3) * 0.18,
         Math.sin(ang) * spd,
-        0.68,
-        1.85,
-        0.58,
+        0.62,
+        1.65,
+        0.54,
       );
     }
-    for (let i = 0; i < 7; i++) {
-      const ang = (i / 7) * Math.PI * 2 + 0.4;
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + 0.4;
       this.spawnFootBubble(
-        x + Math.cos(ang) * 0.32,
+        x + Math.cos(ang) * 0.30,
         y + 0.14,
-        z + Math.sin(ang) * 0.32,
-        Math.cos(ang) * 0.55,
-        1.35 + (i % 3) * 0.35,
-        Math.sin(ang) * 0.55,
-        0.7 + (i % 3) * 0.24,
-        0.82,
+        z + Math.sin(ang) * 0.30,
+        Math.cos(ang) * 0.48,
+        1.25 + (i % 3) * 0.32,
+        Math.sin(ang) * 0.48,
+        0.65 + (i % 3) * 0.24,
+        0.80,
       );
     }
   }
@@ -2298,6 +2272,7 @@ export class OceanStarController {
     this.activeDustCount = 0;
     this.activeBubbleCount = 0;
     this.sprintParticleAccum = 0;
+    this.swimBubbleAccum = 0;
   }
 
   private updateFootParticles(dt: number, time: number): void {
@@ -2346,6 +2321,10 @@ export class OceanStarController {
       p.vz *= Math.exp(-dt * 2.0);
       p.x += (p.vx + Math.sin(time * 5.2 + p.wobblePhase) * 0.24) * dt;
       p.y += p.vy * dt;
+      if (p.y >= OCEAN_STAR.waterSurfaceY - 0.15) {
+        p.alive = false;
+        continue;
+      }
       p.z += (p.vz + Math.cos(time * 4.4 + p.wobblePhase) * 0.24) * dt;
       const fade = Math.min(1, frac * 6) * Math.max(0, 1 - Math.pow(frac, 2.2));
       const s = (p.scale0 + (p.scale1 - p.scale0) * frac) * Math.max(0.01, fade);
@@ -2371,11 +2350,13 @@ export class OceanStarController {
       runSpeed: HERO_RUN_SPEED,
       sprintBlend: this.smoothRun,
       grounded: this.walker.grounded,
+      swimming: this.walker.swimming,
+      swimState: this.walker.swimState,
       vy: this.walker.vy,
-      airTime: this.walker.airTime,
-      lastAirTime: this.walker.lastAirTime,
-      lastJumpHeight: this.walker.lastJumpHeight,
-      jumpCount: this.walker.jumpCount,
+      altitude: this.walker.altitude,
+      hoverBobY: this.walker.hoverBobY,
+      maxSwimY: OCEAN_STAR.maxSwimY,
+      waterSurfaceY: OCEAN_STAR.waterSurfaceY,
       landCrouch: this.walker.landCrouch,
       cameraFov: this.lastCameraRef?.fov ?? this.camFovSmooth,
       activeDustCount: this.activeDustCount,
@@ -2615,10 +2596,8 @@ export class OceanStarController {
         this.smoothMoveY = 0;
       }
 
-      const wantsJump =
-        typeof controls.consumeJump === 'function'
-          ? controls.consumeJump()
-          : Boolean((controls as { jump?: boolean }).jump);
+      const wantsAscend = Boolean(controls.ascend);
+      const wantsDescend = Boolean(controls.descend);
 
       this.walker.update(
         safeDt,
@@ -2626,7 +2605,8 @@ export class OceanStarController {
           moveX: this.smoothMoveX,
           moveY: this.smoothMoveY,
           run: Boolean(controls.run),
-          jump: wantsJump,
+          ascend: wantsAscend,
+          descend: wantsDescend,
           camYaw: camState.yaw,
           baseWalkSpeed: HERO_WALK_SPEED,
         },
@@ -2634,18 +2614,14 @@ export class OceanStarController {
       );
       this.smoothRun = this.walker.sprintBlend;
 
-      if (this.walker.justJumped) {
-        sfx?.play('jump');
-        this.spawnTakeoffBurst(this.walker.x, this.walker.y, this.walker.z);
-      }
       if (this.walker.justLanded) {
         sfx?.play('land');
         this.spawnLandingBurst(this.walker.x, this.walker.y, this.walker.z);
       }
 
-      // Emit sand-dust & underwater bubble trail behind hero feet while sprinting on seabed
-      if (this.smoothRun > 0.22 && this.walker.grounded && this.walker.speed > 2.35) {
-        this.sprintParticleAccum += safeDt * (9 + 14 * this.smoothRun);
+      // Emit sprint trail (sand-dust + dual Fresnel bubble slipstream on seabed; bubble wake while swimming)
+      if (this.smoothRun > 0.22 && this.walker.speed > 2.2) {
+        this.sprintParticleAccum += safeDt * (10 + 16 * this.smoothRun);
         while (this.sprintParticleAccum >= 1) {
           this.sprintParticleAccum -= 1;
           this.sprintFootSide = -this.sprintFootSide;
@@ -2653,33 +2629,93 @@ export class OceanStarController {
           const backZ = -Math.cos(this.heroHeading);
           const sideX = Math.cos(this.heroHeading) * this.sprintFootSide;
           const sideZ = -Math.sin(this.heroHeading) * this.sprintFootSide;
-          const fx = this.walker.x + backX * 0.24 + sideX * 0.16;
-          const fz = this.walker.z + backZ * 0.24 + sideZ * 0.16;
-          const fy = this.walker.y + 0.08;
-          this.spawnFootDust(
-            fx,
-            fy,
-            fz,
-            backX * (0.9 + 0.4 * this.smoothRun) + sideX * 0.32,
-            0.48 + 0.28 * this.smoothRun,
-            backZ * (0.9 + 0.4 * this.smoothRun) + sideZ * 0.32,
-            0.52,
-            1.42,
-            0.48,
-          );
-          this.spawnFootBubble(
-            fx + sideX * 0.08,
-            fy + 0.10,
-            fz + sideZ * 0.08,
-            backX * 0.45 + sideX * 0.22,
-            1.15 + 0.45 * this.smoothRun,
-            backZ * 0.45 + sideZ * 0.22,
-            0.58 + 0.28 * this.smoothRun,
-            0.78,
-          );
+          const fx = this.walker.x + backX * 0.26 + sideX * 0.18;
+          const fz = this.walker.z + backZ * 0.26 + sideZ * 0.18;
+          if (this.walker.grounded) {
+            const fy = this.walker.y + 0.08;
+            this.spawnFootDust(
+              fx,
+              fy,
+              fz,
+              backX * (0.9 + 0.4 * this.smoothRun) + sideX * 0.32,
+              0.48 + 0.28 * this.smoothRun,
+              backZ * (0.9 + 0.4 * this.smoothRun) + sideZ * 0.32,
+              0.52,
+              1.42,
+              0.48,
+            );
+            this.spawnFootBubble(
+              fx + sideX * 0.08,
+              fy + 0.12,
+              fz + sideZ * 0.08,
+              backX * (0.65 + 0.35 * this.smoothRun) + sideX * 0.24,
+              1.18 + 0.48 * this.smoothRun,
+              backZ * (0.65 + 0.35 * this.smoothRun) + sideZ * 0.24,
+              0.60 + 0.32 * this.smoothRun,
+              0.82,
+            );
+          } else {
+            const fy = this.walker.y + 0.42 + (this.sprintFootSide > 0 ? 0.14 : -0.08);
+            this.spawnFootBubble(
+              fx + backX * 0.10,
+              fy,
+              fz + backZ * 0.10,
+              backX * (0.95 + 0.45 * this.smoothRun) + sideX * 0.28,
+              0.85 + 0.35 * this.smoothRun,
+              backZ * (0.95 + 0.45 * this.smoothRun) + sideZ * 0.28,
+              0.58 + 0.36 * this.smoothRun,
+              0.88,
+            );
+          }
         }
       } else {
         this.sprintParticleAccum = 0;
+      }
+
+      // Emit underwater Fresnel bubble trail while ascending, descending, or gently hovering
+      if (!this.walker.grounded) {
+        const vertSpeed = Math.abs(this.walker.vy);
+        const rate =
+          this.walker.swimState === 'ascending' || this.walker.swimState === 'descending'
+            ? 14 + vertSpeed * 4.5
+            : 3.8;
+        this.swimBubbleAccum += safeDt * rate;
+        while (this.swimBubbleAccum >= 1) {
+          this.swimBubbleAccum -= 1;
+          this.swimBubbleSide = -this.swimBubbleSide;
+          const backX = -Math.sin(this.heroHeading);
+          const backZ = -Math.cos(this.heroHeading);
+          const sideX = Math.cos(this.heroHeading) * this.swimBubbleSide;
+          const sideZ = -Math.sin(this.heroHeading) * this.swimBubbleSide;
+          const jitter = Math.sin(time * 9.3 + this.totalBubblesSpawned * 1.73) * 0.12;
+          const isAsc = this.walker.swimState === 'ascending';
+          const isDesc = this.walker.swimState === 'descending';
+          const spawnY = isDesc
+            ? this.walker.y + 0.72 + jitter * 0.6
+            : isAsc
+              ? this.walker.y + 0.14 + jitter * 0.4
+              : this.walker.y + 0.22 + jitter * 0.5;
+          const bx = this.walker.x + backX * 0.18 + sideX * (0.16 + Math.abs(jitter) * 0.6);
+          const bz = this.walker.z + backZ * 0.18 + sideZ * (0.16 + Math.abs(jitter) * 0.6);
+          const bVy = isAsc
+            ? 0.55 + Math.abs(jitter) * 2.4
+            : isDesc
+              ? 1.45 + Math.abs(jitter) * 3.0
+              : 0.95 + Math.abs(jitter) * 1.8;
+          const bScale = isAsc || isDesc ? 0.55 + (this.totalBubblesSpawned % 3) * 0.24 : 0.42 + (this.totalBubblesSpawned % 2) * 0.18;
+          this.spawnFootBubble(
+            bx,
+            spawnY,
+            bz,
+            backX * 0.28 + sideX * (0.24 + Math.abs(jitter)),
+            bVy,
+            backZ * 0.28 + sideZ * (0.24 + Math.abs(jitter)),
+            bScale,
+            isAsc || isDesc ? 0.92 : 0.75,
+          );
+        }
+      } else {
+        this.swimBubbleAccum = 0;
       }
     }
 
@@ -2690,14 +2726,14 @@ export class OceanStarController {
     }
 
     // Damped hero visual displacement & rate-limited smooth heading (no snapping, <= 8 deg/frame)
-    // Track ballistic jump Y directly while airborne & on touchdown so peak height and +-2cm landing stay exact
+    // Track smooth underwater vertical swim Y closely and keep seabed touchdown exact (+-2cm).
     const prevHeroX = this.heroPos.x;
     const prevHeroZ = this.heroPos.z;
     const posXZAlpha = expDampAlpha(safeDt, HERO_POS_XZ_TAU);
-    const posYAlpha = expDampAlpha(safeDt, HERO_POS_Y_TAU);
+    const posYAlpha = expDampAlpha(safeDt, this.walker.grounded ? HERO_POS_Y_TAU : 0.022);
     this.heroPos.x += (this.walker.x - this.heroPos.x) * posXZAlpha;
     this.heroPos.z += (this.walker.z - this.heroPos.z) * posXZAlpha;
-    if (!this.walker.grounded || this.walker.justLanded) {
+    if (this.walker.justLanded) {
       this.heroPos.y = this.walker.y;
     } else {
       this.heroPos.y += (this.walker.y - this.heroPos.y) * posYAlpha;
@@ -2719,8 +2755,10 @@ export class OceanStarController {
       const airHeight = Math.max(0, this.heroPos.y - groundYHere);
       this.robotView.animate(this.walker.walkPhase, visualSpeed, time, safeDt, {
         grounded: this.walker.grounded,
+        swimState: this.walker.swimState,
         vy: this.walker.vy,
         airHeight,
+        hoverBobY: this.walker.hoverBobY,
         landCrouch: this.walker.landCrouch,
         sprintBlend: this.smoothRun,
       });
@@ -2900,7 +2938,10 @@ export class OceanStarController {
 
       const rawCamPos = {
         x: this.camPivot.x + orbitDirX * this.camArmDistSmooth,
-        y: this.camPivot.y + orbitDirY * this.camArmDistSmooth + effEyeHeight + this.camLiftSmooth,
+        y: Math.min(
+          CAMERA_COLLISION.maxCameraY,
+          this.camPivot.y + orbitDirY * this.camArmDistSmooth + effEyeHeight + this.camLiftSmooth,
+        ),
         z: this.camPivot.z + orbitDirZ * this.camArmDistSmooth,
       };
       // Hard post-damping clearance guarantee: strictly >= 0.35m from terrain/steps/rocks/props on EVERY frame!
@@ -3012,7 +3053,10 @@ export class OceanStarController {
       const lookUpT = clamp((0.02 - this.camPitchSmooth) / 0.24, 0, 1);
       const lookUpExtra = lookUpT * lookUpT * (3 - 2 * lookUpT) * 5.2 * (1 - tightFactor);
       const targetLookX = this.camPivot.x + fwdX;
-      const targetLookY = this.camPivot.y + finalLookHeight + lookUpExtra;
+      const targetLookY = Math.min(
+        OCEAN_STAR.waterSurfaceY - 0.35,
+        this.camPivot.y + finalLookHeight + lookUpExtra,
+      );
       const targetLookZ = this.camPivot.z + fwdZ;
 
       const camLookSmooth = CAM_LOOK_SMOOTH * (1 - 0.28 * this.smoothRun);

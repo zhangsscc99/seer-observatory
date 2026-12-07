@@ -12,6 +12,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { contactShadowTexture } from './textures.ts';
+import type { SwimState } from '../game/ocean-star.ts';
 
 export type HeroSourceState = 'loading' | 'express' | 'error';
 export type HeroAnimState = 'idle' | 'walk' | 'run';
@@ -35,8 +36,10 @@ export interface RobotLimbState {
 
 export interface RobotMotionHint {
   grounded?: boolean;
+  swimState?: SwimState;
   vy?: number;
   airHeight?: number;
+  hoverBobY?: number;
   landCrouch?: number;
   sprintBlend?: number;
 }
@@ -51,7 +54,9 @@ export interface RobotAnimState {
   leanX: number;
   yawY: number;
   rollZ: number;
-  airborne: boolean;
+  swimming: boolean;
+  swimState: SwimState;
+  hoverBobY: number;
   crouch: number;
   scaleY: number;
   limbs: RobotLimbState;
@@ -276,7 +281,11 @@ export function buildRobot(): RobotView {
   let rightLeg = 0;
   let leftArm = 0;
   let rightArm = 0;
-  let airborne = false;
+  let swimming = false;
+  let swimState: SwimState = 'ground';
+  let swimK = 0;
+  let swimPhase = 0;
+  let lastHoverBobY = 0;
   let crouch = 0;
   let scaleY = 1;
 
@@ -358,7 +367,11 @@ export function buildRobot(): RobotView {
     rightLeg = 0;
     leftArm = 0;
     rightArm = 0;
-    airborne = false;
+    swimming = false;
+    swimState = 'ground';
+    swimK = 0;
+    swimPhase = 0;
+    lastHoverBobY = 0;
     crouch = 0;
     scaleY = 1;
     walkWeight = 0;
@@ -413,7 +426,9 @@ export function buildRobot(): RobotView {
         leanX,
         yawY,
         rollZ,
-        airborne,
+        swimming,
+        swimState,
+        hoverBobY: lastHoverBobY,
         crouch,
         scaleY,
         limbs: { leftLeg, rightLeg, leftArm, rightArm },
@@ -423,13 +438,17 @@ export function buildRobot(): RobotView {
       const safeDt = Math.min(0.05, Math.max(0, Number.isFinite(dt) ? dt : 0));
       const rawSpeed = Number.isFinite(speed) ? Math.max(0, speed) : 0;
       const grounded = motion?.grounded ?? true;
+      const curSwimState: SwimState = motion?.swimState ?? (grounded ? 'ground' : 'hovering');
       const vy = Number.isFinite(motion?.vy) ? (motion!.vy as number) : 0;
       const airHeight = Math.max(0, Number.isFinite(motion?.airHeight) ? (motion!.airHeight as number) : 0);
+      const hoverBobY = Number.isFinite(motion?.hoverBobY) ? (motion!.hoverBobY as number) : 0;
       const landCrouch = clamp01(motion?.landCrouch ?? 0);
       const explicitSprint = motion?.sprintBlend !== undefined ? clamp01(motion.sprintBlend) : undefined;
-      airborne = !grounded;
+      swimming = !grounded;
+      swimState = curSwimState;
+      lastHoverBobY = hoverBobY;
 
-      // 1) Continuous speed-driven gait & run weights (settle <= 0.2s, never binary)
+      // 1) Continuous speed-driven gait, run & underwater swim weights (settle <= 0.2s, never binary)
       smoothSpeed += (rawSpeed - smoothSpeed) * expAlpha(safeDt, 0.032);
       const speedNorm = clamp01(smoothSpeed / 2.15);
       const targetGait = smoothstep(0.02, 1.0, speedNorm);
@@ -440,6 +459,7 @@ export function buildRobot(): RobotView {
       run += (targetRun - run) * expAlpha(safeDt, 0.045);
 
       hoverK += ((hover ? 1 : 0) - hoverK) * expAlpha(safeDt, 0.16);
+      swimK += ((swimming ? 1 : 0) - swimK) * expAlpha(safeDt, 0.085);
 
       // Sync explicit idle / walk / run state machine telemetry with continuous damped weights
       walkWeight = gait;
@@ -448,7 +468,7 @@ export function buildRobot(): RobotView {
       else if (gait > 0.12 || smoothSpeed > 0.18) animState = 'walk';
       else animState = 'idle';
 
-      // 2) Continuous stride frequency driven by speed; monotonic phase with zero stride-wrap jumps.
+      // 2) Continuous stride frequency on seabed & smooth flutter-kick phase while swimming
       // At walk ~2.15 m/s -> ~6.93 rad/s; at sprint ~4.08 m/s -> ~11.75 rad/s (1.7x stride frequency!).
       const targetOmega = grounded && smoothSpeed > 0.015 ? 1.55 * gait + 2.5 * smoothSpeed : 0;
       strideOmega += (targetOmega - strideOmega) * expAlpha(safeDt, 0.04);
@@ -456,74 +476,91 @@ export function buildRobot(): RobotView {
       stridePhase += dPhase;
       lastStridePhase = stridePhase;
 
-      // Ground contact shadow responds smoothly to hover, jump height & landing crouch
+      const vyNorm = Math.max(-1.2, Math.min(1.2, vy / 2.1));
+      if (swimK > 0.01) {
+        const swimOmega = 2.6 + Math.abs(vyNorm) * 3.4 + speedNorm * 2.2 + run * 2.8;
+        swimPhase += Math.min(0.28, swimOmega * safeDt);
+      }
+
+      // Ground contact shadow responds smoothly to hover, underwater altitude & seabed settle
       const activeWalk = grounded ? gait * (1 - hoverK) : 0;
       const idleK = grounded ? (1 - gait) * (1 - hoverK) : 0;
 
-      // Landing crouch squash & jump takeoff stretch (feet stay anchored at local y=0)
+      // Gentle seabed touchdown cushion & subtle underwater buoyancy elongation
       const wantCrouch = grounded ? Math.sin(landCrouch * Math.PI) : 0;
-      crouch += (wantCrouch - crouch) * expAlpha(safeDt, 0.022);
-      const airStretch = !grounded ? Math.max(-0.035, Math.min(0.08, (vy / 7.0) * 0.075)) : 0;
-      scaleY = 1 - crouch * 0.16 + airStretch;
-      const scaleXZ = 1 + crouch * 0.10 - airStretch * 0.45;
+      crouch += (wantCrouch - crouch) * expAlpha(safeDt, 0.028);
+      const swimStretch = swimK * Math.max(-0.025, Math.min(0.045, vyNorm * 0.036));
+      scaleY = 1 - crouch * 0.12 + swimStretch;
+      const scaleXZ = 1 + crouch * 0.07 - swimStretch * 0.45;
 
-      // 3) Smooth C-infinity vertical bob (no sharp |sin| cusp) + gentle idle breathing
+      // 3) Smooth C-infinity vertical bob on ground + gentle underwater buoyancy bobbing while hovering
       const stepWave = 0.5 - 0.5 * Math.cos(2 * stridePhase);
       const easedLift = stepWave * stepWave * (3 - 2 * stepWave);
       const walkBobAmp = (0.024 + 0.018 * run) * activeWalk;
       const idleBreath = (0.5 + 0.5 * Math.sin(t * 2.1)) * 0.008 * idleK;
-      const wantBobY = easedLift * walkBobAmp + idleBreath + hoverK * 0.15;
-      bobY += (wantBobY - bobY) * expAlpha(safeDt, 0.038);
-
-      // Keep dual-layer contact shadow anchored on seabed beneath hero during jumps
       const invScaleY = 1 / Math.max(0.01, group.scale.y || 1);
+      const groundBobY = easedLift * walkBobAmp + idleBreath + hoverK * 0.15;
+      const swimBobLocalY = hoverBobY * invScaleY;
+      const wantBobY = groundBobY * (1 - swimK) + swimBobLocalY * swimK;
+      bobY += (wantBobY - bobY) * expAlpha(safeDt, 0.042);
+
+      // Keep dual-layer contact shadow anchored on seabed beneath hero while swimming
       shadowCore.position.y = 0.016 - airHeight * invScaleY;
       shadowPenumbra.position.y = 0.013 - airHeight * invScaleY;
-      const airFade = clamp01(1 - airHeight * 0.30);
-      shadowCore.scale.setScalar(1 + hoverK * 0.24 + airHeight * 0.22 + bobY * 0.72 + crouch * 0.14);
-      shadowCoreMat.opacity = 0.62 * (1 - hoverK * 0.45) * airFade * (1 - Math.min(0.18, bobY * 2.2));
-      shadowPenumbra.scale.setScalar(1 + hoverK * 0.36 + airHeight * 0.42 + bobY * 0.95 + crouch * 0.20);
+      const airFade = clamp01(1 - airHeight * 0.15);
+      shadowCore.scale.setScalar(1 + hoverK * 0.24 + airHeight * 0.16 + Math.max(0, bobY) * 0.72 + crouch * 0.12);
+      shadowCoreMat.opacity = 0.62 * (1 - hoverK * 0.45) * airFade * (1 - Math.min(0.18, Math.max(0, bobY) * 2.2));
+      shadowPenumbra.scale.setScalar(1 + hoverK * 0.36 + airHeight * 0.28 + Math.max(0, bobY) * 0.95 + crouch * 0.18);
       shadowPenumbraMat.opacity = 0.34 * (1 - hoverK * 0.35) * airFade;
 
-      // 4) Eased body pitch, lateral hip roll & counter-yaw with staggered lag + jump/crouch tilt
+      // 4) Eased body pitch, lateral hip roll & counter-yaw:
+      //    - Ascending: pitches chest/nose upward (-0.28 rad) toward water surface
+      //    - Descending: pitches forward-downward (+0.32 rad) into streamlined dive
+      //    - Hovering: gentle upright buoyancy sway
       const walkPitchNod = Math.cos(2 * stridePhase - 0.25) * 0.012 * activeWalk;
-      const jumpPitch = !grounded ? Math.max(-0.14, Math.min(0.11, (-vy / 7.0) * 0.12)) : 0;
-      const wantLeanX =
+      const groundLeanX =
         (((2.8 + run * 7.6) * Math.PI) / 180) * activeWalk +
         walkPitchNod +
-        jumpPitch +
-        crouch * 0.13;
-      leanX += (wantLeanX - leanX) * expAlpha(safeDt, 0.065);
+        crouch * 0.11;
+      const swimPitchVert = vyNorm >= 0 ? -vyNorm * 0.28 : -vyNorm * 0.32;
+      const swimPitchHoriz = (0.09 * speedNorm + 0.12 * run) * (1 - Math.min(0.55, Math.abs(vyNorm) * 0.45));
+      const hoverPitchSway = Math.sin(t * 1.65 - 0.6) * 0.032 * (1 - Math.min(1, Math.abs(vyNorm) * 1.6));
+      const swimLeanX = Math.max(-0.34, Math.min(0.38, swimPitchVert + swimPitchHoriz + hoverPitchSway));
+      const wantLeanX = groundLeanX * (1 - swimK) + swimLeanX * swimK;
+      leanX += (wantLeanX - leanX) * expAlpha(safeDt, 0.072);
 
-      const wantRollZ = easeLimbSwing(Math.sin(stridePhase)) * (0.036 + 0.022 * run) * activeWalk;
-      rollZ += (wantRollZ - rollZ) * expAlpha(safeDt, 0.052);
+      const groundRollZ = easeLimbSwing(Math.sin(stridePhase)) * (0.036 + 0.022 * run) * activeWalk;
+      const swimRollZ = Math.sin(swimPhase) * (0.042 + 0.024 * run + 0.018 * Math.abs(vyNorm));
+      const wantRollZ = groundRollZ * (1 - swimK) + swimRollZ * swimK;
+      rollZ += (wantRollZ - rollZ) * expAlpha(safeDt, 0.058);
 
       const walkCounterYaw = easeLimbSwing(Math.sin(stridePhase - 0.32)) * (0.052 + 0.026 * run) * activeWalk;
       const idleLookYaw = Math.sin(t * 0.52) * 0.055 * idleK;
-      const wantYawY = walkCounterYaw + idleLookYaw;
+      const swimSwayYaw = Math.sin(swimPhase * 0.5) * 0.045 * swimK;
+      const wantYawY = (walkCounterYaw + idleLookYaw) * (1 - swimK) + swimSwayYaw;
       yawY += (wantYawY - yawY) * expAlpha(safeDt, 0.072);
 
-      // 5) Staggered & individually damped limb swings (boosted amplitude on sprint; dynamic pose in air)
+      // 5) Staggered & individually damped limb swings (boosted on sprint; rhythmic underwater flutter-kick & strokes while swimming)
       const legAmp = (0.78 + 0.44 * run) * activeWalk;
       const armAmp = (0.68 + 0.48 * run) * activeWalk;
       const idleArmSway = Math.sin(t * 1.45) * 0.04 * idleK;
 
-      let wantLeftLeg: number;
-      let wantRightLeg: number;
-      let wantLeftArm: number;
-      let wantRightArm: number;
-      if (!grounded) {
-        const riseK = clamp01((vy + 2.0) / 9.0);
-        wantLeftLeg = -0.25 + riseK * 0.9;
-        wantRightLeg = 0.35 - riseK * 0.78;
-        wantLeftArm = 0.42 + riseK * 0.48;
-        wantRightArm = 0.38 + riseK * 0.44;
-      } else {
-        wantLeftLeg = easeLimbSwing(Math.sin(stridePhase)) * legAmp;
-        wantRightLeg = easeLimbSwing(Math.sin(stridePhase + Math.PI)) * legAmp;
-        wantLeftArm = easeLimbSwing(Math.sin(stridePhase + Math.PI - 0.24)) * armAmp + idleArmSway;
-        wantRightArm = easeLimbSwing(Math.sin(stridePhase - 0.24)) * armAmp - idleArmSway;
-      }
+      const groundLeftLeg = easeLimbSwing(Math.sin(stridePhase)) * legAmp;
+      const groundRightLeg = easeLimbSwing(Math.sin(stridePhase + Math.PI)) * legAmp;
+      const groundLeftArm = easeLimbSwing(Math.sin(stridePhase + Math.PI - 0.24)) * armAmp + idleArmSway;
+      const groundRightArm = easeLimbSwing(Math.sin(stridePhase - 0.24)) * armAmp - idleArmSway;
+
+      const swimEffort = clamp01(0.32 + Math.abs(vyNorm) * 0.65 + speedNorm * 0.48 + run * 0.35);
+      const swimLeftLeg = easeLimbSwing(Math.sin(swimPhase)) * 0.66 * swimEffort - vyNorm * 0.22;
+      const swimRightLeg = easeLimbSwing(Math.sin(swimPhase + Math.PI)) * 0.66 * swimEffort - vyNorm * 0.22;
+      const armBias = vyNorm > 0.12 ? 0.30 : vyNorm < -0.12 ? -0.26 : 0.14;
+      const swimLeftArm = easeLimbSwing(Math.sin(swimPhase + Math.PI * 0.72)) * 0.60 * swimEffort + armBias;
+      const swimRightArm = easeLimbSwing(Math.sin(swimPhase - Math.PI * 0.28)) * 0.60 * swimEffort + armBias;
+
+      const wantLeftLeg = groundLeftLeg * (1 - swimK) + swimLeftLeg * swimK;
+      const wantRightLeg = groundRightLeg * (1 - swimK) + swimRightLeg * swimK;
+      const wantLeftArm = groundLeftArm * (1 - swimK) + swimLeftArm * swimK;
+      const wantRightArm = groundRightArm * (1 - swimK) + swimRightArm * swimK;
 
       // Slightly staggered damping constants between legs & arms for organic follow-through
       leftLeg += (wantLeftLeg - leftLeg) * expAlpha(safeDt, 0.042);
@@ -539,7 +576,7 @@ export function buildRobot(): RobotView {
       rig.body.scale.set(scaleXZ, scaleY, scaleXZ);
       rig.limbUniform.value.set(leftLeg, rightLeg, leftArm, rightArm);
       rig.timeUniform.value = t;
-      rig.gaitUniform.value = grounded ? activeWalk : 1.0;
+      rig.gaitUniform.value = Math.max(activeWalk, swimK * 0.85);
     },
   };
 }
