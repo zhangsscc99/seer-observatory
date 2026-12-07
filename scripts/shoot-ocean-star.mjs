@@ -129,7 +129,7 @@ try {
 
   // Optional debug angles
   if (process.env.SEER_DEBUG_ANGLES) {
-    for (const preset of ['emblem-closeup', 'terrace-cave', 'overview']) {
+    for (const preset of ['emblem-closeup', 'terrace-cave', 'water-lookup', 'overview']) {
       await page.evaluate((p) => window.__seer.oceanStar.applyPreset(p), preset);
       await waitFrames(page, 2);
       const png = await page.screenshot({ timeout: 120000 });

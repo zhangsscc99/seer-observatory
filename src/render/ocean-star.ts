@@ -30,6 +30,7 @@ import type { PostProcessStatus, QualityTier } from './postprocess.ts';
 import type { HeroAnimationSnapshot, HeroSourceState, RobotView } from './robot.ts';
 import {
   buildDefaultOceanStarLinearSeams,
+  buildMonolithicSandstoneTerraceGeometry,
   buildRidgeBackdrop,
   createBoulderGeometry,
   createFishSilhouetteGeometry,
@@ -92,6 +93,13 @@ export const OCEAN_STAR_CAMERA_PRESETS: readonly OceanStarCameraPreset[] = [
     pos: [1.2, 2.6, 4.4],
     lookAt: [9.5, 1.9, -5.5],
     fov: 42,
+  },
+  {
+    name: 'water-lookup',
+    label: '水下仰望水面穹顶与 Snell 窗',
+    pos: [0.2, 1.6, 5.2],
+    lookAt: [-0.8, 16.5, 1.5],
+    fov: 74,
   },
   {
     name: 'overview',
@@ -172,12 +180,12 @@ function makeGlbMesh(
 }
 
 /**
- * High-resolution true heightfield seabed mesh (140x128 = 35,840 tris) with per-vertex
- * 4-layer material blend weights (`aMatWeights`: sand / wetSand / sandstone / rock)
- * computed directly from `src/game/ocean-star.ts` single source of truth.
+ * High-resolution true heightfield seabed mesh (168x154 = 51,744 tris) with multi-scale
+ * macro dunes + meso drifts + current-aligned sand ripples and per-vertex 4-layer material
+ * blend weights (`aMatWeights`: sand / wetSand / sandstone / rock) from `src/game/ocean-star.ts`.
  */
 function buildGroundMesh(mats: OceanStarMaterials, world: OceanStarWorld): { mesh: THREE.Mesh; vertexCount: number } {
-  const geo = new THREE.PlaneGeometry(72, 66, 140, 128);
+  const geo = new THREE.PlaneGeometry(72, 66, 168, 154);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const cols = new Float32Array(pos.count * 3);
@@ -577,9 +585,9 @@ export class OceanStarController {
     sun.shadow.camera.right = 18;
     sun.shadow.camera.top = 18;
     sun.shadow.camera.bottom = -16;
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.045;
-    sun.shadow.radius = 3.0;
+    sun.shadow.bias = -0.0010;
+    sun.shadow.normalBias = 0.115;
+    sun.shadow.radius = 3.5;
     this.group.add(sun);
     this.sunLight = sun;
 
@@ -847,76 +855,97 @@ export class OceanStarController {
       addContactShadow(p.pos.x + 0.5, p.pos.z + 0.25, 4.9, 4.2);
     }
 
-    // (4) sandstone-terrace -> stairs.glb + ascending bright cream sandstone tiers
+    // (4) sandstone-terrace -> monolithic seamless carved sandstone terrace massif (ZERO step gaps / ZERO floating slabs!)
     {
       const grp = makeAnchorContainer('sandstone-terrace');
-      grp.add(
-        makeGlbMesh(must('stairs'), {
-          name: 'sandstone-terrace-stairs-glb',
-          pos: [0.05, -0.08, 1.75],
-          rot: [0, 0.42, 0],
-          scale: [2.15, 1.3, 2.25],
-        }),
-      );
-      const plateau = must('plateau-a');
-      const tierSpecs: InstanceTransform[] = [
-        { x: -1.1, y: 0.35, z: -0.25, rotY: 0.22, sx: 3.6, sy: 2.3, sz: 3.6 },
-        { x: -0.45, y: 1.75, z: -2.05, rotY: -0.12, sx: 3.9, sy: 2.9, sz: 3.8 },
-        { x: 0.35, y: 3.35, z: -3.9, rotY: 0.18, sx: 4.2, sy: 3.5, sz: 4.0 },
-        { x: 1.25, y: 5.15, z: -5.75, rotY: -0.15, sx: 4.4, sy: 4.0, sz: 4.1 },
-        { x: 2.25, y: 7.05, z: -7.6, rotY: 0.12, sx: 4.6, sy: 4.4, sz: 4.2 },
-        { x: 3.35, y: 9.0, z: -9.4, rotY: -0.08, sx: 4.8, sy: 4.6, sz: 4.2 },
-        { x: 2.4, y: -0.05, z: 0.65, rotY: 0.72, sx: 2.9, sy: 1.6, sz: 2.9 },
+      const monolithicGeo = buildMonolithicSandstoneTerraceGeometry();
+      const terraceMesh = new THREE.Mesh(monolithicGeo, this.mats.sandstoneTerrace);
+      terraceMesh.name = 'sandstone-terrace-monolithic';
+      terraceMesh.castShadow = true;
+      terraceMesh.receiveShadow = true;
+      grp.add(terraceMesh);
+      this.instancedElementsCount += 1;
+
+      // Grounded sandstone-to-slate shoulder rock fusing the lower terrace flank seamlessly into the seabed & cave apron
+      const shoulderGeo = createBoulderGeometry(5);
+      const shoulderTransforms: InstanceTransform[] = [
+        { x: 2.6, y: -0.25, z: 0.75, rotY: 0.52, rotX: 0.04, rotZ: -0.05, sx: 2.8, sy: 1.5, sz: 2.6 },
+        { x: 3.4, y: 0.85, z: -2.2, rotY: -0.28, rotX: -0.03, rotZ: 0.04, sx: 3.0, sy: 2.2, sz: 2.8 },
       ];
       grp.add(
         buildInstancedFromTransforms(
-          'sandstone-terrace-plateau-instanced',
-          plateau.geometry,
-          plateau.material,
-          tierSpecs,
+          'sandstone-terrace-seam-shoulders',
+          shoulderGeo,
+          this.mats.caveApron,
+          shoulderTransforms,
           { castShadow: true, receiveShadow: true },
         ),
       );
-      this.instancedElementsCount += tierSpecs.length;
+      this.instancedElementsCount += shoulderTransforms.length;
       addContactShadow(5.4, -7.2, 6.2, 4.8);
     }
 
-    // (5) cave-opening -> elevated cool slate massif + beveled rock shelves + glowing interior pink crystal
+    // (5) cave-opening -> elevated cool slate massif + solid interlocking rock foundation & ledges + glowing interior pink crystal
     {
       const grp = makeAnchorContainer('cave-opening');
       grp.add(
         makeGlbMesh(must('cave-glow'), {
           name: 'cave-opening-glb',
-          pos: [-0.35, 1.35, -1.65],
+          pos: [-0.35, 1.05, -1.65],
           rot: [0, -Math.PI * 0.28, 0],
-          scale: [6.4, 6.0, 6.4],
+          scale: [6.5, 6.3, 6.5],
         }),
       );
-      const ledgeGeo = createBoulderGeometry(1);
-      const ledgeTransforms: InstanceTransform[] = [
-        { x: -3.4, y: -0.15, z: 0.15, rotY: 0.22, sx: 2.6, sy: 0.95, sz: 2.4 },
-        { x: -1.8, y: 0.35, z: -1.65, rotY: -0.18, sx: 3.2, sy: 1.45, sz: 2.6 },
-        { x: -3.2, y: 0.55, z: -3.65, rotY: 0.14, sx: 3.0, sy: 1.55, sz: 2.4 },
-        { x: -0.2, y: 0.75, z: -3.45, rotY: -0.25, sx: 3.5, sy: 1.85, sz: 2.8 },
-        { x: 1.4, y: 2.2, z: -4.2, rotY: 0.3, sx: 3.2, sy: 2.1, sz: 2.6 },
+      // Solid interlocking stratified coastal rock ledges & foundation plinth sealing underneath cave arch and fusing into sandstone-terrace
+      const ledgeGroups: Array<{ variant: number; items: InstanceTransform[] }> = [
+        {
+          variant: 0,
+          items: [
+            { x: -3.4, y: -0.22, z: 0.15, rotY: 0.22, rotX: 0.04, rotZ: -0.05, sx: 2.6, sy: 1.12, sz: 2.4 },
+            { x: -0.2, y: 0.58, z: -3.45, rotY: -0.25, rotX: -0.05, rotZ: 0.04, sx: 3.6, sy: 2.15, sz: 3.0 },
+            // Solid foundation plinth sealing beneath the cave floor & right arch footing (eliminates under-cave gap!)
+            { x: 0.2, y: -0.25, z: -1.4, rotY: -0.18, rotX: 0.02, rotZ: 0.02, sx: 4.4, sy: 2.35, sz: 4.0 },
+          ],
+        },
+        {
+          variant: 2,
+          items: [
+            { x: -1.8, y: 0.25, z: -1.65, rotY: -0.18, rotX: 0.03, rotZ: -0.06, sx: 3.2, sy: 1.65, sz: 2.7 },
+            { x: 1.4, y: 2.0, z: -4.2, rotY: 0.3, rotX: -0.04, rotZ: 0.05, sx: 3.3, sy: 2.35, sz: 2.8 },
+            { x: 2.5, y: -0.18, z: -0.35, rotY: -0.45, rotX: 0.04, rotZ: -0.03, sx: 3.2, sy: 1.95, sz: 2.8 },
+          ],
+        },
+        {
+          variant: 5,
+          items: [
+            { x: -3.2, y: 0.45, z: -3.65, rotY: 0.14, rotX: 0.05, rotZ: -0.04, sx: 3.1, sy: 1.95, sz: 2.6 },
+            { x: -1.9, y: -0.22, z: -3.15, rotY: 0.35, rotX: 0.02, rotZ: -0.03, sx: 3.2, sy: 1.55, sz: 2.6 },
+          ],
+        },
       ];
-      grp.add(
-        buildInstancedFromTransforms('cave-opening-rock-ledges', ledgeGeo, this.mats.caveApron, ledgeTransforms, {
-          castShadow: true,
-          receiveShadow: true,
-        }),
-      );
-      this.instancedElementsCount += ledgeTransforms.length;
+      for (const lg of ledgeGroups) {
+        const ledgeGeo = createBoulderGeometry(lg.variant);
+        grp.add(
+          buildInstancedFromTransforms(
+            `cave-opening-rock-ledges-v${lg.variant}`,
+            ledgeGeo,
+            this.mats.caveApron,
+            lg.items,
+            { castShadow: true, receiveShadow: true },
+          ),
+        );
+        this.instancedElementsCount += lg.items.length;
+      }
 
       const innerCrystalMat = new THREE.MeshBasicMaterial({ color: 0xffa6d2 });
       const innerCrystal = new THREE.Mesh(must('crystal').geometry, innerCrystalMat);
       innerCrystal.name = 'cave-inner-pink-crystal';
-      innerCrystal.position.set(-0.92, 1.9, -1.2);
+      innerCrystal.position.set(-0.92, 1.65, -1.2);
       innerCrystal.scale.set(0.84, 1.32, 0.84);
       grp.add(innerCrystal);
 
       const caveLight = new THREE.PointLight(0xff84bc, 3.2, 4.4, 1.8);
-      caveLight.position.set(-0.85, 2.25, -1.35);
+      caveLight.position.set(-0.85, 2.0, -1.35);
       grp.add(caveLight);
       addContactShadow(9.4, -2.5, 6.4, 7.0);
     }
@@ -993,16 +1022,18 @@ export class OceanStarController {
       for (const t of transforms) addContactShadow(t.x, t.z, t.sx * 1.15, t.sz * 1.15);
     }
 
-    // Beveled lavender-grey coastal boulders (3 variants)
-    for (let v = 0; v < 3; v++) {
+    // Sculpted stratified seabed boulders (6 distinct rock archetypes with varied slope tilts)
+    for (let v = 0; v < 6; v++) {
       const greyList = byKindAndVariant('boulder-grey', v);
       if (!greyList.length) continue;
       const geo = createBoulderGeometry(v);
-      const transforms: InstanceTransform[] = greyList.map((p) => ({
+      const transforms: InstanceTransform[] = greyList.map((p, idx) => ({
         x: p.pos.x,
-        y: p.pos.y - 0.06,
+        y: p.pos.y - 0.10,
         z: p.pos.z,
         rotY: p.rotY,
+        rotX: Math.sin(idx * 2.17 + v * 1.3) * 0.09,
+        rotZ: Math.cos(idx * 1.73 - v * 0.9) * 0.09,
         sx: p.scale.x,
         sy: p.scale.y,
         sz: p.scale.z,
@@ -1220,18 +1251,22 @@ export class OceanStarController {
       }
     }
 
-    // Wet seabed pebbles & gravel stones (~75 instances)
-    {
-      const transforms: InstanceTransform[] = byKindAndVariant('pebble').map((p) => ({
+    // Wet seabed pebbles, rubble & mini reef fragments (4 distinct rock variants)
+    for (let v = 0; v < 4; v++) {
+      const list = byKindAndVariant('pebble', v);
+      if (!list.length) continue;
+      const transforms: InstanceTransform[] = list.map((p, idx) => ({
         x: p.pos.x,
         y: p.pos.y,
         z: p.pos.z,
         rotY: p.rotY,
+        rotX: Math.sin(idx * 1.9 + v) * 0.14,
+        rotZ: Math.cos(idx * 2.3 - v) * 0.14,
         sx: p.scale.x,
         sy: p.scale.y,
         sz: p.scale.z,
       }));
-      addInstancedBatch('coastal-pebbles-instanced', createPebbleGeometry(), this.mats.pebble, transforms, {
+      addInstancedBatch(`coastal-pebbles-v${v}-instanced`, createPebbleGeometry(v), this.mats.pebble, transforms, {
         castShadow: false,
         receiveShadow: true,
         lodDist: 34,
@@ -1240,12 +1275,15 @@ export class OceanStarController {
 
     // Poly Haven CC0 Seashells (`lambis_shell.glb`, 24 instances on wet sand!)
     {
+      // Poly Haven CC0 Seashells (`lambis_shell.glb`, 34 instances nestled along current drift lines!)
       const shells = byKindAndVariant('seashell');
-      const transforms: InstanceTransform[] = shells.map((p) => ({
+      const transforms: InstanceTransform[] = shells.map((p, idx) => ({
         x: p.pos.x,
         y: p.pos.y,
         z: p.pos.z,
         rotY: p.rotY,
+        rotX: Math.sin(idx * 2.13) * 0.14,
+        rotZ: Math.cos(idx * 1.81) * 0.14,
         sx: p.scale.x * (cc0Shell ? 0.34 : 1.0),
         sy: p.scale.y * (cc0Shell ? 0.34 : 1.0),
         sz: p.scale.z * (cc0Shell ? 0.34 : 1.0),
@@ -1500,7 +1538,7 @@ export class OceanStarController {
     if (this.revealed) {
       const lookDrag = controls.consumeLook();
       camState.yaw -= lookDrag.dx * 0.0055;
-      camState.pitch = clamp(camState.pitch + lookDrag.dy * 0.004, 0.02, 0.85);
+      camState.pitch = clamp(camState.pitch + lookDrag.dy * 0.004, -0.22, 0.85);
 
       this.walker.update(
         dt,
@@ -1539,10 +1577,11 @@ export class OceanStarController {
       const fp = OCEAN_STAR_CAMERAS.freePlay;
       const portrait = (camera.aspect || 1) < 1;
       const dist = (portrait ? fp.distPortrait : fp.distLandscape) * (camState.zoom || 1);
-      const pitch = clamp(camState.pitch, 0.02, 0.85);
-      const cp = Math.cos(pitch);
+      const pitch = clamp(camState.pitch, -0.22, 0.85);
+      const orbitPitch = Math.max(0.02, pitch);
+      const cp = Math.cos(orbitPitch);
       const ox = Math.sin(camState.yaw) * cp * dist;
-      const oy = Math.sin(pitch) * dist + fp.eyeHeightOffset;
+      const oy = Math.sin(orbitPitch) * dist + fp.eyeHeightOffset;
       const oz = Math.cos(camState.yaw) * cp * dist;
       const camX = this.walker.x + ox;
       const camZ = this.walker.z + oz;
@@ -1550,8 +1589,9 @@ export class OceanStarController {
       camera.position.set(camX, Math.max(minCamY, this.walker.y + oy), camZ);
       const fwdX = -Math.sin(camState.yaw) * fp.lookAheadDist;
       const fwdZ = -Math.cos(camState.yaw) * fp.lookAheadDist;
-      // Low camera looking gently upward across the hero toward the central coral & water surface (REF1 framing!)
-      this.tmpLook.set(this.walker.x + fwdX, this.walker.y + fp.lookHeightOffset, this.walker.z + fwdZ);
+      // Low camera looking gently upward (or steeply upward toward Snell's window when player pitches up!)
+      const lookUpExtra = Math.max(0, 0.02 - pitch) * 32.0;
+      this.tmpLook.set(this.walker.x + fwdX, this.walker.y + fp.lookHeightOffset + lookUpExtra, this.walker.z + fwdZ);
       camera.lookAt(this.tmpLook);
       wantFov = portrait ? fp.fovPortrait : fp.fovLandscape;
     }

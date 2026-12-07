@@ -17,7 +17,11 @@ export {
   type LoadedGlbAsset,
   type OceanStarGlbId,
 } from './glb-loader.ts';
-export { buildRidgeBackdrop, type DistantBackdropMeta } from './landmarks.ts';
+export {
+  buildMonolithicSandstoneTerraceGeometry,
+  buildRidgeBackdrop,
+  type DistantBackdropMeta,
+} from './landmarks.ts';
 export {
   getHeightFogSnapshot,
   HEIGHT_FOG_DEFAULTS,

@@ -54,68 +54,442 @@ export function safeMerge(geos: THREE.BufferGeometry[], keepColor = true): THREE
   return merged;
 }
 
-/** 3 distinct beveled stylized lavender-grey boulders matching REF5/REF6 sculpted rock blocks. */
-export function createBoulderGeometry(variant: number): THREE.BufferGeometry {
-  const rng = mulberry32(900 + variant * 137);
-  // Detail 2 icosahedron gives cleaner beveled rock planes & rounded chamfers (REF5/REF6 3D volume)
-  const geo = new THREE.IcosahedronGeometry(1.0, 2);
-  const pos = geo.attributes.position;
-  const cache = new Map<string, [number, number, number]>();
-  const sx = 1.06 + (variant === 1 ? 0.24 : variant === 2 ? -0.10 : 0.08);
-  const sy = 0.66 + (variant === 2 ? 0.20 : 0.0);
-  const sz = 0.96 + (variant === 0 ? 0.14 : -0.06);
+function rockHash3(x: number, y: number, z: number): number {
+  const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
 
-  // Subtle planar cleavage directions for sculpted anime rock strata (beveled, never spiky!)
-  const planes: Array<[number, number, number, number]> = [
-    [0.65, 0.72, 0.24, 0.76 + (variant % 2) * 0.06],
-    [-0.62, 0.68, 0.38, 0.78],
-    [0.18, 0.76, -0.62, 0.74],
-    [-0.25, 0.45, 0.85, 0.82],
-    [0.82, 0.28, -0.48, 0.84],
+function rockNoise3(x: number, y: number, z: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fy = y - iy;
+  const fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const uz = fz * fz * (3 - 2 * fz);
+
+  const n000 = rockHash3(ix, iy, iz);
+  const n100 = rockHash3(ix + 1, iy, iz);
+  const n010 = rockHash3(ix, iy + 1, iz);
+  const n110 = rockHash3(ix + 1, iy + 1, iz);
+  const n001 = rockHash3(ix, iy, iz + 1);
+  const n101 = rockHash3(ix + 1, iy, iz + 1);
+  const n011 = rockHash3(ix, iy + 1, iz + 1);
+  const n111 = rockHash3(ix + 1, iy + 1, iz + 1);
+
+  const nx00 = n000 + (n100 - n000) * ux;
+  const nx10 = n010 + (n110 - n010) * ux;
+  const nx01 = n001 + (n101 - n001) * ux;
+  const nx11 = n011 + (n111 - n011) * ux;
+  const nxy0 = nx00 + (nx10 - nx00) * uy;
+  const nxy1 = nx01 + (nx11 - nx01) * uy;
+  return (nxy0 + (nxy1 - nxy0) * uz) * 2 - 1;
+}
+
+function rockFbm3(x: number, y: number, z: number): number {
+  return (
+    rockNoise3(x, y, z) * 0.56 +
+    rockNoise3(x * 2.13 + 3.7, y * 2.13 - 1.9, z * 2.13 + 5.2) * 0.30 +
+    rockNoise3(x * 4.41 - 6.1, y * 4.41 + 4.3, z * 4.41 - 2.8) * 0.14
+  );
+}
+
+/**
+ * Compute per-vertex discrete Laplacian curvature, crevice AO, strata phase & normalized height
+ * on an indexed or weldable rock mesh and attach as `aRockInfo` (vec4) + smooth vertex normals + vertex colors.
+ *   x = curvature in [-1, 1] (+convex worn edge, -concave crevice/groove)
+ *   y = creviceAO in [0.28, 1.0]
+ *   z = strataPhase in [0, 1]
+ *   w = height01 in [0, 1]
+ */
+export function bakeRockCurvatureAttributes(
+  geo: THREE.BufferGeometry,
+  opts: {
+    botHex?: number;
+    topHex?: number;
+    strataFreq?: number;
+    strataTiltX?: number;
+    strataTiltZ?: number;
+    seed?: number;
+  } = {},
+): THREE.BufferGeometry {
+  // Weld coincident vertices first so 1-ring neighbor curvature & normals are seamless across all faces
+  const rawPos = geo.attributes.position;
+  const vertMap = new Map<string, number>();
+  const uniqPos: number[] = [];
+  const remap = new Uint32Array(rawPos.count);
+
+  for (let i = 0; i < rawPos.count; i++) {
+    const x = rawPos.getX(i);
+    const y = rawPos.getY(i);
+    const z = rawPos.getZ(i);
+    const key = `${Math.round(x * 1000)},${Math.round(y * 1000)},${Math.round(z * 1000)}`;
+    let idx = vertMap.get(key);
+    if (idx === undefined) {
+      idx = uniqPos.length / 3;
+      vertMap.set(key, idx);
+      uniqPos.push(x, y, z);
+    }
+    remap[i] = idx;
+  }
+
+  const vCount = uniqPos.length / 3;
+  const indices: number[] = [];
+  if (geo.index) {
+    const srcIdx = geo.index;
+    for (let i = 0; i < srcIdx.count; i += 3) {
+      const a = remap[srcIdx.getX(i)];
+      const b = remap[srcIdx.getX(i + 1)];
+      const c = remap[srcIdx.getX(i + 2)];
+      if (a !== b && b !== c && c !== a) indices.push(a, b, c);
+    }
+  } else {
+    for (let i = 0; i < rawPos.count; i += 3) {
+      const a = remap[i];
+      const b = remap[i + 1];
+      const c = remap[i + 2];
+      if (a !== b && b !== c && c !== a) indices.push(a, b, c);
+    }
+  }
+
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(uniqPos, 3));
+  out.setIndex(indices);
+  out.computeVertexNormals();
+
+  // Build 1-ring neighbor lists for mean curvature
+  const neighbors: Array<Set<number>> = Array.from({ length: vCount }, () => new Set<number>());
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i];
+    const b = indices[i + 1];
+    const c = indices[i + 2];
+    neighbors[a].add(b);
+    neighbors[a].add(c);
+    neighbors[b].add(a);
+    neighbors[b].add(c);
+    neighbors[c].add(a);
+    neighbors[c].add(b);
+  }
+
+  const pos = out.attributes.position;
+  const nor = out.attributes.normal;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < vCount; i++) {
+    const y = pos.getY(i);
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const spanY = Math.max(0.05, maxY - minY);
+
+  const strataFreq = opts.strataFreq ?? 4.8;
+  const tiltX = opts.strataTiltX ?? 0.22;
+  const tiltZ = opts.strataTiltZ ?? -0.16;
+  const seed = opts.seed ?? 0;
+
+  const rockInfo = new Float32Array(vCount * 4);
+  const cols = new Float32Array(vCount * 3);
+  const uvs = new Float32Array(vCount * 2);
+  const cBot = new THREE.Color(opts.botHex ?? 0x5c688c);
+  const cTop = new THREE.Color(opts.topHex ?? 0xc8cfe2);
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < vCount; i++) {
+    const px = pos.getX(i);
+    const py = pos.getY(i);
+    const pz = pos.getZ(i);
+    const nx = nor.getX(i);
+    const ny = nor.getY(i);
+    const nz = nor.getZ(i);
+
+    const nSet = neighbors[i];
+    let ax = 0;
+    let ay = 0;
+    let az = 0;
+    let avgEdge = 0;
+    if (nSet.size > 0) {
+      for (const ni of nSet) {
+        const qx = pos.getX(ni);
+        const qy = pos.getY(ni);
+        const qz = pos.getZ(ni);
+        ax += qx;
+        ay += qy;
+        az += qz;
+        avgEdge += Math.hypot(qx - px, qy - py, qz - pz);
+      }
+      ax /= nSet.size;
+      ay /= nSet.size;
+      az /= nSet.size;
+      avgEdge = Math.max(0.02, avgEdge / nSet.size);
+    }
+
+    // Laplacian mean curvature normalized by local edge length: +convex ridge, -concave crease
+    const lx = ax - px;
+    const ly = ay - py;
+    const lz = az - pz;
+    const rawCurv = -(lx * nx + ly * ny + lz * nz) / avgEdge;
+    const curv = Math.max(-1, Math.min(1, rawCurv * 2.4));
+
+    const h01 = Math.max(0, Math.min(1, (py - minY) / spanY));
+    const strataCoord = py * strataFreq + px * tiltX + pz * tiltZ + rockNoise3(px * 1.6 + seed, py * 1.4, pz * 1.6) * 0.55;
+    const strataWave = 0.5 + 0.5 * Math.sin(strataCoord * Math.PI);
+    // Crevice AO: darker in concave folds, strata grooves, and grounded lower skirt
+    const strataSeam = Math.pow(Math.max(0, 1 - Math.abs(Math.sin(strataCoord * Math.PI))), 4.0);
+    const concaveOcc = Math.max(0, -curv) * 0.52;
+    const groundOcc = (1 - Math.min(1, h01 / 0.32)) * 0.24;
+    const creviceAO = Math.max(0.28, Math.min(1.0, 1.0 - concaveOcc - strataSeam * 0.22 - groundOcc));
+
+    rockInfo[i * 4] = curv;
+    rockInfo[i * 4 + 1] = creviceAO;
+    rockInfo[i * 4 + 2] = strataWave;
+    rockInfo[i * 4 + 3] = h01;
+
+    uvs[i * 2] = (px + pz) * 0.5;
+    uvs[i * 2 + 1] = h01;
+
+    // Subtle organic vertex color modulation (base gradient + strata tint)
+    const tintT = Math.max(0, Math.min(1, h01 * 0.85 + strataWave * 0.15));
+    tmp.copy(cBot).lerp(cTop, tintT);
+    cols[i * 3] = tmp.r;
+    cols[i * 3 + 1] = tmp.g;
+    cols[i * 3 + 2] = tmp.b;
+  }
+
+  out.setAttribute('aRockInfo', new THREE.BufferAttribute(rockInfo, 4));
+  out.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.dispose();
+  return out;
+}
+
+/**
+ * 6 genuinely distinct sculpted underwater rock archetypes (NOT repeated low-poly crystal convex hulls!):
+ *   0: Stratified flat coastal ledge / slab with horizontal bedding seams
+ *   1: Angular cleaved reef crag with diagonal fracture & undercut shoulder
+ *   2: Stepped layered terrace rock with mid-height bench notch
+ *   3: Water-worn marine boulder with tidal hollows & rounded weathered crest
+ *   4: Fractured twin-crest reef outcrop separated by a natural cleft
+ *   5: Broad weathered table/apron shelf rock for cave & terrace integration
+ */
+export function createBoulderGeometry(variant: number): THREE.BufferGeometry {
+  const arch = ((variant % 6) + 6) % 6;
+  const rng = mulberry32(1900 + arch * 271);
+  // Detail 3 (~1280 tris) supports genuine stratified rock shelves, concave crevices & weathered bevels
+  const geo = new THREE.IcosahedronGeometry(1.0, 3);
+  const pos = geo.attributes.position;
+
+  interface RockArchetype {
+    sx: number;
+    sy: number;
+    sz: number;
+    strataFreq: number;
+    strataAmp: number;
+    tiltX: number;
+    tiltZ: number;
+    cragAmp: number;
+    topFlat: number;
+    undercut: number;
+    twinPeak: number;
+    shelfNotch: number;
+    planes: Array<[number, number, number, number, number]>; // nx, ny, nz, limit, strength
+  }
+
+  const specs: RockArchetype[] = [
+    // 0: Stratified coastal slab/ledge
+    {
+      sx: 1.24, sy: 0.62, sz: 1.04, strataFreq: 5.4, strataAmp: 0.095, tiltX: 0.18, tiltZ: -0.14,
+      cragAmp: 0.14, topFlat: 0.56, undercut: 0.08, twinPeak: 0, shelfNotch: 0.06,
+      planes: [
+        [0.08, 0.98, -0.12, 0.58, 0.72],
+        [0.74, 0.42, 0.52, 0.78, 0.55],
+        [-0.78, 0.36, 0.48, 0.80, 0.52],
+        [0.14, 0.38, -0.91, 0.76, 0.58],
+      ],
+    },
+    // 1: Angular cleaved reef crag
+    {
+      sx: 1.05, sy: 0.86, sz: 0.94, strataFreq: 4.6, strataAmp: 0.08, tiltX: 0.34, tiltZ: 0.22,
+      cragAmp: 0.19, topFlat: 0.72, undercut: 0.14, twinPeak: 0, shelfNotch: 0.09,
+      planes: [
+        [0.62, 0.72, 0.30, 0.70, 0.64],
+        [-0.68, 0.62, 0.38, 0.74, 0.58],
+        [0.24, 0.68, -0.69, 0.68, 0.62],
+        [-0.36, 0.28, 0.88, 0.78, 0.50],
+      ],
+    },
+    // 2: Stepped layered terrace rock with bench notch
+    {
+      sx: 1.14, sy: 0.78, sz: 1.08, strataFreq: 6.0, strataAmp: 0.11, tiltX: -0.12, tiltZ: 0.18,
+      cragAmp: 0.14, topFlat: 0.60, undercut: 0.10, twinPeak: 0, shelfNotch: 0.16,
+      planes: [
+        [-0.12, 0.96, 0.24, 0.62, 0.68],
+        [0.82, 0.28, -0.48, 0.76, 0.58],
+        [-0.58, 0.46, -0.66, 0.74, 0.54],
+        [0.32, 0.44, 0.84, 0.79, 0.50],
+      ],
+    },
+    // 3: Water-worn marine boulder with tidal hollows
+    {
+      sx: 1.06, sy: 0.70, sz: 0.98, strataFreq: 3.8, strataAmp: 0.06, tiltX: 0.15, tiltZ: -0.25,
+      cragAmp: 0.18, topFlat: 0.68, undercut: 0.06, twinPeak: 0, shelfNotch: 0.04,
+      planes: [
+        [0.48, 0.80, -0.34, 0.78, 0.44],
+        [-0.56, 0.74, 0.36, 0.80, 0.42],
+        [0.12, 0.54, 0.82, 0.82, 0.40],
+      ],
+    },
+    // 4: Fractured twin-crest reef outcrop
+    {
+      sx: 1.34, sy: 0.78, sz: 0.86, strataFreq: 5.0, strataAmp: 0.09, tiltX: 0.26, tiltZ: -0.12,
+      cragAmp: 0.17, topFlat: 0.70, undercut: 0.12, twinPeak: 0.22, shelfNotch: 0.08,
+      planes: [
+        [0.18, 0.84, 0.50, 0.74, 0.52],
+        [-0.22, 0.82, -0.52, 0.72, 0.52],
+        [0.88, 0.34, 0.32, 0.84, 0.56],
+        [-0.86, 0.38, -0.32, 0.84, 0.56],
+      ],
+    },
+    // 5: Broad weathered table/apron shelf rock
+    {
+      sx: 1.40, sy: 0.54, sz: 1.18, strataFreq: 6.4, strataAmp: 0.105, tiltX: -0.16, tiltZ: -0.20,
+      cragAmp: 0.13, topFlat: 0.50, undercut: 0.09, twinPeak: 0, shelfNotch: 0.12,
+      planes: [
+        [0.06, 0.99, 0.08, 0.52, 0.76],
+        [0.72, 0.48, -0.50, 0.82, 0.54],
+        [-0.76, 0.44, 0.46, 0.82, 0.54],
+        [0.05, 0.42, 0.90, 0.80, 0.50],
+      ],
+    },
   ];
+
+  const sp = specs[arch];
+  const seed = arch * 11.7 + rng() * 2.5;
+  const cache = new Map<string, [number, number, number]>();
 
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
-    const key = `${Math.round(x * 100)},${Math.round(y * 100)},${Math.round(z * 100)}`;
+    const key = `${Math.round(x * 1000)},${Math.round(y * 1000)},${Math.round(z * 1000)}`;
     let mapped = cache.get(key);
     if (!mapped) {
       let rx = x;
       let ry = y;
       let rz = z;
-      // Softly bevel vertices against cleavage planes for clean Genshin/REF6 rock facets
-      for (const [px, py, pz, lim] of planes) {
+
+      // 1) Soft beveled cleavage planes (rounded geological blocks, never sharp crystal facets)
+      for (const [px, py, pz, lim, str] of sp.planes) {
         const d = rx * px + ry * py + rz * pz;
         if (d > lim) {
-          const push = (d - lim) * 0.62;
+          const excess = d - lim;
+          const push = excess * str * (1 - 0.18 * Math.min(1, excess));
           rx -= px * push;
           ry -= py * push;
           rz -= pz * push;
         }
       }
-      const n = 0.93 + rng() * 0.14;
-      let fy = ry < -0.22 ? -0.34 + (ry + 0.22) * 0.16 : ry;
-      if (fy > 0.62) fy = 0.62 + (fy - 0.62) * 0.52;
-      mapped = [rx * sx * n, (fy + 0.34) * sy * n, rz * sz * n];
+
+      // 2) Twin-crest central cleft carving (for archetype 4)
+      if (sp.twinPeak > 0 && ry > 0.0) {
+        const cleft = Math.exp(-Math.pow((rx - 0.06) / 0.28, 2.0));
+        ry -= cleft * sp.twinPeak * (0.4 + 0.6 * Math.max(0, ry));
+      }
+
+      // 3) Sedimentary bedding strata steps & recessed horizontal grooves
+      const strataCoord =
+        ry * sp.strataFreq +
+        rx * sp.tiltX +
+        rz * sp.tiltZ +
+        rockFbm3(rx * 1.4 + seed, ry * 1.1, rz * 1.4 - seed) * 0.55;
+      const strataStep = Math.sin(strataCoord * Math.PI);
+      const strataGroove = -Math.pow(Math.max(0, 1 - Math.abs(strataStep)), 5.0) * sp.strataAmp * 1.15;
+      const strataLedge = Math.tanh(strataStep * 1.8) * sp.strataAmp * 0.55;
+
+      // 4) Mid-height bench/shelf indentation + subtle base undercut for grounded realism
+      const notchBand = Math.exp(-Math.pow((ry - 0.14) / 0.16, 2.0));
+      const shelfPull = notchBand * sp.shelfNotch * (rx > -0.1 ? 1.0 : 0.45);
+      const undercutBand = Math.exp(-Math.pow((ry + 0.18) / 0.22, 2.0)) * sp.undercut;
+
+      // 5) Multi-scale organic rock fracture & weathered crag noise
+      const nMacro = rockFbm3(rx * 1.65 + seed, ry * 1.65 + 2.1, rz * 1.65 - seed);
+      const nFine = rockNoise3(rx * 4.2 - seed, ry * 4.5, rz * 4.2 + seed) * 0.035;
+      const radialDisp = 1.0 + nMacro * sp.cragAmp + nFine + strataLedge + strataGroove - shelfPull - undercutBand;
+
+      rx *= radialDisp;
+      rz *= radialDisp;
+      ry += nMacro * sp.cragAmp * 0.42 + strataGroove * 0.25;
+
+      // Broad flat-seated bottom skirt so boulders anchor seamlessly into seabed slopes
+      let fy = ry < -0.22 ? -0.36 + (ry + 0.22) * 0.18 : ry;
+      if (fy > sp.topFlat) {
+        fy = sp.topFlat + (fy - sp.topFlat) * 0.46;
+      }
+      // Subtle outward toe flare near ground contact
+      const footFlare = ry < -0.05 ? 1.0 + Math.min(0.14, (-ry - 0.05) * 0.24) : 1.0;
+
+      mapped = [rx * sp.sx * footFlare, (fy + 0.36) * sp.sy, rz * sp.sz * footFlare];
       cache.set(key, mapped);
     }
     pos.setXYZ(i, mapped[0], mapped[1], mapped[2]);
   }
-  geo.computeVertexNormals();
-  const g = geo.toNonIndexed();
-  g.computeVertexNormals();
-  return paintVerticalGradient(g, 0x5c5c86, 0xc8c8df, 0, 1.05);
+
+  return bakeRockCurvatureAttributes(geo, {
+    botHex: 0x5c688a,
+    topHex: 0xc8d0e4,
+    strataFreq: sp.strataFreq,
+    strataTiltX: sp.tiltX,
+    strataTiltZ: sp.tiltZ,
+    seed,
+  });
 }
 
-/** Small smooth-beveled seabed pebbles for wet-sand grounding & tidal drift density. */
-export function createPebbleGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(0.18, 1);
-  geo.scale(1.28, 0.48, 0.96);
-  geo.translate(0, 0.045, 0);
-  geo.computeVertexNormals();
-  const g = geo.toNonIndexed();
-  return paintVerticalGradient(g, 0x425e98, 0xc2defa, 0, 0.15);
+/**
+ * 4 distinct seabed pebble / rubble / mini-reef-chunk variants (NOT 1 repeated convex hull!):
+ *   0: Flat water-worn river/tidal cobble
+ *   1: Angular fractured limestone shard
+ *   2: Pitted rounded coral-rubble chunk
+ *   3: Elongated layered slate pebble
+ */
+export function createPebbleGeometry(variant = 0): THREE.BufferGeometry {
+  const v = ((variant % 4) + 4) % 4;
+  const geo = new THREE.IcosahedronGeometry(0.19, 2);
+  const pos = geo.attributes.position;
+  const scaleTable: Array<[number, number, number]> = [
+    [1.36, 0.44, 1.02],
+    [1.12, 0.72, 0.86],
+    [1.04, 0.62, 1.08],
+    [1.54, 0.48, 0.78],
+  ];
+  const [sx, sy, sz] = scaleTable[v];
+  const seed = 41.3 + v * 17.9;
+
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    const n = rockFbm3(x * 7.5 + seed, y * 7.5, z * 7.5 - seed);
+    const disp = 1.0 + n * (v === 1 ? 0.24 : 0.15);
+    x *= disp;
+    y *= disp;
+    z *= disp;
+    // Angular cleavage for variant 1 (reef shard) & flat bed for variant 3
+    if (v === 1 && x * 0.65 + y * 0.75 > 0.12) {
+      const k = (x * 0.65 + y * 0.75 - 0.12) * 0.55;
+      x -= 0.65 * k;
+      y -= 0.75 * k;
+    }
+    if (y < -0.05) y = -0.05 + (y + 0.05) * 0.25;
+    pos.setXYZ(i, x * sx, (y + 0.08) * sy, z * sz);
+  }
+
+  return bakeRockCurvatureAttributes(geo, {
+    botHex: 0x52648c,
+    topHex: 0xc2d4ec,
+    strataFreq: 16.0,
+    seed,
+  });
 }
 
 /** Stylized swaying underwater coastal grass / moss tuft bordering rocks & sand edges (REF5/REF6). */

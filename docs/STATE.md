@@ -9,14 +9,14 @@
 - 形态：只有一个场景 `ocean-star`，主角 `seer-express.glb`，20 件 Tripo 资产，独立 UI
 - 部署校验：`/seer/` HTTP 200；`/seer/models/oceanstar/*.glb` 200；`server/dist/models/oceanstar` 21 个文件
 
-## 门禁（Mac 侧 Round 11 · `os-port` 复验，2026-12-07）
+## 门禁（Mac 侧 Round 16 · `os-port` 真机 4 项画质修复复验，2026-12-07）
 
 - `npx tsc --noEmit` 通过
-- `bash scripts/build-tests.sh && node --test src/game/` 30/30 通过（含高度场坡度≤12°、4 层混合、同屏密度≥150、REF1/自由双机位、CC0 + `web3A` 第三方登记、6 阶 LOOK-PROMPTS 仓库强制流程断言）
-- `npm run build` 通过（`dist/assets/index-*.js` ~1007 kB，gzip ~301 kB）
-- `node e2e/smoke.mjs` **SMOKE OK**（首帧即 `heroSource=express` + `20/20 glbs` + `0` primitive 占位 + 断网重试恢复 + 8 锚点各 1 + 水体物理 Snell 窗/TIR/4 频波纹/水深焦散 + 底床高度雾 + 4 层远景山脊与深海盆地 + 双批软接触阴影 `170 = 158R + 12L` 仅 `2 calls` + 主角顶点分区关节着色器 `idle → walk` 状态切换 + `calls=84 / tris=1.10M` + 竖屏零滚动/DPR≤2/按钮≥48px）
-- `node scripts/measure-look.mjs` **LOOK OK**（横屏 `mean=121.13`, `p95=200.21`, `darkFrac=0.00`, `calls=84`, `tris=1.10M`, `ao=170`；竖屏 `mean=145.16`；REF5/REF6 水下取色门禁 `satRatio = 1.093 <= 1.250`、5 区色相偏差 `6.7° / 19.9° / 7.1° / 11.5° / 8.1°` 全绿）
-- `node scripts/check-look-workflow.mjs` **WORKFLOW CHECK OK**（6 阶模板、派单模板、单轮运行器、对照图工件与 `THIRD_PARTY_NOTICES.md` 全校验通过）
+- `bash scripts/build-tests.sh && node --test src/game/` 30/30 通过（含三尺度高度场+顺水流沙纹坡度 `11.05°≤12°`、4 层混合、同屏密度 `366/403≥150`、REF1/自由双机位、CC0 + `web3A` 第三方登记、6 阶 LOOK-PROMPTS 仓库强制流程断言）
+- `npm run build` 通过（`dist/assets/index-*.js` ~1045 kB，gzip ~313 kB）
+- `node e2e/smoke.mjs` **SMOKE OK**（首帧即 `heroSource=express` + `20/20 glbs` + `0` primitive 占位 + 断网重试恢复 + 8 锚点各 1 + 6 型三平面分层岩块/曲率 AO/边缘磨损 + Linear 光学 Snell 窗/深蓝宝 TIR/6 波列液态水面 + 3 尺度顺水流沙纹与有机流动焦散斑块 + 13 级水密一体成型无缝砂岩台阶 + 底床高度雾 + 4 层远景山脊与深海盆地 + 双批软接触阴影 `188 = 176R + 12L` 仅 `2 calls` + 主角顶点分区关节着色器 `idle → walk/run` + `calls=97 / tris=1.21M` + 竖屏零滚动/DPR≤2/按钮≥48px）
+- `node scripts/measure-look.mjs` **LOOK OK**（横屏 `mean=114.87`, `p95=196.80`, `darkFrac=0.00`, `calls=97`, `tris=1.21M`, `ao=188`；竖屏 `mean=135.26`；REF5/REF6 水下取色门禁 `satRatio = 1.201–1.207 <= 1.250`、5 区色相偏差 `6.9° / 20.2° / 6.8° / 0.3° / 5.7°`（均值 `8.0°` 历史最优）全绿）
+- `node scripts/check-look-workflow.mjs` **WORKFLOW CHECK OK**（6 阶模板、派单模板、单轮运行器、Round 1–16 对照图工件与 `THIRD_PARTY_NOTICES.md` 全校验通过）
 
 ## 进行中的车道
 
