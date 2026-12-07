@@ -651,7 +651,6 @@ export class OceanStarController {
   private getRenderInfo: (() => { calls: number; triangles: number }) | null = null;
   private getPostStatus: (() => PostProcessStatus) | null = null;
   private getLodScale: (() => number) | null = null;
-  private lastSteps = 0;
   private cameraMode: CameraMode = 'free-play';
   private camOverride: { pos: THREE.Vector3; lookAt: THREE.Vector3; fov: number; showHero: boolean } | null = null;
   private readonly tmpLook = new THREE.Vector3();
@@ -682,7 +681,6 @@ export class OceanStarController {
   constructor() {
     this.world = buildOceanStarWorld();
     this.walker = new OceanStarWalker(this.world.spawn);
-    this.lastSteps = this.walker.steps;
     this.mats = getOceanStarMaterials();
 
     this.group = new THREE.Group();
@@ -1592,7 +1590,6 @@ export class OceanStarController {
 
   resetToSpawn(camState?: OceanStarCameraState): void {
     this.walker.reset(this.world.spawn, this.world.spawn.heading);
-    this.lastSteps = this.walker.steps;
     this.cameraMode = 'free-play';
     this.camOverride = null;
     this.smoothMoveX = 0;
@@ -1712,7 +1709,7 @@ export class OceanStarController {
     camera: THREE.PerspectiveCamera,
     controls: Controls,
     camState: OceanStarCameraState,
-    sfx: Sfx,
+    _sfx?: Sfx,
     onZoneChange?: (zone: ZoneId) => void,
   ): void {
     if (!this.active) return;
@@ -1762,11 +1759,6 @@ export class OceanStarController {
         },
         this.world,
       );
-
-      if (this.walker.steps !== this.lastSteps) {
-        this.lastSteps = this.walker.steps;
-        sfx.play('footstep');
-      }
     }
 
     if (!this.heroInitialized) {

@@ -1,7 +1,7 @@
 // Procedural WebAudio for Ocean Star — zero audio files.
-// Footstep taps on coral sand, gentle UI chimes, and persisted mute toggle.
+// Gentle UI chimes and persisted mute toggle (hero walking/running footsteps intentionally silent).
 
-export type SfxName = 'footstep' | 'prompt' | 'confirm';
+export type SfxName = 'prompt' | 'confirm';
 
 const MUTE_KEY = 'oceanstar.muted';
 
@@ -20,7 +20,6 @@ export class Sfx {
   readonly counts: Record<string, number> = {};
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
-  private noise: AudioBuffer | null = null;
 
   unlock(): void {
     if (this.ctx) {
@@ -41,11 +40,6 @@ export class Sfx {
     this.master.gain.value = this.muted ? 0 : 0.75;
     const comp = ctx.createDynamicsCompressor();
     this.master.connect(comp).connect(ctx.destination);
-
-    const len = ctx.sampleRate;
-    this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = this.noise.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.unlocked = true;
   }
 
@@ -84,39 +78,10 @@ export class Sfx {
     o.stop(t + dur + 0.02);
   }
 
-  private burst(
-    type: BiquadFilterType,
-    f0: number,
-    f1: number,
-    dur: number,
-    vol: number,
-    q = 1,
-  ): void {
-    const ctx = this.ctx!;
-    const t = ctx.currentTime;
-    const s = ctx.createBufferSource();
-    s.buffer = this.noise;
-    s.loopStart = Math.random() * 0.5;
-    const f = ctx.createBiquadFilter();
-    f.type = type;
-    f.Q.value = q;
-    f.frequency.setValueAtTime(f0, t);
-    f.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(f).connect(g).connect(this.master!);
-    s.start(t, Math.random() * 0.5, dur + 0.05);
-  }
-
   play(name: SfxName): void {
     this.counts[name] = (this.counts[name] ?? 0) + 1;
     if (!this.ctx || !this.master || this.muted) return;
     switch (name) {
-      case 'footstep':
-        this.burst('bandpass', 780 + Math.random() * 260, 280, 0.075, 0.2, 1.8);
-        this.tone('sine', 175, 110, 0.055, 0.09);
-        break;
       case 'prompt':
         this.tone('sine', 784, 784, 0.11, 0.14);
         this.tone('sine', 1175, 1175, 0.16, 0.12, 0.08);
