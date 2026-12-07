@@ -347,6 +347,45 @@ try {
   assert.ok((report.ecology?.bubbleRippleCount ?? 0) >= 6, `bubbleRippleCount ${report.ecology?.bubbleRippleCount} < 6`);
   assert.equal(report.ecology?.coralBreathEnabled, true, 'coral breathing glow (0.9-1.1) must be enabled');
   assert.ok((report.ecology?.waterDepthBands ?? 0) >= 4, `waterDepthBands ${report.ecology?.waterDepthBands} < 4`);
+
+  // A38 ④ Underwater Life runtime assertions: 3 fish depth layers, >=2x baseline fish count, jellyfish, small fish, zoned seagrass & algae ribbons
+  assert.equal(report.ecology?.fishDepthLayers, 3, `A38 ④ expected fishDepthLayers===3, got ${report.ecology?.fishDepthLayers}`);
+  const baselineFish = report.ecology?.baselineFishCount ?? 44;
+  assert.ok(
+    (report.ecology?.fishCount ?? 0) >= baselineFish * 2,
+    `A38 ④ fishCount ${report.ecology?.fishCount} < 2x baseline (${baselineFish * 2})`,
+  );
+  assert.ok((report.ecology?.smallFishCount ?? 0) >= 60, `A38 ④ smallFishCount ${report.ecology?.smallFishCount} < 60`);
+  assert.ok((report.ecology?.jellyfishCount ?? 0) >= 12, `A38 ④ jellyfishCount ${report.ecology?.jellyfishCount} < 12`);
+  assert.ok((report.ecology?.algaeRibbonCount ?? 0) >= 24, `A38 ④ algaeRibbonCount ${report.ecology?.algaeRibbonCount} < 24`);
+  assert.equal(report.ecology?.seagrassZones, 3, `A38 ④ expected 3 seagrass zones, got ${report.ecology?.seagrassZones}`);
+
+  // A38 ⑤ Water Reflection runtime & GPU pixel detectability assertions
+  const wr = report.underwater?.waterReflection;
+  assert.ok(wr?.enabled && wr?.reflectsSceneContent, `A38 ⑤ water reflection layer missing: ${JSON.stringify(wr)}`);
+  assert.equal(wr?.threeStageTransition, true, 'A38 ⑤ wet-sand->shallow->deep 3-stage transition missing');
+  assert.equal(wr?.shorelineFoam, true, 'A38 ⑤ shoreline foam band missing');
+  const reflPix = await E(() => window.__seer.oceanStar.measureWaterReflectionPixels());
+  assert.ok(reflPix && reflPix.pixelDetectable, `A38 ⑤ water reflection not pixel-detectable: ${JSON.stringify(reflPix)}`);
+  assert.ok(reflPix.rtCoverage >= 0.15 && reflPix.rtColorStd >= 4, `A38 ⑤ reflection RT lacks scene content: ${JSON.stringify(reflPix)}`);
+  assert.ok(reflPix.domeMaxDelta >= 4 && reflPix.domeChangedFraction >= 0.08, `A38 ⑤ reflection dome delta too weak: ${JSON.stringify(reflPix)}`);
+
+  // A38 ⑥ Camera Framing runtime assertions: default cam height lowered 0.3–0.5m, narrower FOV, foreground frame in FOV & non-blocking hero
+  const fgFraming = await E(() => window.__seer.oceanStar.measureForegroundFraming());
+  assert.ok(
+    fgFraming.heightDropM >= 0.30 && fgFraming.heightDropM <= 0.50,
+    `A38 ⑥ default cam height drop ${fgFraming.heightDropM}m outside 0.30..0.50m`,
+  );
+  assert.ok(fgFraming.fovNarrowedDeg > 0, `A38 ⑥ FOV was not narrowed: ${fgFraming.fovNarrowedDeg}`);
+  assert.equal(fgFraming.inFov, true, `A38 ⑥ foreground frame not in FOV: ${JSON.stringify(fgFraming)}`);
+  assert.equal(fgFraming.isForeground, true, `A38 ⑥ foreground frame not in front of hero: ${JSON.stringify(fgFraming)}`);
+  assert.equal(fgFraming.blocksHero, false, `A38 ⑥ foreground frame blocks hero: ${JSON.stringify(fgFraming)}`);
+  assert.equal(fgFraming.heroOverlap, false, `A38 ⑥ foreground frame overlaps hero: ${JSON.stringify(fgFraming)}`);
+  assert.equal(fgFraming.sightlineAlignedToLandmark, true, `A38 ⑥ sightline not aligned to orange-coral: ${JSON.stringify(fgFraming)}`);
+  step(
+    `A38 ④⑤⑥ ok (fish=${report.ecology.fishCount}/${report.ecology.fishDepthLayers}L>=2x${baselineFish}, fry=${report.ecology.smallFishCount}, jelly=${report.ecology.jellyfishCount}, algae=${report.ecology.algaeRibbonCount}, sgZones=${report.ecology.seagrassZones}; reflVis=${reflPix.reflectionVisibilityPct}% Δ=${reflPix.domeMeanDelta}/${reflPix.domeMaxDelta} rtStd=${reflPix.rtColorStd}; camDrop=-${fgFraming.heightDropM.toFixed(3)}m fov-${fgFraming.fovNarrowedDeg}° frameInFov=${fgFraming.inFov} blocksHero=${fgFraming.blocksHero})`,
+  );
+
   step(
     `8 anchors=1, walkable ${report.walkability.walkableAreaM2.toFixed(0)}m² (slope<=${report.terrain.maxWalkableSlopeDeg}°), density=${report.density.visibleInRef1}/${report.density.totalPlacements}, calls=${report.renderInfo?.calls ?? '?'}, tris=${report.renderInfo?.triangles ?? '?'}, heroH=${(report.camera.heroScreenHeightFraction * 100).toFixed(1)}%, shadows+AO(${report.shadows.contactShadowCount}=${report.shadows.radialContactCount}R+${report.shadows.linearContactCount}L in ${report.shadows.contactShadowDrawCalls}dc), waterPhysics(Snell+TIR+4w+depthCaustics), heightFog, ${report.underwater.distantLayers}L ridges+basin, heroAnim(${report.heroAnimation.state})`,
   );

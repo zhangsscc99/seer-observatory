@@ -1,0 +1,193 @@
+{
+  "stage": "6-camera",
+  "landscape": {
+    "file": "a38-6-camera-1280x720.png",
+    "metrics": {
+      "viewport": {
+        "width": 1280,
+        "height": 720
+      },
+      "calls": 135,
+      "tris": 1334240,
+      "fishCount": 98,
+      "fishSchoolGroups": 6,
+      "fishDepthLayers": 3,
+      "smallFishCount": 100,
+      "jellyfishCount": 18,
+      "algaeRibbonCount": 44,
+      "seagrassBandGroups": 3,
+      "seagrassZones": 3,
+      "bubbleCount": 190,
+      "moteCount": 320,
+      "particleTotal": 572,
+      "camPos": {
+        "x": 0.25,
+        "y": 1.985,
+        "z": 14.517
+      },
+      "camFov": 36.5,
+      "heroScreenHeightFrac": 0.231,
+      "camDiag": {
+        "mode": "free-play",
+        "overridden": false,
+        "fov": 36.5,
+        "occluded": false,
+        "hitId": "",
+        "nominalDist": 8.55,
+        "armDist": 8.55,
+        "extraLift": 0,
+        "minClearance": 1.8589129890063514,
+        "minClearanceSource": "terrain"
+      },
+      "waterReflection": {
+        "enabled": true,
+        "layerName": "water-reflection-layer",
+        "type": "planar-mirrored-rt",
+        "rtWidth": 384,
+        "rtHeight": 216,
+        "planeY": 7.2,
+        "strength": 0.78,
+        "renderedFrames": 6,
+        "reflectsSceneContent": true,
+        "threeStageTransition": true,
+        "shorelineFoam": true
+      },
+      "reflectionPixels": {
+        "rtWidth": 384,
+        "rtHeight": 216,
+        "rtCoverage": 1,
+        "rtMeanLuma": 51.76,
+        "rtColorStd": 36.37,
+        "domeMeanDelta": 20.2,
+        "domeMaxDelta": 178,
+        "domeChangedFraction": 0.9179,
+        "reflectionVisibilityPct": 91.8,
+        "pixelDetectable": true
+      },
+      "foregroundFraming": {
+        "primaryId": "fg-frame-left",
+        "inFov": true,
+        "isForeground": true,
+        "blocksHero": false,
+        "heroOverlap": false,
+        "sightlineAlignedToLandmark": true,
+        "frameNdcBox": {
+          "minX": -1.302,
+          "maxX": -0.816,
+          "minY": -1.174,
+          "maxY": -0.346
+        },
+        "heroNdcBox": {
+          "minX": -0.085,
+          "maxX": 0.085,
+          "minY": -0.799,
+          "maxY": -0.337
+        },
+        "landmarkNdc": {
+          "x": -0.104,
+          "y": 0.101,
+          "depth": 27.18
+        },
+        "frameDepthM": 4.33,
+        "heroDepthM": 8.46,
+        "heightDropM": 0.381,
+        "fovNarrowedDeg": 2.5
+      }
+    }
+  },
+  "portrait": {
+    "file": "a38-6-camera-390x844.png",
+    "metrics": {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "calls": 107,
+      "tris": 1243880,
+      "fishCount": 98,
+      "fishSchoolGroups": 6,
+      "fishDepthLayers": 3,
+      "smallFishCount": 100,
+      "jellyfishCount": 18,
+      "algaeRibbonCount": 44,
+      "seagrassBandGroups": 3,
+      "seagrassZones": 3,
+      "bubbleCount": 190,
+      "moteCount": 320,
+      "particleTotal": 572,
+      "camPos": {
+        "x": 0.25,
+        "y": 1.748,
+        "z": 11.827
+      },
+      "camFov": 51,
+      "heroScreenHeightFrac": 0.2362,
+      "camDiag": {
+        "mode": "free-play",
+        "overridden": false,
+        "fov": 51,
+        "occluded": false,
+        "hitId": "",
+        "nominalDist": 5.85,
+        "armDist": 5.85,
+        "extraLift": 0,
+        "minClearance": 1.5434379312365678,
+        "minClearanceSource": "terrain"
+      },
+      "waterReflection": {
+        "enabled": true,
+        "layerName": "water-reflection-layer",
+        "type": "planar-mirrored-rt",
+        "rtWidth": 384,
+        "rtHeight": 216,
+        "planeY": 7.2,
+        "strength": 0.78,
+        "renderedFrames": 6,
+        "reflectsSceneContent": true,
+        "threeStageTransition": true,
+        "shorelineFoam": true
+      },
+      "reflectionPixels": {
+        "rtWidth": 384,
+        "rtHeight": 216,
+        "rtCoverage": 1,
+        "rtMeanLuma": 43.3,
+        "rtColorStd": 27.35,
+        "domeMeanDelta": 15.93,
+        "domeMaxDelta": 137,
+        "domeChangedFraction": 0.9814,
+        "reflectionVisibilityPct": 98.1,
+        "pixelDetectable": true
+      },
+      "foregroundFraming": {
+        "primaryId": "fg-frame-left",
+        "inFov": false,
+        "isForeground": true,
+        "blocksHero": false,
+        "heroOverlap": false,
+        "sightlineAlignedToLandmark": true,
+        "frameNdcBox": {
+          "minX": -9.528,
+          "maxX": -5.851,
+          "minY": -1.775,
+          "maxY": -0.231
+        },
+        "heroNdcBox": {
+          "minX": -0.334,
+          "maxX": 0.334,
+          "minY": -0.733,
+          "maxY": -0.26
+        },
+        "landmarkNdc": {
+          "x": -0.305,
+          "y": 0.063,
+          "depth": 24.52
+        },
+        "frameDepthM": 1.63,
+        "heroDepthM": 5.75,
+        "heightDropM": 0.389,
+        "fovNarrowedDeg": 3
+      }
+    }
+  }
+}

@@ -2,8 +2,12 @@
 // Waits on `ocean-star:ready` event (zero waitForTimeout guessing), verifies §0 invariants
 // (heroSource==='express', glbs===20/20, zero primitive robot nodes, loading screen hidden),
 // verifies shadows/AO, ground caustics, postprocess, draw-call/tri budgets,
-// luminance band (844x390 landscape + 390x844 portrait), AND REF1 colorimetric gate
-// (median saturation <= REF1 * 1.25; 5-region average hue delta <= 25 deg).
+// luminance band (844x390 landscape + 390x844 portrait), AND A40 colorimetric gates:
+//   - median saturation <= REF6 * 0.95
+//   - per-category material saturation caps (coral<=0.45, rock<=0.30, sand<=0.25, seagrass<=0.40)
+//   - monotonic distance desaturation on rendered pixels (near > mid > far)
+//   - high-saturation (>0.85) pixel area <= 2.0%
+//   - 5-region circular mean hue delta <= 25 deg.
 //
 // Usage: node scripts/measure-look.mjs
 //   SEER_FAST=1  shoots landscape + REF1 check only (skips portrait)
@@ -192,12 +196,16 @@ async function stats(page, png) {
     let midCnt = 0;
     let fgSum = 0;
     let fgCnt = 0;
+    let highSat = 0;
     for (let y = 0; y < height; y++) {
       const ny = y / height;
       for (let x = 0; x < width; x++) {
         const nx = x / width;
         const i = (y * width + x) * 4;
-        const l = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const l = 0.299 * r + 0.587 * g + 0.114 * b;
         luma[y * width + x] = l;
         sum += l;
         if (y < topRows) topSum += l;
@@ -210,6 +218,9 @@ async function stats(page, png) {
           fgSum += l;
           fgCnt++;
         }
+        const mx = Math.max(r, g, b);
+        const mn = Math.min(r, g, b);
+        if (mx > 0 && (mx - mn) / mx > 0.85) highSat++;
       }
     }
     luma.sort();
@@ -220,6 +231,7 @@ async function stats(page, png) {
       mean: sum / n,
       top30: topSum / (topRows * width),
       darkFrac: dark / n,
+      highSatFrac: highSat / n,
       p95: luma[Math.floor(0.95 * (n - 1))],
       midLuma,
       fgLuma,
@@ -239,6 +251,7 @@ function report(label, s, gate = true) {
       `${THRESH.darkFracMin}..${THRESH.darkFracMax}`,
       s.darkFrac >= THRESH.darkFracMin && s.darkFrac <= THRESH.darkFracMax,
     ],
+    ['highSat%', s.highSatFrac * 100, '<= 2.00%', s.highSatFrac <= 0.02],
   ];
   let ok = true;
   console.log(`── ${label}`);
@@ -303,6 +316,8 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
     }
     if (
       !runtime.shadows.shadowMapEnabled ||
+      runtime.shadows.shadowMapType !== 'PCFSoftShadowMap' ||
+      (runtime.shadows.shadowRadius ?? 0) < 2.0 ||
       runtime.shadows.contactShadowCount < 140 ||
       (runtime.shadows.linearContactCount ?? 0) < 10 ||
       !runtime.shadows.heroContactShadow
@@ -383,17 +398,248 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
       if (!heroMeanPass || !heroDarkPass || !heroFgPass) {
         viewOk = false;
       }
-      const cmp = await compareWithRef1(page, heroPng, { makeSideBySide: false });
-      console.log('── REF5/REF6 underwater colorimetric gate (1280x720)');
+
+      // Capture rays-off frame immediately to isolate exact volumetric godray pixels for golden sunlight metrics
+      await page.evaluate(() => {
+        const rays = window.__seer.oceanStar.group.getObjectByName('volumetric-god-rays');
+        if (rays) rays.visible = false;
+      });
+      await waitFrames(page, 1);
+      const heroNoRaysPng = await page.screenshot({ timeout: 120000 });
+      await page.evaluate(() => {
+        const rays = window.__seer.oceanStar.group.getObjectByName('volumetric-god-rays');
+        if (rays) rays.visible = true;
+      });
+
+      const sunMetrics = await page.evaluate(
+        async ({ b64On, b64Off }) => {
+          const loadPx = async (b64) => {
+            const img = new Image();
+            await new Promise((res, rej) => {
+              img.onload = res;
+              img.onerror = rej;
+              img.src = `data:image/png;base64,${b64}`;
+            });
+            const c = document.createElement('canvas');
+            c.width = img.naturalWidth;
+            c.height = img.naturalHeight;
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            ctx.drawImage(img, 0, 0);
+            return { data: ctx.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
+          };
+
+          const on = await loadPx(b64On);
+          const off = await loadPx(b64Off);
+          const { w, h } = on;
+
+          // 1) Godray core pixels (upper-mid water y=4%..34%, x=12%..86% where golden shafts visibly add red radiance)
+          const raySamples = [];
+          for (let y = Math.floor(h * 0.04); y < Math.floor(h * 0.34); y += 2) {
+            for (let x = Math.floor(w * 0.12); x < Math.floor(w * 0.86); x += 2) {
+              const i = (y * w + x) * 4;
+              const rOn = on.data[i];
+              const gOn = on.data[i + 1];
+              const bOn = on.data[i + 2];
+              const rOff = off.data[i];
+              const bOff = off.data[i + 2];
+              const dR = rOn - rOff;
+              if (dR >= 16) {
+                raySamples.push({ rOn, gOn, bOn, dR, dB: bOn - bOff });
+              }
+            }
+          }
+          // Measure over the luminous godray shaft cores (top 25% of ray-lit pixels by dR, min 400 samples)
+          raySamples.sort((a, b) => b.dR - a.dR);
+          const coreN = Math.min(raySamples.length, Math.max(400, Math.floor(raySamples.length * 0.25)));
+          let rayR = 0;
+          let rayB = 0;
+          let rayDR = 0;
+          let rayDB = 0;
+          for (let k = 0; k < coreN; k++) {
+            rayR += raySamples[k].rOn;
+            rayB += raySamples[k].bOn;
+            rayDR += Math.max(0, raySamples[k].dR);
+            rayDB += Math.max(0, raySamples[k].dB);
+          }
+          const godRayRB = coreN > 0 ? rayR / Math.max(1, rayB) : 0;
+
+          // 2) Shadow region cool blue-purple ratio B/R (bottom 30% luminance in scene below water surface y=20%..94%)
+          const sceneLumas = [];
+          const scenePixels = [];
+          for (let y = Math.floor(h * 0.2); y < Math.floor(h * 0.94); y += 2) {
+            for (let x = 0; x < w; x += 2) {
+              const i = (y * w + x) * 4;
+              const r = on.data[i];
+              const g = on.data[i + 1];
+              const b = on.data[i + 2];
+              const l = 0.299 * r + 0.587 * g + 0.114 * b;
+              if (l >= 12) {
+                sceneLumas.push(l);
+                scenePixels.push([r, b, l]);
+              }
+            }
+          }
+          sceneLumas.sort((a, b) => a - b);
+          const shadowCut = sceneLumas[Math.floor(sceneLumas.length * 0.3)] ?? 90;
+          let shR = 0;
+          let shB = 0;
+          let shN = 0;
+          for (let k = 0; k < scenePixels.length; k++) {
+            if (scenePixels[k][2] <= shadowCut) {
+              shR += scenePixels[k][0];
+              shB += scenePixels[k][1];
+              shN++;
+            }
+          }
+          const shadowBR = shN > 0 ? shB / Math.max(1, shR) : 0;
+
+          // 3) 5 vertical bands (water surface -> seabed) trimmed-mean (15%-85%) monotonic brightness
+          const bands = [];
+          for (let band = 0; band < 5; band++) {
+            const y0 = Math.floor((band * h) / 5);
+            const y1 = Math.floor(((band + 1) * h) / 5);
+            const vals = [];
+            for (let y = y0; y < y1; y += 2) {
+              for (let x = 0; x < w; x += 2) {
+                const i = (y * w + x) * 4;
+                vals.push(0.299 * on.data[i] + 0.587 * on.data[i + 1] + 0.114 * on.data[i + 2]);
+              }
+            }
+            vals.sort((a, b) => a - b);
+            const lo = Math.floor(vals.length * 0.15);
+            const hi = Math.floor(vals.length * 0.85);
+            let tSum = 0;
+            for (let k = lo; k < hi; k++) tSum += vals[k];
+            bands.push(Number((tSum / Math.max(1, hi - lo)).toFixed(2)));
+          }
+          const monotonic =
+            bands[0] > bands[1] && bands[1] > bands[2] && bands[2] > bands[3] && bands[3] > bands[4];
+
+          return {
+            godRayCoreCount: coreN,
+            godRayTotalLit: raySamples.length,
+            godRayRB: Number(godRayRB.toFixed(3)),
+            godRayMeanR: coreN > 0 ? Number((rayR / coreN).toFixed(1)) : 0,
+            godRayMeanB: coreN > 0 ? Number((rayB / coreN).toFixed(1)) : 0,
+            godRayDeltaR: coreN > 0 ? Number((rayDR / coreN).toFixed(1)) : 0,
+            godRayDeltaB: coreN > 0 ? Number((rayDB / coreN).toFixed(1)) : 0,
+            shadowCount: shN,
+            shadowCutLuma: Number(shadowCut.toFixed(1)),
+            shadowBR: Number(shadowBR.toFixed(3)),
+            bands,
+            monotonic,
+          };
+        },
+        { b64On: heroPng.toString('base64'), b64Off: heroNoRaysPng.toString('base64') },
+      );
+
+      const godRayPass = sunMetrics.godRayCoreCount >= 200 && sunMetrics.godRayRB >= 1.15;
+      const shadowPass = sunMetrics.shadowCount >= 500 && sunMetrics.shadowBR >= 1.1;
+      const monoPass = sunMetrics.monotonic;
+      console.log('── Golden underwater sunlight gate (1280x720)');
       console.log(
-        `${cmp.satPass ? 'PASS' : 'FAIL'}  medSat   ${cmp.shotMedianSat.toFixed(3)} / ref6 ${cmp.refMedianSat.toFixed(3)} (ratio ${cmp.satRatio.toFixed(3)} <= 1.250)`,
+        `${godRayPass ? 'PASS' : 'FAIL'}  godRay R/B  ${sunMetrics.godRayRB.toFixed(3)} >= 1.150 (n=${sunMetrics.godRayCoreCount}/${sunMetrics.godRayTotalLit}, meanR=${sunMetrics.godRayMeanR}, meanB=${sunMetrics.godRayMeanB}, ΔR=${sunMetrics.godRayDeltaR}, ΔB=${sunMetrics.godRayDeltaB})`,
+      );
+      console.log(
+        `${shadowPass ? 'PASS' : 'FAIL'}  shadow B/R  ${sunMetrics.shadowBR.toFixed(3)} >= 1.100 (n=${sunMetrics.shadowCount}, luma<=${sunMetrics.shadowCutLuma})`,
+      );
+      console.log(
+        `${monoPass ? 'PASS' : 'FAIL'}  vertical↓   [${sunMetrics.bands.join(' > ')}] (monotonic surface -> seabed)`,
+      );
+      if (!godRayPass || !shadowPass || !monoPass) {
+        viewOk = false;
+      }
+
+      const cmp = await compareWithRef1(page, heroPng, { makeSideBySide: false });
+      console.log('── REF5/REF6 underwater colorimetric gate (1280x720, A40)');
+      console.log(
+        `${cmp.satPass ? 'PASS' : 'FAIL'}  medSat   ${cmp.shotMedianSat.toFixed(3)} / ref6 ${cmp.refMedianSat.toFixed(3)} (ratio ${cmp.satRatio.toFixed(3)} <= 0.950)`,
+      );
+      console.log(
+        `${cmp.highSatPass ? 'PASS' : 'FAIL'}  highSat  ${cmp.highSatPct.toFixed(2)}% >0.85 (<= 2.00%)`,
       );
       for (const [id, d] of Object.entries(cmp.regions)) {
         console.log(
           `${d.pass ? 'PASS' : 'FAIL'}  hue:${id.padEnd(15)} ${String(d.shotHue).padStart(5)}° vs ${String(d.refHue).padStart(5)}° (Δ ${String(d.hueDeltaDeg).padStart(4)}° <= 25°)`,
         );
       }
-      if (!cmp.satPass || !cmp.huePass) {
+
+      // A40 per-category material saturation cap & bloom/emissive runtime audit
+      const cc = runtime.colorCalibration;
+      const matAuditPass =
+        Boolean(cc?.materialAudit?.allWithinCaps) &&
+        (cc?.materialAudit?.maxMeasuredByCategory?.coral ?? 1) <= 0.45 &&
+        (cc?.materialAudit?.maxMeasuredByCategory?.rock ?? 1) <= 0.30 &&
+        (cc?.materialAudit?.maxMeasuredByCategory?.sand ?? 1) <= 0.25 &&
+        (cc?.materialAudit?.maxMeasuredByCategory?.seagrass ?? 1) <= 0.40;
+      const bloomPass = (cc?.bloom?.threshold ?? 0) >= 1.20 && (cc?.bloom?.strength ?? 1) <= 0.10;
+      const emissivePass = (cc?.emissiveScale ?? 1) <= 0.701;
+      console.log(
+        `${matAuditPass ? 'PASS' : 'FAIL'}  catCaps  coral=${cc?.materialAudit?.maxMeasuredByCategory?.coral?.toFixed(3)}<=0.45  rock=${cc?.materialAudit?.maxMeasuredByCategory?.rock?.toFixed(3)}<=0.30  sand=${cc?.materialAudit?.maxMeasuredByCategory?.sand?.toFixed(3)}<=0.25  seagrass=${cc?.materialAudit?.maxMeasuredByCategory?.seagrass?.toFixed(3)}<=0.40 (checked=${cc?.materialAudit?.checkedMaterials})`,
+      );
+      if (cc?.materialAudit?.violations?.length) {
+        console.log(`       violations: ${cc.materialAudit.violations.join('; ')}`);
+      }
+      console.log(
+        `${bloomPass && emissivePass ? 'PASS' : 'FAIL'}  emissive=${cc?.emissiveScale}  bloom(thr=${cc?.bloom?.threshold}, str=${cc?.bloom?.strength}, rad=${cc?.bloom?.radius})`,
+      );
+
+      // A40 monotonic distance desaturation probe on actual rendered pixels:
+      // Telephoto-matched camera at 10m -> 30m -> 52m aiming at orange-coral so the EXACT same coral
+      // footprint fills the center patch, isolating pure distance desaturation (8%/20m toward fog).
+      const probeMeanSat = async (camPos, lookAt, fov) => {
+        await page.evaluate(
+          ({ camPos, lookAt, fov }) => {
+            window.__seer.oceanStar.setCamera(camPos, lookAt, fov, false, 'core');
+          },
+          { camPos, lookAt, fov },
+        );
+        await waitFrames(page, 2);
+        const shot = await page.screenshot({ timeout: 60000 });
+        return page.evaluate(async (b64) => {
+          const img = new Image();
+          await new Promise((res, rej) => {
+            img.onload = res;
+            img.onerror = rej;
+            img.src = `data:image/png;base64,${b64}`;
+          });
+          const W = 320;
+          const H = 180;
+          const c = document.createElement('canvas');
+          c.width = W;
+          c.height = H;
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0, W, H);
+          const { data } = ctx.getImageData(0, 0, W, H);
+          // Sample central patch directly on orange-coral body
+          let satSum = 0;
+          let count = 0;
+          const x0 = Math.floor(W * 0.44);
+          const x1 = Math.floor(W * 0.56);
+          const y0 = Math.floor(H * 0.38);
+          const y1 = Math.floor(H * 0.62);
+          for (let y = y0; y < y1; y++) {
+            for (let x = x0; x < x1; x++) {
+              const i = (y * W + x) * 4;
+              const mx = Math.max(data[i], data[i + 1], data[i + 2]);
+              const mn = Math.min(data[i], data[i + 1], data[i + 2]);
+              satSum += mx > 0 ? (mx - mn) / mx : 0;
+              count++;
+            }
+          }
+          return satSum / Math.max(1, count);
+        }, shot.toString('base64'));
+      };
+      const targetCoral = [-1.4, 3.0, -12.6];
+      const satNear = await probeMeanSat([-1.4, 3.2, -2.6], targetCoral, 36);
+      const satMid = await probeMeanSat([-1.4, 4.4, 17.4], targetCoral, 12.5);
+      const satFar = await probeMeanSat([-1.4, 5.8, 39.4], targetCoral, 7.2);
+      const distDesatMonotonic = Boolean(cc?.distanceDesat?.monotonic) && satNear > satMid && satMid > satFar;
+      console.log(
+        `${distDesatMonotonic ? 'PASS' : 'FAIL'}  distDesat 10m=${satNear.toFixed(3)} > 30m=${satMid.toFixed(3)} > 52m=${satFar.toFixed(3)} (8%/20m monotonic)`,
+      );
+
+      if (!cmp.satPass || !cmp.highSatPass || !cmp.huePass || !matAuditPass || !bloomPass || !emissivePass || !distDesatMonotonic) {
         viewOk = false;
       }
     }

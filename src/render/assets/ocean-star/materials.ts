@@ -9,12 +9,15 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../../../game/rng.ts';
 import {
+  clampRgbHexSaturation,
   CORAL_PULSE_SPEC,
   MATERIAL_CLASS_IDS,
+  MATERIAL_SATURATION_CAPS,
   OCEAN_STAR_MATERIAL_CLASSES,
   SEABED_CURRENT_DIR,
   type MaterialClassId,
   type MaterialClassPresetSpec,
+  type MaterialColorCategory,
 } from '../../../game/ocean-star.ts';
 
 export { MATERIAL_CLASS_IDS, type MaterialClassId, type MaterialClassPresetSpec };
@@ -39,6 +42,7 @@ import {
   bindUnderwaterHeightFogUniforms,
   buildUnderwaterHeightFogGlsl,
   createUnderwaterHeightFogUniforms,
+  OS_SAT_CLAMP_GLSL,
   patchUnderwaterHeightFogChunk,
   UNDERWATER_HEIGHT_FOG_UNIFORM_DECL,
   type UnderwaterHeightFogUniforms,
@@ -47,6 +51,7 @@ import {
 export interface GenshinSharedUniforms extends UnderwaterHeightFogUniforms {
   uTime: { value: number };
   uSunDirWorld: { value: THREE.Vector3 };
+  uSunColor: { value: THREE.Color };
   uWaterSurfaceY: { value: number };
   uCausticMap: { value: THREE.Texture };
   uRockDiff: { value: THREE.Texture };
@@ -64,6 +69,9 @@ export interface GenshinSharedUniforms extends UnderwaterHeightFogUniforms {
   uBiomeLightMul: { value: number };
   uBiomeWaterTint: { value: THREE.Color };
   uBiomeGodRayMul: { value: number };
+  uSceneReflectionMap: { value: THREE.Texture };
+  uReflectionStrength: { value: number };
+  uReflectionPass: { value: number };
 }
 
 export interface TerrainPbrTextures {
@@ -96,6 +104,9 @@ export interface OceanStarMaterials {
   fgFrameSeagrass: THREE.MeshToonMaterial;
   grass: THREE.MeshToonMaterial;
   seagrass: THREE.MeshToonMaterial;
+  seagrassShallow: THREE.MeshToonMaterial;
+  seagrassMid: THREE.MeshToonMaterial;
+  seagrassDeep: THREE.MeshToonMaterial;
   smallCoralPink: THREE.MeshToonMaterial;
   smallCoralPurple: THREE.MeshToonMaterial;
   smallCoralOrange: THREE.MeshToonMaterial;
@@ -115,10 +126,17 @@ export interface OceanStarMaterials {
   contactShadow: THREE.MeshBasicMaterial;
   godRay: THREE.ShaderMaterial;
   waterSurfaceDome: THREE.ShaderMaterial;
+  fallbackReflectionTex: THREE.DataTexture;
   bubble: THREE.ShaderMaterial;
   bubbleRipple: THREE.ShaderMaterial;
   bubbleSandDust: THREE.ShaderMaterial;
   fishSilhouette: THREE.MeshBasicMaterial;
+  fishShallow: THREE.ShaderMaterial;
+  fishMid: THREE.ShaderMaterial;
+  fishDeep: THREE.ShaderMaterial;
+  smallFish: THREE.ShaderMaterial;
+  jellyfish: THREE.ShaderMaterial;
+  algaeRibbon: THREE.ShaderMaterial;
   timeUniform: { value: number };
 }
 
@@ -278,14 +296,14 @@ function createWetSandBaseTexture(): THREE.CanvasTexture {
   return toColorTexture(c, 1, 1);
 }
 
-/** Soft radial deep underwater ocean-indigo contact AO shadow texture for grounded rocks/corals/mushrooms. */
+/** Soft radial cool slate-blue contact AO shadow texture for grounded rocks/corals/mushrooms. */
 function createContactShadowTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(128, 128);
   const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-  g.addColorStop(0, 'rgba(18, 42, 86, 0.78)');
-  g.addColorStop(0.45, 'rgba(22, 50, 98, 0.50)');
-  g.addColorStop(0.75, 'rgba(28, 62, 114, 0.16)');
-  g.addColorStop(1, 'rgba(28, 62, 114, 0)');
+  g.addColorStop(0, 'rgba(34, 48, 70, 0.72)');
+  g.addColorStop(0.45, 'rgba(40, 54, 78, 0.44)');
+  g.addColorStop(0.75, 'rgba(46, 62, 86, 0.14)');
+  g.addColorStop(1, 'rgba(46, 62, 86, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(c);
@@ -298,6 +316,8 @@ export interface GenshinStylizeOptions {
   materialClass?: MaterialClassId;
   roughness?: number;
   metalness?: number;
+  colorCategory?: MaterialColorCategory;
+  maxSaturation?: number;
   rimColor?: number;
   rimStrength?: number;
   rimPower?: number;
@@ -309,6 +329,8 @@ export interface GenshinStylizeOptions {
   painterlyGrain?: number;
   fogScale?: number;
   sway?: number;
+  swayPhase?: number;
+  swayFreq?: number;
   causticMap?: THREE.Texture;
   causticStrength?: number;
   causticTint?: number;
@@ -349,24 +371,27 @@ export function enhanceGlbUnderwaterLighting(
   if (mat.userData.__uwLightEnhanced) return mat;
   mat.userData.__uwLightEnhanced = true;
 
-  const topRimStrength = opts.topRimStrength ?? 0.34;
-  const topBoost = opts.topBoost ?? 0.24;
-  const underDarken = opts.underDarken ?? 0.56;
-  const depthAttenScale = opts.depthAttenScale ?? 1.0;
-  const depthCyanShift = opts.depthCyanShift ?? 0.32;
+  const topRimStrength = opts.topRimStrength ?? 0.14;
+  const topBoost = opts.topBoost ?? 0.14;
+  const underDarken = opts.underDarken ?? 0.50;
+  const depthAttenScale = opts.depthAttenScale ?? 0.85;
+  const depthCyanShift = opts.depthCyanShift ?? 0.14;
   const warmPreserve = opts.warmPreserve ?? 0.0;
   const coralBreath = Boolean(opts.coralBreath);
   if (coralBreath) {
     mat.userData.coralBreath = { ...CORAL_PULSE_SPEC };
   }
+  const matCap = typeof mat.userData.maxSaturation === 'number' ? mat.userData.maxSaturation : MATERIAL_SATURATION_CAPS.rock;
 
   const prevKey = mat.customProgramCacheKey?.bind(mat);
-  mat.customProgramCacheKey = () => `${prevKey ? prevKey() : 'os-glb'}-uwlight-v3-${coralBreath ? 'breath' : 'std'}`;
+  mat.customProgramCacheKey = () => `${prevKey ? prevKey() : 'os-glb'}-uwlight-v5-gold-satclamp-${coralBreath ? 'breath' : 'std'}`;
 
   const prevCompile = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     prevCompile(shader, renderer);
     shader.uniforms.uWaterSurfaceY = shared.uWaterSurfaceY;
+    shader.uniforms.uSunColor = shared.uSunColor;
+    shader.uniforms.uCausticMap = shared.uCausticMap;
     shader.uniforms.uDepthAtten = shared.uDepthAtten;
     shader.uniforms.uQualityLevel = shared.uQualityLevel;
     shader.uniforms.uSnellCenterXZ = shared.uSnellCenterXZ;
@@ -377,12 +402,18 @@ export function enhanceGlbUnderwaterLighting(
     shader.uniforms.uUwDepthScale = { value: depthAttenScale };
     shader.uniforms.uUwDepthCyan = { value: depthCyanShift };
     shader.uniforms.uUwWarmPreserve = { value: warmPreserve };
+    shader.uniforms.uUwMaxSat = { value: matCap };
     shader.uniforms.uCoralBreathAmp = { value: coralBreath ? (CORAL_PULSE_SPEC.maxIntensity - CORAL_PULSE_SPEC.minIntensity) * 0.5 : 0.0 };
     shader.uniforms.uCoralBreathOmega = { value: (Math.PI * 2) / CORAL_PULSE_SPEC.periodSec };
 
     const needWaterSurfaceDecl = !shader.fragmentShader.includes('uniform float uWaterSurfaceY');
+    const needSatClampFn = !shader.fragmentShader.includes('osClampSrgbSaturation');
+    const needCausticMapDecl = !shader.fragmentShader.includes('uniform sampler2D uCausticMap');
     const decls = `
       ${needWaterSurfaceDecl ? 'uniform float uWaterSurfaceY;' : ''}
+      ${needCausticMapDecl ? 'uniform sampler2D uCausticMap;' : ''}
+      ${needSatClampFn ? OS_SAT_CLAMP_GLSL : ''}
+      uniform vec3 uSunColor;
       uniform float uDepthAtten;
       uniform float uQualityLevel;
       uniform vec2 uSnellCenterXZ;
@@ -393,6 +424,7 @@ export function enhanceGlbUnderwaterLighting(
       uniform float uUwDepthScale;
       uniform float uUwDepthCyan;
       uniform float uUwWarmPreserve;
+      uniform float uUwMaxSat;
       uniform float uCoralBreathAmp;
       uniform float uCoralBreathOmega;
     `;
@@ -402,47 +434,74 @@ export function enhanceGlbUnderwaterLighting(
         vec3 uwN = normalize(vOsWorldNormal);
         vec3 uwV = normalize(cameraPosition - vOsWorldPos);
         float uwNdv = clamp(dot(uwN, uwV), 0.0, 1.0);
-        float uwTopMask = smoothstep(0.24, 0.84, uwN.y);
-        float uwUnderMask = smoothstep(0.08, -0.52, uwN.y);
+        float uwTopMask = smoothstep(0.24, 0.82, uwN.y);
+        float uwUnderMask = smoothstep(0.08, -0.50, uwN.y);
         float uwDepth = clamp((uWaterSurfaceY - vOsWorldPos.y) / max(uWaterSurfaceY, 1.0), 0.0, 1.0);
 
-        // Coordinated Snell-window overhead light pool projection onto reef surfaces
+        // Coordinated Snell-window overhead golden sunlight pool projection onto reef surfaces
         vec3 uwSun = normalize(uSunDirWorld);
+        float uwNdl = dot(uwN, uwSun);
+        float uwDirectLuma = dot(reflectedLight.directDiffuse, vec3(0.30, 0.59, 0.11));
+        float uwDirectWarm = max(0.0, reflectedLight.directDiffuse.r - reflectedLight.directDiffuse.b * 0.45);
+        float uwCastVis = smoothstep(0.03, 0.24, uwDirectWarm + uwDirectLuma * 0.28);
+        float uwSunLit = smoothstep(-0.10, 0.38, uwNdl) * mix(0.24, 1.0, uwCastVis);
+        float uwShadowMask = 1.0 - uwSunLit;
+
         vec2 uwSurfHit = vOsWorldPos.xz + uwSun.xz * ((uWaterSurfaceY - vOsWorldPos.y) / max(uwSun.y, 0.30));
         float uwPoolDist = length((uwSurfHit - uSnellCenterXZ) * vec2(0.095, 0.075));
-        float uwShaftPool = exp(-uwPoolDist * uwPoolDist * 0.95);
+        float uwShaftPool = exp(-uwPoolDist * uwPoolDist * 0.90);
         float uwWaveMod = uQualityLevel > 0.5
           ? (0.88 + 0.12 * sin(uwSurfHit.x * 0.55 + uTime * 0.65) * cos(uwSurfHit.y * 0.48 - uTime * 0.52))
           : 0.94;
 
-        // Top-down directional dominance: bright lit tops + crisp overhead rim edge, dark cool undersides
-        float uwShallowBoost = mix(1.0, 1.32, 1.0 - uwDepth);
-        vec3 uwTopTint = mix(vec3(0.50, 0.92, 1.0), vec3(1.0, 0.93, 0.74), uUwWarmPreserve);
-        gl_FragColor.rgb *= 1.0 + uwTopMask * uUwTopBoost * uwShallowBoost * (0.80 + 0.32 * uwShaftPool);
-        float uwTopEdge = smoothstep(0.28, 0.86, 1.0 - uwNdv) * smoothstep(0.14, 0.76, uwN.y);
-        gl_FragColor.rgb += uwTopTint * uwTopEdge * uUwTopRim * uwShallowBoost * uwWaveMod;
+        // Top-down warm golden sunlight dominance on lit rock/coral tops (hue-driven, low-sat) + restrained grazing top rim
+        float uwShallowBoost = mix(1.0, 1.36, 1.0 - uwDepth);
+        vec3 uwGoldLight = mix(vec3(0.98, 0.90, 0.70), vec3(1.02, 0.92, 0.72), uUwWarmPreserve);
+        gl_FragColor.rgb *= 1.0 + uwTopMask * uwSunLit * uUwTopBoost * uwShallowBoost * (0.84 + 0.32 * uwShaftPool);
+        gl_FragColor.rgb *= mix(vec3(1.0), vec3(1.05, 1.01, 0.90), uwTopMask * uwSunLit * (0.42 + 0.32 * (1.0 - uwDepth)));
+        float uwTopEdge = smoothstep(0.52, 0.92, 1.0 - uwNdv) * smoothstep(0.20, 0.80, uwN.y) * (0.28 + 0.72 * uwSunLit);
+        gl_FragColor.rgb += uwGoldLight * uwTopEdge * uUwTopRim * uwShallowBoost * uwWaveMod;
 
-        // Darken undersides into deep ocean indigo so Top > Side > Bottom reads unmistakably
-        vec3 uwUnderFactor = mix(vec3(1.0), vec3(0.36, 0.48, 0.68), uwUnderMask * uUwUnderDarken);
+        // Warm golden sunlit caustic blotches on lit upward-facing rock/terrace/cliff top surfaces (controlled saturation)
+        if (uwTopMask * uwSunLit > 0.02) {
+          float uwWDepth = max(0.6, uWaterSurfaceY - vOsWorldPos.y);
+          float uwCDepthAtten = clamp(exp(-max(0.0, uwWDepth - 6.0) * 0.075), 0.34, 1.38);
+          vec2 uwProjXZ = vOsWorldPos.xz - (uwSun.xz / max(uwSun.y, 0.35)) * vOsWorldPos.y;
+          vec2 uwCWarp = vec2(sin(uwProjXZ.y * 0.34 + uTime * 0.55) * 0.06, cos(uwProjXZ.x * 0.32 - uTime * 0.48) * 0.06);
+          vec3 uwCs1 = texture2D(uCausticMap, uwProjXZ * 0.13 + uwCWarp + vec2(uTime * 0.020, uTime * 0.014)).rgb;
+          vec3 uwCs2 = texture2D(uCausticMap, mat2(0.75, -0.66, 0.66, 0.75) * uwProjXZ * 0.17 - uwCWarp * 0.8 + vec2(-uTime * 0.016, uTime * 0.018) + vec2(0.31, 0.67)).rgb;
+          float uwCEnv = smoothstep(0.20, 0.82, uwCs1.g * 0.55 + uwCs2.g * 0.45);
+          float uwCBlotch = smoothstep(0.18, 0.84, uwCs1.r * 0.54 + uwCs2.r * 0.50 + uwCs1.r * uwCs2.r * 0.85) * (0.30 + 0.70 * uwCEnv);
+          float uwCFade = 1.0 - smoothstep(14.0, 34.0, length(cameraPosition - vOsWorldPos));
+          vec3 uwGoldCaustic = mix(vec3(0.94, 0.84, 0.58), vec3(1.04, 0.90, 0.62), 1.0 - uwDepth);
+          gl_FragColor.rgb += uwGoldCaustic * uwCBlotch * 0.19 * (1.0 - uUwWarmPreserve * 0.50) * uwCDepthAtten * uwTopMask * smoothstep(0.15, 0.80, uwSunLit) * (0.32 + 0.68 * uwCFade);
+        }
+
+        // Low-saturation cool blue-violet shadow & underside shift (crisp warm-gold vs cool-shadow contrast without neon)
+        float uwShLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        vec3 uwShDesat = mix(vec3(uwShLuma), gl_FragColor.rgb, 0.78);
+        vec3 uwCoolShadow = uwShDesat * vec3(0.58, 0.68, 1.08) + vec3(0.012, 0.020, 0.064);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, uwCoolShadow, uwShadowMask * mix(0.42, 0.24, uUwWarmPreserve));
+        vec3 uwUnderFactor = mix(vec3(1.0), vec3(0.46, 0.52, 0.74), uwUnderMask * uUwUnderDarken);
         gl_FragColor.rgb *= uwUnderFactor;
 
-        // Beer-Lambert water-depth attenuation: upper/mid reef remains luminous; bottom turbidity attenuates seabed floor
-        float uwDepthCurve = pow(uwDepth, 4.0);
-        float uwPeakBoost = mix(1.26, 1.18, uUwWarmPreserve);
-        float uwVertAtten = mix(uwPeakBoost, 0.76, uwDepthCurve);
+        // Beer-Lambert water-depth attenuation: upper/mid reef luminous, seabed floor smoothly attenuated
+        float uwDepthCurve = pow(uwDepth, 4.2);
+        float uwPeakBoost = mix(1.48, 1.32, uUwWarmPreserve);
+        float uwVertAtten = mix(uwPeakBoost, 0.70, uwDepthCurve);
         float uwEffAtten = mix(1.0, uwVertAtten, clamp(uDepthAtten * uUwDepthScale, 0.0, 1.15));
-        // Gentle local bright lift where overhead light shafts hit upward-facing crests
-        uwEffAtten *= (1.0 + uwTopMask * uwShaftPool * 0.12 * uwWaveMod);
+        uwEffAtten *= (1.0 + uwTopMask * uwSunLit * uwShaftPool * 0.14 * uwWaveMod);
         gl_FragColor.rgb *= uwEffAtten;
 
-        // Mid-to-upper water cyan ambient scattering in shadowed rock faces (preserves warm coral saturation!)
-        float midWaterGlow = smoothstep(0.95, 0.60, uwDepth) * (1.0 - uwUnderMask * 0.85) * (1.0 - uUwWarmPreserve * 0.72) * 0.09;
-        gl_FragColor.rgb += vec3(0.08, 0.36, 0.78) * midWaterGlow;
-
-        // Depth-dependent cyan-teal absorption (red absorbs faster with depth; preserved on warm landmarks)
-        float uwCyanAmt = pow(uwDepth, 1.35) * uUwDepthCyan * (1.0 - uUwWarmPreserve * 0.78) * uDepthAtten;
-        vec3 uwDeepCol = gl_FragColor.rgb * vec3(0.80, 0.95, 1.07) + vec3(0.0, 0.016, 0.044) * uwDepth;
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, uwDeepCol, clamp(uwCyanAmt, 0.0, 0.34));
+        // Stratified low-sat underwater scattering: soft warm gold near surface, calm slate-cerulean deeper/farther
+        float uwNearMask = 1.0 - smoothstep(14.0, 28.0, length(cameraPosition - vOsWorldPos));
+        float uwShallowWarm = smoothstep(0.88, 0.36, uwDepth) * (0.32 + 0.68 * uwSunLit) * (1.0 - uwUnderMask * 0.85) * uwNearMask * 0.075;
+        gl_FragColor.rgb += vec3(0.94, 0.84, 0.56) * uwShallowWarm;
+        float uwMidCoolGlow = smoothstep(0.96, 0.48, uwDepth) * (1.0 - uwUnderMask * 0.82) * (1.0 - uUwWarmPreserve * 0.78) * 0.11;
+        gl_FragColor.rgb += vec3(0.24, 0.42, 0.62) * uwMidCoolGlow;
+        float uwCyanAmt = pow(uwDepth, 1.35) * uUwDepthCyan * (1.0 - uUwWarmPreserve * 0.76) * uDepthAtten;
+        vec3 uwDeepCol = gl_FragColor.rgb * vec3(0.84, 0.93, 1.06) + vec3(0.008, 0.016, 0.036) * uwDepth;
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, uwDeepCol, clamp(uwCyanAmt, 0.0, 0.26));
 
         // Slow coral breathing glow (0.9..1.1 slow periodic modulation, MAP-PLAN §4)
         if (uCoralBreathAmp > 0.001) {
@@ -452,6 +511,8 @@ export function enhanceGlbUnderwaterLighting(
         }
         // Subtle active-biome light scaling (1.0 in core, darker in north/east)
         gl_FragColor.rgb *= mix(1.0, uBiomeLightMul, 0.42);
+        // Material-layer per-category saturation ceiling enforced prior to distance fog (A40)
+        gl_FragColor.rgb = osClampSrgbSaturation(gl_FragColor.rgb, uUwMaxSat);
       }
     `;
 
@@ -486,32 +547,43 @@ export function stylizeGenshinToon(
   shared: GenshinSharedUniforms,
   opts: GenshinStylizeOptions = {},
 ): THREE.MeshToonMaterial {
-  const matClass: MaterialClassId = opts.materialClass ?? 'rock';
+  const matClass: MaterialClassId = opts.materialClass ?? opts.colorCategory ?? 'rock';
   const preset = MATERIAL_CLASS_PRESETS[matClass];
   if (preset.doubleSided) {
     mat.side = THREE.DoubleSide;
   }
+  const category: MaterialColorCategory =
+    opts.colorCategory ?? (matClass === 'shell' ? 'sand' : matClass);
+  const maxSat = Math.min(opts.maxSaturation ?? MATERIAL_SATURATION_CAPS[category], MATERIAL_SATURATION_CAPS[category]);
+  // Enforce category saturation ceiling directly on the base Three.js material color too (A40)
+  const clampedBaseHex = clampRgbHexSaturation(mat.color.getHex(), maxSat);
+  mat.color.setHex(clampedBaseHex);
+  mat.userData.colorCategory = category;
+  mat.userData.maxSaturation = maxSat;
+
   const matRoughness = opts.roughness ?? preset.roughness;
   const matMetalness = opts.metalness ?? preset.metalness;
-  const rimCol = new THREE.Color(opts.rimColor ?? preset.rimColor);
-  const rimStr = opts.rimStrength ?? preset.rimStrength;
+  const rimCol = new THREE.Color(clampRgbHexSaturation(opts.rimColor ?? preset.rimColor, Math.min(maxSat, 0.24)));
+  const rimStr = opts.rimStrength ?? Math.min(preset.rimStrength, 0.24);
   const rimPower = opts.rimPower ?? preset.rimPower;
-  const coolStr = opts.coolShadowStrength ?? 0.52;
+  const coolStr = opts.coolShadowStrength ?? 0.44;
   const specStr = opts.specStrength ?? preset.specStrength;
   const subsurfaceStr = opts.subsurfaceStrength ?? preset.subsurfaceStrength;
   const iridescenceStr = opts.iridescenceStrength ?? preset.iridescenceStrength;
   const translucencyStr = opts.translucencyStrength ?? preset.translucencyStrength;
-  const grainStr = opts.painterlyGrain ?? preset.grainStrength;
+  const grainStr = opts.painterlyGrain ?? Math.min(preset.grainStrength, 0.028);
   const fogScale = opts.fogScale ?? 1.0;
   const sway = opts.sway ?? 0;
+  const swayPhase = opts.swayPhase ?? 0;
+  const swayFreq = opts.swayFreq ?? 1.0;
   const hasCaustics = Boolean(opts.causticMap);
   const causticStr = opts.causticStrength ?? 0;
-  const causticTint = new THREE.Color(opts.causticTint ?? 0xa8f4ff);
-  const wetSpec = opts.wetSpec ?? preset.wetSpecStrength * 0.35;
-  const topBoost = opts.topBoost ?? 0.24;
-  const underDarken = opts.underDarken ?? 0.58;
-  const depthAttenScale = opts.depthAttenScale ?? 1.0;
-  const depthCyanShift = opts.depthCyanShift ?? 0.34;
+  const causticTint = new THREE.Color(clampRgbHexSaturation(opts.causticTint ?? 0xb8d4dc, 0.24));
+  const wetSpec = opts.wetSpec ?? preset.wetSpecStrength * 0.28;
+  const topBoost = opts.topBoost ?? 0.18;
+  const underDarken = opts.underDarken ?? 0.50;
+  const depthAttenScale = opts.depthAttenScale ?? 0.88;
+  const depthCyanShift = opts.depthCyanShift ?? 0.16;
   const isSeabed = Boolean(opts.isSeabed);
   const coralBreath = Boolean(opts.coralBreath);
   const currentAligned = Boolean(opts.currentAligned);
@@ -542,7 +614,7 @@ export function stylizeGenshinToon(
   }
 
   mat.customProgramCacheKey = () =>
-    `os-uw-toon-v11-${matClass}-${hasCaustics ? 'caustic' : 'base'}-${isSeabed ? 'bed' : 'rock'}-${coralBreath ? 'breath' : 'std'}-${currentAligned ? 'flow' : 'sway'}`;
+    `os-uw-toon-v12-${matClass}-${category}-${hasCaustics ? 'caustic' : 'base'}-${isSeabed ? 'bed' : 'rock'}-${coralBreath ? 'breath' : 'std'}-${currentAligned ? 'flow' : 'sway'}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
     shader.uniforms.uSunDirWorld = shared.uSunDirWorld;
@@ -555,6 +627,7 @@ export function stylizeGenshinToon(
     bindUnderwaterHeightFogUniforms(shader.uniforms, shared);
     shader.uniforms.uMatRoughness = { value: matRoughness };
     shader.uniforms.uMatMetalness = { value: matMetalness };
+    shader.uniforms.uMaxSaturation = { value: maxSat };
     shader.uniforms.uRimColor = { value: rimCol };
     shader.uniforms.uRimStrength = { value: rimStr };
     shader.uniforms.uRimPower = { value: rimPower };
@@ -566,6 +639,8 @@ export function stylizeGenshinToon(
     shader.uniforms.uGrainStrength = { value: grainStr };
     shader.uniforms.uFogScale = { value: fogScale };
     shader.uniforms.uSway = { value: sway };
+    shader.uniforms.uSwayPhase = { value: swayPhase };
+    shader.uniforms.uSwayFreq = { value: swayFreq };
     shader.uniforms.uCurrentAligned = { value: currentAligned ? 1.0 : 0.0 };
     shader.uniforms.uCoralBreathAmp = { value: coralBreath ? (CORAL_PULSE_SPEC.maxIntensity - CORAL_PULSE_SPEC.minIntensity) * 0.5 : 0.0 };
     shader.uniforms.uCoralBreathOmega = { value: (Math.PI * 2) / CORAL_PULSE_SPEC.periodSec };
@@ -584,6 +659,8 @@ export function stylizeGenshinToon(
     shader.vertexShader =
       `uniform float uTime;
        uniform float uSway;
+       uniform float uSwayPhase;
+       uniform float uSwayFreq;
        uniform float uCurrentAligned;
        uniform vec2 uCurrentDir;
        varying vec3 vOsWorldPos;
@@ -598,21 +675,21 @@ export function stylizeGenshinToon(
             #ifdef USE_INSTANCING
               instXZ += vec2(instanceMatrix[3].x, instanceMatrix[3].z);
             #endif
-            float phase = position.x * 0.75 + position.z * 0.95 + instXZ.x * 0.45 + instXZ.y * 0.55;
+            float phase = position.x * 0.75 + position.z * 0.95 + instXZ.x * 0.45 + instXZ.y * 0.55 + uSwayPhase;
             if (uCurrentAligned > 0.5) {
-              // Consistent downstream traveling current wave aligned to SEABED_CURRENT_DIR (MAP-PLAN §4)
+              // Consistent downstream traveling current wave aligned to SEABED_CURRENT_DIR (MAP-PLAN §4 + A38 ④)
               vec2 cDir = normalize(uCurrentDir);
               vec2 cPerp = vec2(-cDir.y, cDir.x);
               float along = dot(instXZ, cDir);
-              float wave1 = sin(uTime * 1.45 - along * 0.48 + position.y * 1.2);
-              float wave2 = sin(uTime * 2.40 - along * 0.85 + phase * 0.25) * 0.32;
+              float wave1 = sin(uTime * 1.45 * uSwayFreq - along * 0.48 + position.y * 1.2 + uSwayPhase);
+              float wave2 = sin(uTime * 2.40 * uSwayFreq - along * 0.85 + phase * 0.35) * 0.34;
               float push = (0.58 + 0.55 * wave1 + wave2) * uSway * hFactor;
-              float flutter = cos(uTime * 1.10 - along * 0.40 + phase * 0.4) * uSway * 0.22 * hFactor;
+              float flutter = cos(uTime * 1.12 * uSwayFreq - along * 0.42 + phase * 0.48) * uSway * 0.24 * hFactor;
               transformed.x += cDir.x * push + cPerp.x * flutter;
               transformed.z += cDir.y * push + cPerp.y * flutter;
             } else {
-              transformed.x += (sin(uTime * 1.15 + phase) + 0.4 * sin(uTime * 0.68 + phase * 1.6)) * uSway * hFactor;
-              transformed.z += (cos(uTime * 0.92 + phase * 1.2) + 0.35 * cos(uTime * 0.55 + phase * 0.8)) * uSway * 0.78 * hFactor;
+              transformed.x += (sin(uTime * 1.15 * uSwayFreq + phase) + 0.4 * sin(uTime * 0.68 * uSwayFreq + phase * 1.6)) * uSway * hFactor;
+              transformed.z += (cos(uTime * 0.92 * uSwayFreq + phase * 1.2) + 0.35 * cos(uTime * 0.55 * uSwayFreq + phase * 0.8)) * uSway * 0.78 * hFactor;
             }
           }`,
         )
@@ -688,6 +765,7 @@ export function stylizeGenshinToon(
        ${UNDERWATER_HEIGHT_FOG_UNIFORM_DECL}
        uniform float uMatRoughness;
        uniform float uMatMetalness;
+       uniform float uMaxSaturation;
        uniform vec3 uRimColor;
        uniform float uRimStrength;
        uniform float uRimPower;
@@ -710,24 +788,34 @@ export function stylizeGenshinToon(
        ${causticUniformDecl}
        varying vec3 vOsWorldPos;
        varying vec3 vOsWorldNormal;
+       ${OS_SAT_CLAMP_GLSL}
        float osHash21(vec2 p) {
          p = fract(p * vec2(123.34, 456.21));
          p += dot(p, p + 45.32);
          return fract(p.x * p.y);
        }\n` +
-      shader.fragmentShader.replace(
+      shader.fragmentShader
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           diffuseColor.rgb = osClampSrgbSaturation(diffuseColor.rgb, uMaxSaturation);`,
+        )
+        .replace(
         '#include <dithering_fragment>',
         `vec3 osN = gl_FrontFacing ? normalize(vOsWorldNormal) : -normalize(vOsWorldNormal);
          vec3 osViewDirW = normalize(cameraPosition - vOsWorldPos);
          vec3 uwSunDir = normalize(uSunDirWorld);
          float osNdl = dot(osN, uwSunDir);
-         float sunLit = smoothstep(-0.12, 0.36, osNdl);
+         float directLuma = dot(reflectedLight.directDiffuse, vec3(0.30, 0.59, 0.11));
+         float directWarm = max(0.0, reflectedLight.directDiffuse.r - reflectedLight.directDiffuse.b * 0.45);
+         float castVis = smoothstep(0.03, 0.24, directWarm + directLuma * 0.28);
+         float sunLit = smoothstep(-0.12, 0.36, osNdl) * mix(0.24, 1.0, castVis);
          float shadowMask = 1.0 - sunLit;
          float uwTopMask = smoothstep(0.24, 0.84, osN.y);
          float uwUnderMask = smoothstep(0.08, -0.52, osN.y);
          float uwDepth = clamp((uWaterSurfaceY - vOsWorldPos.y) / max(uWaterSurfaceY, 1.0), 0.0, 1.0);
 
-         // Coordinated overhead Snell-window & light-shaft pool projection
+         // Coordinated overhead Snell-window & golden light-shaft pool projection
          vec2 uwSurfHit = vOsWorldPos.xz + uwSunDir.xz * ((uWaterSurfaceY - vOsWorldPos.y) / max(uwSunDir.y, 0.30));
          float uwPoolDist = length((uwSurfHit - uSnellCenterXZ) * vec2(0.095, 0.075));
          float uwShaftPool = exp(-uwPoolDist * uwPoolDist * 0.95);
@@ -735,71 +823,80 @@ export function stylizeGenshinToon(
            ? (0.88 + 0.12 * sin(uwSurfHit.x * 0.55 + uTime * 0.65) * cos(uwSurfHit.y * 0.48 - uTime * 0.52))
            : 0.94;
 
-         // Deep underwater ocean-indigo shadow shift (REF5/REF6 3D depth)
-         vec3 coolShadowTint = gl_FragColor.rgb * vec3(0.50, 0.72, 1.12) + vec3(0.008, 0.032, 0.098) * uShadowFloorScale;
+         // Low-saturation cool blue-violet shadow shift (warm-gold key vs cool slate-indigo shadow, A39+A40; preserves A38 ② dark fg floor)
+         float osShLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+         vec3 osShDesat = mix(vec3(osShLuma), gl_FragColor.rgb, 0.78);
+         vec3 coolShadowTint = osShDesat * vec3(0.58, 0.68, 1.08) + vec3(0.012, 0.018, 0.064) * uShadowFloorScale;
          gl_FragColor.rgb = mix(gl_FragColor.rgb, coolShadowTint, shadowMask * uCoolShadowStr);
 
-         // Clear top-down directionality: top faces brightest, undersides darkest
+         // Clear top-down directionality: sunlit warm tops brightest, cool undersides darkest
          float uwShallowLift = mix(1.0, 1.28, 1.0 - uwDepth);
-         gl_FragColor.rgb *= 1.0 + uwTopMask * uTopBoost * uwShallowLift;
-         gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.32, 0.44, 0.65), uwUnderMask * uUnderDarken);
+         gl_FragColor.rgb *= 1.0 + uwTopMask * sunLit * uTopBoost * uwShallowLift;
+         gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.44, 0.50, 0.74), uwUnderMask * uUnderDarken);
 
          // Subtle painterly brushstroke grain
          float brush = (osHash21(floor(vOsWorldPos.xz * 7.5 + vOsWorldPos.y * 4.0)) - 0.5) * 2.0;
          gl_FragColor.rgb *= (1.0 + brush * uGrainStrength);
 
-         // Per-class roughness/metalness-driven specular highlight (matte coral vs sharp low-roughness shell!)
+         // Per-class roughness/metalness-driven warm golden underwater specular highlight (matte coral vs sharp low-roughness shell!)
          vec3 osHalf = normalize(uwSunDir + osViewDirW);
-         float clsSpecPow = mix(54.0, 8.0, clamp(uMatRoughness, 0.08, 0.98));
+         float clsSpecPow = mix(54.0, 9.0, clamp(uMatRoughness, 0.08, 0.98));
          float clsSpecAmt = pow(max(dot(osN, osHalf), 0.0), clsSpecPow);
-         float osSpec = smoothstep(0.36, 0.88, clsSpecAmt) * uSpecStrength * mix(1.45, 0.45, uMatRoughness) * sunLit;
-         vec3 clsSpecCol = mix(vec3(0.84, 0.97, 1.0), gl_FragColor.rgb * 1.25 + vec3(0.18), clamp(uMatMetalness * 1.4, 0.0, 0.85));
+         float osSpec = smoothstep(0.46, 0.90, clsSpecAmt) * uSpecStrength * mix(1.38, 0.42, uMatRoughness) * sunLit;
+         vec3 clsSpecCol = mix(vec3(0.98, 0.90, 0.72), gl_FragColor.rgb * 1.15 + vec3(0.18), clamp(uMatMetalness * 1.2, 0.0, 0.75));
          gl_FragColor.rgb += clsSpecCol * osSpec;
 
-         // Broad wet-sand glisten reflection from overhead water surface
+         // Broad wet-sand glisten reflection from overhead golden sunlit surface
          if (uWetSpec > 0.001) {
            float wetFres = pow(1.0 - clamp(dot(osN, osViewDirW), 0.0, 1.0), 3.0);
            float rippleGlint = 0.72 + 0.28 * sin(vOsWorldPos.x * 0.9 + vOsWorldPos.z * 0.7 + uTime * 1.25);
-           gl_FragColor.rgb += vec3(0.95, 0.93, 0.82) * wetFres * uWetSpec * rippleGlint * uwShaftPool * smoothstep(0.4, 0.9, osN.y);
+           gl_FragColor.rgb += vec3(0.98, 0.90, 0.70) * wetFres * uWetSpec * rippleGlint * uwShaftPool * smoothstep(0.4, 0.9, osN.y) * sunLit;
          }
 
-         // Top-weighted directional Fresnel rim light shaped by per-class uRimPower & uRimStrength
+         // Restrained grazing warm-golden rim light shaped by per-class uRimPower & uRimStrength (tight Fresnel prevents neon halo)
          float osNdv = clamp(dot(osN, osViewDirW), 0.0, 1.0);
-         float topRimBias = mix(0.34, 1.26, smoothstep(0.05, 0.78, osN.y));
-         float osRim = pow(1.0 - osNdv, max(1.2, uRimPower)) * (0.35 + 0.65 * sunLit) * topRimBias * uRimStrength * uwShallowLift;
-         gl_FragColor.rgb += uRimColor * osRim;
+         float topRimBias = mix(0.28, 1.16, smoothstep(0.08, 0.78, osN.y));
+         float osRim = pow(1.0 - osNdv, max(1.6, uRimPower)) * smoothstep(0.54, 0.95, 1.0 - osNdv) * (0.28 + 0.72 * sunLit) * topRimBias * uRimStrength * uwShallowLift;
+         vec3 goldenRim = mix(uRimColor, vec3(0.98, 0.90, 0.70), sunLit * 0.45);
+         gl_FragColor.rgb += goldenRim * osRim;
 
-         // A38 ③ Coral matte subsurface scattering (warm translucent backlit wrap glow)
+         // A38 ③ Coral matte subsurface scattering (hue-driven low-sat warm backlit wrap glow)
          if (uSubsurfaceStr > 0.001) {
            float sssWrap = clamp((osNdl + 0.55) / 1.55, 0.0, 1.0);
            float sssBack = pow(clamp(dot(osViewDirW, -uwSunDir + osN * 0.48), 0.0, 1.0), 2.3);
-           vec3 sssCol = gl_FragColor.rgb * vec3(1.24, 0.92, 0.82) + vec3(0.05, 0.02, 0.012);
-           gl_FragColor.rgb += sssCol * (sssBack * 0.52 + sssWrap * (1.0 - osNdv) * 0.34) * uSubsurfaceStr * uwShallowLift;
+           vec3 sssCol = gl_FragColor.rgb * vec3(1.14, 0.96, 0.86) + vec3(0.025, 0.014, 0.008) * uShadowFloorScale;
+           gl_FragColor.rgb += sssCol * (sssBack * 0.38 + sssWrap * (1.0 - osNdv) * 0.24) * uSubsurfaceStr * uwShallowLift;
          }
 
-         // A38 ③ Shell thin-film nacre iridescence (view-angle pearlescent rainbow interference)
+         // A38 ③ Shell thin-film nacre iridescence (delicate pearlescent rainbow interference, low-sat)
          if (uIridescenceStr > 0.001) {
            float iriPh = (1.0 - osNdv) * 2.15 + dot(vOsWorldPos.xz, vec2(0.42, 0.36));
-           vec3 nacre = 0.55 + 0.45 * cos(6.28318 * (iriPh + vec3(0.0, 0.33, 0.67)));
-           float iriFres = pow(1.0 - osNdv, 1.75) * (0.45 + 0.55 * sunLit);
-           gl_FragColor.rgb += nacre * iriFres * uIridescenceStr * 0.52;
+           vec3 rawNacre = 0.55 + 0.45 * cos(6.28318 * (iriPh + vec3(0.0, 0.33, 0.67)));
+           vec3 nacre = mix(vec3(0.72), rawNacre, 0.42);
+           float iriFres = pow(1.0 - osNdv, 1.85) * (0.45 + 0.55 * sunLit);
+           gl_FragColor.rgb += nacre * iriFres * uIridescenceStr * 0.40;
          }
 
-         // A38 ③ Seagrass double-sided backlit leaf translucency
+         // A38 ③ Seagrass double-sided backlit leaf translucency (muted natural sage-gold)
          if (uTranslucencyStr > 0.001) {
            float backView = pow(clamp(dot(osViewDirW, -uwSunDir + osN * 0.34), 0.0, 1.0), 2.0);
-           float backFaceLift = gl_FrontFacing ? 0.14 : 0.42;
-           vec3 leafGlow = gl_FragColor.rgb * vec3(1.16, 1.42, 0.72) + vec3(0.025, 0.065, 0.015) * uShadowFloorScale;
-           gl_FragColor.rgb += leafGlow * (backView * 0.65 + backFaceLift * (0.35 + 0.65 * sunLit)) * uTranslucencyStr * 0.50;
+           float backFaceLift = gl_FrontFacing ? 0.12 : 0.36;
+           vec3 leafGlow = gl_FragColor.rgb * vec3(1.08, 1.22, 0.84) + vec3(0.015, 0.036, 0.012) * uShadowFloorScale;
+           gl_FragColor.rgb += leafGlow * (backView * 0.46 + backFaceLift * (0.35 + 0.65 * sunLit)) * uTranslucencyStr * 0.38;
          }
 
-         // Physical Beer-Lambert vertical water-depth attenuation (shallow/mid crests brighter, deep seabed darker & cooler cyan)
-         float uwDepthCurve = pow(uwDepth, 3.8);
-         float uwVertAtten = mix(1.58, 0.64, uwDepthCurve);
-         gl_FragColor.rgb *= mix(1.0, uwVertAtten, clamp(uDepthAtten * uDepthAttenScale, 0.0, 1.25));
+         // Stratified low-sat vertical depth attenuation (near surface warm & bright, mid ridges calm cerulean, seabed attenuated)
+         float uwNearMask = 1.0 - smoothstep(14.0, 28.0, length(cameraPosition - vOsWorldPos));
+         float uwDepthCurve = pow(uwDepth, 4.0);
+         float uwVertAtten = mix(1.66, 0.66, uwDepthCurve);
+         gl_FragColor.rgb *= mix(1.0, uwVertAtten, clamp(uDepthAtten * uDepthAttenScale, 0.0, 1.22));
+         float uwShallowWarm = smoothstep(0.86, 0.32, uwDepth) * (0.35 + 0.65 * sunLit) * (1.0 - uwUnderMask * 0.85) * uwNearMask * 0.075 * uShadowFloorScale;
+         gl_FragColor.rgb += vec3(0.94, 0.84, 0.56) * uwShallowWarm;
+         float uwMidCoolLift = smoothstep(0.95, 0.42, uwDepth) * (1.0 - uwUnderMask * 0.80) * 0.095 * uShadowFloorScale;
+         gl_FragColor.rgb += vec3(0.22, 0.40, 0.60) * uwMidCoolLift;
          float uwCyanDepth = pow(uwDepth, 1.25) * uDepthCyanShift * uDepthAtten;
-         vec3 uwCyanCol = gl_FragColor.rgb * vec3(0.74, 0.94, 1.08) + vec3(0.0, 0.022, 0.062) * uwDepth * uShadowFloorScale;
-         gl_FragColor.rgb = mix(gl_FragColor.rgb, uwCyanCol, clamp(uwCyanDepth, 0.0, 0.44));
+         vec3 uwCyanCol = gl_FragColor.rgb * vec3(0.82, 0.93, 1.07) + vec3(0.008, 0.018, 0.044) * uwDepth * uShadowFloorScale;
+         gl_FragColor.rgb = mix(gl_FragColor.rgb, uwCyanCol, clamp(uwCyanDepth, 0.0, 0.32));
 
          ${seabedDapple}
          ${causticCode}
@@ -809,17 +906,20 @@ export function stylizeGenshinToon(
            float cBreathPh = dot(vOsWorldPos.xz, vec2(0.22, 0.19));
            float cBreath = 1.0 + sin(uTime * uCoralBreathOmega + cBreathPh) * uCoralBreathAmp;
            gl_FragColor.rgb *= cBreath;
-           gl_FragColor.rgb += uRimColor * max(0.0, cBreath - 0.92) * 0.24 * osRim;
+           gl_FragColor.rgb += uRimColor * max(0.0, cBreath - 0.94) * 0.14 * osRim;
          }
          gl_FragColor.rgb *= mix(1.0, uBiomeLightMul, 0.38);
 
-         // Unified underwater height fog (denser near seabed floor, clearer higher up) + 3-layer pelagic scattering
+         // Material-layer per-category saturation ceiling enforced prior to distance desaturation & fog (A40)
+         gl_FragColor.rgb = osClampSrgbSaturation(gl_FragColor.rgb, uMaxSaturation);
+
+         // Unified underwater height fog + 8%/20m distance desaturation + 3-layer pelagic scattering
          ${buildUnderwaterHeightFogGlsl({
            fogScaleExpr: 'uFogScale',
            midStrength: 0.24,
            midClamp: 0.36,
-           farStrength: 0.50,
-           farClamp: 0.68,
+           farStrength: 0.54,
+           farClamp: 0.72,
            heightScale: 1.0,
          })}
          #include <dithering_fragment>`,
@@ -895,12 +995,21 @@ export function createStratifiedRockMaterial(
 
   const hasRockInfo = opts.hasRockInfo ?? true;
   const hasCaustics = Boolean(opts.causticMap) && (opts.causticStrength ?? 0) > 0.001;
-  const darkCol = new THREE.Color(opts.darkColor);
-  const lightCol = new THREE.Color(opts.lightColor);
-  const edgeCol = new THREE.Color(opts.edgeWearColor ?? 0xd8e2f4);
-  const mossCol = new THREE.Color(opts.mossColor ?? 0x4f782c);
-  const rimCol = new THREE.Color(opts.rimColor ?? 0x9ee8ff);
-  const causticTint = new THREE.Color(opts.causticTint ?? 0x9ceeff);
+  const rockCap = MATERIAL_SATURATION_CAPS.rock;
+  const darkHex = clampRgbHexSaturation(opts.darkColor, rockCap);
+  const lightHex = clampRgbHexSaturation(opts.lightColor, rockCap);
+  const edgeHex = clampRgbHexSaturation(opts.edgeWearColor ?? 0xd2dae4, Math.min(rockCap, 0.20));
+  const mossHex = clampRgbHexSaturation(opts.mossColor ?? 0x627452, rockCap);
+  const rimHex = clampRgbHexSaturation(opts.rimColor ?? 0xb8cad8, Math.min(rockCap, 0.22));
+  const darkCol = new THREE.Color(darkHex);
+  const lightCol = new THREE.Color(lightHex);
+  const edgeCol = new THREE.Color(edgeHex);
+  const mossCol = new THREE.Color(mossHex);
+  const rimCol = new THREE.Color(rimHex);
+  const causticTint = new THREE.Color(clampRgbHexSaturation(opts.causticTint ?? 0xb4cdd6, 0.22));
+  mat.userData.colorCategory = 'rock' as MaterialColorCategory;
+  mat.userData.maxSaturation = rockCap;
+  mat.userData.paletteHexes = [darkHex, lightHex, edgeHex, mossHex];
 
   const uCausticStrength = { value: opts.causticStrength ?? 0 };
   if (hasCaustics) {
@@ -924,7 +1033,7 @@ export function createStratifiedRockMaterial(
   };
 
   mat.customProgramCacheKey = () =>
-    `os-stratified-rock-v2-${hasRockInfo ? 'info' : 'ss'}-${hasCaustics ? 'c' : 'n'}-${opts.vertexColors !== false ? 'vc' : 'nc'}`;
+    `os-stratified-rock-v3-${hasRockInfo ? 'info' : 'ss'}-${hasCaustics ? 'c' : 'n'}-${opts.vertexColors !== false ? 'vc' : 'nc'}`;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
@@ -940,6 +1049,7 @@ export function createStratifiedRockMaterial(
     shader.uniforms.uStoneNor = shared.uStoneNor;
     shader.uniforms.uStoneArm = shared.uStoneArm;
     bindUnderwaterHeightFogUniforms(shader.uniforms, shared);
+    shader.uniforms.uMaxSaturation = { value: rockCap };
 
     shader.uniforms.uRockDarkCol = { value: darkCol };
     shader.uniforms.uRockLightCol = { value: lightCol };
@@ -982,7 +1092,8 @@ export function createStratifiedRockMaterial(
        varying vec3 vOsWorldPos;
        varying vec3 vOsWorldNormal;
        varying vec4 vRockInfo;
-       varying float vInstSeed;\n` +
+       varying float vInstSeed;
+       ${OS_SAT_CLAMP_GLSL}\n` +
       shader.vertexShader.replace(
         '#include <worldpos_vertex>',
         `#include <worldpos_vertex>
@@ -1011,20 +1122,20 @@ export function createStratifiedRockMaterial(
       ? `{
           vec3 sDirR = normalize(uSunDirWorld);
           float rDepth = max(0.6, uWaterSurfaceY - vOsWorldPos.y);
-          float depthAtten = clamp(exp(-max(0.0, rDepth - 7.5) * 0.068), 0.34, 1.32);
-          float shallowF = clamp(1.0 - (rDepth - 6.0) / 14.0, 0.0, 1.0);
+          float depthAtten = clamp(exp(-max(0.0, rDepth - 7.0) * 0.068), 0.34, 1.38);
+          float shallowF = clamp(1.0 - (rDepth - 5.5) / 14.0, 0.0, 1.0);
           vec2 projXZ = vOsWorldPos.xz - (sDirR.xz / max(sDirR.y, 0.35)) * vOsWorldPos.y;
           vec2 warp = vec2(
             sin(projXZ.y * 0.42 + uTime * 0.62) * 0.055,
             cos(projXZ.x * 0.38 - uTime * 0.50) * 0.055
           );
-          vec2 s1 = texture2D(uCausticMap, projXZ * 0.15 + warp + vec2(uTime * 0.022, uTime * 0.014)).rg;
-          vec2 s2 = texture2D(uCausticMap, projXZ * 0.21 - warp * 0.8 + vec2(-uTime * 0.017, uTime * 0.019) + vec2(0.37, 0.61)).rg;
-          float cBlotch = smoothstep(0.14, 0.86, s1.r * 0.62 + s2.r * 0.58) * (0.45 + 0.55 * s1.g);
-          float upFace = smoothstep(0.24, 0.78, osN.y);
+          vec2 s1 = texture2D(uCausticMap, projXZ * 0.14 + warp + vec2(uTime * 0.022, uTime * 0.014)).rg;
+          vec2 s2 = texture2D(uCausticMap, projXZ * 0.20 - warp * 0.8 + vec2(-uTime * 0.017, uTime * 0.019) + vec2(0.37, 0.61)).rg;
+          float cBlotch = smoothstep(0.14, 0.84, s1.r * 0.60 + s2.r * 0.56 + s1.r * s2.r * 0.72) * (0.38 + 0.62 * s1.g);
+          float upFace = smoothstep(0.24, 0.76, osN.y);
           float distFade = 1.0 - smoothstep(14.0, 34.0, length(cameraPosition - vOsWorldPos));
-          vec3 dTint = mix(uCausticTint * vec3(0.84, 0.96, 1.08), uCausticTint, shallowF);
-          gl_FragColor.rgb += dTint * cBlotch * uCausticStrength * depthAtten * upFace * (0.28 + 0.72 * distFade) * (0.42 + 0.58 * sunLit);
+          vec3 dTint = mix(uCausticTint * vec3(0.94, 0.88, 0.72), uCausticTint * vec3(1.12, 0.98, 0.76), shallowF);
+          gl_FragColor.rgb += dTint * cBlotch * uCausticStrength * depthAtten * upFace * (0.30 + 0.70 * distFade) * smoothstep(0.16, 0.84, sunLit);
         }`
       : '';
 
@@ -1042,6 +1153,7 @@ export function createStratifiedRockMaterial(
        uniform sampler2D uStoneNor;
        uniform sampler2D uStoneArm;
        ${UNDERWATER_HEIGHT_FOG_UNIFORM_DECL}
+       uniform float uMaxSaturation;
        uniform vec3 uRockDarkCol;
        uniform vec3 uRockLightCol;
        uniform vec3 uRockEdgeCol;
@@ -1074,6 +1186,7 @@ export function createStratifiedRockMaterial(
        varying vec3 vOsWorldNormal;
        varying vec4 vRockInfo;
        varying float vInstSeed;
+       ${OS_SAT_CLAMP_GLSL}
 
        float rkHash(vec2 p) {
          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -1164,7 +1277,8 @@ export function createStratifiedRockMaterial(
            float creviceDark = clamp(bakedAo * mix(1.0, texAo, 0.55) * (1.0 - strataCrease * 0.24), 0.36, 1.0);
            rockBase *= mix(1.0, creviceDark, uCreviceStr * 1.35);
 
-           diffuseColor.rgb *= rockBase;`,
+           diffuseColor.rgb *= rockBase;
+           diffuseColor.rgb = osClampSrgbSaturation(diffuseColor.rgb, uMaxSaturation);`,
         )
         .replace(
           '#include <dithering_fragment>',
@@ -1193,7 +1307,10 @@ export function createStratifiedRockMaterial(
            float reliefBoost = clamp((detailNdl - geomNdl) * 1.35, -0.22, 0.24);
            gl_FragColor.rgb *= (1.0 + reliefBoost);
 
-           float sunLit = smoothstep(-0.14, 0.36, detailNdl);
+           float rkDirectLuma = dot(reflectedLight.directDiffuse, vec3(0.30, 0.59, 0.11));
+           float rkDirectWarm = max(0.0, reflectedLight.directDiffuse.r - reflectedLight.directDiffuse.b * 0.45);
+           float rkCastVis = smoothstep(0.03, 0.24, rkDirectWarm + rkDirectLuma * 0.28);
+           float sunLit = smoothstep(-0.12, 0.36, detailNdl) * mix(0.24, 1.0, rkCastVis);
            float shadowMask = 1.0 - sunLit;
 
            // Screen-space geometric curvature (damped on meshes that already carry smooth baked Laplacian curvature!)
@@ -1210,23 +1327,26 @@ export function createStratifiedRockMaterial(
            );
            float microRough = clamp(mix(armR.g, uRockRoughness, 0.56) + (1.0 - bakedConvex) * 0.16 + (stMottle - 0.5) * 0.14, 0.48, 0.98);
 
-           // Deep cool underwater indigo shadow shift + crevice occlusion
+           // Low-saturation cool blue-violet shadow shift + crevice occlusion (warm-gold vs cool-shadow, A39+A40)
            float creviceTotal = clamp(bakedConcave * 0.75 + (1.0 - armR.r) * 0.55, 0.0, 1.0);
-           vec3 coolShadowTint = gl_FragColor.rgb * vec3(0.56, 0.74, 1.12) + vec3(0.010, 0.032, 0.095) * uShadowFloorScale;
-           gl_FragColor.rgb = mix(gl_FragColor.rgb, coolShadowTint, clamp(shadowMask * uCoolShadow + creviceTotal * uCreviceStr * 0.55, 0.0, 0.85));
+           float rkShLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+           vec3 rkShDesat = mix(vec3(rkShLuma), gl_FragColor.rgb, 0.76);
+           vec3 coolShadowTint = rkShDesat * vec3(0.56, 0.66, 1.08) + vec3(0.014, 0.018, 0.068) * uShadowFloorScale;
+           gl_FragColor.rgb = mix(gl_FragColor.rgb, coolShadowTint, clamp(shadowMask * uCoolShadow + creviceTotal * uCreviceStr * 0.54, 0.0, 0.85));
 
-           // Weathered convex edge-wear highlight (matches REF5/REF6 sculpted bevel rock highlights!)
-           float edgeWearMask = clamp(bakedConvex * 0.84 + ssEdge, 0.0, 1.0) * (0.35 + 0.65 * sunLit) * smoothstep(0.06, 0.35, vRockInfo.w);
-           gl_FragColor.rgb = mix(gl_FragColor.rgb, max(gl_FragColor.rgb * 1.24, uRockEdgeCol * (0.65 + 0.35 * sunLit)), edgeWearMask * uRockEdgeStr);
+           // Weathered convex edge-wear highlight (warm-gold hint on sunlit bevels, cooler in shade)
+           float edgeWearMask = clamp(bakedConvex * 0.84 + ssEdge, 0.0, 1.0) * (0.30 + 0.70 * sunLit) * smoothstep(0.06, 0.35, vRockInfo.w);
+           vec3 sunEdgeCol = mix(uRockEdgeCol, uRockEdgeCol * vec3(1.06, 0.99, 0.86), sunLit * 0.55);
+           gl_FragColor.rgb = mix(gl_FragColor.rgb, max(gl_FragColor.rgb * 1.20, sunEdgeCol * (0.65 + 0.35 * sunLit)), edgeWearMask * uRockEdgeStr);
 
-           // Roughness-driven underwater wet specular (polished ridges gleam softly; matte pockets stay dry-matte)
+           // Roughness-driven warm golden underwater wet specular on sunlit rock ridges
            vec3 osHalf = normalize(sunDir + osViewDirW);
            float specExp = mix(28.0, 7.0, microRough);
-           float specIntensity = mix(1.35, 0.25, microRough);
-           float osSpec = smoothstep(0.45, 0.92, pow(max(dot(osN, osHalf), 0.0), specExp)) * uSpecStr * specIntensity * sunLit;
-           gl_FragColor.rgb += vec3(0.84, 0.96, 1.0) * osSpec;
+           float specIntensity = mix(1.28, 0.23, microRough);
+           float osSpec = smoothstep(0.48, 0.92, pow(max(dot(osN, osHalf), 0.0), specExp)) * uSpecStr * specIntensity * sunLit;
+           gl_FragColor.rgb += vec3(0.98, 0.90, 0.72) * osSpec;
 
-           // Directional aqua Fresnel rim light + top-down sunlit bright edge, underside darkening & depth attenuation (os-light)
+           // Restrained warm-golden sunlit top-down boost & rim vs cool undersides + stratified depth attenuation
            float osNdv = clamp(dot(osN, osViewDirW), 0.0, 1.0);
            float uwTopMask = smoothstep(0.24, 0.84, osN.y);
            float uwUnderMask = smoothstep(0.08, -0.52, osN.y);
@@ -1234,32 +1354,40 @@ export function createStratifiedRockMaterial(
            vec2 uwSurfHit = vOsWorldPos.xz + sunDir.xz * ((uWaterSurfaceY - vOsWorldPos.y) / max(sunDir.y, 0.30));
            float uwPoolDist = length((uwSurfHit - uSnellCenterXZ) * vec2(0.095, 0.075));
            float uwShaftPool = exp(-uwPoolDist * uwPoolDist * 0.95);
-           float uwShallowBoost = mix(1.0, 1.26, 1.0 - uwDepth);
+           float uwShallowBoost = mix(1.0, 1.28, 1.0 - uwDepth);
 
-           gl_FragColor.rgb *= 1.0 + uwTopMask * uUwTopBoost * uwShallowBoost * (0.82 + 0.28 * uwShaftPool);
-           gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.38, 0.50, 0.70), uwUnderMask * uUwUnderDarken);
+           gl_FragColor.rgb *= 1.0 + uwTopMask * sunLit * uUwTopBoost * uwShallowBoost * (0.82 + 0.28 * uwShaftPool);
+           gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.44, 0.50, 0.74), uwUnderMask * uUwUnderDarken);
 
-           float osRim = pow(1.0 - osNdv, max(1.5, uRimPower)) * (0.35 + 0.65 * sunLit) * uRimStr * (1.0 - creviceTotal * 0.52);
-           float uwTopEdge = smoothstep(0.30, 0.88, 1.0 - osNdv) * smoothstep(0.18, 0.78, osN.y) * (1.0 - creviceTotal * 0.45);
-           vec3 uwTopTint = mix(uRimCol, vec3(1.0, 0.95, 0.80), uUwWarmPreserve);
+           float osRim = pow(1.0 - osNdv, max(1.8, uRimPower)) * smoothstep(0.54, 0.95, 1.0 - osNdv) * (0.28 + 0.72 * sunLit) * uRimStr * (1.0 - creviceTotal * 0.50);
+           float uwTopEdge = smoothstep(0.52, 0.93, 1.0 - osNdv) * smoothstep(0.20, 0.80, osN.y) * (0.25 + 0.75 * sunLit) * (1.0 - creviceTotal * 0.45);
+           vec3 uwTopTint = mix(vec3(0.96, 0.89, 0.74), vec3(1.00, 0.92, 0.76), uUwWarmPreserve);
            gl_FragColor.rgb += uRimCol * osRim + uwTopTint * uwTopEdge * uUwTopRim * uwShallowBoost;
 
-           float uwDepthCurve = pow(uwDepth, 4.0);
-           float uwVertAtten = mix(mix(1.38, 1.24, uUwWarmPreserve), 0.78, uwDepthCurve);
+           float uwNearMask = 1.0 - smoothstep(14.0, 28.0, length(cameraPosition - vOsWorldPos));
+           float uwDepthCurve = pow(uwDepth, 4.2);
+           float uwVertAtten = mix(mix(1.62, 1.38, uUwWarmPreserve), 0.72, uwDepthCurve);
            gl_FragColor.rgb *= mix(1.0, uwVertAtten, clamp(uDepthAtten * uUwDepthScale, 0.0, 1.15));
+           float uwShallowWarm = smoothstep(0.86, 0.32, uwDepth) * (0.35 + 0.65 * sunLit) * (1.0 - uwUnderMask * 0.85) * uwNearMask * 0.075 * uShadowFloorScale;
+           gl_FragColor.rgb += vec3(0.94, 0.84, 0.56) * uwShallowWarm;
+           float uwMidCoolLift = smoothstep(0.96, 0.42, uwDepth) * (1.0 - uwUnderMask * 0.80) * (1.0 - uUwWarmPreserve * 0.75) * 0.14 * uShadowFloorScale;
+           gl_FragColor.rgb += vec3(0.22, 0.42, 0.62) * uwMidCoolLift;
            float uwCyanAmt = pow(uwDepth, 1.35) * uUwDepthCyan * (1.0 - uUwWarmPreserve * 0.72) * uDepthAtten;
-           vec3 uwDeepCol = gl_FragColor.rgb * vec3(0.78, 0.95, 1.08) + vec3(0.0, 0.018, 0.048) * uwDepth * uShadowFloorScale;
-           gl_FragColor.rgb = mix(gl_FragColor.rgb, uwDeepCol, clamp(uwCyanAmt, 0.0, 0.36));
+           vec3 uwDeepCol = gl_FragColor.rgb * vec3(0.84, 0.93, 1.06) + vec3(0.008, 0.018, 0.042) * uwDepth * uShadowFloorScale;
+           gl_FragColor.rgb = mix(gl_FragColor.rgb, uwDeepCol, clamp(uwCyanAmt, 0.0, 0.28));
 
            ${causticSnippet}
 
-           // Unified underwater height fog + 3-layer pelagic scattering
+           // Enforce rock category saturation ceiling (<= 0.30) before distance desaturation & fog (A40)
+           gl_FragColor.rgb = osClampSrgbSaturation(gl_FragColor.rgb, uMaxSaturation);
+
+           // Unified underwater height fog + 8%/20m distance desaturation + 3-layer pelagic scattering
            ${buildUnderwaterHeightFogGlsl({
              fogScaleExpr: 'uFogScale',
              midStrength: 0.22,
-             midClamp: 0.34,
-             farStrength: 0.48,
-             farClamp: 0.64,
+             midClamp: 0.36,
+             farStrength: 0.54,
+             farClamp: 0.72,
              heightScale: 0.95,
            })}
            #include <dithering_fragment>`,
@@ -1292,7 +1420,7 @@ function createSeabedTerrainMaterial(
     vertexColors: true,
   });
 
-  const uCausticStrength = { value: 0.56 };
+  const uCausticStrength = { value: 0.48 };
   const uCausticMap = { value: causticMap };
   const uSandDiff = { value: pbr.sandDiff };
   const uSandNor = { value: pbr.sandNor };
@@ -1305,11 +1433,20 @@ function createSeabedTerrainMaterial(
 
   mat.userData.materialClass = 'sand' satisfies MaterialClassId;
   mat.userData.materialPreset = { ...MATERIAL_CLASS_PRESETS.sand };
+  mat.userData.colorCategory = 'sand' as MaterialColorCategory;
+  mat.userData.maxSaturation = MATERIAL_SATURATION_CAPS.sand;
+  mat.userData.rockMaxSaturation = MATERIAL_SATURATION_CAPS.rock;
   mat.userData.caustics = true;
   mat.userData.uCausticMap = causticMap;
   mat.userData.uCausticStrength = uCausticStrength;
   mat.userData.depthModulatedCaustics = true;
   mat.userData.terrainLayers = 4;
+  mat.userData.waterTransition = {
+    stages: ['wet-sand', 'shallow-water', 'deep-water'],
+    stageCount: 3,
+    hasShorelineFoam: true,
+    hasWetReflection: true,
+  };
   mat.userData.terrainUniforms = {
     uSandDiff,
     uSandNor,
@@ -1321,7 +1458,7 @@ function createSeabedTerrainMaterial(
     uRockNor,
   };
 
-  mat.customProgramCacheKey = () => 'os-seabed-4layer-terrain-v6-biome';
+  mat.customProgramCacheKey = () => 'os-seabed-4layer-terrain-v8-gold-satclamp-water-foam';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
     shader.uniforms.uSunDirWorld = shared.uSunDirWorld;
@@ -1331,7 +1468,12 @@ function createSeabedTerrainMaterial(
     shader.uniforms.uSnellCenterXZ = shared.uSnellCenterXZ;
     shader.uniforms.uCurrentDir = shared.uCurrentDir;
     shader.uniforms.uBiomeLightMul = shared.uBiomeLightMul;
+    shader.uniforms.uSceneReflectionMap = shared.uSceneReflectionMap;
+    shader.uniforms.uReflectionStrength = shared.uReflectionStrength;
+    shader.uniforms.uReflectionPass = shared.uReflectionPass;
     bindUnderwaterHeightFogUniforms(shader.uniforms, shared);
+    shader.uniforms.uSandMaxSat = { value: MATERIAL_SATURATION_CAPS.sand };
+    shader.uniforms.uRockMaxSat = { value: MATERIAL_SATURATION_CAPS.rock };
     shader.uniforms.uCausticMap = uCausticMap;
     shader.uniforms.uCausticStrength = uCausticStrength;
     shader.uniforms.uSandRoughness = { value: MATERIAL_CLASS_PRESETS.sand.roughness };
@@ -1359,16 +1501,24 @@ function createSeabedTerrainMaterial(
        varying vec3 vOsWorldPos;
        varying vec3 vOsWorldNormal;
        varying vec4 vMatWeights;
-       varying vec4 vBiomeWeights;\n` +
-      shader.vertexShader.replace(
-        '#include <worldpos_vertex>',
-        `#include <worldpos_vertex>
-         vec4 osWp = modelMatrix * vec4(transformed, 1.0);
-         vOsWorldPos = osWp.xyz;
-         vOsWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
-         vMatWeights = aMatWeights;
-         vBiomeWeights = aBiomeWeights;`,
-      );
+       varying vec4 vBiomeWeights;
+       varying vec4 vOsClipPos;
+       ${OS_SAT_CLAMP_GLSL}\n` +
+      shader.vertexShader
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+           vec4 osWp = modelMatrix * vec4(transformed, 1.0);
+           vOsWorldPos = osWp.xyz;
+           vOsWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+           vMatWeights = aMatWeights;
+           vBiomeWeights = aBiomeWeights;`,
+        )
+        .replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
+           vOsClipPos = gl_Position;`,
+        );
 
     shader.fragmentShader =
       `uniform float uTime;
@@ -1376,10 +1526,16 @@ function createSeabedTerrainMaterial(
        uniform float uWaterSurfaceY;
        uniform float uDepthAtten;
        uniform float uQualityLevel;
+       uniform sampler2D uSceneReflectionMap;
+       uniform float uReflectionStrength;
+       uniform float uReflectionPass;
+       varying vec4 vOsClipPos;
        uniform vec2 uSnellCenterXZ;
        uniform vec2 uCurrentDir;
        uniform float uBiomeLightMul;
        ${UNDERWATER_HEIGHT_FOG_UNIFORM_DECL}
+       uniform float uSandMaxSat;
+       uniform float uRockMaxSat;
        uniform sampler2D uCausticMap;
        uniform float uCausticStrength;
        uniform sampler2D uSandDiff;
@@ -1404,6 +1560,7 @@ function createSeabedTerrainMaterial(
        varying vec3 vOsWorldNormal;
        varying vec4 vMatWeights;
        varying vec4 vBiomeWeights;
+       ${OS_SAT_CLAMP_GLSL}
 
        float tHash(vec2 p) {
          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -1470,68 +1627,66 @@ function createSeabedTerrainMaterial(
            float stoneVal = dot(rawStone, vec3(0.3, 0.59, 0.11));
            float rockVal  = dot(rawRock, vec3(0.3, 0.59, 0.11));
 
-           // Stylize CC0 PBR albedo in TRUE LINEAR RGB space (matches REF5/REF6 warm sunlit peach-gold wet sand!)
-           vec3 colSand = mix(vec3(0.74, 0.44, 0.16), vec3(0.96, 0.65, 0.28), clamp(sandVal * 1.12 + 0.18, 0.0, 1.0));
-           colSand = mix(colSand, rawSand * vec3(1.26, 0.92, 0.50), 0.20);
+           // Stylize CC0 PBR albedo in TRUE LINEAR RGB space — luminous warm cream-sand (<= 0.25 sat, A40)
+           vec3 colSand = mix(vec3(0.72, 0.60, 0.43), vec3(0.92, 0.80, 0.61), clamp(sandVal * 1.12 + 0.18, 0.0, 1.0));
+           colSand = mix(colSand, rawSand * vec3(1.18, 1.04, 0.84), 0.18);
 
-           // Submerged wet sand: richer moist warm peach-amber seabed sand (clearly wet underwater!)
-           vec3 colWet = mix(vec3(0.54, 0.30, 0.11), vec3(0.80, 0.48, 0.19), clamp(wetVal * 1.15 + 0.16, 0.0, 1.0));
-           colWet = mix(colWet, rawWet * vec3(1.16, 0.80, 0.42), 0.20);
+           // Submerged wet sand: softly moist warm-cream seabed sand
+           vec3 colWet = mix(vec3(0.56, 0.46, 0.32), vec3(0.76, 0.64, 0.47), clamp(wetVal * 1.15 + 0.16, 0.0, 1.0));
+           colWet = mix(colWet, rawWet * vec3(1.12, 0.98, 0.78), 0.18);
 
-           // Mossy coastal sandstone: warm travertine-sandstone + olive-green seabed moss pockets (REF5/REF6!)
+           // Mossy coastal sandstone: warm travertine-sandstone + muted olive-sage moss pockets
            float mossMask = smoothstep(0.42, 0.72, macroB) * smoothstep(0.08, 0.55, w.z);
-           vec3 colTravertine = mix(vec3(0.48, 0.36, 0.18), vec3(0.76, 0.60, 0.32), clamp(stoneVal * 1.18 + 0.12, 0.0, 1.0));
-           vec3 colMoss = vec3(0.24, 0.38, 0.09) * (0.80 + 0.36 * stoneVal);
-           vec3 colStone = mix(colTravertine, colMoss, mossMask * 0.56);
+           vec3 colTravertine = mix(vec3(0.50, 0.44, 0.33), vec3(0.70, 0.63, 0.49), clamp(stoneVal * 1.18 + 0.12, 0.0, 1.0));
+           vec3 colMoss = vec3(0.32, 0.40, 0.24) * (0.80 + 0.34 * stoneVal);
+           vec3 colStone = mix(colTravertine, colMoss, mossMask * 0.48);
 
-           // Steep seabed rock: sculpted deep cerulean-slate reef rock matching REF5/REF6 ledges
-           vec3 colRock = mix(vec3(0.06, 0.13, 0.36), vec3(0.18, 0.33, 0.66), clamp(rockVal * 1.3 + 0.1, 0.0, 1.0));
-           colRock = mix(colRock, rawRock * vec3(0.32, 0.52, 1.05), 0.22);
+           // Steep seabed rock: calm slate-cerulean reef rock (<= 0.30 sat)
+           vec3 colRock = mix(vec3(0.18, 0.24, 0.36), vec3(0.34, 0.42, 0.56), clamp(rockVal * 1.3 + 0.1, 0.0, 1.0));
+           colRock = mix(colRock, rawRock * vec3(0.62, 0.72, 0.88), 0.20);
 
            vec3 blendedAlbedo = colSand * w.x + colWet * w.y + colStone * w.z + colRock * w.w;
 
-           // ── 4-Biome Ecological Ground Palette & Contrast (MAP-PLAN §1) ──
-           // vBiomeWeights: x=core (warm white sand + bright cyan), y=north (saturated pink/purple coral sand),
-           //                z=east (cold dark indigo abyssal floor), w=south (warm golden-yellow wind-rippled sand)
+           // ── 4-Biome Ecological Ground Palette & Contrast (low-saturation calm harmony, A40) ──
            vec4 bw = max(vBiomeWeights, vec4(0.0));
            bw /= max(dot(bw, vec4(1.0)), 0.0001);
            vec3 corePalette = blendedAlbedo;
-           // North Coral Forest: rich magenta-rose & violet coral gravel floor with shaded canopy dapple
-           vec3 northBase = mix(vec3(0.74, 0.24, 0.62), vec3(1.08, 0.40, 0.90), clamp(sandVal * 0.85 + macroB * 0.35, 0.0, 1.0));
-           vec3 northPalette = mix(blendedAlbedo * vec3(1.30, 0.58, 1.12), northBase, 0.72);
-           // East Abyssal Cliff: dark cold indigo basaltic trench seabed
-           vec3 eastBase = mix(vec3(0.02, 0.02, 0.14), vec3(0.06, 0.07, 0.28), clamp(rockVal * 0.9 + macroA * 0.35, 0.0, 1.0));
-           vec3 eastPalette = mix(blendedAlbedo * vec3(0.18, 0.20, 0.95), eastBase, 0.78) * 0.42;
-           // South Sand Plain: open luminous warm golden-yellow wind-sculpted sand dunes
-           vec3 southBase = mix(vec3(0.56, 0.38, 0.08), vec3(0.76, 0.54, 0.16), clamp(sandVal * 1.10 + 0.18, 0.0, 1.0));
-           vec3 southPalette = mix(blendedAlbedo * vec3(0.92, 0.78, 0.36), southBase, 0.70);
+           // North Coral Forest: dusty plum-rose coral gravel floor (no toxic neon magenta!)
+           vec3 northBase = mix(vec3(0.54, 0.40, 0.50), vec3(0.72, 0.56, 0.68), clamp(sandVal * 0.85 + macroB * 0.35, 0.0, 1.0));
+           vec3 northPalette = mix(blendedAlbedo * vec3(1.04, 0.86, 0.98), northBase, 0.62);
+           // East Abyssal Cliff: calm dark slate-indigo basaltic trench seabed
+           vec3 eastBase = mix(vec3(0.07, 0.09, 0.16), vec3(0.14, 0.17, 0.28), clamp(rockVal * 0.9 + macroA * 0.35, 0.0, 1.0));
+           vec3 eastPalette = mix(blendedAlbedo * vec3(0.56, 0.62, 0.86), eastBase, 0.74) * 0.48;
+           // South Sand Plain: open muted warm biscuit-gold wind-sculpted sand dunes
+           vec3 southBase = mix(vec3(0.56, 0.48, 0.32), vec3(0.74, 0.64, 0.46), clamp(sandVal * 1.10 + 0.18, 0.0, 1.0));
+           vec3 southPalette = mix(blendedAlbedo * vec3(0.98, 0.92, 0.74), southBase, 0.62);
            blendedAlbedo = corePalette * bw.x + northPalette * bw.y + eastPalette * bw.z + southPalette * bw.w;
 
            // Macro sunlight-dapple & wet-trough variation (eliminates flat floor look completely!)
            float dapple = smoothstep(0.24, 0.80, macroA * 0.64 + macroB * 0.36);
-           blendedAlbedo *= mix(0.82, 1.13, dapple);
+           blendedAlbedo *= mix(0.84, 1.11, dapple);
 
            // Current-aligned asymmetric underwater sand ripples (aligned with uCurrentDir = SEABED_CURRENT_DIR)
-           // Pronounced wind-sculpted golden sand waves in South Sand Plain (bw.w)!
            float pathX = -0.55 + 0.14 * vOsWorldPos.z + sin(vOsWorldPos.z * 0.24 + 0.4) * 0.95;
            vec2 flowBasis = normalize(uCurrentDir);
            float flowPos = dot(vec2(vOsWorldPos.x - pathX * 0.32, vOsWorldPos.z), flowBasis);
            float rippleWarp = tFbm(vOsWorldPos.xz * 0.28 + vec2(1.4, -2.1)) * 2.1 + macroB * 0.95;
            float ripPh1 = flowPos * 3.85 + rippleWarp;
            float ripPh2 = flowPos * 7.60 + rippleWarp * 1.35 + 1.2;
-           // Asymmetric wave-formed sand ripple (gentle upstream stoss, sharper downstream lee trough)
            float ripH = (sin(ripPh1) + 0.32 * sin(ripPh1 * 2.0 - 0.55)) * 0.72 + sin(ripPh2) * 0.28;
            float sandPresence = clamp(w.x + w.y + bw.w * 0.65, 0.0, 1.0);
            float biomeRipBoost = bw.x * 1.0 + bw.y * 0.65 + bw.z * 0.45 + bw.w * 1.95;
            float troughMask = smoothstep(0.15, -0.78, ripH) * sandPresence;
            float crestMask = smoothstep(-0.15, 0.82, ripH) * sandPresence;
-           // Brighter sunlit warm sand on ripple crests; richer moist darker amber-sand + fine shell flecks in troughs
-           blendedAlbedo *= mix(1.0, clamp(1.0 - 0.14 * biomeRipBoost, 0.66, 0.96), troughMask);
+           blendedAlbedo *= mix(1.0, clamp(1.0 - 0.14 * biomeRipBoost, 0.68, 0.96), troughMask);
            blendedAlbedo *= mix(1.0, 1.0 + 0.08 * biomeRipBoost, crestMask);
            float gritSpark = smoothstep(0.76, 0.96, tNoise(vOsWorldPos.xz * 14.5)) * troughMask;
-           blendedAlbedo += vec3(0.10, 0.08, 0.05) * gritSpark * (1.0 - bw.z * 0.8);
+           blendedAlbedo += vec3(0.08, 0.07, 0.05) * gritSpark * (1.0 - bw.z * 0.8);
 
-           diffuseColor.rgb *= blendedAlbedo;`,
+           // Enforce per-layer saturation cap (sand <= 0.25, rock <= 0.30) right on terrain albedo (A40)
+           float terrainLayerCap = clamp(uSandMaxSat * (w.x + w.y) + mix(uSandMaxSat, uRockMaxSat, 0.5) * w.z + uRockMaxSat * w.w, uSandMaxSat, uRockMaxSat);
+           diffuseColor.rgb *= blendedAlbedo;
+           diffuseColor.rgb = osClampSrgbSaturation(diffuseColor.rgb, terrainLayerCap);`,
         )
         .replace(
           '#include <dithering_fragment>',
@@ -1583,12 +1738,17 @@ function createSeabedTerrainMaterial(
            float reliefBoost = clamp((detailNdl - geomNdl) * 1.65, -0.18, 0.22);
            gl_FragColor.rgb *= (1.0 + reliefBoost) * mix(0.86, 1.04, armBlend.r);
 
-           float sunLit = smoothstep(-0.08, 0.40, detailNdl);
+           float trDirectLuma = dot(reflectedLight.directDiffuse, vec3(0.30, 0.59, 0.11));
+           float trDirectWarm = max(0.0, reflectedLight.directDiffuse.r - reflectedLight.directDiffuse.b * 0.45);
+           float trCastVis = smoothstep(0.03, 0.26, trDirectWarm + trDirectLuma * 0.26);
+           float sunLit = smoothstep(-0.08, 0.40, detailNdl) * mix(0.20, 1.0, trCastVis);
            float shadowMask = 1.0 - sunLit;
 
-           // Cool underwater indigo-blue shadow shift (gentle on warm sunlit sand, deeper on rock!)
-           vec3 coolShadowTint = gl_FragColor.rgb * vec3(0.66, 0.78, 1.08) + vec3(0.010, 0.024, 0.068);
-           float shadowShiftStr = mix(0.28, 0.48, clamp(wN.w + wN.z * 0.4, 0.0, 1.0));
+           // Low-saturation cool blue-violet shadow shift (crisp warm-gold key vs cool slate-indigo shadow, A39+A40)
+           float bedShLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+           vec3 bedShDesat = mix(vec3(bedShLuma), gl_FragColor.rgb, 0.78);
+           vec3 coolShadowTint = bedShDesat * vec3(0.58, 0.68, 1.08) + vec3(0.012, 0.018, 0.062);
+           float shadowShiftStr = mix(0.42, 0.62, clamp(wN.w + wN.z * 0.45, 0.0, 1.0));
            gl_FragColor.rgb = mix(gl_FragColor.rgb, coolShadowTint, shadowMask * shadowShiftStr);
 
            // Wet-sand & wet-edge transition mask (strong in wet swales & moist border between sand and rocks!)
@@ -1596,17 +1756,12 @@ function createSeabedTerrainMaterial(
            float moistSeam = clamp((wN.x + wN.y) * (wN.z + wN.w) * 2.4, 0.0, 0.42);
            gl_FragColor.rgb *= mix(1.0, 0.85, moistSeam);
 
-           // ── Organic Flowing Underwater Caustic Blotches with Strong Water-Depth Attenuation ──
-           // Completely eliminates rigid cracked-grid Voronoi patterns: uses two counter-drifting,
-           // wave-distorted organic light-blotch fields broken up by drifting sunlit water-lens islands!
+           // ── Organic Flowing Warm-Golden Underwater Caustic Blotches with Strong Water-Depth Attenuation ──
            float waterDepth = max(0.8, uWaterSurfaceY - vOsWorldPos.y);
-           // Stronger depth contrast: raised shallow sandbars (y ~ 0.3..1.4) get crisper brighter light pools,
-           // while deeper central swales (y ~ 0.01..0.12) soften and attenuate via Beer-Lambert absorption.
            float depthFocus = clamp(1.0 - (waterDepth - 14.4) / 2.6, 0.0, 1.0);
-           float depthAtten = clamp(exp(-max(0.0, waterDepth - 14.5) * 0.24), 0.44, 1.38);
+           float depthAtten = clamp(exp(-max(0.0, waterDepth - 14.5) * 0.24), 0.44, 1.40);
 
            vec2 cProjXZ = vOsWorldPos.xz - (sunDir.xz / max(sunDir.y, 0.35)) * vOsWorldPos.y;
-           // Organic flowing current-coupled curl warp so blotches drift & morph continuously
            vec2 cWarp = vec2(
              sin(cProjXZ.y * 0.32 + uTime * 0.56) * 0.085 + cos(cProjXZ.x * 0.22 - uTime * 0.40) * 0.045,
              cos(cProjXZ.x * 0.30 - uTime * 0.48) * 0.085 + sin(cProjXZ.y * 0.25 + uTime * 0.36) * 0.045
@@ -1616,84 +1771,147 @@ function createSeabedTerrainMaterial(
            vec3 cs1 = texture2D(uCausticMap, cUv1).rgb;
            vec3 cs2 = texture2D(uCausticMap, cUv2).rgb;
 
-           // Large-scale drifting caustic patch envelope breaks floor into organic islands of shimmering light!
            float patchBreakup = smoothstep(0.18, 0.80, cs1.g * 0.54 + cs2.g * 0.46);
            float organicBlotch = smoothstep(0.14, 0.80, cs1.r * 0.54 + cs2.r * 0.50 + cs1.r * cs2.r * 1.05);
            float softPool = (cs1.r * 0.5 + cs2.r * 0.5) * 0.36;
            float fineShimmer = smoothstep(0.22, 0.86, cs1.b * cs2.b * 2.4) * (0.30 + 0.70 * depthFocus);
-           float cPattern = (organicBlotch * mix(0.68, 1.10, depthFocus) + softPool * mix(0.56, 0.32, depthFocus) + fineShimmer * 0.48) * (0.24 + 0.76 * patchBreakup);
+           float cPattern = (organicBlotch * mix(0.68, 1.12, depthFocus) + softPool * mix(0.56, 0.32, depthFocus) + fineShimmer * 0.48) * (0.24 + 0.76 * patchBreakup);
 
            float upFacing = smoothstep(0.22, 0.80, geomN.y);
            float camDist = length(cameraPosition - vOsWorldPos);
            float distFade = 1.0 - smoothstep(13.0, 34.0, camDist);
-           // Shallow sunlit sandbars: warm golden-cream dappled pools; deeper troughs & rocks shift cooler aqua
-           vec3 sandCausticTint = mix(vec3(0.76, 0.86, 0.68), vec3(1.0, 0.85, 0.52), 0.42 + 0.58 * depthFocus);
-           vec3 rockCausticTint = vec3(0.42, 0.88, 1.0);
+           // Warm golden sunlit caustic patches (low-sat golden hue on lit sand & rock tops, suppressed in shadows!)
+           vec3 sandCausticTint = mix(vec3(0.92, 0.82, 0.58), vec3(1.06, 0.92, 0.64), 0.38 + 0.62 * depthFocus);
+           vec3 rockCausticTint = vec3(0.96, 0.86, 0.64);
            vec3 baseCausticCol = mix(sandCausticTint, rockCausticTint, clamp(wN.w * 1.15 + wN.z * 0.35, 0.0, 1.0));
            vec3 biomeCausticTint =
              baseCausticCol * bwN.x +
-             vec3(0.95, 0.54, 0.96) * bwN.y +
-             vec3(0.28, 0.56, 1.05) * bwN.z +
-             vec3(1.05, 0.88, 0.44) * bwN.w;
-           vec3 causticCol = mix(baseCausticCol, biomeCausticTint, 0.68);
-           // Coordinate organic floor caustics with overhead Snell's window light pool & vertical depth attenuation
+             vec3(0.86, 0.74, 0.88) * bwN.y +
+             vec3(0.58, 0.68, 0.88) * bwN.z +
+             vec3(1.04, 0.90, 0.64) * bwN.w;
+           vec3 causticCol = mix(baseCausticCol, biomeCausticTint, 0.58);
            vec2 bedSurfHit = vOsWorldPos.xz + sunDir.xz * ((uWaterSurfaceY - vOsWorldPos.y) / max(sunDir.y, 0.30));
            float bedPoolDist = length((bedSurfHit - uSnellCenterXZ) * vec2(0.088, 0.072));
            float bedShaftPool = exp(-bedPoolDist * bedPoolDist * 0.85);
            float bedWaveMod = uQualityLevel >= 0.5
              ? (0.90 + 0.10 * sin(bedSurfHit.x * 0.52 + uTime * 0.62) * cos(bedSurfHit.y * 0.46 - uTime * 0.50))
              : 0.95;
-           // Gentle non-uniform sunlight pool across seabed clearing + A38 ② foreground overhang value falloff
            float bedDepthNorm = clamp((uWaterSurfaceY - vOsWorldPos.y) / max(uWaterSurfaceY, 1.0), 0.0, 1.0);
-           float midClearingLift = smoothstep(6.2, 1.2, vOsWorldPos.z) * smoothstep(-20.0, -9.0, vOsWorldPos.z) * 0.14;
-           float bedAtten = mix(1.18, 0.92, pow(bedDepthNorm, 3.2)) * mix(0.90, 1.15, bedShaftPool * bedWaveMod) * (1.0 + midClearingLift);
-           // Natural foreground canopy/reef-overhang shadow near camera foreground (z > 5.0) & lower lateral wings
-           // while preserving midground sunlit clearing (z in [-12, +4.5]) and warm sand hue
+           // Combined Beer-Lambert seabed attenuation + A38 ② foreground reef-overhang value falloff
+           // Keeps 5 vertical bands strictly monotonic (surface -> seabed) AND foreground >=12% darker than midground!
+           float fgDepthShade = smoothstep(-2.4, 8.6, vOsWorldPos.z) * 0.21 * bwN.x;
+           float sideShade = smoothstep(3.2, 11.2, abs(vOsWorldPos.x + 0.3)) * 0.10 * bwN.x;
+           float bedAtten = mix(0.99, 0.34, pow(bedDepthNorm, 1.60)) * mix(0.73, 1.00, bedShaftPool * bedWaveMod);
+           bedAtten = clamp(bedAtten - fgDepthShade - sideShade, 0.20, 1.03);
+           gl_FragColor.rgb *= mix(1.0, bedAtten, clamp(uDepthAtten * 0.94, 0.0, 1.0));
+           // Subtle warm-sand hue balance on sunlit sand (respects sand <= 0.25 cap)
+           float warmSandWeight = sandMaskN * clamp(bwN.x + bwN.w, 0.0, 1.0) * sunLit;
+           gl_FragColor.rgb *= mix(vec3(1.0), vec3(1.06, 0.99, 0.90), warmSandWeight);
+           // Natural foreground canopy/reef-overhang shadow near camera foreground (z > 4.8) & lower lateral wings
            float fgOverhangZ = smoothstep(4.8, 9.6, vOsWorldPos.z) * smoothstep(22.0, 12.0, vOsWorldPos.z);
            float fgWingDark = smoothstep(2.0, 6.8, abs(vOsWorldPos.x - 0.2)) * smoothstep(2.6, 8.2, vOsWorldPos.z) * smoothstep(20.0, 11.5, vOsWorldPos.z);
-           float fgShadowMask = clamp(fgOverhangZ * 0.62 + fgWingDark * 0.36, 0.0, 0.72);
-           gl_FragColor.rgb *= mix(1.0, bedAtten, clamp(uDepthAtten * 0.78, 0.0, 1.0));
-           // Warm golden-peach wet-sand balance in core/south (does not overwrite pink-violet north or cold-indigo east!)
-           float warmSandWeight = sandMaskN * clamp(bwN.x + bwN.w, 0.0, 1.0);
-           gl_FragColor.rgb *= mix(vec3(1.0), vec3(1.14, 0.97, 0.82), warmSandWeight);
-           // Apply multiplicative foreground overhang shadow (preserves golden sand hue, creates 3-tier value hierarchy)
-           gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.28, 0.30, 0.38), fgShadowMask);
+           float fgShadowMask = clamp(fgOverhangZ * 0.40 + fgWingDark * 0.24, 0.0, 0.50);
+           gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.42, 0.44, 0.50), fgShadowMask);
 
-           float biomeCausticStr = bwN.x * 1.0 + bwN.y * 0.72 + bwN.z * 0.65 + bwN.w * 1.15;
-           float wetCausticBoost = (0.76 + 0.44 * wetEdgeMask) * depthAtten * (0.72 + 0.56 * bedShaftPool * bedWaveMod) * biomeCausticStr;
-           gl_FragColor.rgb += causticCol * cPattern * uCausticStrength * wetCausticBoost * upFacing * (0.24 + 0.76 * distFade) * (0.44 + 0.56 * sunLit);
+           float biomeCausticStr = bwN.x * 1.0 + bwN.y * 0.72 + bwN.z * 0.65 + bwN.w * 1.12;
+           float fgCausticFade = 1.0 - smoothstep(1.5, 9.2, vOsWorldPos.z) * 0.44 * bwN.x;
+           float wetCausticBoost = (0.76 + 0.42 * wetEdgeMask) * depthAtten * (0.70 + 0.54 * bedShaftPool * bedWaveMod) * biomeCausticStr * fgCausticFade;
+           gl_FragColor.rgb += causticCol * cPattern * uCausticStrength * wetCausticBoost * upFacing * (0.24 + 0.76 * distFade) * smoothstep(0.14, 0.82, sunLit);
 
-           // A38 ③ Sand material class: quartz micro-grain sparkle + wet-zone low-roughness specular highlight
+           // A38 ③ Sand material class (quartz micro-grain sparkle + wet-zone low-roughness specular) + A39/A40 warm golden sand sheen
            vec3 osHalf = normalize(sunDir + osViewDirW);
            float biomeRough = bwN.x * uSandRoughness + bwN.y * 0.74 + bwN.z * 0.88 + bwN.w * 0.44;
            // Wet swales & rock seams drop roughness sharply so wet sand catches crisp specular glints!
            float surfRough = clamp(mix(armBlend.g, biomeRough, 0.56) * mix(1.0, 0.46, wetEdgeMask), 0.16, 0.96);
            float specPow = mix(54.0, 10.0, surfRough);
            float microSpec = pow(max(dot(osN, osHalf), 0.0), specPow);
-           float wetSpecHighlight = smoothstep(0.18, 0.86, microSpec) * (0.14 + uSandWetSpecStr * 0.72 * wetEdgeMask) * sunLit;
-           // High-frequency view-dependent quartz sand-grain glint across sunlit sand ripples
+           float wetSpecHighlight = smoothstep(0.22, 0.88, microSpec) * (0.12 + uSandWetSpecStr * 0.52 * wetEdgeMask) * sunLit;
+           // High-frequency view-dependent quartz sand-grain glint across sunlit sand ripples (A38 ③)
            vec2 grainCell = floor(vOsWorldPos.xz * 26.0);
            float gRand = tHash(grainCell);
            float gView = sin(dot(grainCell, vec2(12.7, 31.3)) + dot(osViewDirW.xz, vec2(8.5, 6.2)));
            float quartzGlint = smoothstep(0.84, 0.99, gRand * (0.55 + 0.45 * gView)) * sandMaskN * uSandGrainStr * (0.45 + 0.55 * sunLit) * (1.0 - fgShadowMask * 0.75);
            float sandNdv = clamp(dot(osN, osViewDirW), 0.0, 1.0);
-           float wetFresnel = pow(1.0 - sandNdv, max(1.6, uSandRimPower)) * (uSandRimStr * 0.55 + uSandWetSpecStr * 0.34 * wetEdgeMask) * (1.0 + uSandMetalness * 2.0);
+           float wetFresnel = pow(1.0 - sandNdv, max(2.2, uSandRimPower)) * (uSandRimStr * 0.45 + uSandWetSpecStr * 0.24 * wetEdgeMask) * (1.0 + uSandMetalness * 1.5) * sunLit;
            float glintMod = 0.72 + 0.28 * sin(vOsWorldPos.x * 1.1 + vOsWorldPos.z * 0.9 + uTime * 1.4);
            vec3 wetSpecCol =
-             mix(vec3(1.02, 0.88, 0.62), vec3(0.56, 0.92, 1.0), clamp(wN.w + wN.z * 0.35, 0.0, 1.0)) * bwN.x +
-             vec3(0.92, 0.56, 0.94) * bwN.y +
-             vec3(0.32, 0.52, 0.95) * bwN.z +
-             vec3(1.06, 0.88, 0.48) * bwN.w;
+             mix(vec3(1.00, 0.88, 0.66), vec3(0.88, 0.84, 0.70), clamp(wN.w + wN.z * 0.35, 0.0, 1.0)) * bwN.x +
+             vec3(0.84, 0.74, 0.86) * bwN.y +
+             vec3(0.60, 0.70, 0.86) * bwN.z +
+             vec3(1.02, 0.90, 0.66) * bwN.w;
            gl_FragColor.rgb += wetSpecCol * (wetSpecHighlight + wetFresnel * glintMod * upFacing) * (0.35 + 0.65 * distFade);
            gl_FragColor.rgb += vec3(1.05, 0.96, 0.76) * quartzGlint * (0.30 + 0.70 * distFade);
 
-           // Unified underwater seabed height fog (near-clear 12m keeps foreground wet sand warm; denser benthic mist at depth!)
+           // ── A38 ⑤: Wet Sand -> Shallow Water -> Deep Water 3-Stage Transition + Shoreline Foam Band + Wet Reflection ──
+           float shoreNoise = tFbm(vOsWorldPos.xz * 0.42 + vec2(uTime * 0.04, -uTime * 0.03));
+           float basinDist = length((vOsWorldPos.xz - vec2(-0.2, 3.8)) * vec2(0.068, 0.056));
+           // 3-Stage Seabed Water Transition:
+           //   Stage 1 (Wet Sand, waterStageT < 0.36): raised sunlit golden shoal sand with moist sheen & warm wet reflection
+           //   Stage 2 (Shallow Water, 0.36..0.68): translucent shallow tidal channel & rock-border shoal water
+           //   Stage 3 (Deep Water, > 0.68): deeper reef basins & outer drop-offs with calm Beer-Lambert deep absorption
+           float waterStageT = clamp(
+             smoothstep(0.46, 1.38, basinDist + shoreNoise * 0.14) * 0.78 +
+             clamp(wN.z * 0.28 + wN.w * 0.62, 0.0, 0.62) +
+             (1.0 - smoothstep(-0.02, 0.20, vOsWorldPos.y)) * 0.18 -
+             wN.x * 0.22,
+             0.0,
+             1.0
+           );
+           float stageWetSand = 1.0 - smoothstep(0.22, 0.44, waterStageT);
+           float stageShallow = smoothstep(0.22, 0.44, waterStageT) * (1.0 - smoothstep(0.60, 0.84, waterStageT));
+           float stageDeep    = smoothstep(0.60, 0.88, waterStageT);
+
+           // Stage 1 (Wet Sand): subtle warm sunlit wet-sand chroma (respects sand <= 0.25 cap)
+           gl_FragColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.97, 0.86), stageWetSand * sandMaskN * 0.40);
+           // Stage 2 (Shallow Water): calm translucent shallow-water aqua glaze along channels & shoal margins
+           vec3 shallowAquaGlaze = vec3(0.36, 0.58, 0.64);
+           float shallowMask = stageShallow * smoothstep(0.42, 0.82, basinDist + wN.z * 0.4 + wN.w * 0.5);
+           gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.88 + shallowAquaGlaze * 0.14, shallowMask * 0.42 * (0.35 + 0.65 * distFade));
+           // Stage 3 (Deep Water): calm Beer-Lambert deep ocean slate-cobalt absorption in deep troughs & outer reef basins
+           vec3 deepWaterAbsorb = gl_FragColor.rgb * vec3(0.74, 0.86, 1.04) + vec3(0.008, 0.022, 0.056);
+           gl_FragColor.rgb = mix(gl_FragColor.rgb, deepWaterAbsorb, stageDeep * 0.46 * smoothstep(7.5, 22.0, camDist));
+
+           // Subtle live scene reflection sheen on wet sand & shallow water pools (preserves golden sand warmth!)
+           if (uReflectionPass < 0.5 && uReflectionStrength > 0.01) {
+             vec2 bedScreenUv = (vOsClipPos.xy / max(vOsClipPos.w, 0.0001)) * 0.5 + 0.5;
+             vec2 bedReflUv = clamp(
+               vec2(bedScreenUv.x, 1.0 - bedScreenUv.y) + osN.xz * vec2(0.035, 0.048) + vec2(sin(vOsWorldPos.z * 1.4 + uTime * 1.2) * 0.007, 0.0),
+               vec2(0.008),
+               vec2(0.992)
+             );
+             vec4 bedRefl = texture2D(uSceneReflectionMap, bedReflUv);
+             float bedFresnel = pow(1.0 - clamp(dot(osN, osViewDirW), 0.0, 1.0), 3.2);
+             float wetReflWeight = clamp((stageShallow * 0.78 + stageWetSand * wetEdgeMask * 0.34) * sandMaskN * upFacing, 0.0, 1.0);
+             float reflLuma = dot(bedRefl.rgb, vec3(0.299, 0.587, 0.114));
+             vec3 warmWetRefl = mix(vec3(reflLuma) * vec3(1.08, 0.96, 0.78), bedRefl.rgb * vec3(1.02, 0.98, 0.88), 0.38);
+             gl_FragColor.rgb += warmWetRefl * wetReflWeight * bedRefl.a * (0.04 + 0.16 * bedFresnel) * uReflectionStrength * distFade;
+           }
+
+           // Animated lacy Shoreline Foam Band hugging rock/cliff/terrace shorelines & wet-sand<->shallow-water rim
+           float tidePulse = sin(uTime * 1.05 + flowP * 0.55 + shoreNoise * 3.2) * 0.024;
+           float waterlineBand = exp(-pow((waterStageT - (0.38 + tidePulse)) / 0.068, 2.0)) * sandMaskN * smoothstep(0.45, 0.75, basinDist);
+           float rockShoreBand = smoothstep(0.08, 0.30, (wN.x + wN.y) * (wN.z + wN.w) * 4.4) * upFacing;
+           float foamBandMask = clamp(max(waterlineBand * 0.90, rockShoreBand * 1.08), 0.0, 1.0) * (0.28 + 0.72 * distFade);
+           vec2 foamUv = vOsWorldPos.xz * 1.50 + flowDir * (uTime * 0.18);
+           float foamCellA = tNoise(foamUv * 2.3 + vec2(shoreNoise * 2.1, -shoreNoise * 1.7));
+           float foamCellB = tNoise(foamUv * 5.0 - vec2(uTime * 0.20, uTime * 0.13));
+           float foamLace = smoothstep(0.42, 0.78, foamCellA * 0.60 + foamCellB * 0.50);
+           float foamEdgeFiligree = smoothstep(0.30, 0.68, foamCellB) * smoothstep(0.48, 0.88, foamBandMask);
+           float foamAlpha = clamp((foamLace * 0.78 + foamEdgeFiligree * 0.40) * foamBandMask * 0.64, 0.0, 0.66);
+           vec3 foamColor = mix(vec3(0.92, 0.95, 0.90), vec3(0.99, 0.99, 0.96), foamCellB);
+           gl_FragColor.rgb = mix(gl_FragColor.rgb, foamColor, foamAlpha);
+
+           // Enforce terrain per-layer saturation cap (sand <= 0.25, rock <= 0.30) before distance desaturation & fog (A40)
+           float postLayerCap = clamp(uSandMaxSat * (wN.x + wN.y) + mix(uSandMaxSat, uRockMaxSat, 0.5) * wN.z + uRockMaxSat * wN.w, uSandMaxSat, uRockMaxSat);
+           gl_FragColor.rgb = osClampSrgbSaturation(gl_FragColor.rgb, postLayerCap);
+
+           // Unified underwater seabed height fog + 8%/20m distance desaturation
            ${buildUnderwaterHeightFogGlsl({
              fogScaleExpr: '1.0',
              midStrength: 0.17,
              midClamp: 0.28,
-             farStrength: 0.48,
-             farClamp: 0.62,
+             farStrength: 0.52,
+             farClamp: 0.68,
              heightScale: 0.85,
              nearStartOffset: 2.0,
            })}
@@ -1724,13 +1942,17 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
       uBiomeLightMul: shared.uBiomeLightMul,
       uBiomeWaterTint: shared.uBiomeWaterTint,
       uWaterIor: { value: 1.333 },
+      uSceneReflectionMap: shared.uSceneReflectionMap,
+      uReflectionStrength: shared.uReflectionStrength,
     },
     vertexShader: `
       varying vec3 vWorldDir;
+      varying vec4 vClipPos;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldDir = normalize(position);
         gl_Position = projectionMatrix * viewMatrix * wp;
+        vClipPos = gl_Position;
       }
     `,
     fragmentShader: `
@@ -1740,7 +1962,11 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
       uniform float uBiomeLightMul;
       uniform vec3 uBiomeWaterTint;
       uniform float uWaterIor;
+      uniform sampler2D uSceneReflectionMap;
+      uniform float uReflectionStrength;
       varying vec3 vWorldDir;
+      varying vec4 vClipPos;
+      ${OS_SAT_CLAMP_GLSL}
 
       // 6-directional non-harmonic liquid wave field on the water underside.
       // Returns: xy = horizontal slope gradient, z = wave elevation [-1,1], w = optical lens focusing (caustic convergence)
@@ -1835,18 +2061,18 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
         // Keep deep water troughs truly dark in linear space so they render as rich ocean sapphire/cobalt,
         // NOT washed-out milky pastel sky-blue!
 
-        // 1) View-angle dependent 4-Band Underwater Depth Gradient (浅亮青 -> 中浅青蓝 -> 深海钴蓝 -> 深墨蓝, MAP-PLAN §4)
+        // 1) View-angle dependent 4-Band Underwater Depth Gradient (luminous serene aquamarine-cerulean, ZERO >0.85 neon!)
         float opticalPath = clamp(1.0 / max(upY + 0.08, 0.10), 1.0, 9.0);
-        vec3 waterTransmit = exp(-opticalPath * vec3(0.55, 0.19, 0.068));
-        vec3 abyssInkBlue = vec3(0.0005, 0.012, 0.075); // Band 4: 深墨蓝 (#061844 linear)
-        vec3 deepCobalt   = vec3(0.0018, 0.056, 0.250); // Band 3: 深海钴蓝 (#0e52a8 linear)
-        vec3 midCerulean  = vec3(0.0040, 0.165, 0.480); // Band 2: 中浅青蓝 (#1ea8e8 linear)
-        vec3 shallowCyan  = vec3(0.0140, 0.340, 0.720); // Band 1: 浅亮青 (#4ae8f8 linear)
+        vec3 waterTransmit = exp(-opticalPath * vec3(0.45, 0.18, 0.075));
+        vec3 abyssInkBlue = vec3(0.024, 0.058, 0.125); // Band 4: muted deep slate-navy
+        vec3 deepCobalt   = vec3(0.052, 0.145, 0.295); // Band 3: serene oceanic cobalt-slate
+        vec3 midCerulean  = vec3(0.105, 0.275, 0.465); // Band 2: clear sunlit cerulean
+        vec3 shallowCyan  = vec3(0.200, 0.440, 0.620); // Band 1: luminous shallow aquamarine
         float downDepth = smoothstep(0.02, -0.32, d.y);
         vec3 waterCol = mix(deepCobalt, midCerulean, smoothstep(0.0, 0.14, upY));
         waterCol = mix(waterCol, shallowCyan, smoothstep(0.10, 0.44, upY));
         waterCol = mix(waterCol, abyssInkBlue, downDepth * 0.85);
-        waterCol *= mix(vec3(0.72, 0.86, 1.0), vec3(1.0), clamp(waterTransmit.b * 1.35, 0.0, 1.0));
+        waterCol *= mix(vec3(0.78, 0.88, 1.0), vec3(1.0), clamp(waterTransmit.b * 1.35, 0.0, 1.0));
 
         // 2) Perspective projection onto the overhead undulating water-air ceiling
         float ceilingMask = smoothstep(0.07, 0.19, upY);
@@ -1882,78 +2108,95 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
         // Dynamic wave-refracted caustic light network dancing across the water skin (zero clouds!)
         float causticWeb = evalSurfaceCausticWeb(ceilXZ * 0.85, surfNormal.xz, uTime);
 
-        // 4) Inside Snell's Window: luminous crystalline turquoise overhead refraction (vivid, never milky!)
+        // 4) Inside Snell's Window: serene low-sat turquoise overhead refraction with a warm golden solar heart (A39+A40)
         vec3 refractedDir = refract(d, refrNormal, uWaterIor);
-        float solarCore = pow(max(dot(normalize(refractedDir + vec3(0.0, 0.35, 0.0)), normalize(vec3(-0.14, 0.97, -0.18))), 0.0), 4.2);
-        vec3 snellEdgeCol = vec3(0.008, 0.30, 0.68);
-        vec3 snellCoreCol = vec3(0.16, 0.78, 0.96);
+        float solarCore = pow(max(dot(normalize(refractedDir + vec3(0.0, 0.35, 0.0)), normalize(vec3(-0.14, 0.97, -0.18))), 0.0), 4.4);
+        vec3 snellEdgeCol = vec3(0.11, 0.28, 0.42);
+        vec3 snellCoreCol = vec3(0.32, 0.58, 0.68);
         vec3 snellInnerCol = mix(snellEdgeCol, snellCoreCol, clamp(0.24 + solarCore * 0.54 + lensFocus * 0.24, 0.0, 1.0));
-        // Crisp bright wave-lens veins dancing inside the Snell window
-        snellInnerCol += vec3(0.08, 0.34, 0.42) * causticWeb * (0.45 + 0.55 * snellOverhead);
+        // Focused warm golden solar glint inside the Snell zenith core (hue-driven gold without over-saturating water!)
+        snellInnerCol += vec3(0.42, 0.34, 0.16) * pow(solarCore, 2.4) * 0.46;
+        snellInnerCol += vec3(0.14, 0.26, 0.30) * causticWeb * (0.45 + 0.55 * snellOverhead);
 
-        // 5) Outside Snell's Window (Total Internal Reflection): DRAMATICALLY DARKER glassy liquid mirror!
+        // 5) Outside Snell's Window (Total Internal Reflection): calm dark glassy slate-sapphire mirror!
         vec3 reflDir = reflect(d, surfNormal);
         float reflSeabed = smoothstep(-0.65, 0.25, reflDir.y);
-        vec3 tirTroughCol = vec3(0.0006, 0.026, 0.135); // Deep rich dark-sapphire TIR mirror trough
-        vec3 tirSlopeCol  = vec3(0.0035, 0.135, 0.440); // Vivid deep ocean cobalt wave flank
+        vec3 tirTroughCol = vec3(0.026, 0.068, 0.135); // Deep calm slate-sapphire TIR mirror trough
+        vec3 tirSlopeCol  = vec3(0.068, 0.165, 0.295); // Calm ocean slate-cobalt wave flank
         vec3 tirCol = mix(tirTroughCol, tirSlopeCol, clamp(waveHeight * 0.72 + reflSeabed * 0.28, 0.0, 1.0));
-        // Sharp bright liquid-cyan wave crests & refracted wave slits cutting across the dark TIR mirror
+        // Subtle bright liquid-aqua wave crests & refracted wave slits cutting across the dark TIR mirror
         float liquidCrest = pow(clamp(causticWeb * 0.78 + lensFocus * 0.42, 0.0, 1.0), 1.8);
-        tirCol += vec3(0.028, 0.46, 0.78) * (refractedWaveSlit * 0.85 + liquidCrest * 0.56);
+        tirCol += vec3(0.12, 0.32, 0.44) * (refractedWaveSlit * 0.78 + liquidCrest * 0.48);
         // Additional angular darkening further away from Snell's window so circular contrast is unmistakable
-        float tirEdgeDarken = mix(0.50, 1.0, smoothstep(0.06, 0.58, upY));
+        float tirEdgeDarken = mix(0.56, 1.0, smoothstep(0.06, 0.58, upY));
         tirCol *= tirEdgeDarken;
+
+        // 5b) A38 ⑤ Real Planar Scene Reflection Layer on the Water Underside (TIR Mirror reflects actual 3D landmarks!)
+        // Exact mirrored reflection camera projects screenUv (x, y) -> reflUv (x, 1 - y), perturbed by live 6-wave normals.
+        vec2 domeScreenUv = (vClipPos.xy / max(vClipPos.w, 0.0001)) * 0.5 + 0.5;
+        vec2 waveDistort = surfNormal.xz * vec2(0.028, 0.040) * mix(0.55, 1.10, smoothstep(0.08, 0.45, upY));
+        vec2 reflUv = clamp(vec2(domeScreenUv.x, 1.0 - domeScreenUv.y) + waveDistort, vec2(0.006), vec2(0.994));
+        vec4 sceneReflSample = texture2D(uSceneReflectionMap, reflUv);
+        // Subtle 2-tap ripple softening so reflected coral/cliff silhouettes look organically liquid
+        vec4 sceneReflBlur = texture2D(uSceneReflectionMap, clamp(reflUv + vec2(0.006, -0.005), vec2(0.006), vec2(0.994)));
+        vec4 sceneRefl = mix(sceneReflSample, sceneReflBlur, 0.30);
+        // Ocean Beer-Lambert cyan-sapphire tint preserves rich underwater palette while revealing real reflected corals/cliffs!
+        vec3 liquidSceneRefl = sceneRefl.rgb * vec3(0.66, 0.92, 1.12) + vec3(0.002, 0.042, 0.130) * (1.0 - sceneRefl.a * 0.5);
+        // Stronger reflection in TIR underside & oblique viewing angles, slightly attenuated inside direct overhead Snell core
+        float tirMirrorMask = clamp(ceilingMask * sceneRefl.a * (0.54 + 0.46 * (1.0 - snellOverhead)), 0.0, 1.0);
+        float reflMix = clamp(tirMirrorMask * uReflectionStrength * (0.68 + 0.32 * (1.0 - waveHeight * 0.35)), 0.0, 0.74);
+        tirCol = mix(tirCol, liquidSceneRefl, reflMix);
 
         // Fresnel blend between bright circular Snell window and dark glassy TIR underside
         float fresnel = mix(0.03 + 0.97 * pow(1.0 - cosThetaI, 4.2), 1.0, 1.0 - snellOverhead);
         vec3 surfaceCol = mix(snellInnerCol, tirCol, clamp(fresnel * 0.96, 0.0, 0.98));
+        // Subtle scene reflection bleed across Snell rim wave troughs so water ceiling reads as a live mirror of the reef
+        surfaceCol = mix(surfaceCol, mix(surfaceCol, liquidSceneRefl, 0.48), ceilingMask * sceneRefl.a * snellOverhead * uReflectionStrength * 0.36);
 
         // Sparkling wave-broken critical-angle rim right along the circular Snell window boundary
-        surfaceCol += vec3(0.08, 0.58, 0.86) * snellCritRing * (0.35 + 0.65 * causticWeb) * 0.62;
+        surfaceCol += vec3(0.18, 0.42, 0.52) * snellCritRing * (0.35 + 0.65 * causticWeb) * 0.54;
 
         // Blend perspective water underside into deep water column gradient
         vec3 col = mix(waterCol, surfaceCol, ceilingMask * 0.96);
 
-        // 6) Forward-overhead Snell solar breakthrough synchronized right above the 8 volumetric god rays (REF5/REF6!)
+        // 6) Forward-overhead Snell solar breakthrough synchronized right above the golden god rays
         vec3 frontWindowDir = normalize(vec3(-0.15, 0.38, -0.91));
         float frontDot = max(dot(d, frontWindowDir), 0.0);
         float frontHalo = pow(frontDot, 5.2);
         float frontWindowPatch = pow(frontDot, 16.0) * smoothstep(0.18, 0.34, upY);
-        float frontCore = pow(frontDot, 38.0) * smoothstep(0.22, 0.36, upY);
+        float frontCore = pow(frontDot, 52.0) * smoothstep(0.22, 0.36, upY);
         float waveBreak = smoothstep(0.22, 0.86, causticWeb * 0.74 + lensFocus * 0.42);
-        col += vec3(0.006, 0.14, 0.30) * frontHalo * 0.24;
-        col += vec3(0.09, 0.56, 0.86) * frontWindowPatch * (0.40 + 0.75 * waveBreak);
-        col += vec3(0.20, 0.74, 0.94) * frontCore * (0.50 + 0.45 * waveBreak);
+        col += vec3(0.04, 0.11, 0.18) * frontHalo * 0.22;
+        col += vec3(0.20, 0.40, 0.50) * frontWindowPatch * (0.38 + 0.68 * waveBreak);
+        col += vec3(0.56, 0.48, 0.26) * frontCore * (0.42 + 0.44 * waveBreak);
 
-        // Subtle animated diagonal light curtains in upper water complementing the 360° volumetric god-ray shafts
-        // Primary forward-north shafts remain crisp for REF5/REF6; gentle 360° pelagic light bands wrap all directions
-        // so distant horizons carry rich underwater volume instead of a flat solid-blue wall!
+        // Subtle animated diagonal light curtains in upper water complementing the golden volumetric god-ray shafts
         float az = atan(d.x + 0.14, -d.z);
         float shaftCoord = az + upY * 0.42 + surfNormal.x * 0.14;
         float band1 = pow(0.5 + 0.5 * sin(shaftCoord * 14.0 + uTime * 0.52), 3.0);
         float band2 = pow(0.5 + 0.5 * sin(shaftCoord * 23.0 - uTime * 0.38 + 1.4), 3.2);
         float lightBands = clamp(band1 * 0.52 + band2 * 0.42, 0.0, 1.0);
-        float bandVertical = smoothstep(0.02, 0.14, upY) * (1.0 - smoothstep(0.30, 0.54, upY));
+        float bandVertical = smoothstep(0.02, 0.14, upY) * (1.0 - smoothstep(0.24, 0.44, upY));
         float bandFocus = smoothstep(0.14, 0.76, frontHalo + snellOverhead * 0.40);
-        col += vec3(0.025, 0.36, 0.64) * lightBands * bandVertical * bandFocus * 0.28;
+        col += vec3(0.14, 0.28, 0.36) * lightBands * bandVertical * bandFocus * 0.24;
 
-        // 360° volumetric pelagic water-column light curtains & depth-haze shimmer (eliminates flat blue voids in E/S/W!)
+        // 360° volumetric pelagic water-column light curtains & depth-haze shimmer
         float az360 = atan(d.x, d.z);
         float curtain360A = pow(0.5 + 0.5 * sin(az360 * 9.0 + upY * 3.2 + uTime * 0.34), 2.4);
         float curtain360B = pow(0.5 + 0.5 * sin(az360 * 17.0 - upY * 2.6 - uTime * 0.26 + 2.1), 2.8);
         float horizonGlowBand = smoothstep(-0.04, 0.08, d.y) * (1.0 - smoothstep(0.16, 0.34, upY));
         float backWeight = 1.0 - smoothstep(0.45, 0.85, frontDot);
-        col += vec3(0.012, 0.22, 0.42) * (curtain360A * 0.55 + curtain360B * 0.45) * horizonGlowBand * (0.28 + 0.72 * backWeight) * 0.44;
-        // Soft cyan-teal pelagic volumetric depth haze just above the distant reef silhouettes
+        col += vec3(0.05, 0.14, 0.22) * (curtain360A * 0.55 + curtain360B * 0.45) * horizonGlowBand * (0.28 + 0.72 * backWeight) * 0.36;
         float pelagicHaze = exp(-pow((d.y - 0.07) / 0.11, 2.0)) * (0.65 + 0.35 * sin(az360 * 5.0 + uTime * 0.18));
-        col += vec3(0.008, 0.15, 0.30) * pelagicHaze * (0.20 + 0.80 * backWeight) * 0.36;
+        col += vec3(0.04, 0.10, 0.16) * pelagicHaze * (0.20 + 0.80 * backWeight) * 0.30;
 
-        // Apply active biome water-column shift (1.0/white in core -> zero REF5/REF6 drift; distinct in north/east/south!)
-        col *= mix(vec3(1.0), uBiomeWaterTint, 0.78);
-        col *= mix(1.0, uBiomeLightMul, 0.62);
+        // Apply active biome water-column shift
+        col *= mix(vec3(1.0), uBiomeWaterTint, 0.65);
+        col *= mix(1.0, uBiomeLightMul, 0.58);
 
-        // Preserve rich oceanic cyan-sapphire saturation under ACES while allowing crisp Snell core highlights
-        col = min(col, vec3(0.46, 0.98, 1.12));
+        // Keep water dome serene and atmospheric (cap sRGB sat <= 0.58 while allowing warm golden solar core!)
+        col = osClampSrgbSaturation(col, 0.58);
+        col = min(col, vec3(0.96, 0.96, 1.02));
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -1965,32 +2208,38 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
     waveOctaves: 6,
     ior: 1.333,
     waterDepthBands: 4,
+    sceneReflection: true,
+  };
+  mat.userData.waterReflection = {
+    enabled: true,
+    type: 'planar-mirrored-rt',
+    reflectsSceneContent: true,
   };
   return mat;
 }
 
 /**
- * Volumetric underwater god-ray light shaft shader (InstancedMesh tapered cylinders, REF5/REF6).
- * - Smooth volumetric radial Fresnel falloff (zero hard polygon edges from any camera angle)
+ * Warm golden volumetric underwater god-ray light shaft shader (InstancedMesh tapered cylinders, A39/A27/A38).
+ * - Warm golden sunlight shafts (never pure white or pure cyan) using smooth NormalBlending over cool blue water
+ * - Silky volumetric radial Fresnel falloff (zero hard polygon edges from any camera angle)
  * - Gentle ripple-synced lateral sway & internal caustic shimmer strands
- * - Near-bright / far-dim depth attenuation ("近亮远淡") & vertical depth fade
+ * - Near-bright / far-dim depth attenuation ("近亮远淡") & vertical surface-to-seabed fade
  * - Depth-tested against rocks & corals so foreground landmarks naturally break/occlude shafts
- * - Mobile quality-tier support via uQualityLevel
  */
 function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     depthTest: true,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.NormalBlending,
     side: THREE.FrontSide,
     uniforms: {
       uTime: shared.uTime,
       uQualityLevel: shared.uQualityLevel,
       uBiomeGodRayMul: shared.uBiomeGodRayMul,
-      uColorDeep: { value: new THREE.Color(0x10c2fa) },
-      uColorSurface: { value: new THREE.Color(0xb2f8ff) },
-      uOpacity: { value: 0.48 },
+      uColorDeep: { value: new THREE.Color(0xdab97a) },
+      uColorSurface: { value: new THREE.Color(0xedd598) },
+      uOpacity: { value: 0.52 },
     },
     vertexShader: `
       uniform float uTime;
@@ -2006,13 +2255,13 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
         float phase = aShaftParams.x;
         float swayAmp = aShaftParams.z;
 
-        // Gentle ripple-driven shaft sway (water surface refracts the beam top, lagging slightly down the shaft)
+        // Gentle ripple-driven shaft sway (water surface refracts the beam top, lagging smoothly down the shaft)
         vec3 pos = position;
         float depthFromTop = 1.0 - uv.y;
-        float waveA = sin(uTime * 0.68 + phase - depthFromTop * 0.95);
-        float waveB = cos(uTime * 1.18 + phase * 1.65 - depthFromTop * 1.4) * 0.35;
-        pos.x += (waveA + waveB) * swayAmp * (0.35 + 0.95 * depthFromTop);
-        pos.z += cos(uTime * 0.54 + phase * 1.3 - depthFromTop * 0.8) * swayAmp * 0.45 * depthFromTop;
+        float waveA = sin(uTime * 0.72 + phase - depthFromTop * 0.95);
+        float waveB = cos(uTime * 1.22 + phase * 1.65 - depthFromTop * 1.4) * 0.35;
+        pos.x += (waveA + waveB) * swayAmp * (0.38 + 0.95 * depthFromTop);
+        pos.z += cos(uTime * 0.58 + phase * 1.3 - depthFromTop * 0.8) * swayAmp * 0.45 * depthFromTop;
 
         // Pure radial cylinder normal (y=0 in local space so non-uniform height scale NEVER skews normals upward!)
         vec3 localRadial = normalize(vec3(position.x, 0.0, position.z));
@@ -2049,34 +2298,37 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
         vec3 V = normalize(cameraPosition - vWorldPos);
         float ndv = clamp(dot(N, V), 0.0, 1.0);
 
-        // Smooth volumetric beam profile: crisp luminous core axis, silky 0 fade at cylinder silhouette edge
-        float radial = pow(ndv, 1.9);
+        // Silky soft volumetric beam edges: luminous warm golden core axis, ethereal feather fade to 0 at silhouette
+        float radial = pow(ndv, 2.75) * smoothstep(0.0, 0.22, ndv);
 
         // Animated water-surface ripple shimmer strands running down each shaft
         float shimmer;
         if (uQualityLevel >= 0.5) {
-          float s1 = 0.72 + 0.28 * sin(vUv.x * 12.566 + uTime * 0.65 + phase);
-          float s2 = 0.76 + 0.24 * sin(vUv.x * 25.132 - uTime * 0.48 + phase * 1.7 + vUv.y * 2.0);
+          float s1 = 0.72 + 0.28 * sin(vUv.x * 12.566 + uTime * 0.68 + phase);
+          float s2 = 0.76 + 0.24 * sin(vUv.x * 25.132 - uTime * 0.52 + phase * 1.7 + vUv.y * 2.0);
           float pulse = 0.90 + 0.10 * sin(uTime * 1.05 + phase * 2.1);
-          shimmer = mix(0.80, 1.14, s1 * s2) * pulse;
+          shimmer = mix(0.82, 1.15, s1 * s2) * pulse;
         } else {
           shimmer = 0.90 + 0.10 * sin(uTime * 0.9 + phase * 1.8);
         }
 
-        // Bright near the water surface (uv.y -> 1), penetrating visibly into upper-mid water & fading smoothly below
-        float topFeather = 1.0 - smoothstep(0.96, 1.0, vUv.y);
-        float bottomFade = pow(smoothstep(0.01, 0.68, vUv.y), 0.88);
-        float verticalProfile = topFeather * bottomFade * mix(0.42, 1.24, vUv.y);
+        // Gently soften at the top turquoise ceiling (vUv.y ~ 0.45..0.56) while glowing luminously across the mid-upper water column
+        float topFeather = 1.0 - smoothstep(0.76, 0.96, vUv.y);
+        float bottomFade = pow(smoothstep(0.02, 0.48, vUv.y), 0.88);
+        float surfaceSoften = mix(1.0, 0.54, smoothstep(0.44, 0.58, vUv.y));
+        float midPeak = 0.68 + 0.58 * exp(-pow((vUv.y - 0.39) / 0.14, 2.0));
+        float verticalProfile = topFeather * bottomFade * midPeak * surfaceSoften;
 
-        // Two-stage near-bright / far-dim distance attenuation ("近亮远淡"):
-        // preserves REF5/REF6 core shaft balance at 24..42m while keeping distant 360° horizon shafts luminous to 118m!
+        // Two-stage near-bright / far-dim distance attenuation ("近亮远淡")
         float camDist = length(cameraPosition - vWorldPos);
         float nearGuard = smoothstep(2.0, 6.5, camDist);
-        float distAtten = 1.0 - smoothstep(23.0, 44.0, camDist) * 0.46 - smoothstep(44.0, 122.0, camDist) * 0.30;
+        float distAtten = 1.0 - smoothstep(23.0, 42.0, camDist) * 0.52 - smoothstep(42.0, 120.0, camDist) * 0.28;
 
         float alpha = radial * verticalProfile * shimmer * depthWeight * brightness * nearGuard * distAtten * uOpacity * uBiomeGodRayMul;
-        vec3 col = mix(uColorDeep, uColorSurface, smoothstep(0.16, 0.88, vUv.y));
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.88));
+        // Ethereal low-sat warm-golden sunlit beam (warm gold hue R/B >= 1.15 over blue water without heavy yellow saturation!)
+        vec3 baseGold = mix(uColorDeep, uColorSurface, smoothstep(0.12, 0.65, vUv.y));
+        vec3 col = baseGold * mix(vec3(1.20, 1.00, 0.38), vec3(1.58, 1.34, 0.50), smoothstep(0.14, 0.65, vUv.y) * pow(ndv, 1.15));
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.62));
       }
     `,
   });
@@ -2446,6 +2698,339 @@ function createBubbleSandDustMaterial(shared: GenshinSharedUniforms): THREE.Shad
 
 let cached: OceanStarMaterials | null = null;
 
+/**
+ * Animated depth-layered underwater school fish shader (A38 ④).
+ * Uses InstancedBufferAttribute `aFishParams` (x=phase, y=swimFreq, z=tintMix, w=depthLayer 0/1/2)
+ * for phase-staggered sinusoidal body-tail undulation & depth-specific pelagic shading.
+ */
+function createUnderwaterFishMaterial(
+  shared: GenshinSharedUniforms,
+  opts: { baseHex: number; dorsalHex: number; rimHex: number; opacity: number },
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: shared.uTime,
+      uSunDirWorld: shared.uSunDirWorld,
+      uBaseColor: { value: new THREE.Color(opts.baseHex) },
+      uDorsalColor: { value: new THREE.Color(opts.dorsalHex) },
+      uRimColor: { value: new THREE.Color(opts.rimHex) },
+      uOpacity: { value: opts.opacity },
+      uFogColor: shared.uHeightFogColor,
+    },
+    vertexShader: `
+      attribute vec4 aFishParams;
+      uniform float uTime;
+      varying float vBodyX;
+      varying float vBodyY;
+      varying float vTint;
+      varying float vCamDist;
+      varying vec3 vWorldPos;
+
+      void main() {
+        vec3 p = position;
+        // Sinusoidal fish spine swim wave increasing smoothly from nose (+0.55) toward tail (-0.58)
+        float tailMask = clamp((0.35 - p.x) / 0.92, 0.0, 1.0);
+        float phase = aFishParams.x;
+        float freq = max(2.2, aFishParams.y);
+        float swimWave = sin(uTime * freq + phase - p.x * 4.8) * (0.045 + 0.14 * tailMask * tailMask);
+        p.z += swimWave;
+        p.y += cos(uTime * (freq * 0.5) + phase) * 0.015 * tailMask;
+
+        vBodyX = clamp((p.x + 0.58) / 1.13, 0.0, 1.0);
+        vBodyY = clamp((p.y + 0.22) / 0.44, 0.0, 1.0);
+        vTint = aFishParams.z;
+
+        vec4 wp = vec4(p, 1.0);
+        #ifdef USE_INSTANCING
+          wp = instanceMatrix * wp;
+        #endif
+        wp = modelMatrix * wp;
+        vWorldPos = wp.xyz;
+        vCamDist = length(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uBaseColor;
+      uniform vec3 uDorsalColor;
+      uniform vec3 uRimColor;
+      uniform float uOpacity;
+      uniform vec3 uFogColor;
+      varying float vBodyX;
+      varying float vBodyY;
+      varying float vTint;
+      varying float vCamDist;
+      varying vec3 vWorldPos;
+
+      void main() {
+        vec3 baseCol = mix(uBaseColor, uDorsalColor, smoothstep(0.32, 0.85, vBodyY));
+        // Subtle per-fish iridescent turquoise/silver variation
+        baseCol = mix(baseCol, uRimColor, vTint * 0.22);
+        // Sunlit dorsal glint near upper body & nose
+        float dorsalGlint = smoothstep(0.55, 0.92, vBodyY) * smoothstep(0.20, 0.88, vBodyX);
+        baseCol += uRimColor * dorsalGlint * 0.34;
+        // Soft underwater distance fog
+        float fogT = clamp(smoothstep(18.0, 58.0, vCamDist) * 0.68, 0.0, 0.72);
+        vec3 col = mix(baseCol, uFogColor * 0.78, fogT);
+        float alpha = uOpacity * (1.0 - fogT * 0.45);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+/**
+ * Shimmering tight-shoal small fish / reef fry shader (100+ fish in 1 InstancedMesh, A38 ④).
+ */
+function createSmallFishMaterial(shared: GenshinSharedUniforms): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: shared.uTime,
+      uFogColor: shared.uHeightFogColor,
+    },
+    vertexShader: `
+      attribute vec4 aFryParams;
+      uniform float uTime;
+      varying float vBodyY;
+      varying float vShimmer;
+      varying float vTint;
+      varying float vCamDist;
+
+      void main() {
+        vec3 p = position;
+        float tailMask = clamp((0.20 - p.x) / 0.76, 0.0, 1.0);
+        float ph = aFryParams.x;
+        float freq = aFryParams.y;
+        p.z += sin(uTime * freq + ph - p.x * 6.5) * 0.095 * tailMask * tailMask;
+        vBodyY = clamp((p.y + 0.14) / 0.28, 0.0, 1.0);
+        vShimmer = 0.5 + 0.5 * sin(uTime * 4.2 + ph * 2.3);
+        vTint = aFryParams.z;
+
+        vec4 wp = vec4(p, 1.0);
+        #ifdef USE_INSTANCING
+          wp = instanceMatrix * wp;
+        #endif
+        wp = modelMatrix * wp;
+        vCamDist = length(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uFogColor;
+      varying float vBodyY;
+      varying float vShimmer;
+      varying float vTint;
+      varying float vCamDist;
+
+      void main() {
+        vec3 belly = vec3(0.42, 0.86, 0.96);
+        vec3 backA = vec3(0.06, 0.34, 0.66);
+        vec3 backB = vec3(0.14, 0.54, 0.72);
+        vec3 back = mix(backA, backB, vTint);
+        vec3 col = mix(belly, back, smoothstep(0.35, 0.85, vBodyY));
+        // Sunlit silvery bank flash as tiny shoals dart & turn
+        col += vec3(0.35, 0.62, 0.74) * pow(vShimmer, 3.0) * 0.42;
+        float fogT = clamp(smoothstep(16.0, 44.0, vCamDist) * 0.72, 0.0, 0.78);
+        col = mix(col, uFogColor * 0.85, fogT);
+        gl_FragColor = vec4(col, 0.90 * (1.0 - fogT * 0.55));
+      }
+    `,
+  });
+}
+
+/**
+ * Translucent bioluminescent drifting underwater jellyfish shader (1 InstancedMesh, A38 ④).
+ * Vertex shader animates rhythmic bell contraction/expansion & phase-lagged trailing tentacle sway.
+ */
+function createJellyfishMaterial(shared: GenshinSharedUniforms): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.NormalBlending,
+    vertexColors: true,
+    uniforms: {
+      uTime: shared.uTime,
+      uFogColor: shared.uHeightFogColor,
+    },
+    vertexShader: `
+      attribute vec4 aJellyParams; // x=phase, y=pulseFreq, z=tintMix, w=scale
+      uniform float uTime;
+      varying vec3 vColorMask;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      varying float vTintMix;
+      varying float vPulse;
+
+      void main() {
+        vec3 p = position;
+        vec3 n = normal;
+        float phase = aJellyParams.x;
+        float freq = aJellyParams.y;
+        float pulse = sin(uTime * freq + phase);
+        vPulse = pulse * 0.5 + 0.5;
+        vTintMix = aJellyParams.z;
+        vColorMask = color;
+
+        if (color.r > 0.5) {
+          // Bell umbrella rhythmic radial flare & vertical compression
+          float rimT = color.g;
+          float radMul = 1.0 + pulse * 0.16 * rimT;
+          p.x *= radMul;
+          p.z *= radMul;
+          p.y *= 1.0 - pulse * 0.11 * (1.0 - rimT * 0.4);
+        } else {
+          // Trailing tentacles: traveling sinusoidal current wave with phase lag down length
+          float f = color.g;
+          float lag = f * 3.8;
+          float amp = (0.04 + 0.19 * f * f);
+          p.x += sin(uTime * (freq * 1.15) + phase - lag) * amp;
+          p.z += cos(uTime * (freq * 0.92) + phase * 1.3 - lag) * amp * 0.85;
+          p.y += sin(uTime * freq + phase - lag * 0.5) * 0.045 * f;
+        }
+
+        vec4 wp = vec4(p, 1.0);
+        mat3 nMat = mat3(modelMatrix);
+        #ifdef USE_INSTANCING
+          wp = instanceMatrix * wp;
+          nMat = mat3(modelMatrix) * mat3(instanceMatrix);
+        #endif
+        wp = modelMatrix * wp;
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(nMat * n);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uFogColor;
+      varying vec3 vColorMask;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      varying float vTintMix;
+      varying float vPulse;
+
+      void main() {
+        vec3 N = normalize(vWorldNormal);
+        if (!gl_FrontFacing) N = -N;
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndv = clamp(dot(N, V), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndv, 2.2);
+
+        // Two delicate low-saturation translucent jellyfish palettes (soft sea-aqua vs dusty rose-lavender, A40)
+        vec3 aquaCore = vec3(0.46, 0.72, 0.80);
+        vec3 aquaRim  = vec3(0.76, 0.88, 0.92);
+        vec3 roseCore = vec3(0.72, 0.56, 0.78);
+        vec3 roseRim  = vec3(0.90, 0.80, 0.88);
+        vec3 coreCol = mix(aquaCore, roseCore, vTintMix);
+        vec3 rimCol  = mix(aquaRim,  roseRim,  vTintMix);
+
+        float isBell = vColorMask.r;
+        float progress = vColorMask.g;
+        float rib = vColorMask.b;
+
+        vec3 col;
+        float alpha;
+        if (isBell > 0.5) {
+          float apexGlow = pow(1.0 - progress, 2.0) * 0.42;
+          float rimBand = smoothstep(0.68, 0.98, progress) * 0.48;
+          col = mix(coreCol, rimCol, clamp(fresnel * 0.78 + rimBand + rib * 0.16, 0.0, 1.0));
+          col += rimCol * (apexGlow + 0.18 * vPulse);
+          alpha = clamp(0.18 + fresnel * 0.46 + rimBand * 0.30 + apexGlow * 0.22, 0.14, 0.76);
+        } else {
+          // Graceful fading translucent tentacles
+          col = mix(coreCol * 0.95, rimCol, 0.35 + 0.35 * (1.0 - progress));
+          alpha = clamp((1.0 - progress * 0.78) * 0.48, 0.06, 0.52);
+        }
+
+        float camDist = length(cameraPosition - vWorldPos);
+        float fogT = clamp(smoothstep(16.0, 48.0, camDist) * 0.65, 0.0, 0.70);
+        col = mix(col, uFogColor * 0.90, fogT);
+        alpha *= (1.0 - fogT * 0.55);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+/**
+ * Backlit translucent suspended drifting algae/kelp ribbon shader (1 InstancedMesh, A38 ④).
+ * Per-instance `aRibbonParams` (x=phase, y=waveFreq, z=tintMix, w=length) drives asynchronous traveling S-waves.
+ */
+function createAlgaeRibbonMaterial(shared: GenshinSharedUniforms): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.NormalBlending,
+    uniforms: {
+      uTime: shared.uTime,
+      uSunDirWorld: shared.uSunDirWorld,
+      uFogColor: shared.uHeightFogColor,
+    },
+    vertexShader: `
+      attribute vec4 aRibbonParams; // x=phase, y=waveFreq, z=tintMix, w=length
+      uniform float uTime;
+      varying vec2 vUv;
+      varying float vTint;
+      varying float vCamDist;
+      varying float vCrest;
+
+      void main() {
+        vec3 p = position;
+        float ph = aRibbonParams.x;
+        float freq = aRibbonParams.y;
+        float t = uv.y; // 0..1 along ribbon length
+        float w1 = sin(uTime * freq + ph + t * 5.2);
+        float w2 = cos(uTime * (freq * 0.68) + ph * 1.4 - t * 3.4);
+        p.y += w1 * 0.14 + w2 * 0.07;
+        p.z += cos(uTime * (freq * 0.85) + ph + t * 4.4) * 0.12;
+        vUv = uv;
+        vTint = aRibbonParams.z;
+        vCrest = w1 * 0.5 + 0.5;
+
+        vec4 wp = vec4(p, 1.0);
+        #ifdef USE_INSTANCING
+          wp = instanceMatrix * wp;
+        #endif
+        wp = modelMatrix * wp;
+        vCamDist = length(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uFogColor;
+      varying vec2 vUv;
+      varying float vTint;
+      varying float vCamDist;
+      varying float vCrest;
+
+      void main() {
+        // Calm olive-sage to sea-teal translucent algae filament colors (A40)
+        vec3 olive = vec3(0.36, 0.54, 0.38);
+        vec3 teal  = vec3(0.32, 0.56, 0.54);
+        vec3 litTip = vec3(0.62, 0.76, 0.64);
+        vec3 col = mix(olive, teal, vTint);
+        col = mix(col, litTip, vCrest * 0.38);
+
+        float edgeSoft = sin(vUv.x * 3.14159265);
+        float tipSoft = sin(vUv.y * 3.14159265);
+        float alpha = clamp(edgeSoft * tipSoft * 0.64, 0.0, 0.68);
+        float fogT = clamp(smoothstep(14.0, 42.0, vCamDist) * 0.72, 0.0, 0.78);
+        col = mix(col, uFogColor * 0.85, fogT);
+        alpha *= (1.0 - fogT * 0.65);
+        if (alpha < 0.02) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
 export function getOceanStarMaterials(): OceanStarMaterials {
   if (cached) return cached;
 
@@ -2472,11 +3057,15 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     loaded: false,
   };
 
+  const fallbackReflectionTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat);
+  fallbackReflectionTex.needsUpdate = true;
+
   const fogUniforms = createUnderwaterHeightFogUniforms();
   const shared: GenshinSharedUniforms = {
     uTime: timeUniform,
-    // Crisp top-down underwater light descending from Snell's window slightly upper-left (REF5/REF6)
-    uSunDirWorld: { value: new THREE.Vector3(-6.0, 30.0, 9.5).normalize() },
+    // Warm golden underwater sunlight descending from above the water surface (upper-left)
+    uSunDirWorld: { value: new THREE.Vector3(-7.5, 29.0, 9.0).normalize() },
+    uSunColor: { value: new THREE.Color(0xffc472) },
     uWaterSurfaceY: { value: 16.5 },
     uCausticMap: { value: causticMap },
     uRockDiff: { value: terrainTextures.rockDiff },
@@ -2494,6 +3083,9 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     uBiomeLightMul: { value: 1.0 },
     uBiomeWaterTint: { value: new THREE.Color(0xffffff) },
     uBiomeGodRayMul: { value: 1.0 },
+    uSceneReflectionMap: { value: fallbackReflectionTex },
+    uReflectionStrength: { value: 0.78 },
+    uReflectionPass: { value: 0.0 },
     ...fogUniforms,
   };
 
@@ -2591,132 +3183,132 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     shared,
     ground,
     boulderGrey: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x4e587c,
-      lightColor: 0xb6c0d8,
-      edgeWearColor: 0xdbe4f6,
-      edgeWearStrength: 0.28,
-      mossColor: 0x5c7c32,
-      mossStrength: 0.26,
+      darkColor: 0x626b7e,
+      lightColor: 0xb6becb,
+      edgeWearColor: 0xd6dce6,
+      edgeWearStrength: 0.22,
+      mossColor: 0x6c7c58,
+      mossStrength: 0.22,
       triplanarScale: 0.48,
       strataFreq: 2.6,
       strataStrength: 0.30,
       normalStrength: 0.78,
-      creviceAoStrength: 0.56,
-      colorVariation: 0.14,
-      specStrength: 0.16,
-      coolShadowStrength: 0.44,
-      rimColor: 0x9ce2ff,
-      rimStrength: 0.18,
-      topBoost: 0.18,
-      topRimStrength: 0.24,
-      underDarken: 0.58,
-      depthAttenScale: 0.85,
-      depthCyanShift: 0.16,
-      warmPreserve: 0.24,
+      creviceAoStrength: 0.54,
+      colorVariation: 0.12,
+      specStrength: 0.12,
+      coolShadowStrength: 0.40,
+      rimColor: 0xbacbd6,
+      rimStrength: 0.10,
+      topBoost: 0.15,
+      topRimStrength: 0.12,
+      underDarken: 0.52,
+      depthAttenScale: 0.82,
+      depthCyanShift: 0.10,
+      warmPreserve: 0.26,
       causticMap,
-      causticStrength: 0.11,
-      causticTint: 0x9ceeff,
+      causticStrength: 0.15,
+      causticTint: 0xe6d29c,
       sandstoneMix: 0.22,
       hasRockInfo: true,
       vertexColors: true,
     }),
     boulderBlue: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x264486,
-      lightColor: 0x6c96dc,
-      edgeWearColor: 0xa6d2f8,
-      edgeWearStrength: 0.26,
-      mossColor: 0x3b7662,
-      mossStrength: 0.20,
+      darkColor: 0x4e6074,
+      lightColor: 0x869ab2,
+      edgeWearColor: 0xb8c8da,
+      edgeWearStrength: 0.20,
+      mossColor: 0x56746c,
+      mossStrength: 0.16,
       triplanarScale: 0.36,
       strataFreq: 2.1,
       strataStrength: 0.32,
       normalStrength: 0.76,
-      creviceAoStrength: 0.54,
-      colorVariation: 0.12,
-      specStrength: 0.14,
-      coolShadowStrength: 0.50,
-      rimColor: 0x8ae8ff,
-      rimStrength: 0.22,
-      topBoost: 0.20,
-      topRimStrength: 0.26,
-      underDarken: 0.56,
-      depthAttenScale: 0.88,
-      depthCyanShift: 0.22,
-      warmPreserve: 0.08,
+      creviceAoStrength: 0.52,
+      colorVariation: 0.10,
+      specStrength: 0.10,
+      coolShadowStrength: 0.44,
+      rimColor: 0xb0c6d6,
+      rimStrength: 0.11,
+      topBoost: 0.16,
+      topRimStrength: 0.13,
+      underDarken: 0.50,
+      depthAttenScale: 0.84,
+      depthCyanShift: 0.14,
+      warmPreserve: 0.10,
       causticMap,
-      causticStrength: 0.10,
-      causticTint: 0x8ceeff,
+      causticStrength: 0.14,
+      causticTint: 0xe2ce98,
       sandstoneMix: 0.12,
       hasRockInfo: true,
       vertexColors: true,
     }),
     pebble: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x565e7e,
-      lightColor: 0xbabcc8,
-      edgeWearColor: 0xe2e4ec,
-      edgeWearStrength: 0.22,
-      mossColor: 0x627c34,
-      mossStrength: 0.16,
+      darkColor: 0x646b7c,
+      lightColor: 0xb8bcc4,
+      edgeWearColor: 0xdcdddf,
+      edgeWearStrength: 0.18,
+      mossColor: 0x6e7e5a,
+      mossStrength: 0.14,
       triplanarScale: 1.35,
       strataFreq: 5.5,
       strataStrength: 0.22,
       normalStrength: 0.66,
-      creviceAoStrength: 0.44,
-      colorVariation: 0.20,
-      specStrength: 0.20,
-      coolShadowStrength: 0.36,
-      rimColor: 0xa6e4ff,
-      rimStrength: 0.14,
-      topBoost: 0.14,
-      topRimStrength: 0.16,
-      underDarken: 0.50,
-      depthAttenScale: 0.75,
-      depthCyanShift: 0.12,
+      creviceAoStrength: 0.42,
+      colorVariation: 0.16,
+      specStrength: 0.14,
+      coolShadowStrength: 0.34,
+      rimColor: 0xbdc8d4,
+      rimStrength: 0.08,
+      topBoost: 0.12,
+      topRimStrength: 0.10,
+      underDarken: 0.46,
+      depthAttenScale: 0.72,
+      depthCyanShift: 0.08,
       warmPreserve: 0.32,
       causticMap,
-      causticStrength: 0.08,
-      causticTint: 0xffeec0,
+      causticStrength: 0.12,
+      causticTint: 0xebd8a4,
       sandstoneMix: 0.38,
       hasRockInfo: true,
       vertexColors: true,
     }),
-    // A38 ② Darkened foreground framing reef-rock silhouette (rich deep crevices + subtle backlit aqua rim)
+    // A38 ② Darkened foreground framing reef-rock silhouette (low-sat dark slate-charcoal, deep crevices + subtle cool rim)
     fgFrameRock: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x010207,
-      lightColor: 0x040b18,
-      edgeWearColor: 0x1e3f72,
+      darkColor: 0x0d121a,
+      lightColor: 0x18212e,
+      edgeWearColor: 0x324258,
       edgeWearStrength: 0.16,
-      mossColor: 0x071614,
-      mossStrength: 0.15,
+      mossColor: 0x142024,
+      mossStrength: 0.14,
       triplanarScale: 0.52,
       strataFreq: 2.8,
       strataStrength: 0.34,
       normalStrength: 0.86,
-      creviceAoStrength: 0.90,
+      creviceAoStrength: 0.82,
       colorVariation: 0.07,
-      specStrength: 0.07,
-      coolShadowStrength: 0.84,
-      rimColor: 0x3888cc,
-      rimStrength: 0.15,
+      specStrength: 0.06,
+      coolShadowStrength: 0.74,
+      rimColor: 0x586d84,
+      rimStrength: 0.11,
       fogScale: 0.12,
-      topBoost: 0.05,
-      topRimStrength: 0.13,
-      underDarken: 0.94,
+      topBoost: 0.07,
+      topRimStrength: 0.10,
+      underDarken: 0.78,
       depthAttenScale: 0.65,
       depthCyanShift: 0.08,
       warmPreserve: 0.0,
-      shadowFloorScale: 0.014,
+      shadowFloorScale: 0.064,
       causticMap,
       causticStrength: 0.02,
-      causticTint: 0x4ca2dc,
+      causticTint: 0x728898,
       sandstoneMix: 0.05,
       hasRockInfo: true,
       vertexColors: true,
     }),
-    // A38 ②+③ Darkened foreground framing kelp/seagrass silhouette (double-sided backlit translucency)
+    // A38 ②+③ Darkened foreground framing kelp/seagrass silhouette (double-sided backlit translucency, low-sat)
     fgFrameSeagrass: stylizeGenshinToon(
       new THREE.MeshToonMaterial({
-        color: 0x051516,
+        color: 0x101c1f,
         gradientMap: grad,
         vertexColors: true,
         side: THREE.DoubleSide,
@@ -2724,25 +3316,26 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       shared,
       {
         materialClass: 'seagrass',
-        rimColor: 0x358c78,
-        rimStrength: 0.26,
-        coolShadowStrength: 0.80,
-        specStrength: 0.08,
+        colorCategory: 'seagrass',
+        rimColor: 0x52706a,
+        rimStrength: 0.14,
+        coolShadowStrength: 0.72,
+        specStrength: 0.06,
         translucencyStrength: 0.34,
         painterlyGrain: 0.015,
         fogScale: 0.14,
         sway: 0.22,
         currentAligned: true,
-        topBoost: 0.09,
-        underDarken: 0.88,
+        topBoost: 0.10,
+        underDarken: 0.76,
         depthAttenScale: 0.60,
         depthCyanShift: 0.06,
-        shadowFloorScale: 0.032,
+        shadowFloorScale: 0.070,
       },
     ),
     grass: stylizeGenshinToon(
       new THREE.MeshToonMaterial({
-        color: 0x8ec242,
+        color: 0x92b070,
         gradientMap: grad,
         vertexColors: true,
         side: THREE.DoubleSide,
@@ -2750,22 +3343,23 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       shared,
       {
         materialClass: 'seagrass',
-        rimColor: 0xd8f68c,
-        rimStrength: 0.36,
+        colorCategory: 'seagrass',
+        rimColor: 0xc8d4b2,
+        rimStrength: 0.12,
         coolShadowStrength: 0.24,
-        specStrength: 0.14,
-        painterlyGrain: 0.02,
+        specStrength: 0.10,
+        painterlyGrain: 0.018,
         sway: 0.085,
         currentAligned: true,
-        topBoost: 0.14,
-        underDarken: 0.36,
-        depthAttenScale: 0.72,
+        topBoost: 0.15,
+        underDarken: 0.32,
+        depthAttenScale: 0.70,
         depthCyanShift: 0.02,
       },
     ),
     seagrass: stylizeGenshinToon(
       new THREE.MeshToonMaterial({
-        color: 0x5ea856,
+        color: 0x76a47e,
         gradientMap: grad,
         vertexColors: true,
         side: THREE.DoubleSide,
@@ -2773,31 +3367,116 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       shared,
       {
         materialClass: 'seagrass',
-        rimColor: 0xb6ee98,
-        rimStrength: 0.42,
+        colorCategory: 'seagrass',
+        rimColor: 0xb2cab6,
+        rimStrength: 0.12,
         coolShadowStrength: 0.26,
-        specStrength: 0.16,
-        painterlyGrain: 0.018,
+        specStrength: 0.10,
+        painterlyGrain: 0.016,
         sway: 0.16,
+        swayPhase: 1.1,
+        swayFreq: 1.0,
+        currentAligned: true,
+        topBoost: 0.15,
+        underDarken: 0.32,
+        depthAttenScale: 0.70,
+        depthCyanShift: 0.03,
+      },
+    ),
+    // Zone 1: Shallow shoal sunlit warm olive-gold seagrass (shorter, crisp fast ripple)
+    seagrassShallow: stylizeGenshinToon(
+      new THREE.MeshToonMaterial({
+        color: 0x8ea868,
+        gradientMap: grad,
+        vertexColors: true,
+        side: THREE.DoubleSide,
+      }),
+      shared,
+      {
+        materialClass: 'seagrass',
+        colorCategory: 'seagrass',
+        rimColor: 0xcbd4a8,
+        rimStrength: 0.12,
+        coolShadowStrength: 0.22,
+        specStrength: 0.06,
+        painterlyGrain: 0.018,
+        sway: 0.13,
+        swayPhase: 4.05,
+        swayFreq: 1.18,
+        currentAligned: true,
+        topBoost: 0.16,
+        underDarken: 0.30,
+        depthAttenScale: 0.64,
+        depthCyanShift: 0.02,
+      },
+    ),
+    // Zone 2: Mid-meadow lush sage-emerald flowing seagrass ribbons
+    seagrassMid: stylizeGenshinToon(
+      new THREE.MeshToonMaterial({
+        color: 0x6ea074,
+        gradientMap: grad,
+        vertexColors: true,
+        side: THREE.DoubleSide,
+      }),
+      shared,
+      {
+        materialClass: 'seagrass',
+        colorCategory: 'seagrass',
+        rimColor: 0xb2cab4,
+        rimStrength: 0.11,
+        coolShadowStrength: 0.26,
+        specStrength: 0.05,
+        painterlyGrain: 0.018,
+        sway: 0.18,
+        swayPhase: 0.45,
+        swayFreq: 0.98,
         currentAligned: true,
         topBoost: 0.14,
-        underDarken: 0.36,
+        underDarken: 0.34,
         depthAttenScale: 0.72,
         depthCyanShift: 0.04,
       },
     ),
+    // Zone 3: Deep-reef tall cool sea-teal swaying kelp bands (slower, wider phase-lagged sweep)
+    seagrassDeep: stylizeGenshinToon(
+      new THREE.MeshToonMaterial({
+        color: 0x588a82,
+        gradientMap: grad,
+        vertexColors: true,
+        side: THREE.DoubleSide,
+      }),
+      shared,
+      {
+        materialClass: 'seagrass',
+        colorCategory: 'seagrass',
+        rimColor: 0xa4c6c0,
+        rimStrength: 0.12,
+        coolShadowStrength: 0.34,
+        specStrength: 0.06,
+        painterlyGrain: 0.018,
+        sway: 0.24,
+        swayPhase: 2.15,
+        swayFreq: 0.82,
+        currentAligned: true,
+        topBoost: 0.15,
+        underDarken: 0.40,
+        depthAttenScale: 0.82,
+        depthCyanShift: 0.10,
+      },
+    ),
     smallCoralPink: stylizeGenshinToon(
       new THREE.MeshToonMaterial({
-        color: 0xf47ca4,
+        color: 0xd48ca4,
         gradientMap: grad,
         vertexColors: true,
       }),
       shared,
       {
         materialClass: 'coral',
-        rimColor: 0xffd0e6,
-        rimStrength: 0.36,
-        coolShadowStrength: 0.46,
+        colorCategory: 'coral',
+        rimColor: 0xe4ced6,
+        rimStrength: 0.13,
+        coolShadowStrength: 0.42,
         specStrength: 0.06,
         sway: 0.022,
         coralBreath: true,
@@ -2805,16 +3484,17 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     ),
     smallCoralPurple: stylizeGenshinToon(
       new THREE.MeshToonMaterial({
-        color: 0xc270dc,
+        color: 0xa686b8,
         gradientMap: grad,
         vertexColors: true,
       }),
       shared,
       {
         materialClass: 'coral',
-        rimColor: 0xedc8ff,
-        rimStrength: 0.36,
-        coolShadowStrength: 0.48,
+        colorCategory: 'coral',
+        rimColor: 0xd2c4dc,
+        rimStrength: 0.13,
+        coolShadowStrength: 0.44,
         specStrength: 0.06,
         sway: 0.022,
         coralBreath: true,
@@ -2822,16 +3502,17 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     ),
     smallCoralOrange: stylizeGenshinToon(
       new THREE.MeshToonMaterial({
-        color: 0xf49642,
+        color: 0xd4966a,
         gradientMap: grad,
         vertexColors: true,
       }),
       shared,
       {
         materialClass: 'coral',
-        rimColor: 0xffe2a8,
-        rimStrength: 0.36,
-        coolShadowStrength: 0.42,
+        colorCategory: 'coral',
+        rimColor: 0xe8d4be,
+        rimStrength: 0.13,
+        coolShadowStrength: 0.38,
         specStrength: 0.06,
         sway: 0.02,
         coralBreath: true,
@@ -2839,80 +3520,84 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     ),
     smallCoralCyan: stylizeGenshinToon(
       new THREE.MeshToonMaterial({
-        color: 0x4ccce8,
+        color: 0x76aebc,
         gradientMap: grad,
         vertexColors: true,
       }),
       shared,
       {
         materialClass: 'coral',
-        rimColor: 0xb6fbff,
-        rimStrength: 0.38,
-        coolShadowStrength: 0.44,
+        colorCategory: 'coral',
+        rimColor: 0xb8d4dc,
+        rimStrength: 0.14,
+        coolShadowStrength: 0.40,
         specStrength: 0.07,
         sway: 0.018,
         coralBreath: true,
       },
     ),
-    // A38 ③ Shell class preset material (low-roughness pearlescent nacre iridescence + sharp wet glint)
+    // A38 ③ Shell class preset material (low-roughness pearlescent nacre iridescence + sharp wet glint, A40 low-sat)
     shell: stylizeGenshinToon(
       new THREE.MeshToonMaterial({
-        color: 0xffeede,
+        color: 0xeee2d4,
         gradientMap: grad,
         vertexColors: true,
       }),
       shared,
       {
         materialClass: 'shell',
-        rimColor: 0xd8f8ff,
-        rimStrength: 0.48,
-        coolShadowStrength: 0.38,
+        colorCategory: 'sand',
+        rimColor: 0xc8d8e0,
+        rimStrength: 0.24,
+        coolShadowStrength: 0.36,
         specStrength: 0.46,
         causticMap,
-        causticStrength: 0.14,
-        causticTint: 0xfff0d2,
+        causticStrength: 0.12,
+        causticTint: 0xeedcb8,
       },
     ),
     ridgeNear: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x1e3882,
-      lightColor: 0x567cd4,
-      edgeWearColor: 0x8cb8ff,
-      edgeWearStrength: 0.22,
-      mossColor: 0x265c72,
-      mossStrength: 0.10,
+      darkColor: 0x5c708e,
+      lightColor: 0x8ea4c4,
+      edgeWearColor: 0xbacadc,
+      edgeWearStrength: 0.16,
+      mossColor: 0x5e7a86,
+      mossStrength: 0.08,
       triplanarScale: 0.14,
       strataFreq: 0.72,
       strataStrength: 0.30,
       normalStrength: 0.72,
-      creviceAoStrength: 0.48,
-      colorVariation: 0.08,
-      specStrength: 0.08,
-      coolShadowStrength: 0.64,
-      rimColor: 0x62c6ff,
-      rimStrength: 0.22,
-      fogScale: 0.52,
+      creviceAoStrength: 0.44,
+      colorVariation: 0.06,
+      specStrength: 0.06,
+      coolShadowStrength: 0.44,
+      rimColor: 0xaec4d8,
+      rimStrength: 0.10,
+      topRimStrength: 0.10,
+      fogScale: 0.62,
       sandstoneMix: 0.12,
       hasRockInfo: false,
       vertexColors: true,
     }),
     ridgeMid: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x244292,
-      lightColor: 0x5886d8,
-      edgeWearColor: 0x8cc8ff,
-      edgeWearStrength: 0.16,
-      mossColor: 0x2a6086,
-      mossStrength: 0.06,
+      darkColor: 0x647896,
+      lightColor: 0x94aac8,
+      edgeWearColor: 0xc0d0e0,
+      edgeWearStrength: 0.12,
+      mossColor: 0x648092,
+      mossStrength: 0.05,
       triplanarScale: 0.11,
       strataFreq: 0.56,
       strataStrength: 0.26,
       normalStrength: 0.56,
-      creviceAoStrength: 0.40,
-      colorVariation: 0.06,
-      specStrength: 0.05,
-      coolShadowStrength: 0.54,
-      rimColor: 0x72d4ff,
-      rimStrength: 0.20,
-      fogScale: 0.78,
+      creviceAoStrength: 0.36,
+      colorVariation: 0.05,
+      specStrength: 0.04,
+      coolShadowStrength: 0.38,
+      rimColor: 0xb4cadc,
+      rimStrength: 0.09,
+      topRimStrength: 0.09,
+      fogScale: 0.88,
       sandstoneMix: 0.08,
       hasRockInfo: false,
       vertexColors: true,
@@ -2925,16 +3610,18 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       }),
       shared,
       {
-        rimColor: 0x9ef0ff,
-        rimStrength: 0.22,
-        coolShadowStrength: 0.26,
+        materialClass: 'rock',
+        colorCategory: 'rock',
+        rimColor: 0xa8becd,
+        rimStrength: 0.09,
+        coolShadowStrength: 0.30,
         specStrength: 0.0,
         painterlyGrain: 0.0,
-        fogScale: 1.24,
-        topBoost: 0.38,
-        underDarken: 0.28,
-        depthAttenScale: 0.82,
-        depthCyanShift: 0.30,
+        fogScale: 1.18,
+        topBoost: 0.22,
+        underDarken: 0.30,
+        depthAttenScale: 0.86,
+        depthCyanShift: 0.18,
       },
     ),
     ridgeAbyss: stylizeGenshinToon(
@@ -2945,71 +3632,72 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       }),
       shared,
       {
-        rimColor: 0x8adfff,
-        rimStrength: 0.14,
-        coolShadowStrength: 0.20,
+        materialClass: 'rock',
+        colorCategory: 'rock',
+        rimColor: 0x9eb4c6,
+        rimStrength: 0.06,
+        coolShadowStrength: 0.22,
         specStrength: 0.0,
         painterlyGrain: 0.0,
         fogScale: 1.52,
-        topBoost: 0.32,
-        underDarken: 0.24,
-        depthAttenScale: 0.80,
-        depthCyanShift: 0.34,
+        topBoost: 0.20,
+        underDarken: 0.26,
+        depthAttenScale: 0.86,
+        depthCyanShift: 0.20,
       },
     ),
-    // 360° expanded horizon layered materials: omnidirectional top-down underwater rock readability
-    // + progressive cyan-mist atmospheric fade ("逐层雾化，越远越青越淡") with zero flat dark-navy shadow walls!
+    // 360° expanded horizon layered materials: calm atmospheric slate-cerulean dissolving into fog
     horizonNear: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x2a549e,
-      lightColor: 0x6ea0e4,
-      edgeWearColor: 0x8ec8f8,
-      edgeWearStrength: 0.16,
-      mossColor: 0x2e7688,
-      mossStrength: 0.18,
+      darkColor: 0x526680,
+      lightColor: 0x8298b2,
+      edgeWearColor: 0xabc0d4,
+      edgeWearStrength: 0.12,
+      mossColor: 0x58767e,
+      mossStrength: 0.14,
       triplanarScale: 0.12,
       strataFreq: 0.65,
-      strataStrength: 0.38,
-      normalStrength: 0.82,
-      creviceAoStrength: 0.40,
-      colorVariation: 0.10,
-      specStrength: 0.08,
-      coolShadowStrength: 0.26,
-      rimColor: 0x70d8ff,
-      rimStrength: 0.14,
-      fogScale: 0.56,
+      strataStrength: 0.36,
+      normalStrength: 0.80,
+      creviceAoStrength: 0.38,
+      colorVariation: 0.08,
+      specStrength: 0.06,
+      coolShadowStrength: 0.24,
+      rimColor: 0xa2b8ca,
+      rimStrength: 0.08,
+      fogScale: 0.68,
       sandstoneMix: 0.18,
-      topBoost: 0.22,
-      topRimStrength: 0.14,
-      underDarken: 0.28,
-      depthAttenScale: 0.72,
-      depthCyanShift: 0.18,
+      topBoost: 0.18,
+      topRimStrength: 0.08,
+      underDarken: 0.26,
+      depthAttenScale: 0.70,
+      depthCyanShift: 0.12,
       hasRockInfo: false,
       vertexColors: true,
     }),
     horizonMid: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x2b62b0,
-      lightColor: 0x68afe8,
-      edgeWearColor: 0x90dcff,
-      edgeWearStrength: 0.12,
-      mossColor: 0x2e809e,
-      mossStrength: 0.10,
+      darkColor: 0x546a84,
+      lightColor: 0x849cb6,
+      edgeWearColor: 0xadc2d4,
+      edgeWearStrength: 0.09,
+      mossColor: 0x5a7886,
+      mossStrength: 0.08,
       triplanarScale: 0.09,
       strataFreq: 0.48,
-      strataStrength: 0.32,
-      normalStrength: 0.64,
-      creviceAoStrength: 0.32,
-      colorVariation: 0.08,
-      specStrength: 0.04,
-      coolShadowStrength: 0.22,
-      rimColor: 0x80e4ff,
-      rimStrength: 0.14,
-      fogScale: 0.86,
+      strataStrength: 0.30,
+      normalStrength: 0.62,
+      creviceAoStrength: 0.30,
+      colorVariation: 0.06,
+      specStrength: 0.03,
+      coolShadowStrength: 0.20,
+      rimColor: 0xa6bccd,
+      rimStrength: 0.07,
+      fogScale: 0.96,
       sandstoneMix: 0.12,
-      topBoost: 0.20,
-      topRimStrength: 0.12,
-      underDarken: 0.22,
-      depthAttenScale: 0.76,
-      depthCyanShift: 0.28,
+      topBoost: 0.16,
+      topRimStrength: 0.07,
+      underDarken: 0.20,
+      depthAttenScale: 0.74,
+      depthCyanShift: 0.16,
       hasRockInfo: false,
       vertexColors: true,
     }),
@@ -3021,16 +3709,17 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       }),
       shared,
       {
-        rimColor: 0x96f0ff,
-        rimStrength: 0.16,
-        coolShadowStrength: 0.18,
+        colorCategory: 'rock',
+        rimColor: 0xaac0d0,
+        rimStrength: 0.07,
+        coolShadowStrength: 0.16,
         specStrength: 0.0,
-        painterlyGrain: 0.02,
-        fogScale: 1.18,
-        topBoost: 0.22,
-        underDarken: 0.20,
-        depthAttenScale: 0.82,
-        depthCyanShift: 0.38,
+        painterlyGrain: 0.015,
+        fogScale: 1.28,
+        topBoost: 0.16,
+        underDarken: 0.18,
+        depthAttenScale: 0.80,
+        depthCyanShift: 0.20,
       },
     ),
     horizonAbyss: stylizeGenshinToon(
@@ -3041,16 +3730,17 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       }),
       shared,
       {
-        rimColor: 0x8ceeff,
-        rimStrength: 0.10,
-        coolShadowStrength: 0.14,
+        colorCategory: 'rock',
+        rimColor: 0xa4bacb,
+        rimStrength: 0.05,
+        coolShadowStrength: 0.12,
         specStrength: 0.0,
-        painterlyGrain: 0.015,
-        fogScale: 1.52,
-        topBoost: 0.16,
-        underDarken: 0.16,
-        depthAttenScale: 0.85,
-        depthCyanShift: 0.46,
+        painterlyGrain: 0.01,
+        fogScale: 1.60,
+        topBoost: 0.12,
+        underDarken: 0.14,
+        depthAttenScale: 0.82,
+        depthCyanShift: 0.24,
       },
     ),
     distantSilhouette: stylizeGenshinToon(
@@ -3062,75 +3752,75 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       }),
       shared,
       {
-        rimColor: 0x84eaff,
-        rimStrength: 0.20,
-        coolShadowStrength: 0.24,
-        specStrength: 0.04,
-        painterlyGrain: 0.02,
-        fogScale: 1.02,
-        topBoost: 0.20,
-        underDarken: 0.28,
-        depthAttenScale: 0.85,
-        depthCyanShift: 0.34,
+        colorCategory: 'rock',
+        rimColor: 0xa6bccd,
+        rimStrength: 0.09,
+        coolShadowStrength: 0.22,
+        specStrength: 0.03,
+        painterlyGrain: 0.015,
+        fogScale: 1.12,
+        topBoost: 0.16,
+        underDarken: 0.24,
+        depthAttenScale: 0.82,
+        depthCyanShift: 0.18,
       },
     ),
     caveApron: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x526492,
-      lightColor: 0xaec2e4,
-      edgeWearColor: 0xdce8fa,
-      edgeWearStrength: 0.30,
-      mossColor: 0x5a7e30,
-      mossStrength: 0.34,
+      darkColor: 0x627086,
+      lightColor: 0xaebad0,
+      edgeWearColor: 0xd4dce8,
+      edgeWearStrength: 0.22,
+      mossColor: 0x6a7c58,
+      mossStrength: 0.28,
       triplanarScale: 0.42,
       strataFreq: 2.3,
       strataStrength: 0.32,
       normalStrength: 0.80,
-      creviceAoStrength: 0.54,
-      colorVariation: 0.12,
-      specStrength: 0.16,
-      coolShadowStrength: 0.48,
-      rimColor: 0xa4f0ff,
-      rimStrength: 0.22,
-      topBoost: 0.20,
-      topRimStrength: 0.26,
-      underDarken: 0.58,
-      depthAttenScale: 0.90,
-      depthCyanShift: 0.22,
+      creviceAoStrength: 0.52,
+      colorVariation: 0.10,
+      specStrength: 0.12,
+      coolShadowStrength: 0.44,
+      rimColor: 0xb8ccd8,
+      rimStrength: 0.10,
+      topBoost: 0.16,
+      topRimStrength: 0.12,
+      underDarken: 0.52,
+      depthAttenScale: 0.86,
+      depthCyanShift: 0.12,
       causticMap,
-      causticStrength: 0.12,
-      causticTint: 0x8ef0ff,
+      causticStrength: 0.16,
+      causticTint: 0xe6d29c,
       sandstoneMix: 0.20,
       hasRockInfo: true,
       vertexColors: true,
     }),
     sandstoneTerrace: createStratifiedRockMaterial(grad, shared, {
-      // Luminous warm creamy-travertine sandstone matching REF5/REF6, seamlessly sharing triplanar rock normals
-      // with caveApron across the vertex-colored seam!
-      darkColor: 0xc2aa88,
-      lightColor: 0xfff6e2,
-      edgeWearColor: 0xfffbf0,
-      edgeWearStrength: 0.30,
-      mossColor: 0x648c34,
-      mossStrength: 0.22,
+      // Muted warm creamy-travertine sandstone matching REF5/REF6 (<= 0.30 rock cap)
+      darkColor: 0xbdaea0,
+      lightColor: 0xf2e9dc,
+      edgeWearColor: 0xf7f3ea,
+      edgeWearStrength: 0.22,
+      mossColor: 0x6e805a,
+      mossStrength: 0.18,
       triplanarScale: 0.38,
       strataFreq: 2.8,
       strataStrength: 0.28,
       normalStrength: 0.76,
-      creviceAoStrength: 0.48,
-      colorVariation: 0.05,
-      specStrength: 0.12,
-      coolShadowStrength: 0.42,
-      rimColor: 0xfff5e0,
-      rimStrength: 0.20,
-      topBoost: 0.18,
-      topRimStrength: 0.22,
-      underDarken: 0.50,
-      depthAttenScale: 0.80,
-      depthCyanShift: 0.10,
+      creviceAoStrength: 0.46,
+      colorVariation: 0.04,
+      specStrength: 0.09,
+      coolShadowStrength: 0.38,
+      rimColor: 0xede6d8,
+      rimStrength: 0.10,
+      topBoost: 0.14,
+      topRimStrength: 0.11,
+      underDarken: 0.46,
+      depthAttenScale: 0.78,
+      depthCyanShift: 0.06,
       warmPreserve: 0.84,
       causticMap,
-      causticStrength: 0.12,
-      causticTint: 0xffeec4,
+      causticStrength: 0.16,
+      causticTint: 0xebd8a4,
       sandstoneMix: 0.68,
       hasRockInfo: true,
       vertexColors: true,
@@ -3138,23 +3828,45 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     contactShadow: new THREE.MeshBasicMaterial({
       map: createContactShadowTexture(),
       transparent: true,
-      opacity: 0.68,
+      opacity: 0.64,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
     }),
     godRay: createGodRayMaterial(shared),
     waterSurfaceDome: createWaterSurfaceDomeShader(shared),
+    fallbackReflectionTex,
     bubble: createBubbleMaterial(shared),
     bubbleRipple: createBubbleRippleMaterial(shared),
     bubbleSandDust: createBubbleSandDustMaterial(shared),
     fishSilhouette: new THREE.MeshBasicMaterial({
-      color: 0x0c3474,
+      color: 0x3e546e,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.82,
       side: THREE.DoubleSide,
       depthWrite: false,
     }),
+    fishShallow: createUnderwaterFishMaterial(shared, {
+      baseHex: 0x165e9e,
+      dorsalHex: 0x38a4d8,
+      rimHex: 0x9cf4ff,
+      opacity: 0.86,
+    }),
+    fishMid: createUnderwaterFishMaterial(shared, {
+      baseHex: 0x0d3d7e,
+      dorsalHex: 0x1e6eb4,
+      rimHex: 0x72dcf8,
+      opacity: 0.90,
+    }),
+    fishDeep: createUnderwaterFishMaterial(shared, {
+      baseHex: 0x0b2a62,
+      dorsalHex: 0x1c4c96,
+      rimHex: 0x62c4f0,
+      opacity: 0.92,
+    }),
+    smallFish: createSmallFishMaterial(shared),
+    jellyfish: createJellyfishMaterial(shared),
+    algaeRibbon: createAlgaeRibbonMaterial(shared),
     timeUniform,
   };
 

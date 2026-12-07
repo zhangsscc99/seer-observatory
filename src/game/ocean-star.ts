@@ -122,9 +122,17 @@ export interface BiomeSpec {
   targetDensityMax: number;
 }
 
+export type FishDepthLayer = 'shallow' | 'mid' | 'deep';
+
+export const FISH_DEPTH_LAYERS: readonly FishDepthLayer[] = ['shallow', 'mid', 'deep'] as const;
+
+/** Original pre-A38 baseline fish school total (4 schools: 12+12+10+10 = 44). */
+export const BASELINE_FISH_COUNT = 44;
+
 export interface FishSchoolSpec {
   id: string;
   biome: BiomeId;
+  depthLayer: FishDepthLayer;
   center: Vec3;
   radiusX: number;
   radiusZ: number;
@@ -134,7 +142,12 @@ export interface FishSchoolSpec {
   scatterStrength: number;
   scaleRange: [number, number];
   bobAmp: number;
+  phaseOffset: number;
 }
+
+export type SeagrassZoneId = 'shallow-shoal' | 'mid-meadow' | 'deep-reef';
+
+export const SEAGRASS_ZONE_IDS: readonly SeagrassZoneId[] = ['shallow-shoal', 'mid-meadow', 'deep-reef'] as const;
 
 export interface SeagrassBandPoint {
   x: number;
@@ -145,8 +158,51 @@ export interface SeagrassBandPoint {
 export interface SeagrassBandSpec {
   id: string;
   biome: BiomeId;
+  zone: SeagrassZoneId;
+  phaseOffset: number;
+  swayAmp: number;
   flowDir: { x: number; z: number };
   points: SeagrassBandPoint[];
+}
+
+export interface SmallFishShoalSpec {
+  id: string;
+  biome: BiomeId;
+  depthLayer: FishDepthLayer;
+  center: Vec3;
+  radiusX: number;
+  radiusZ: number;
+  angularSpeed: number;
+  count: number;
+  spreadRadius: number;
+  scaleRange: [number, number];
+  phaseOffset: number;
+}
+
+export interface JellyfishSpec {
+  id: string;
+  biome: BiomeId;
+  depthLayer: FishDepthLayer;
+  anchor: Vec3;
+  driftRadiusX: number;
+  driftRadiusZ: number;
+  bobAmp: number;
+  pulseFreq: number;
+  phase: number;
+  scale: number;
+  tintMix: number;
+}
+
+export interface AlgaeRibbonSpec {
+  id: string;
+  biome: BiomeId;
+  anchor: Vec3;
+  length: number;
+  width: number;
+  driftAmp: number;
+  waveFreq: number;
+  phase: number;
+  tintMix: number;
 }
 
 export interface BubbleSourceSpec {
@@ -180,6 +236,9 @@ export interface WaterDepthBandSpec {
 
 export interface EcologyLayout {
   fishSchools: FishSchoolSpec[];
+  smallFishShoals: SmallFishShoalSpec[];
+  jellyfish: JellyfishSpec[];
+  algaeRibbons: AlgaeRibbonSpec[];
   seagrassBands: SeagrassBandSpec[];
   bubbleSources: BubbleSourceSpec[];
   coralPulse: CoralPulseSpec;
@@ -312,11 +371,65 @@ export interface FreePlayCameraSpec {
   lookAheadDist: number;
 }
 
+/** Pre-A38 default free-play camera baseline (for verifying 0.3–0.5m camera lowering & FOV narrowing). */
+export const OCEAN_STAR_CAMERA_BASELINE = {
+  fovLandscape: 39,
+  fovPortrait: 54,
+  distLandscape: 8.15,
+  distPortrait: 5.6,
+  defaultPitch: 0.09,
+  eyeHeightOffset: 1.52,
+  lookHeightOffset: 2.46,
+  lookAheadDist: 10.5,
+} as const;
+
+export interface ForegroundFrameSpec {
+  id: string;
+  side: 'left' | 'right';
+  x: number;
+  z: number;
+  rockScale: { x: number; y: number; z: number };
+  coralHeight: number;
+  rotY: number;
+  totalHeight: number;
+  radius: number;
+}
+
+/**
+ * Foreground framing rock + coral elements (A38 ⑥) framing the lower-left & lower-right corners
+ * of the default camera while leaving the central sandy corridor, protagonist, and sightline to
+ * the main landmark (`orange-coral`) 100% unobstructed.
+ */
+export const FOREGROUND_FRAME_SPECS: readonly ForegroundFrameSpec[] = [
+  {
+    id: 'fg-frame-left',
+    side: 'left',
+    x: -2.42,
+    z: 10.15,
+    rockScale: { x: 0.86, y: 0.78, z: 0.74 },
+    coralHeight: 0.66,
+    rotY: 0.42,
+    totalHeight: 1.42,
+    radius: 0.72,
+  },
+  {
+    id: 'fg-frame-right',
+    side: 'right',
+    x: 2.78,
+    z: 9.80,
+    rockScale: { x: 0.82, y: 0.68, z: 0.72 },
+    coralHeight: 0.62,
+    rotY: -0.58,
+    totalHeight: 1.26,
+    radius: 0.70,
+  },
+] as const;
+
 /**
  * Single source of truth for REF1-aligned replica framing & playable third-person camera:
- * - Low camera, gently tilted upward (lookAt.y > pos.y)
- * - Narrow cinematic FOV 38° (within 35–40° REF1 budget)
- * - Hero (1.0m tall) at spawn occupies ~21–22% of screen height (within 18–25%)
+ * - Low camera lowered by ~0.38–0.39m vs baseline (A38 ⑥: 0.3–0.5m), gently tilted upward toward orange-coral
+ * - Slightly narrowed cinematic FOV (36.5° landscape within 35–40°; 51° portrait)
+ * - Hero occupies ~22–23% of screen height (within 18–25%)
  */
 export const OCEAN_STAR_CAMERAS = {
   ref1Replica: {
@@ -327,13 +440,13 @@ export const OCEAN_STAR_CAMERAS = {
     fov: 40,
   } as RefCameraSpec,
   freePlay: {
-    fovLandscape: 39,
-    fovPortrait: 54,
-    distLandscape: 8.15,
-    distPortrait: 5.6,
-    defaultPitch: 0.09,
-    eyeHeightOffset: 1.52,
-    lookHeightOffset: 2.46,
+    fovLandscape: 36.5,
+    fovPortrait: 51,
+    distLandscape: 8.55,
+    distPortrait: 5.85,
+    defaultPitch: 0.088,
+    eyeHeightOffset: 1.12,
+    lookHeightOffset: 2.66,
     lookAheadDist: 10.5,
   } as FreePlayCameraSpec,
 } as const;
@@ -412,6 +525,162 @@ export function circularHueDiffDeg(a: number, b: number): number {
   return d > 180 ? 360 - d : d;
 }
 
+// ── A39 / A40 COLORIMETRY, PER-CATEGORY SATURATION CLAMP & DISTANCE DESATURATION ─────
+
+export type MaterialColorCategory = 'coral' | 'rock' | 'sand' | 'seagrass';
+
+/** Hard per-category HSV saturation ceilings enforced at the material layer (A40). */
+export const MATERIAL_SATURATION_CAPS: Readonly<Record<MaterialColorCategory, number>> = {
+  coral: 0.45,
+  rock: 0.30,
+  sand: 0.25,
+  seagrass: 0.40,
+} as const;
+
+export const OCEAN_STAR_COLOR_SPEC = {
+  /** Global rendered median HSV saturation must stay <= REF6 * 0.95 */
+  globalMedianSatRatioMax: 0.95,
+  /** Pixel area with HSV saturation > 0.85 must stay <= 2% */
+  highSatThreshold: 0.85,
+  highSatMaxAreaFrac: 0.02,
+  /** Per-category material-layer saturation caps */
+  categoryCaps: MATERIAL_SATURATION_CAPS,
+  /** Distance desaturation: 8% toward fog color per 20m, monotonic into distant mist */
+  distanceDesat: {
+    stepMeters: 20.0,
+    ratePerStep: 0.08,
+    maxDesat: 0.90,
+  },
+  /** Global self-emissive multiplier (x0.7) to eliminate neon/fluorescent blowouts */
+  emissiveScale: 0.7,
+  /** Raised bloom threshold & lowered strength (no big fluorescent halos) */
+  bloom: {
+    threshold: 1.28,
+    strengthHigh: 0.08,
+    strengthMedium: 0.06,
+    radius: 0.24,
+  },
+  /** Low-saturation warm-gold key light + low-saturation cool-blue fill/shadow */
+  lighting: {
+    sunColorHex: 0xf6e8ca,
+    hemiSkyHex: 0xb2cce0,
+    hemiGroundHex: 0x6c8094,
+    scatterFillHex: 0x9eb6cc,
+    maxKeySat: 0.22,
+    maxCoolLightSat: 0.32,
+  },
+} as const;
+
+export function rgb01ToHsv(r: number, g: number, b: number): { h: number; s: number; v: number } {
+  const rf = Math.max(0, Math.min(1, r));
+  const gf = Math.max(0, Math.min(1, g));
+  const bf = Math.max(0, Math.min(1, b));
+  const max = Math.max(rf, gf, bf);
+  const min = Math.min(rf, gf, bf);
+  const d = max - min;
+  const s = max > 1e-6 ? d / max : 0;
+  let h = 0;
+  if (d > 1e-6) {
+    if (max === rf) h = ((gf - bf) / d + (gf < bf ? 6 : 0)) * 60;
+    else if (max === gf) h = ((bf - rf) / d + 2) * 60;
+    else h = ((rf - gf) / d + 4) * 60;
+  }
+  return { h: ((h % 360) + 360) % 360, s, v: max };
+}
+
+export function rgbHexToHsv(hex: number): { h: number; s: number; v: number } {
+  const r = ((hex >> 16) & 0xff) / 255;
+  const g = ((hex >> 8) & 0xff) / 255;
+  const b = (hex & 0xff) / 255;
+  return rgb01ToHsv(r, g, b);
+}
+
+/**
+ * Hue- and luminance-preserving HSV saturation clamp in sRGB [0,1].
+ * Mathematically guarantees output HSV saturation <= maxSat.
+ */
+export function clampRgb01Saturation(
+  r: number,
+  g: number,
+  b: number,
+  maxSat: number,
+): [number, number, number] {
+  const rf = Math.max(0, Math.min(1, r));
+  const gf = Math.max(0, Math.min(1, g));
+  const bf = Math.max(0, Math.min(1, b));
+  const cap = Math.max(0, Math.min(1, maxSat));
+  const mx = Math.max(rf, gf, bf);
+  const mn = Math.min(rf, gf, bf);
+  const delta = mx - mn;
+  if (mx <= 1e-6 || delta <= mx * cap) {
+    return [rf, gf, bf];
+  }
+  const luma = 0.2126 * rf + 0.7152 * gf + 0.0722 * bf;
+  const denom = Math.max(delta - cap * (mx - luma), 1e-6);
+  const k = Math.max(0, Math.min(1, (cap * luma) / denom));
+  return [
+    luma + (rf - luma) * k,
+    luma + (gf - luma) * k,
+    luma + (bf - luma) * k,
+  ];
+}
+
+export function clampRgbHexSaturation(hex: number, maxSat: number): number {
+  const r = ((hex >> 16) & 0xff) / 255;
+  const g = ((hex >> 8) & 0xff) / 255;
+  const b = (hex & 0xff) / 255;
+  const safeCap = Math.max(0, maxSat - 0.004);
+  const [cr, cg, cb] = clampRgb01Saturation(r, g, b, safeCap);
+  let ri = Math.max(0, Math.min(255, Math.round(cr * 255)));
+  let gi = Math.max(0, Math.min(255, Math.round(cg * 255)));
+  let bi = Math.max(0, Math.min(255, Math.round(cb * 255)));
+  // Guard against 8-bit integer quantization nudging saturation slightly above maxSat on mid/dark tones
+  for (let guard = 0; guard < 4; guard++) {
+    const mx = Math.max(ri, gi, bi);
+    const mn = Math.min(ri, gi, bi);
+    if (mx === 0 || (mx - mn) / mx <= maxSat) break;
+    if (ri === mn) ri = Math.min(mx, ri + 1);
+    if (gi === mn) gi = Math.min(mx, gi + 1);
+    if (bi === mn) bi = Math.min(mx, bi + 1);
+  }
+  return (ri << 16) | (gi << 8) | bi;
+}
+
+/**
+ * Evaluates cumulative distance desaturation fraction toward fog color:
+ * 8% reduction per 20m (`1 - 0.92^(d/20)`), capped at `maxDesat`, strictly monotonic.
+ */
+export function evaluateDistanceDesatFactor(distanceM: number): number {
+  const d = Math.max(0, distanceM);
+  const { stepMeters, ratePerStep, maxDesat } = OCEAN_STAR_COLOR_SPEC.distanceDesat;
+  const raw = 1 - Math.pow(1 - ratePerStep, d / stepMeters);
+  return Math.max(0, Math.min(maxDesat, raw));
+}
+
+/**
+ * Applies monotonic distance desaturation (8% per 20m) toward a muted fog color.
+ */
+export function applyDistanceDesaturation(
+  rgb: [number, number, number],
+  fogRgb: [number, number, number],
+  distanceM: number,
+): [number, number, number] {
+  const t = evaluateDistanceDesatFactor(distanceM);
+  const luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  const fogLuma = Math.max(1e-4, 0.2126 * fogRgb[0] + 0.7152 * fogRgb[1] + 0.0722 * fogRgb[2]);
+  const scale = (luma / fogLuma) * 0.45 + 0.55;
+  const target: [number, number, number] = [
+    luma * 0.52 + Math.min(1, fogRgb[0] * scale) * 0.48,
+    luma * 0.52 + Math.min(1, fogRgb[1] * scale) * 0.48,
+    luma * 0.52 + Math.min(1, fogRgb[2] * scale) * 0.48,
+  ];
+  return [
+    rgb[0] + (target[0] - rgb[0]) * t,
+    rgb[1] + (target[1] - rgb[1]) * t,
+    rgb[2] + (target[2] - rgb[2]) * t,
+  ];
+}
+
 const CORE_PRIMARY_RGB: RgbColor = { r: 108, g: 224, b: 238 };
 const NORTH_PRIMARY_RGB: RgbColor = { r: 196, g: 82, b: 172 };
 const EAST_PRIMARY_RGB: RgbColor = { r: 44, g: 72, b: 156 };
@@ -438,16 +707,16 @@ export const BIOME_SPECS: Record<BiomeId, BiomeSpec> = {
     groundRockTint: [1.0, 1.0, 1.0],
     groundRoughness: 0.52,
     sandRippleAmp: 1.0,
-    fogColorHex: 0x1a72cc,
-    fogMidHex: 0x1a74d4,
-    fogFarHex: 0x1452b0,
-    heightFogHex: 0x145cbe,
+    fogColorHex: 0x7694b4,
+    fogMidHex: 0x7496b8,
+    fogFarHex: 0x7692b2,
+    heightFogHex: 0x7492b2,
     fogDensityMul: 0.96,
     lightIntensity: 1.18,
-    sunColorHex: 0xfff8ec,
-    hemiSkyHex: 0x42c4ff,
-    hemiGroundHex: 0x264e7c,
-    hemiIntensity: 1.22,
+    sunColorHex: 0xf6e8ca,
+    hemiSkyHex: 0xb2cce0,
+    hemiGroundHex: 0x6c8094,
+    hemiIntensity: 1.24,
     godRayBoost: 1.06,
     densityTier: 'medium',
     targetDensityMin: 0.9,
@@ -473,15 +742,15 @@ export const BIOME_SPECS: Record<BiomeId, BiomeSpec> = {
     groundRockTint: [1.38, 0.66, 1.28],
     groundRoughness: 0.74,
     sandRippleAmp: 0.65,
-    fogColorHex: 0x9c42b4,
-    fogMidHex: 0xae4ec6,
-    fogFarHex: 0x762c94,
-    heightFogHex: 0x923cae,
+    fogColorHex: 0x7e6886,
+    fogMidHex: 0x826c8a,
+    fogFarHex: 0x685672,
+    heightFogHex: 0x766280,
     fogDensityMul: 1.16,
     lightIntensity: 0.78,
-    sunColorHex: 0xffe0f8,
-    hemiSkyHex: 0xffa4fc,
-    hemiGroundHex: 0x8e38a8,
+    sunColorHex: 0xefe2e8,
+    hemiSkyHex: 0xc2b0c8,
+    hemiGroundHex: 0x6a5a74,
     hemiIntensity: 1.46,
     godRayBoost: 0.82,
     densityTier: 'highest',
@@ -508,15 +777,15 @@ export const BIOME_SPECS: Record<BiomeId, BiomeSpec> = {
     groundRockTint: [0.22, 0.24, 1.02],
     groundRoughness: 0.88,
     sandRippleAmp: 0.45,
-    fogColorHex: 0x0c0a48,
-    fogMidHex: 0x141064,
-    fogFarHex: 0x070634,
-    heightFogHex: 0x0b0940,
+    fogColorHex: 0x3a4664,
+    fogMidHex: 0x425070,
+    fogFarHex: 0x303c58,
+    heightFogHex: 0x384460,
     fogDensityMul: 1.78,
     lightIntensity: 0.24,
-    sunColorHex: 0x766cff,
-    hemiSkyHex: 0x2c20b8,
-    hemiGroundHex: 0x06052c,
+    sunColorHex: 0xc2c8dc,
+    hemiSkyHex: 0x687698,
+    hemiGroundHex: 0x2c364e,
     hemiIntensity: 0.26,
     godRayBoost: 1.95,
     densityTier: 'low',
@@ -543,15 +812,15 @@ export const BIOME_SPECS: Record<BiomeId, BiomeSpec> = {
     groundRockTint: [1.10, 0.88, 0.56],
     groundRoughness: 0.42,
     sandRippleAmp: 2.35,
-    fogColorHex: 0x5c8c8a,
-    fogMidHex: 0x6e9c96,
-    fogFarHex: 0x426e76,
-    heightFogHex: 0x6a9288,
+    fogColorHex: 0x7a8e8e,
+    fogMidHex: 0x849694,
+    fogFarHex: 0x687e84,
+    heightFogHex: 0x7c8e8a,
     fogDensityMul: 0.78,
     lightIntensity: 0.82,
-    sunColorHex: 0xffd87e,
-    hemiSkyHex: 0x8ec8ba,
-    hemiGroundHex: 0x765820,
+    sunColorHex: 0xf4e4c2,
+    hemiSkyHex: 0xaec2be,
+    hemiGroundHex: 0x786c58,
     hemiIntensity: 0.71,
     godRayBoost: 0.96,
     densityTier: 'low',
@@ -625,14 +894,61 @@ export function waterDepthBandAt(worldY: number, waterSurfaceY = 16.5): WaterDep
 /** Deterministic closed-loop position of fish `fishIndex` in a school at `timeSec`. */
 export function evaluateFishLoopPos(school: FishSchoolSpec, fishIndex: number, timeSec: number): Vec3 {
   const frac = fishIndex / Math.max(1, school.count);
-  const baseAngle = frac * Math.PI * 2;
-  const radialJitter = 0.84 + ((fishIndex * 37) % 10) * 0.032;
-  const yOffset = (((fishIndex * 53) % 11) / 10 - 0.5) * 1.05;
+  const baseAngle = frac * Math.PI * 2 + school.phaseOffset;
+  const radialJitter = 0.80 + ((fishIndex * 37) % 11) * 0.036;
+  const yOffset = (((fishIndex * 53) % 11) / 10 - 0.5) * 1.15;
   const ang = timeSec * school.angularSpeed + baseAngle;
   return {
     x: school.center.x + Math.cos(ang) * school.radiusX * radialJitter,
-    y: school.center.y + yOffset + Math.sin(timeSec * 1.2 + baseAngle * 2.0) * school.bobAmp,
+    y: school.center.y + yOffset + Math.sin(timeSec * 1.35 + baseAngle * 2.0) * school.bobAmp,
     z: school.center.z + Math.sin(ang) * school.radiusZ * radialJitter,
+  };
+}
+
+/** Deterministic drifting position of a translucent underwater jellyfish at `timeSec`. */
+export function evaluateJellyfishPos(jelly: JellyfishSpec, timeSec: number): Vec3 {
+  const pulsePhase = timeSec * jelly.pulseFreq + jelly.phase;
+  const driftPhase = timeSec * 0.24 + jelly.phase * 1.3;
+  // Propulsion surge: quick upward contraction followed by gentle buoyant glide
+  const surge = Math.sin(pulsePhase) * 0.65 + Math.sin(pulsePhase * 2.0 - 0.8) * 0.18;
+  return {
+    x: jelly.anchor.x + Math.sin(driftPhase) * jelly.driftRadiusX + SEABED_CURRENT_DIR.x * Math.cos(driftPhase * 0.6) * 0.28,
+    y: jelly.anchor.y + surge * jelly.bobAmp,
+    z: jelly.anchor.z + Math.cos(driftPhase * 0.85) * jelly.driftRadiusZ + SEABED_CURRENT_DIR.z * Math.sin(driftPhase * 0.5) * 0.28,
+  };
+}
+
+/** Deterministic tight-shoal position of a small schooling fish (`fishIndex`) at `timeSec`. */
+export function evaluateSmallFishPos(shoal: SmallFishShoalSpec, fishIndex: number, timeSec: number): Vec3 {
+  const frac = fishIndex / Math.max(1, shoal.count);
+  const baseAng = timeSec * shoal.angularSpeed + shoal.phaseOffset;
+  // Tight elongated shoal train (fish follow leader along loop with cohesive lateral/vertical jitter)
+  const trailAng = baseAng - frac * 0.92;
+  const leadX = shoal.center.x + Math.cos(trailAng) * shoal.radiusX;
+  const leadZ = shoal.center.z + Math.sin(trailAng) * shoal.radiusZ;
+  const h1 = Math.sin(fishIndex * 12.9898 + shoal.phaseOffset) * 43758.5453;
+  const r1 = h1 - Math.floor(h1);
+  const h2 = Math.sin(fishIndex * 78.233 + shoal.phaseOffset * 2.1) * 24634.6345;
+  const r2 = h2 - Math.floor(h2);
+  const h3 = Math.sin(fishIndex * 39.425 + shoal.phaseOffset * 0.7) * 19283.4123;
+  const r3 = h3 - Math.floor(h3);
+  const dart = Math.sin(timeSec * 2.9 + fishIndex * 1.17 + shoal.phaseOffset) * 0.14;
+  return {
+    x: leadX + (r1 - 0.5) * 2.0 * shoal.spreadRadius + Math.cos(trailAng) * dart,
+    y: shoal.center.y + (r2 - 0.5) * 1.15 * shoal.spreadRadius + Math.sin(timeSec * 2.1 + fishIndex * 0.95) * 0.12,
+    z: leadZ + (r3 - 0.5) * 2.0 * shoal.spreadRadius + Math.sin(trailAng) * dart,
+  };
+}
+
+/** Deterministic drifting position of a suspended algae ribbon at `timeSec`. */
+export function evaluateAlgaeRibbonPos(ribbon: AlgaeRibbonSpec, timeSec: number): Vec3 {
+  const ph = timeSec * ribbon.waveFreq * 0.45 + ribbon.phase;
+  const sway = Math.sin(ph) * ribbon.driftAmp;
+  const bob = Math.cos(ph * 0.72 + 0.6) * ribbon.driftAmp * 0.48;
+  return {
+    x: ribbon.anchor.x + SEABED_CURRENT_DIR.x * sway - SEABED_CURRENT_DIR.z * Math.cos(ph * 0.85) * ribbon.driftAmp * 0.35,
+    y: ribbon.anchor.y + bob,
+    z: ribbon.anchor.z + SEABED_CURRENT_DIR.z * sway + SEABED_CURRENT_DIR.x * Math.cos(ph * 0.85) * ribbon.driftAmp * 0.35,
   };
 }
 
@@ -2013,11 +2329,15 @@ export function buildOceanStarWorld(): OceanStarWorld {
     }
   }
 
-  // (5b) 3 Flowing Underwater Seagrass Bands aligned strictly to SEABED_CURRENT_DIR (MAP-PLAN §4)
+  // (5b) 3 Flowing Underwater Seagrass Bands zoned across shallow-shoal / mid-meadow / deep-reef
+  // aligned strictly to SEABED_CURRENT_DIR with distinct ecological phase offsets (MAP-PLAN §4 + A38)
   const seagrassBandSpecs: SeagrassBandSpec[] = [
     {
       id: 'seagrass-band-core',
       biome: 'core',
+      zone: 'mid-meadow',
+      phaseOffset: 0.45,
+      swayAmp: 0.18,
       flowDir: { ...SEABED_CURRENT_DIR },
       points: [
         { x: -6.8, z: 4.4, scale: 1.1 },
@@ -2039,6 +2359,9 @@ export function buildOceanStarWorld(): OceanStarWorld {
     {
       id: 'seagrass-band-north',
       biome: 'north',
+      zone: 'deep-reef',
+      phaseOffset: 2.15,
+      swayAmp: 0.24,
       flowDir: { ...SEABED_CURRENT_DIR },
       points: [
         { x: -6.8, z: -4.6, scale: 1.15 },
@@ -2064,6 +2387,9 @@ export function buildOceanStarWorld(): OceanStarWorld {
     {
       id: 'seagrass-band-south',
       biome: 'south',
+      zone: 'shallow-shoal',
+      phaseOffset: 4.05,
+      swayAmp: 0.13,
       flowDir: { ...SEABED_CURRENT_DIR },
       points: [
         { x: -6.8, z: 8.4, scale: 1.05 },
@@ -2721,61 +3047,230 @@ export function buildOceanStarWorld(): OceanStarWorld {
     },
   ];
 
-  // (6b) 3 Fixed Closed-Loop Fish Schools (scatter when player approaches!)
+  // (6b) 6 Closed-Loop Fish Schools split cleanly across 3 depth layers (shallow / mid / deep)
+  // Total = 98 fish (>= 2x baseline 44), all with phase offsets and smooth player-approach scatter!
   const fishSchools: FishSchoolSpec[] = [
+    // Depth Layer 0: Shallow upper-water pelagic schools (y ~ 7.8–9.2m, near sunlit Snell rays)
     {
-      id: 'fish-loop-core',
+      id: 'fish-loop-shallow-core',
       biome: 'core',
-      center: { x: -1.4, y: 2.8, z: -1.2 },
-      radiusX: 3.8,
-      radiusZ: 2.6,
-      angularSpeed: 0.24,
-      count: 12,
-      scatterRadius: 4.5,
-      scatterStrength: 2.4,
-      scaleRange: [0.58, 0.98],
-      bobAmp: 0.16,
-    },
-    {
-      id: 'fish-loop-north',
-      biome: 'north',
-      center: { x: -3.4, y: 6.4, z: -12.6 },
-      radiusX: 4.6,
-      radiusZ: 2.2,
-      angularSpeed: -0.19,
-      count: 12,
-      scatterRadius: 4.8,
-      scatterStrength: 2.6,
-      scaleRange: [0.64, 1.12],
-      bobAmp: 0.20,
-    },
-    {
-      id: 'fish-loop-east',
-      biome: 'east',
-      center: { x: 7.4, y: 4.6, z: -1.8 },
-      radiusX: 2.4,
-      radiusZ: 4.0,
-      angularSpeed: 0.21,
-      count: 10,
+      depthLayer: 'shallow',
+      center: { x: -1.6, y: 8.1, z: -8.6 },
+      radiusX: 5.2,
+      radiusZ: 2.8,
+      angularSpeed: 0.26,
+      count: 16,
       scatterRadius: 4.6,
-      scatterStrength: 2.5,
-      scaleRange: [0.56, 0.96],
-      bobAmp: 0.18,
+      scatterStrength: 2.3,
+      scaleRange: [0.48, 0.78],
+      bobAmp: 0.22,
+      phaseOffset: 0.35,
     },
     {
       id: 'fish-loop-south',
       biome: 'south',
-      center: { x: -4.0, y: 7.4, z: 26.5 },
-      radiusX: 5.2,
+      depthLayer: 'shallow',
+      center: { x: -4.0, y: 8.4, z: 26.5 },
+      radiusX: 5.4,
       radiusZ: 3.4,
-      angularSpeed: 0.16,
-      count: 10,
+      angularSpeed: 0.17,
+      count: 16,
       scatterRadius: 4.8,
       scatterStrength: 2.4,
-      scaleRange: [0.60, 1.02],
+      scaleRange: [0.52, 0.86],
       bobAmp: 0.20,
+      phaseOffset: 1.85,
+    },
+    // Depth Layer 1: Mid-water reef cruiser schools (y ~ 4.5–6.2m, around orange-coral & terrace)
+    {
+      id: 'fish-loop-north',
+      biome: 'north',
+      depthLayer: 'mid',
+      center: { x: -3.4, y: 5.8, z: -12.6 },
+      radiusX: 4.8,
+      radiusZ: 2.4,
+      angularSpeed: -0.20,
+      count: 18,
+      scatterRadius: 4.8,
+      scatterStrength: 2.6,
+      scaleRange: [0.58, 1.02],
+      bobAmp: 0.20,
+      phaseOffset: 2.95,
+    },
+    {
+      id: 'fish-loop-east',
+      biome: 'east',
+      depthLayer: 'mid',
+      center: { x: 7.4, y: 4.6, z: -1.8 },
+      radiusX: 2.6,
+      radiusZ: 4.0,
+      angularSpeed: 0.22,
+      count: 16,
+      scatterRadius: 4.6,
+      scatterStrength: 2.5,
+      scaleRange: [0.54, 0.92],
+      bobAmp: 0.18,
+      phaseOffset: 4.20,
+    },
+    // Depth Layer 2: Deep benthic/low-reef schools (y ~ 1.7–2.9m, skimming coral & wet sand clearing)
+    {
+      id: 'fish-loop-core',
+      biome: 'core',
+      depthLayer: 'deep',
+      center: { x: -1.4, y: 2.35, z: -1.2 },
+      radiusX: 3.9,
+      radiusZ: 2.7,
+      angularSpeed: 0.24,
+      count: 18,
+      scatterRadius: 4.5,
+      scatterStrength: 2.4,
+      scaleRange: [0.52, 0.88],
+      bobAmp: 0.15,
+      phaseOffset: 0.92,
+    },
+    {
+      id: 'fish-loop-deep-reef',
+      biome: 'north',
+      depthLayer: 'deep',
+      center: { x: 2.0, y: 2.05, z: -7.0 },
+      radiusX: 3.3,
+      radiusZ: 2.3,
+      angularSpeed: -0.23,
+      count: 14,
+      scatterRadius: 4.4,
+      scatterStrength: 2.3,
+      scaleRange: [0.46, 0.78],
+      bobAmp: 0.14,
+      phaseOffset: 5.15,
     },
   ];
+
+  // (6c) Schooling Small Fish / Reef Fry (5 tight swirling shoals, 100 fish in 1 InstancedMesh, A38 ④)
+  const smallFishShoals: SmallFishShoalSpec[] = [
+    {
+      id: 'fry-shoal-core-left',
+      biome: 'core',
+      depthLayer: 'deep',
+      center: { x: -3.4, y: 1.65, z: 0.8 },
+      radiusX: 1.9,
+      radiusZ: 1.5,
+      angularSpeed: 0.56,
+      count: 22,
+      spreadRadius: 0.52,
+      scaleRange: [0.22, 0.34],
+      phaseOffset: 0.4,
+    },
+    {
+      id: 'fry-shoal-core-right',
+      biome: 'core',
+      depthLayer: 'mid',
+      center: { x: 3.8, y: 2.95, z: -2.6 },
+      radiusX: 2.2,
+      radiusZ: 1.7,
+      angularSpeed: -0.52,
+      count: 22,
+      spreadRadius: 0.58,
+      scaleRange: [0.20, 0.32],
+      phaseOffset: 1.7,
+    },
+    {
+      id: 'fry-shoal-coral-canopy',
+      biome: 'north',
+      depthLayer: 'mid',
+      center: { x: -0.8, y: 4.35, z: -10.2 },
+      radiusX: 2.8,
+      radiusZ: 1.8,
+      angularSpeed: 0.48,
+      count: 22,
+      spreadRadius: 0.65,
+      scaleRange: [0.22, 0.34],
+      phaseOffset: 3.1,
+    },
+    {
+      id: 'fry-shoal-upper-sun',
+      biome: 'core',
+      depthLayer: 'shallow',
+      center: { x: 1.4, y: 7.2, z: -6.2 },
+      radiusX: 3.2,
+      radiusZ: 2.0,
+      angularSpeed: -0.44,
+      count: 18,
+      spreadRadius: 0.72,
+      scaleRange: [0.20, 0.30],
+      phaseOffset: 4.5,
+    },
+    {
+      id: 'fry-shoal-east-cave',
+      biome: 'east',
+      depthLayer: 'deep',
+      center: { x: 7.8, y: 2.4, z: 0.6 },
+      radiusX: 2.0,
+      radiusZ: 2.2,
+      angularSpeed: 0.50,
+      count: 16,
+      spreadRadius: 0.55,
+      scaleRange: [0.20, 0.31],
+      phaseOffset: 5.4,
+    },
+  ];
+
+  // (6d) Translucent Drifting Jellyfish (18 pulsing jellyfish with staggered phases in 1 InstancedMesh, A38 ④)
+  const jellyfishAnchors: Array<[BiomeId, FishDepthLayer, number, number, number, number, number]> = [
+    ['core', 'mid', -2.4, 5.2, -5.8, 0.72, 0.20],
+    ['core', 'shallow', 1.8, 6.4, -7.4, 0.68, 0.78],
+    ['core', 'mid', -5.1, 4.8, -4.2, 0.74, 0.85],
+    ['core', 'mid', 4.6, 5.0, -5.6, 0.72, 0.30],
+    ['core', 'deep', -3.6, 2.8, 0.8, 0.52, 0.25],
+    ['core', 'deep', 3.8, 3.0, 0.6, 0.54, 0.75],
+    ['north', 'mid', -6.8, 5.6, -14.2, 0.78, 0.90],
+    ['north', 'shallow', 0.2, 7.6, -13.6, 0.68, 0.45],
+    ['north', 'mid', 4.8, 6.2, -15.4, 0.76, 0.70],
+    ['north', 'deep', -1.8, 3.5, -10.4, 0.56, 0.55],
+    ['east', 'mid', 9.2, 5.2, -3.2, 0.72, 0.20],
+    ['east', 'shallow', 11.4, 8.2, -6.5, 0.78, 0.40],
+    ['east', 'deep', 8.6, 3.1, 2.4, 0.58, 0.60],
+    ['south', 'shallow', -2.4, 6.8, 18.5, 0.68, 0.30],
+    ['south', 'mid', 3.8, 4.9, 16.2, 0.64, 0.80],
+    ['south', 'mid', -7.2, 5.4, 12.8, 0.68, 0.50],
+    ['core', 'shallow', -6.6, 7.1, -3.2, 0.65, 0.15],
+    ['east', 'mid', 12.5, 6.1, 4.2, 0.70, 0.95],
+  ];
+  const jellyfish: JellyfishSpec[] = jellyfishAnchors.map(([biome, depthLayer, x, y, z, scale, tintMix], idx) => ({
+    id: `jellyfish-${idx + 1}`,
+    biome,
+    depthLayer,
+    anchor: { x, y, z },
+    driftRadiusX: 0.42 + (idx % 4) * 0.14,
+    driftRadiusZ: 0.38 + ((idx + 2) % 4) * 0.13,
+    bobAmp: 0.34 + (idx % 3) * 0.12,
+    pulseFreq: 1.55 + (idx % 5) * 0.19,
+    phase: idx * 1.13 + 0.27,
+    scale,
+    tintMix,
+  }));
+
+  // (6e) Suspended Drifting Algae Ribbons (44 undulating translucent strands with phase diversity, 1 InstancedMesh, A38 ④)
+  const algaeRibbons: AlgaeRibbonSpec[] = [];
+  for (let i = 0; i < 44; i++) {
+    const goldenAng = i * 2.399963 + 0.4;
+    const isCoreRing = i < 24;
+    const rad = isCoreRing ? 2.4 + (i / 24) * 10.5 : 13.0 + ((i - 24) / 20) * 14.0;
+    const ax = Math.cos(goldenAng) * rad * 1.05;
+    const az = -2.2 + Math.sin(goldenAng) * rad * 0.95;
+    const bedY = terrainHeightAt(ax, az);
+    const ay = bedY + 1.15 + ((i * 37) % 10) * 0.58;
+    algaeRibbons.push({
+      id: `algae-ribbon-${i + 1}`,
+      biome: biomeAt(ax, az),
+      anchor: { x: ax, y: ay, z: az },
+      length: 0.62 + (i % 5) * 0.16,
+      width: 0.045 + (i % 3) * 0.014,
+      driftAmp: 0.26 + (i % 4) * 0.09,
+      waveFreq: 1.35 + (i % 6) * 0.22,
+      phase: i * 0.89 + 0.31,
+      tintMix: (i % 7) / 6,
+    });
+  }
 
   const bubbleColumns: BubbleColumnSpec[] = bubbleSources.map((s) => ({
     x: s.x,
@@ -2787,6 +3282,9 @@ export function buildOceanStarWorld(): OceanStarWorld {
 
   const ecology: EcologyLayout = {
     fishSchools,
+    smallFishShoals,
+    jellyfish,
+    algaeRibbons,
     seagrassBands: seagrassBandSpecs,
     bubbleSources,
     coralPulse: CORAL_PULSE_SPEC,
@@ -2916,6 +3414,24 @@ export function buildCameraObstacles(world: OceanStarWorld): CameraObstacleVolum
       rotY: 0,
       minY: p.pos.y,
       maxY: p.pos.y + p.size.y * 0.88,
+    });
+  }
+  // Include A38 ⑥ foreground framing rock bases (solid rock body, excluding sparse upper coral tips)
+  // so the camera never clips into the rock while never falsely triggering occlusion pull-ins during lateral clearing walks
+  for (const fg of FOREGROUND_FRAME_SPECS) {
+    const gy = terrainHeightAt(fg.x, fg.z);
+    out.push({
+      kind: 'cylinder',
+      id: fg.id,
+      isCollider: false,
+      x: fg.x,
+      z: fg.z,
+      radius: fg.radius * 0.68,
+      halfX: fg.radius * 0.68,
+      halfZ: fg.radius * 0.68,
+      rotY: 0,
+      minY: gy,
+      maxY: gy + fg.rockScale.y * 0.72,
     });
   }
   return out;
@@ -3406,6 +3922,158 @@ export function countPlacementsInFrustum(
   }
 
   return { visibleCount, visibleAnchors };
+}
+
+export interface ForegroundFramingReport {
+  primaryId: string;
+  inFov: boolean;
+  isForeground: boolean;
+  blocksHero: boolean;
+  heroOverlap: boolean;
+  sightlineAlignedToLandmark: boolean;
+  frameNdcBox: { minX: number; maxX: number; minY: number; maxY: number };
+  heroNdcBox: { minX: number; maxX: number; minY: number; maxY: number };
+  landmarkNdc: { x: number; y: number; depth: number };
+  frameDepthM: number;
+  heroDepthM: number;
+  heightDropM: number;
+  fovNarrowedDeg: number;
+}
+
+/**
+ * Pure perspective check for A38 ⑥ foreground framing composition:
+ * - Verifies foreground rock+coral framing prop is visible inside the camera FOV and in front of the hero
+ * - Verifies zero screen-space AABB overlap & zero camera->hero sightline occlusion
+ * - Verifies default sightline points directly toward the main landmark (`orange-coral`)
+ * - Computes exact default camera height drop vs `OCEAN_STAR_CAMERA_BASELINE`
+ */
+export function evaluateForegroundFraming(
+  camPos: Vec3,
+  camLookAt: Vec3,
+  fovDeg: number,
+  aspect: number,
+  heroPos: Vec3,
+  world: OceanStarWorld,
+  primarySpec: ForegroundFrameSpec = FOREGROUND_FRAME_SPECS[0],
+): ForegroundFramingReport {
+  const groundY = terrainHeightAt(primarySpec.x, primarySpec.z);
+  const halfR = primarySpec.radius * 0.85;
+  const framePts: Vec3[] = [
+    { x: primarySpec.x - halfR, y: groundY + 0.25, z: primarySpec.z },
+    { x: primarySpec.x + halfR, y: groundY + 0.25, z: primarySpec.z },
+    { x: primarySpec.x - halfR * 0.7, y: groundY + primarySpec.totalHeight, z: primarySpec.z },
+    { x: primarySpec.x + halfR * 0.7, y: groundY + primarySpec.totalHeight, z: primarySpec.z },
+    { x: primarySpec.x, y: groundY + primarySpec.totalHeight * 0.65, z: primarySpec.z - halfR * 0.6 },
+    { x: primarySpec.x, y: groundY + primarySpec.totalHeight * 0.65, z: primarySpec.z + halfR * 0.6 },
+  ];
+
+  let fMinX = Infinity;
+  let fMaxX = -Infinity;
+  let fMinY = Infinity;
+  let fMaxY = -Infinity;
+  let anyInFov = false;
+  let frameDepthSum = 0;
+  let frameDepthCount = 0;
+
+  for (const pt of framePts) {
+    const p = projectPointToCamera(pt, camPos, camLookAt, fovDeg, aspect);
+    if (!p.inFront) continue;
+    frameDepthSum += p.depth;
+    frameDepthCount++;
+    if (p.ndcX < fMinX) fMinX = p.ndcX;
+    if (p.ndcX > fMaxX) fMaxX = p.ndcX;
+    if (p.ndcY < fMinY) fMinY = p.ndcY;
+    if (p.ndcY > fMaxY) fMaxY = p.ndcY;
+    if (p.ndcX >= -1.0 && p.ndcX <= 1.0 && p.ndcY >= -1.0 && p.ndcY <= 1.0) {
+      anyInFov = true;
+    }
+  }
+  const frameDepthM = frameDepthCount > 0 ? frameDepthSum / frameDepthCount : 99;
+  const boxIntersectsFov =
+    frameDepthCount > 0 && fMaxX >= -1.0 && fMinX <= 1.0 && fMaxY >= -1.0 && fMinY <= 1.0;
+  const inFov = anyInFov || boxIntersectsFov;
+
+  // Project hero bounding corners (feet to head, +-playerRadius)
+  const hr = OCEAN_STAR.playerRadius;
+  const hh = OCEAN_STAR.heroVisualHeight;
+  const heroPts: Vec3[] = [
+    { x: heroPos.x - hr, y: heroPos.y, z: heroPos.z },
+    { x: heroPos.x + hr, y: heroPos.y, z: heroPos.z },
+    { x: heroPos.x - hr, y: heroPos.y + hh, z: heroPos.z },
+    { x: heroPos.x + hr, y: heroPos.y + hh, z: heroPos.z },
+  ];
+  let hMinX = Infinity;
+  let hMaxX = -Infinity;
+  let hMinY = Infinity;
+  let hMaxY = -Infinity;
+  let heroDepthSum = 0;
+  let heroDepthCount = 0;
+  for (const pt of heroPts) {
+    const p = projectPointToCamera(pt, camPos, camLookAt, fovDeg, aspect);
+    if (!p.inFront) continue;
+    heroDepthSum += p.depth;
+    heroDepthCount++;
+    if (p.ndcX < hMinX) hMinX = p.ndcX;
+    if (p.ndcX > hMaxX) hMaxX = p.ndcX;
+    if (p.ndcY < hMinY) hMinY = p.ndcY;
+    if (p.ndcY > hMaxY) hMaxY = p.ndcY;
+  }
+  const heroDepthM = heroDepthCount > 0 ? heroDepthSum / heroDepthCount : 99;
+  const isForeground = frameDepthM > 0.4 && frameDepthM < heroDepthM;
+  const heroOverlap =
+    frameDepthCount > 0 &&
+    heroDepthCount > 0 &&
+    !(fMaxX < hMinX || hMaxX < fMinX || fMaxY < hMinY || hMaxY < fMinY);
+
+  // Main landmark (`orange-coral`) sightline check
+  const landmarkAnchor = world.anchors['orange-coral'];
+  const landmarkCenter: Vec3 = {
+    x: landmarkAnchor.pos.x,
+    y: landmarkAnchor.pos.y + landmarkAnchor.size.y * 0.52,
+    z: landmarkAnchor.pos.z,
+  };
+  const lmProj = projectPointToCamera(landmarkCenter, camPos, camLookAt, fovDeg, aspect);
+  const sightlineAlignedToLandmark = lmProj.inFront && Math.abs(lmProj.ndcX) <= 0.35 && Math.abs(lmProj.ndcY) <= 0.45;
+
+  const isPortrait = aspect < 1;
+  const baseDist = isPortrait ? OCEAN_STAR_CAMERA_BASELINE.distPortrait : OCEAN_STAR_CAMERA_BASELINE.distLandscape;
+  const baseCamY =
+    world.spawn.y +
+    OCEAN_STAR_CAMERA_BASELINE.eyeHeightOffset +
+    Math.sin(OCEAN_STAR_CAMERA_BASELINE.defaultPitch) * baseDist;
+  const heightDropM = baseCamY - camPos.y;
+  const baseFov = isPortrait ? OCEAN_STAR_CAMERA_BASELINE.fovPortrait : OCEAN_STAR_CAMERA_BASELINE.fovLandscape;
+  const fovNarrowedDeg = baseFov - fovDeg;
+
+  return {
+    primaryId: primarySpec.id,
+    inFov,
+    isForeground,
+    blocksHero: heroOverlap && isForeground,
+    heroOverlap,
+    sightlineAlignedToLandmark,
+    frameNdcBox: {
+      minX: Number((Number.isFinite(fMinX) ? fMinX : -2).toFixed(3)),
+      maxX: Number((Number.isFinite(fMaxX) ? fMaxX : -2).toFixed(3)),
+      minY: Number((Number.isFinite(fMinY) ? fMinY : -2).toFixed(3)),
+      maxY: Number((Number.isFinite(fMaxY) ? fMaxY : -2).toFixed(3)),
+    },
+    heroNdcBox: {
+      minX: Number((Number.isFinite(hMinX) ? hMinX : 0).toFixed(3)),
+      maxX: Number((Number.isFinite(hMaxX) ? hMaxX : 0).toFixed(3)),
+      minY: Number((Number.isFinite(hMinY) ? hMinY : 0).toFixed(3)),
+      maxY: Number((Number.isFinite(hMaxY) ? hMaxY : 0).toFixed(3)),
+    },
+    landmarkNdc: {
+      x: Number(lmProj.ndcX.toFixed(3)),
+      y: Number(lmProj.ndcY.toFixed(3)),
+      depth: Number(lmProj.depth.toFixed(2)),
+    },
+    frameDepthM: Number(frameDepthM.toFixed(2)),
+    heroDepthM: Number(heroDepthM.toFixed(2)),
+    heightDropM: Number(heightDropM.toFixed(3)),
+    fovNarrowedDeg: Number(fovNarrowedDeg.toFixed(2)),
+  };
 }
 
 // ── THIRD-PERSON UNDERWATER WALKER / SWIMMER (pure physics, no Three.js) ────────────

@@ -436,8 +436,8 @@ export function createBoulderGeometry(variant: number): THREE.BufferGeometry {
   }
 
   return bakeRockCurvatureAttributes(geo, {
-    botHex: 0x5c688a,
-    topHex: 0xc8d0e4,
+    botHex: 0x626c7e,
+    topHex: 0xc2c8d4,
     strataFreq: sp.strataFreq,
     strataTiltX: sp.tiltX,
     strataTiltZ: sp.tiltZ,
@@ -485,8 +485,8 @@ export function createPebbleGeometry(variant = 0): THREE.BufferGeometry {
   }
 
   return bakeRockCurvatureAttributes(geo, {
-    botHex: 0x52648c,
-    topHex: 0xc2d4ec,
+    botHex: 0x606b7e,
+    topHex: 0xc0cad8,
     strataFreq: 16.0,
     seed,
   });
@@ -520,7 +520,7 @@ export function createGrassTuftGeometry(bladeCount = 10, height = 0.54): THREE.B
   }
   const merged = safeMerge(parts, true);
   for (const p of parts) p.dispose();
-  return paintVerticalGradient(merged, 0x486e22, 0xb4dc4a, 0, height);
+  return paintVerticalGradient(merged, 0x6a8252, 0xb0c888, 0, height);
 }
 
 /** Taller multi-segmented undulating underwater seagrass / kelp ribbon cluster (REF5/REF6). */
@@ -556,7 +556,7 @@ export function createSeagrassBladeGeometry(ribbonCount = 6, height = 1.05): THR
   }
   const merged = safeMerge(parts, true);
   for (const p of parts) p.dispose();
-  return paintVerticalGradient(merged, 0x2c6638, 0x86c85c, 0, height);
+  return paintVerticalGradient(merged, 0x5a7e60, 0x96ba8c, 0, height);
 }
 
 /**
@@ -596,8 +596,8 @@ export function createSmallCoralGeometry(variant: number): THREE.BufferGeometry 
 
   const merged = safeMerge(parts, true);
   for (const p of parts) p.dispose();
-  const botCols = [0x8e3866, 0x5c3688, 0x9c4824, 0x1c668e];
-  const topCols = [0xffb4d2, 0xe8b4ff, 0xffd088, 0x96f6ff];
+  const botCols = [0x86566a, 0x68567e, 0x92644e, 0x4a6e7c];
+  const topCols = [0xdcb6c4, 0xc8b6d4, 0xdec4a4, 0xa8ccd6];
   return paintVerticalGradient(merged, botCols[variant % 4], topCols[variant % 4], 0, 0.72);
 }
 
@@ -610,7 +610,7 @@ export function createSeashellFallbackGeometry(): THREE.BufferGeometry {
   return paintVerticalGradient(g, 0xb89c86, 0xfff0df, 0, 0.14);
 }
 
-/** Streamlined underwater fish silhouette geometry (for distant swimming fish schools in REF5/REF6). */
+/** Streamlined underwater fish silhouette geometry (for swimming fish schools in REF5/REF6 + A38). */
 export function createFishSilhouetteGeometry(): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(0.55, 0.0);
@@ -624,6 +624,170 @@ export function createFishSilhouetteGeometry(): THREE.BufferGeometry {
   shape.quadraticCurveTo(0.28, -0.22, 0.55, 0.0);
 
   const geo = new THREE.ShapeGeometry(shape, 5);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Compact 3D diamond-fuselage + forked-tail schooling small fish / reef fry (~14 tris).
+ * Designed for 100+ fish in a single InstancedMesh with vertex-shader tail flutter.
+ */
+export function createSmallFishGeometry(): THREE.BufferGeometry {
+  // Local +X = nose, -X = forked tail, +Y = dorsal fin, +-Z = body thickness
+  const verts = new Float32Array([
+    // Left upper flank (nose, dorsal, tailBase) + lower flank (nose, tailBase, belly)
+    0.45, 0.0, 0.0,   0.04, 0.14, 0.06,  -0.30, 0.0, 0.0,
+    0.45, 0.0, 0.0,  -0.30, 0.0, 0.0,     0.04, -0.11, 0.06,
+    // Right upper & lower flank
+    0.45, 0.0, 0.0,  -0.30, 0.0, 0.0,     0.04, 0.14, -0.06,
+    0.45, 0.0, 0.0,   0.04, -0.11, -0.06, -0.30, 0.0, 0.0,
+    // Dorsal ridge caps (nose -> dorsal -> side)
+    0.04, 0.14, 0.06,  0.04, 0.14, -0.06, -0.30, 0.0, 0.0,
+    0.45, 0.0, 0.0,    0.04, 0.14, -0.06,  0.04, 0.14, 0.06,
+    // Forked tail fins (2 crisp triangles)
+    -0.26, 0.0, 0.0,  -0.56, 0.17, 0.0,   -0.44, 0.0, 0.0,
+    -0.26, 0.0, 0.0,  -0.44, 0.0, 0.0,    -0.56, -0.17, 0.0,
+  ]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Stylized translucent drifting underwater jellyfish geometry (~136 tris):
+ * - Scalloped umbrella bell dome (y in [0, 0.56])
+ * - Glowing inner oral-arm core (y in [-0.28, 0.34])
+ * - 4 graceful multi-segment ribbon tentacles hanging below (y in [-1.15, 0.02])
+ *   Vertex color channels encode: R = bell(1)/tentacle(0), G = tentacle progress 0..1, B = radial rib.
+ */
+export function createJellyfishGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+
+  // 1) Scalloped bell dome (10 radial x 5 elevation rings)
+  const radSegs = 10;
+  const ringSegs = 5;
+  const bellVerts: number[] = [];
+  const bellCols: number[] = [];
+  const ringPts: Array<Array<[number, number, number, number]>> = [];
+
+  for (let r = 0; r <= ringSegs; r++) {
+    const t = r / ringSegs; // 0=apex, 1=rim
+    const phi = t * Math.PI * 0.56;
+    const baseRad = Math.sin(phi) * 0.56;
+    const baseY = Math.cos(phi) * 0.48 + 0.06;
+    const row: Array<[number, number, number, number]> = [];
+    for (let s = 0; s <= radSegs; s++) {
+      const th = (s / radSegs) * Math.PI * 2;
+      const scallop = 1.0 + Math.sin(th * 5.0) * 0.075 * t * t;
+      const rad = baseRad * scallop;
+      const y = baseY - Math.cos(th * 5.0) * 0.025 * t * t;
+      const rib = 0.5 + 0.5 * Math.cos(th * 5.0);
+      row.push([Math.cos(th) * rad, y, Math.sin(th) * rad, rib]);
+    }
+    ringPts.push(row);
+  }
+
+  for (let r = 0; r < ringSegs; r++) {
+    for (let s = 0; s < radSegs; s++) {
+      const a = ringPts[r][s];
+      const b = ringPts[r + 1][s];
+      const c = ringPts[r + 1][s + 1];
+      const d = ringPts[r][s + 1];
+      const t0 = r / ringSegs;
+      const t1 = (r + 1) / ringSegs;
+      bellVerts.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+      bellCols.push(1.0, t0, a[3], 1.0, t1, b[3], 1.0, t1, c[3]);
+      bellVerts.push(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+      bellCols.push(1.0, t0, a[3], 1.0, t1, c[3], 1.0, t0, d[3]);
+    }
+  }
+  const bellGeo = new THREE.BufferGeometry();
+  bellGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bellVerts), 3));
+  bellGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(bellCols), 3));
+  bellGeo.computeVertexNormals();
+  parts.push(bellGeo);
+
+  // 2) 4 segmented trailing ribbon tentacles (5 segments each = 40 tris total)
+  const tentVerts: number[] = [];
+  const tentCols: number[] = [];
+  const tSegs = 5;
+  for (let k = 0; k < 4; k++) {
+    const ang = (k / 4) * Math.PI * 2 + 0.35;
+    const attachR = k % 2 === 0 ? 0.14 : 0.24;
+    const len = k % 2 === 0 ? 1.18 : 0.96;
+    const ox = Math.cos(ang) * attachR;
+    const oz = Math.sin(ang) * attachR;
+    const tx = -Math.sin(ang);
+    const tz = Math.cos(ang);
+
+    for (let s = 0; s < tSegs; s++) {
+      const f0 = s / tSegs;
+      const f1 = (s + 1) / tSegs;
+      const y0 = 0.08 - f0 * len;
+      const y1 = 0.08 - f1 * len;
+      const w0 = 0.044 * (1 - f0 * 0.72);
+      const w1 = 0.044 * (1 - f1 * 0.72);
+      const cur0 = Math.sin(f0 * Math.PI * 1.4 + k) * 0.06;
+      const cur1 = Math.sin(f1 * Math.PI * 1.4 + k) * 0.06;
+      const cx0 = ox + Math.cos(ang) * cur0;
+      const cz0 = oz + Math.sin(ang) * cur0;
+      const cx1 = ox + Math.cos(ang) * cur1;
+      const cz1 = oz + Math.sin(ang) * cur1;
+
+      const p0x = cx0 - tx * w0;
+      const p0z = cz0 - tz * w0;
+      const p1x = cx0 + tx * w0;
+      const p1z = cz0 + tz * w0;
+      const p2x = cx1 + tx * w1;
+      const p2z = cz1 + tz * w1;
+      const p3x = cx1 - tx * w1;
+      const p3z = cz1 - tz * w1;
+
+      tentVerts.push(p0x, y0, p0z, p1x, y0, p1z, p2x, y1, p2z);
+      tentCols.push(0.0, f0, 0.5, 0.0, f0, 0.5, 0.0, f1, 0.5);
+      tentVerts.push(p0x, y0, p0z, p2x, y1, p2z, p3x, y1, p3z);
+      tentCols.push(0.0, f0, 0.5, 0.0, f1, 0.5, 0.0, f1, 0.5);
+    }
+  }
+  const tentGeo = new THREE.BufferGeometry();
+  tentGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(tentVerts), 3));
+  tentGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(tentCols), 3));
+  tentGeo.computeVertexNormals();
+  parts.push(tentGeo);
+
+  const merged = safeMerge(parts, true);
+  for (const p of parts) p.dispose();
+  return merged;
+}
+
+/**
+ * Slender 6-segment suspended drifting algae/kelp ribbon (~12 tris).
+ * UV.x = across width (0..1), UV.y = along ribbon length (0..1) for traveling S-wave shader deformation.
+ */
+export function createAlgaeRibbonGeometry(): THREE.BufferGeometry {
+  const segs = 6;
+  const verts: number[] = [];
+  const uvs: number[] = [];
+  for (let s = 0; s < segs; s++) {
+    const t0 = s / segs;
+    const t1 = (s + 1) / segs;
+    const x0 = (t0 - 0.5) * 1.0;
+    const x1 = (t1 - 0.5) * 1.0;
+    // Taper gently at both tips
+    const hw0 = Math.sin(t0 * Math.PI) * 0.5 + 0.08;
+    const hw1 = Math.sin(t1 * Math.PI) * 0.5 + 0.08;
+    const y0 = Math.sin(t0 * Math.PI * 1.5) * 0.08;
+    const y1 = Math.sin(t1 * Math.PI * 1.5) * 0.08;
+
+    verts.push(x0, y0 - hw0, 0, x1, y1 - hw1, 0, x1, y1 + hw1, 0);
+    uvs.push(0, t0, 0, t1, 1, t1);
+    verts.push(x0, y0 - hw0, 0, x1, y1 + hw1, 0, x0, y0 + hw0, 0);
+    uvs.push(0, t0, 1, t1, 1, t0);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts), 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
   geo.computeVertexNormals();
   return geo;
 }

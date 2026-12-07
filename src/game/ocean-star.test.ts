@@ -5,6 +5,8 @@ import path from 'node:path';
 import {
   analyzeBiomeMetrics,
   analyzeOceanStarWalkability,
+  applyDistanceDesaturation,
+  BASELINE_FISH_COUNT,
   BIOME_IDS,
   BIOME_SPECS,
   biomeAt,
@@ -13,28 +15,43 @@ import {
   buildOceanStarWorld,
   CAMERA_COLLISION,
   circularHueDiffDeg,
+  clampRgb01Saturation,
+  clampRgbHexSaturation,
   CORAL_PULSE_SPEC,
   coralBreathIntensityAt,
   countPlacementsInFrustum,
   enforceCameraClearance,
   estimateHeroScreenHeightFraction,
+  evaluateAlgaeRibbonPos,
   evaluateCameraClearance,
+  evaluateDistanceDesatFactor,
   evaluateFishLoopPos,
   evaluateFishScatterOffset,
+  evaluateForegroundFraming,
+  evaluateJellyfishPos,
+  evaluateSmallFishPos,
+  FISH_DEPTH_LAYERS,
+  FOREGROUND_FRAME_SPECS,
   isSlopeWalkable,
   MATERIAL_CLASS_IDS,
+  MATERIAL_SATURATION_CAPS,
   OCEAN_STAR,
+  OCEAN_STAR_CAMERA_BASELINE,
   OCEAN_STAR_CAMERAS,
+  OCEAN_STAR_COLOR_SPEC,
   OCEAN_STAR_MATERIAL_CLASSES,
   OceanStarWalker,
   overlapsCollider,
   REQUIRED_ANCHORS,
+  rgb01ToHsv,
+  rgbHexToHsv,
   rgbToHueDeg,
   rgbToLuma,
   SANDSTONE_TERRACE_SPEC,
   SANDSTONE_TERRACE_TIERS,
   sandstoneTerraceCenterU,
   SEABED_CURRENT_DIR,
+  SEAGRASS_ZONE_IDS,
   solveCameraArmOcclusion,
   supportHeightAt,
   terraceLocalToWorld,
@@ -1223,4 +1240,252 @@ test('A38 ②③⑦ material class presets are pairwise distinct and postprocess
   assert.ok(postSrc.includes('vignetteStrength: 0.08'), 'postprocess.ts must configure 8% vignette');
   assert.ok(postSrc.includes('uDofQuality') && postSrc.includes('computeCoc'), 'postprocess.ts must implement depth-aware near/far DOF');
   assert.ok(postSrc.includes('ColorGradeVignetteShader'), 'postprocess.ts must implement cyan-violet shadow / warm highlight split-toning');
+});
+
+test('A39/A40 color & saturation discipline: per-category caps, 8%/20m monotonic distance desat, emissive x0.7, bloom & warm-cool low-sat lighting', () => {
+  // 1) Global saturation & high-saturation pixel area budgets
+  assert.ok(
+    OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax <= 0.95,
+    `globalMedianSatRatioMax ${OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax} > 0.95`,
+  );
+  assert.equal(OCEAN_STAR_COLOR_SPEC.highSatThreshold, 0.85);
+  assert.ok(
+    OCEAN_STAR_COLOR_SPEC.highSatMaxAreaFrac <= 0.02,
+    `highSatMaxAreaFrac ${OCEAN_STAR_COLOR_SPEC.highSatMaxAreaFrac} > 0.02`,
+  );
+
+  // 2) Per-category material saturation caps: coral<=0.45, rock<=0.30, sand<=0.25, seagrass<=0.40
+  assert.ok(MATERIAL_SATURATION_CAPS.coral <= 0.45, `coral cap ${MATERIAL_SATURATION_CAPS.coral} > 0.45`);
+  assert.ok(MATERIAL_SATURATION_CAPS.rock <= 0.30, `rock cap ${MATERIAL_SATURATION_CAPS.rock} > 0.30`);
+  assert.ok(MATERIAL_SATURATION_CAPS.sand <= 0.25, `sand cap ${MATERIAL_SATURATION_CAPS.sand} > 0.25`);
+  assert.ok(MATERIAL_SATURATION_CAPS.seagrass <= 0.40, `seagrass cap ${MATERIAL_SATURATION_CAPS.seagrass} > 0.40`);
+
+  // Verify clampRgb01Saturation & clampRgbHexSaturation preserve hue/luma and strictly enforce every category cap
+  const toxicSamples = [0xff00ff, 0x00ffff, 0xff5500, 0x22ff22, 0x1144ff, 0xff22aa];
+  for (const [cat, cap] of Object.entries(MATERIAL_SATURATION_CAPS)) {
+    for (const hex of toxicSamples) {
+      const clampedHex = clampRgbHexSaturation(hex, cap);
+      const hsv = rgbHexToHsv(clampedHex);
+      assert.ok(
+        hsv.s <= cap + 1e-4,
+        `${cat} hex clamp failed for #${hex.toString(16)}: sat=${hsv.s.toFixed(4)} > ${cap}`,
+      );
+      const origHsv = rgbHexToHsv(hex);
+      assert.ok(
+        circularHueDiffDeg(origHsv.h, hsv.h) <= 2.5,
+        `${cat} hex clamp drifted hue too much: ${origHsv.h.toFixed(1)}° -> ${hsv.h.toFixed(1)}°`,
+      );
+    }
+    const [cr, cg, cb] = clampRgb01Saturation(0.92, 0.12, 0.84, cap);
+    const clampedHsv = rgb01ToHsv(cr, cg, cb);
+    assert.ok(Math.abs(clampedHsv.s - cap) < 1e-4, `${cat} exact float clamp ${clampedHsv.s} !== ${cap}`);
+    const origLuma = 0.2126 * 0.92 + 0.7152 * 0.12 + 0.0722 * 0.84;
+    const newLuma = 0.2126 * cr + 0.7152 * cg + 0.0722 * cb;
+    assert.ok(Math.abs(origLuma - newLuma) < 1e-4, `${cat} clamp altered luma: ${origLuma} -> ${newLuma}`);
+  }
+
+  // 3) Distance desaturation: 8% per 20m toward fog color, strictly monotonic with distance
+  assert.equal(OCEAN_STAR_COLOR_SPEC.distanceDesat.stepMeters, 20);
+  assert.equal(OCEAN_STAR_COLOR_SPEC.distanceDesat.ratePerStep, 0.08);
+  assert.equal(evaluateDistanceDesatFactor(0), 0);
+  assert.ok(
+    Math.abs(evaluateDistanceDesatFactor(20) - 0.08) < 1e-6,
+    `20m desat expected 0.08, got ${evaluateDistanceDesatFactor(20)}`,
+  );
+  const dists = [0, 20, 40, 60, 80, 100, 140];
+  let prevDesat = -1;
+  let prevSat = 1.0;
+  const fogRgb: [number, number, number] = [0x5c / 255, 0x74 / 255, 0x8c / 255];
+  const nearCoralRgb: [number, number, number] = [0xdc / 255, 0xa2 / 255, 0x72 / 255];
+  for (const d of dists) {
+    const f = evaluateDistanceDesatFactor(d);
+    assert.ok(f > prevDesat, `distance desat factor not strictly increasing at ${d}m: ${f} <= ${prevDesat}`);
+    prevDesat = f;
+    const out = applyDistanceDesaturation(nearCoralRgb, fogRgb, d);
+    const outSat = rgb01ToHsv(out[0], out[1], out[2]).s;
+    assert.ok(outSat < prevSat, `desaturated coral sat not strictly decreasing at ${d}m: ${outSat} >= ${prevSat}`);
+    prevSat = outSat;
+  }
+
+  // 4) Emissive x0.7, raised bloom threshold (>1.05), lowered bloom strength (<0.14)
+  assert.ok(
+    Math.abs(OCEAN_STAR_COLOR_SPEC.emissiveScale - 0.7) < 1e-6,
+    `emissiveScale expected 0.7, got ${OCEAN_STAR_COLOR_SPEC.emissiveScale}`,
+  );
+  assert.ok(
+    OCEAN_STAR_COLOR_SPEC.bloom.threshold >= 1.20,
+    `bloom threshold ${OCEAN_STAR_COLOR_SPEC.bloom.threshold} not raised >= 1.20`,
+  );
+  assert.ok(
+    OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh <= 0.10 && OCEAN_STAR_COLOR_SPEC.bloom.strengthMedium <= 0.08,
+    `bloom strength not lowered: high=${OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh}, med=${OCEAN_STAR_COLOR_SPEC.bloom.strengthMedium}`,
+  );
+
+  // 5) Low-saturation warm-gold key light + low-saturation cool-blue fill/shadow lighting
+  const sunHsv = rgbHexToHsv(OCEAN_STAR_COLOR_SPEC.lighting.sunColorHex);
+  const hemiSkyHsv = rgbHexToHsv(OCEAN_STAR_COLOR_SPEC.lighting.hemiSkyHex);
+  const hemiGroundHsv = rgbHexToHsv(OCEAN_STAR_COLOR_SPEC.lighting.hemiGroundHex);
+  const scatterHsv = rgbHexToHsv(OCEAN_STAR_COLOR_SPEC.lighting.scatterFillHex);
+  assert.ok(
+    sunHsv.h >= 25 && sunHsv.h <= 58 && sunHsv.s > 0.05 && sunHsv.s <= OCEAN_STAR_COLOR_SPEC.lighting.maxKeySat,
+    `warm-gold key light out of low-sat warm band: hue=${sunHsv.h.toFixed(1)}°, sat=${sunHsv.s.toFixed(3)}`,
+  );
+  for (const [label, hsv] of [
+    ['hemiSky', hemiSkyHsv],
+    ['hemiGround', hemiGroundHsv],
+    ['scatterFill', scatterHsv],
+  ] as const) {
+    assert.ok(
+      hsv.h >= 190 && hsv.h <= 235 && hsv.s <= OCEAN_STAR_COLOR_SPEC.lighting.maxCoolLightSat,
+      `${label} cool-blue light out of low-sat cool band: hue=${hsv.h.toFixed(1)}°, sat=${hsv.s.toFixed(3)}`,
+    );
+  }
+
+  // 6) Verify material-layer shader clamp, distance desaturation & bloom wiring in rendering modules
+  const matsSrc = readFileSync(path.resolve('src/render/assets/ocean-star/materials.ts'), 'utf8');
+  const glbSrc = readFileSync(path.resolve('src/render/assets/ocean-star/glb-loader.ts'), 'utf8');
+  const fogSrc = readFileSync(path.resolve('src/render/assets/ocean-star/fogRig.ts'), 'utf8');
+  const postSrc = readFileSync(path.resolve('src/render/postprocess.ts'), 'utf8');
+  assert.ok(fogSrc.includes('osClampSrgbSaturation'), 'fogRig.ts must export osClampSrgbSaturation GLSL helper');
+  assert.ok(fogSrc.includes('osDesatAmt'), 'fogRig.ts must apply 8%/20m distance desaturation in GLSL');
+  assert.ok(matsSrc.includes('osClampSrgbSaturation') && matsSrc.includes('uSandMaxSat'), 'materials.ts must enforce per-category shader clamp');
+  assert.ok(glbSrc.includes('osClampSrgbSaturation') && glbSrc.includes('OCEAN_STAR_COLOR_SPEC.emissiveScale'), 'glb-loader.ts must clamp saturation & scale emissive x0.7');
+  assert.ok(postSrc.includes('OceanStarColorGradeShader') && postSrc.includes('OCEAN_STAR_COLOR_SPEC.bloom.threshold'), 'postprocess.ts must wire ColorGradePass & A40 bloom spec');
+});
+
+test('A39/A27/A38 golden underwater sunlight, warm godrays, soft PCF shadows, and measure-look assertions are wired', () => {
+  const root = process.cwd();
+  const oceanStarSrc = readFileSync(path.resolve(root, 'src/render/ocean-star.ts'), 'utf8');
+  const materialsSrc = readFileSync(path.resolve(root, 'src/render/assets/ocean-star/materials.ts'), 'utf8');
+  const measureLookSrc = readFileSync(path.resolve(root, 'scripts/measure-look.mjs'), 'utf8');
+
+  // 1) Main directional light uses warm gold within #ffb85c..#ffcf8f (R=255, G in 184..207, B in 92..143)
+  const sunHexMatch = oceanStarSrc.match(/new THREE\.DirectionalLight\(0x([0-9a-fA-F]{6})/);
+  assert.ok(sunHexMatch, 'expected main DirectionalLight hex color in src/render/ocean-star.ts');
+  const sunHex = parseInt(sunHexMatch[1], 16);
+  const sR = (sunHex >> 16) & 0xff;
+  const sG = (sunHex >> 8) & 0xff;
+  const sB = sunHex & 0xff;
+  assert.equal(sR, 0xff, `main sun light red channel expected 0xff, got 0x${sR.toString(16)}`);
+  assert.ok(sG >= 0xb8 && sG <= 0xcf, `main sun light green channel 0x${sG.toString(16)} outside #ffb85c..#ffcf8f`);
+  assert.ok(sB >= 0x5c && sB <= 0x8f, `main sun light blue channel 0x${sB.toString(16)} outside #ffb85c..#ffcf8f`);
+
+  // 2) PCFSoftShadowMap + softened shadow radius
+  assert.ok(oceanStarSrc.includes('THREE.PCFSoftShadowMap'), 'expected PCFSoftShadowMap enforcement');
+  const radMatch = oceanStarSrc.match(/sun\.shadow\.radius\s*=\s*([0-9.]+)/);
+  assert.ok(radMatch && Number(radMatch[1]) >= 3.0, 'expected soft shadow radius >= 3.0');
+
+  // 3) Volumetric godrays use warm gold colors (R > B, not pure cyan/white)
+  const grSurfMatch = materialsSrc.match(/uColorSurface:\s*\{\s*value:\s*new THREE\.Color\(0x([0-9a-fA-F]{6})\)/);
+  const grDeepMatch = materialsSrc.match(/uColorDeep:\s*\{\s*value:\s*new THREE\.Color\(0x([0-9a-fA-F]{6})\)/);
+  assert.ok(grSurfMatch && grDeepMatch, 'expected godray uColorSurface and uColorDeep hex colors');
+  for (const [name, hexStr] of [
+    ['uColorSurface', grSurfMatch[1]],
+    ['uColorDeep', grDeepMatch[1]],
+  ] as const) {
+    const c = parseInt(hexStr, 16);
+    const r = (c >> 16) & 0xff;
+    const b = c & 0xff;
+    assert.ok(r / Math.max(1, b) >= 1.5, `godray ${name} (0x${hexStr}) should be warm gold (R/B >= 1.5)`);
+  }
+
+  // 4) measure-look.mjs enforces all 5 golden sunlight & colorimetric assertions
+  assert.ok(measureLookSrc.includes('godRayRB >= 1.15'), 'measure-look missing godRay R/B >= 1.15 assertion');
+  assert.ok(measureLookSrc.includes('shadowBR >= 1.1'), 'measure-look missing shadow B/R >= 1.10 assertion');
+  assert.ok(measureLookSrc.includes('sunMetrics.monotonic'), 'measure-look missing vertical monotonic brightness assertion');
+  assert.ok(measureLookSrc.includes('cmp.satPass') && measureLookSrc.includes('cmp.huePass'), 'measure-look missing sat/hue gate');
+});
+
+test('A38 ④ underwater life: 3 fish depth layers with >=2x baseline count, drifting jellyfish, schooling small fish, 3 seagrass zones & algae ribbons with phase offsets', () => {
+  const eco = world.ecology;
+
+  // 1) Fish schools: 3 distinct depth layers (shallow/mid/deep) and total >= 2x original baseline (44 -> >= 88)
+  const layersPresent = new Set(eco.fishSchools.map((s) => s.depthLayer));
+  assert.equal(layersPresent.size, 3, `expected 3 fish depth layers, got ${layersPresent.size}`);
+  for (const layer of FISH_DEPTH_LAYERS) {
+    assert.ok(layersPresent.has(layer), `missing fish depth layer "${layer}"`);
+  }
+  const totalFish = eco.fishSchools.reduce((acc, s) => acc + s.count, 0);
+  assert.ok(
+    totalFish >= BASELINE_FISH_COUNT * 2,
+    `fish total ${totalFish} must be >= 2x baseline (${BASELINE_FISH_COUNT * 2})`,
+  );
+  // Distinct phase offsets across schools
+  const fishPhases = new Set(eco.fishSchools.map((s) => s.phaseOffset));
+  assert.equal(fishPhases.size, eco.fishSchools.length, 'each fish school must have a distinct phaseOffset');
+
+  // 2) Drifting jellyfish with animated motion & distinct phases
+  assert.ok(eco.jellyfish.length >= 12, `jellyfish count ${eco.jellyfish.length} < 12`);
+  const jPhases = new Set(eco.jellyfish.map((j) => Number(j.phase.toFixed(3))));
+  assert.equal(jPhases.size, eco.jellyfish.length, 'jellyfish must have distinct phases');
+  const j0 = evaluateJellyfishPos(eco.jellyfish[0], 0);
+  const j1 = evaluateJellyfishPos(eco.jellyfish[0], 1.1);
+  assert.ok(Math.hypot(j1.x - j0.x, j1.y - j0.y, j1.z - j0.z) > 0.08, 'jellyfish must animate/drift over time');
+
+  // 3) Schooling small fish / fry with animated motion
+  assert.ok(eco.smallFishShoals.length >= 4, `smallFishShoals ${eco.smallFishShoals.length} < 4`);
+  const smallTotal = eco.smallFishShoals.reduce((acc, s) => acc + s.count, 0);
+  assert.ok(smallTotal >= 60, `small fish total ${smallTotal} < 60`);
+  const sf0 = evaluateSmallFishPos(eco.smallFishShoals[0], 0, 0);
+  const sf1 = evaluateSmallFishPos(eco.smallFishShoals[0], 0, 1.0);
+  assert.ok(Math.hypot(sf1.x - sf0.x, sf1.z - sf0.z) > 0.25, 'small fish must swim along shoal loop');
+
+  // 4) Seagrass zonation across 3 ecological zones with distinct phase offsets
+  const sgZones = new Set(eco.seagrassBands.map((b) => b.zone));
+  assert.equal(sgZones.size, SEAGRASS_ZONE_IDS.length, `expected 3 seagrass zones, got ${sgZones.size}`);
+  const sgPhases = new Set(eco.seagrassBands.map((b) => b.phaseOffset));
+  assert.equal(sgPhases.size, eco.seagrassBands.length, 'seagrass bands must have distinct phase offsets');
+
+  // 5) Suspended algae ribbons with staggered phases & drift motion
+  assert.ok(eco.algaeRibbons.length >= 24, `algaeRibbons count ${eco.algaeRibbons.length} < 24`);
+  const ar0 = evaluateAlgaeRibbonPos(eco.algaeRibbons[0], 0);
+  const ar1 = evaluateAlgaeRibbonPos(eco.algaeRibbons[0], 1.2);
+  assert.ok(Math.hypot(ar1.x - ar0.x, ar1.y - ar0.y, ar1.z - ar0.z) > 0.05, 'algae ribbons must drift/undulate over time');
+});
+
+test('A38 ⑤+⑥ water reflection shaders & camera framing (height lowered 0.3–0.5m, narrower FOV, foreground frame in FOV & non-blocking hero)', () => {
+  const matSrc = readFileSync(path.resolve(process.cwd(), 'src/render/assets/ocean-star/materials.ts'), 'utf8');
+  const renderSrc = readFileSync(path.resolve(process.cwd(), 'src/render/ocean-star.ts'), 'utf8');
+
+  // Water reflection layer + 3-stage shore transition + shoreline foam wired
+  assert.ok(matSrc.includes('uSceneReflectionMap'), 'water reflection texture uniform missing');
+  assert.ok(matSrc.includes('waterTransition') && matSrc.includes('hasShorelineFoam'), '3-stage shore transition & foam metadata missing');
+  assert.ok(matSrc.includes('stageWetSand') && matSrc.includes('stageShallow') && matSrc.includes('stageDeep'), '3-stage wet-sand/shallow/deep shader bands missing');
+  assert.ok(matSrc.includes('foamBandMask'), 'shoreline foam band shader missing');
+  assert.ok(renderSrc.includes('renderWaterReflection') && renderSrc.includes('measureWaterReflectionPixels'), 'live planar reflection pass & pixel probe missing');
+
+  // Default camera lowered by 0.3–0.5m & FOV slightly narrowed in BOTH landscape and portrait
+  const fp = OCEAN_STAR_CAMERAS.freePlay;
+  const base = OCEAN_STAR_CAMERA_BASELINE;
+  const landBaseY = world.spawn.y + base.eyeHeightOffset + Math.sin(base.defaultPitch) * base.distLandscape;
+  const landNewY = world.spawn.y + fp.eyeHeightOffset + Math.sin(fp.defaultPitch) * fp.distLandscape;
+  const landDrop = landBaseY - landNewY;
+  assert.ok(landDrop >= 0.30 && landDrop <= 0.50, `landscape default cam height drop ${landDrop.toFixed(3)}m outside 0.30..0.50m`);
+
+  const portBaseY = world.spawn.y + base.eyeHeightOffset + Math.sin(base.defaultPitch) * base.distPortrait;
+  const portNewY = world.spawn.y + fp.eyeHeightOffset + Math.sin(fp.defaultPitch) * fp.distPortrait;
+  const portDrop = portBaseY - portNewY;
+  assert.ok(portDrop >= 0.30 && portDrop <= 0.50, `portrait default cam height drop ${portDrop.toFixed(3)}m outside 0.30..0.50m`);
+
+  assert.ok(fp.fovLandscape < base.fovLandscape, `landscape FOV ${fp.fovLandscape} not narrowed below ${base.fovLandscape}`);
+  assert.ok(fp.fovPortrait < base.fovPortrait, `portrait FOV ${fp.fovPortrait} not narrowed below ${base.fovPortrait}`);
+
+  // Foreground framing rock+coral in FOV, in front of hero, does NOT block hero, sightline aligned to orange-coral
+  assert.ok(FOREGROUND_FRAME_SPECS.length >= 1, 'FOREGROUND_FRAME_SPECS missing');
+  const camPos = {
+    x: world.spawn.x,
+    y: landNewY,
+    z: world.spawn.z + Math.cos(fp.defaultPitch) * fp.distLandscape,
+  };
+  const camLook = {
+    x: world.spawn.x,
+    y: world.spawn.y + fp.lookHeightOffset,
+    z: world.spawn.z - fp.lookAheadDist,
+  };
+  const framing = evaluateForegroundFraming(camPos, camLook, fp.fovLandscape, 16 / 9, world.spawn, world);
+  assert.equal(framing.inFov, true, `foreground frame must be visible in FOV: ${JSON.stringify(framing)}`);
+  assert.equal(framing.isForeground, true, `foreground frame must sit in front of hero: ${JSON.stringify(framing)}`);
+  assert.equal(framing.blocksHero, false, `foreground frame must not block hero: ${JSON.stringify(framing)}`);
+  assert.equal(framing.heroOverlap, false, `foreground frame must not overlap hero AABB: ${JSON.stringify(framing)}`);
+  assert.equal(framing.sightlineAlignedToLandmark, true, `sightline must point to orange-coral: ${JSON.stringify(framing)}`);
 });

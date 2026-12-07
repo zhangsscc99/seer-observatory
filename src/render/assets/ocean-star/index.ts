@@ -50,13 +50,16 @@ export {
   type RadialContactSpec,
 } from './contactShadow.ts';
 export {
+  createAlgaeRibbonGeometry,
   createBoulderGeometry,
   createFishSilhouetteGeometry,
   createGrassTuftGeometry,
+  createJellyfishGeometry,
   createPebbleGeometry,
   createSeagrassBladeGeometry,
   createSeashellFallbackGeometry,
   createSmallCoralGeometry,
+  createSmallFishGeometry,
   paintVerticalGradient,
   safeMerge,
 } from './props.ts';

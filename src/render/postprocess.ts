@@ -15,6 +15,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
+import { OCEAN_STAR_COLOR_SPEC } from '../game/ocean-star.ts';
 
 export type QualityTier = 'high' | 'medium' | 'low';
 
@@ -25,6 +26,7 @@ export interface PostProcessStatus {
   bloom: boolean;
   bloomThreshold: number;
   bloomStrength: number;
+  bloomRadius: number;
   outline: boolean;
   dof: boolean;
   dofMode: 'full' | 'lite' | 'off';
@@ -38,12 +40,12 @@ export interface PostProcessStatus {
 }
 
 export const POST_PROCESS_DEFAULTS = {
-  bloomThresholdHigh: 0.96,
-  bloomThresholdMedium: 0.99,
-  bloomStrengthHigh: 0.16,
-  bloomStrengthMedium: 0.12,
-  bloomRadiusHigh: 0.42,
-  bloomRadiusMedium: 0.36,
+  bloomThresholdHigh: OCEAN_STAR_COLOR_SPEC.bloom.threshold,
+  bloomThresholdMedium: OCEAN_STAR_COLOR_SPEC.bloom.threshold,
+  bloomStrengthHigh: OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh,
+  bloomStrengthMedium: OCEAN_STAR_COLOR_SPEC.bloom.strengthMedium,
+  bloomRadiusHigh: OCEAN_STAR_COLOR_SPEC.bloom.radius,
+  bloomRadiusMedium: OCEAN_STAR_COLOR_SPEC.bloom.radius,
   vignetteStrength: 0.08,
   dofNearStart: 6.2,
   dofNearEnd: 2.2,
@@ -53,6 +55,76 @@ export const POST_PROCESS_DEFAULTS = {
   dofMaxRadiusMedium: 1.25,
 } as const;
 
+/**
+ * Low-saturation filmic color grading pass (A40 + A39):
+ * - Hue-driven low-saturation warm-gold highlight + cool-blue shadow split-toning
+ * - Global saturation restraint & soft high-saturation shoulder preventing >0.85 neon artifacts
+ */
+const OceanStarColorGradeShader = {
+  name: 'OceanStarColorGradeShader',
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uGlobalSat: { value: 0.95 },
+    uWarmHighlightTint: { value: new THREE.Vector3(1.038, 1.010, 0.952) },
+    uCoolShadowTint: { value: new THREE.Vector3(0.915, 0.972, 1.080) },
+    uSoftSatKnee: { value: 0.64 },
+    uSoftSatCap: { value: 0.78 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uGlobalSat;
+    uniform vec3 uWarmHighlightTint;
+    uniform vec3 uCoolShadowTint;
+    uniform float uSoftSatKnee;
+    uniform float uSoftSatCap;
+    varying vec2 vUv;
+
+    void main() {
+      vec4 base = texture2D(tDiffuse, vUv);
+      vec3 col = max(base.rgb, vec3(0.0));
+
+      // Hue-driven warm-gold highlight & cool-blue-violet shadow split-toning (A39+A40 grading layer)
+      float lumLin = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      float hiWeight = smoothstep(0.22, 0.74, lumLin);
+      float shWeight = 1.0 - smoothstep(0.02, 0.28, lumLin);
+      float deepGuard = smoothstep(0.004, 0.035, lumLin);
+      vec3 splitTint = mix(vec3(1.0), uCoolShadowTint, shWeight * 0.68 * deepGuard);
+      splitTint = mix(splitTint, uWarmHighlightTint, hiWeight * 0.68);
+      col *= splitTint;
+
+      // Global saturation calm + soft shoulder preventing toxic neon (>0.85) artifacts
+      vec3 srgb = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
+      float sLuma = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
+      srgb = mix(vec3(sLuma), srgb, uGlobalSat);
+
+      float mx = max(srgb.r, max(srgb.g, srgb.b));
+      float mn = min(srgb.r, min(srgb.g, srgb.b));
+      float delta = mx - mn;
+      if (mx > 1e-5) {
+        float sat = delta / mx;
+        if (sat > uSoftSatKnee) {
+          float excess = sat - uSoftSatKnee;
+          float span = max(uSoftSatCap - uSoftSatKnee, 1e-4);
+          float targetSat = uSoftSatKnee + span * (excess / (excess + span));
+          float denom = max(delta - targetSat * (mx - sLuma), 1e-5);
+          float k = clamp((targetSat * sLuma) / denom, 0.0, 1.0);
+          srgb = mix(vec3(sLuma), srgb, k);
+        }
+      }
+
+      col = pow(max(srgb, vec3(0.0)), vec3(2.2));
+      gl_FragColor = vec4(col, base.a);
+    }
+  `,
+};
+
 const ScreenSpaceOutlineAndDofShader = {
   name: 'OceanStarOutlineAndDofShader',
   uniforms: {
@@ -61,9 +133,9 @@ const ScreenSpaceOutlineAndDofShader = {
     uResolution: { value: new THREE.Vector2(1280, 720) },
     uCameraNear: { value: 0.12 },
     uCameraFar: { value: 480.0 },
-    uOutlineColor: { value: new THREE.Color(0x1b3872) },
-    uDepthStrength: { value: 0.24 },
-    uLumaStrength: { value: 0.08 },
+    uOutlineColor: { value: new THREE.Color(0x3a4e68) },
+    uDepthStrength: { value: 0.22 },
+    uLumaStrength: { value: 0.07 },
     // Subtle near/far DOF controls (0 = off, 1 = lite 4-tap, 2 = full 8-tap)
     uDofQuality: { value: 2.0 },
     uDofNearStart: { value: POST_PROCESS_DEFAULTS.dofNearStart },
@@ -210,8 +282,8 @@ const ColorGradeVignetteShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     uVignetteStrength: { value: POST_PROCESS_DEFAULTS.vignetteStrength },
-    uShadowGradeStrength: { value: 1.0 },
-    uHighlightGradeStrength: { value: 1.0 },
+    uShadowGradeStrength: { value: 0.35 },
+    uHighlightGradeStrength: { value: 0.28 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -234,17 +306,17 @@ const ColorGradeVignetteShader = {
       float luma = dot(c, vec3(0.299, 0.587, 0.114));
 
       // Split-toning color grading:
-      // 1) Cool cyan-violet shadows (guarded near 0 so deep framing darks stay crisp)
+      // 1) Cool cyan-violet shadows (guarded near 0 so deep framing darks stay crisp without violet drift)
       float shMask = pow(1.0 - smoothstep(0.05, 0.50, luma), 1.35) * uShadowGradeStrength;
       float deepGuard = smoothstep(0.065, 0.20, luma);
-      vec3 shadowMul = mix(vec3(1.0), vec3(0.958, 0.960, 1.076), shMask * deepGuard);
-      vec3 shadowTint = vec3(0.005, 0.001, 0.014) * shMask * deepGuard;
+      vec3 shadowMul = mix(vec3(1.0), vec3(0.955, 0.990, 1.045), shMask * deepGuard);
+      vec3 shadowTint = vec3(0.000, 0.002, 0.005) * shMask * deepGuard;
       c = c * shadowMul + shadowTint;
 
       // 2) Warm sunlit highlights (golden-cream lift on warm/neutral highlights without turning cyan water green)
       float hiMask = pow(smoothstep(0.48, 0.92, luma), 1.25) * uHighlightGradeStrength;
       float warmBias = smoothstep(-0.22, 0.14, c.r - c.b);
-      vec3 hiTint = mix(vec3(1.022, 1.006, 0.980), vec3(1.052, 1.018, 0.934), warmBias);
+      vec3 hiTint = mix(vec3(1.016, 1.005, 0.985), vec3(1.038, 1.014, 0.952), warmBias);
       c *= mix(vec3(1.0), hiTint, hiMask);
 
       // 3) Subtle 8% elliptical corner vignette framing the scene
@@ -306,6 +378,7 @@ export class OceanStarPostPipeline {
   private renderPass: RenderPass;
   private outlineDofPass: DepthAwareOutlineAndDofPass;
   private bloomPass: UnrealBloomPass;
+  private colorGradePass: ShaderPass;
   private smaaPass: SMAAPass;
   private outputPass: OutputPass;
   private gradeVignettePass: ShaderPass;
@@ -358,10 +431,11 @@ export class OceanStarPostPipeline {
     this.outlineDofPass = new DepthAwareOutlineAndDofPass(camera);
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(1, 1),
-      POST_PROCESS_DEFAULTS.bloomStrengthHigh,
-      POST_PROCESS_DEFAULTS.bloomRadiusHigh,
-      POST_PROCESS_DEFAULTS.bloomThresholdHigh,
+      OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh,
+      OCEAN_STAR_COLOR_SPEC.bloom.radius,
+      OCEAN_STAR_COLOR_SPEC.bloom.threshold,
     );
+    this.colorGradePass = new ShaderPass(OceanStarColorGradeShader);
     this.smaaPass = new SMAAPass();
     this.outputPass = new OutputPass();
     this.gradeVignettePass = new ShaderPass(ColorGradeVignetteShader);
@@ -370,6 +444,7 @@ export class OceanStarPostPipeline {
     this.composer.addPass(this.renderPass);
     this.composer.addPass(this.outlineDofPass);
     this.composer.addPass(this.bloomPass);
+    this.composer.addPass(this.colorGradePass);
     this.composer.addPass(this.smaaPass);
     this.composer.addPass(this.outputPass);
     this.composer.addPass(this.gradeVignettePass);
@@ -410,12 +485,10 @@ export class OceanStarPostPipeline {
 
     this.bloomPass.enabled = useComposer;
     this.bloomPass.strength =
-      tier === 'high' ? POST_PROCESS_DEFAULTS.bloomStrengthHigh : POST_PROCESS_DEFAULTS.bloomStrengthMedium;
-    this.bloomPass.threshold =
-      tier === 'high' ? POST_PROCESS_DEFAULTS.bloomThresholdHigh : POST_PROCESS_DEFAULTS.bloomThresholdMedium;
-    this.bloomPass.radius =
-      tier === 'high' ? POST_PROCESS_DEFAULTS.bloomRadiusHigh : POST_PROCESS_DEFAULTS.bloomRadiusMedium;
-
+      tier === 'high' ? OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh : OCEAN_STAR_COLOR_SPEC.bloom.strengthMedium;
+    this.bloomPass.threshold = OCEAN_STAR_COLOR_SPEC.bloom.threshold;
+    this.bloomPass.radius = OCEAN_STAR_COLOR_SPEC.bloom.radius;
+    this.colorGradePass.enabled = useComposer;
     this.smaaPass.enabled = tier === 'high';
     this.outputPass.enabled = useComposer;
     this.gradeVignettePass.enabled = useComposer;
@@ -469,12 +542,13 @@ export class OceanStarPostPipeline {
       bloom: enabled && this.bloomPass.enabled,
       bloomThreshold: this.bloomPass.threshold,
       bloomStrength: this.bloomPass.strength,
+      bloomRadius: this.bloomPass.radius,
       outline: enabled && this.outlineDofPass.enabled,
       dof: enabled && this.outlineDofPass.enabled && dofMode !== 'off',
       dofMode,
       vignette: enabled && this.gradeVignettePass.enabled,
       vignetteStrength: enabled ? POST_PROCESS_DEFAULTS.vignetteStrength : 0,
-      colorGrade: enabled && this.gradeVignettePass.enabled,
+      colorGrade: enabled && this.colorGradePass.enabled && this.gradeVignettePass.enabled,
       aa: this.tier === 'high' ? 'smaa' : this.tier === 'medium' ? 'fxaa' : 'msaa',
       dprCap: this.getDprCap(),
       shadowMapSize: this.getShadowMapSize(),
