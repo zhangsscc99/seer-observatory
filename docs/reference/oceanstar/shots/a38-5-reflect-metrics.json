@@ -1,0 +1,137 @@
+{
+  "stage": "5-reflect",
+  "landscape": {
+    "file": "a38-5-reflect-1280x720.png",
+    "metrics": {
+      "viewport": {
+        "width": 1280,
+        "height": 720
+      },
+      "calls": 128,
+      "tris": 1336712,
+      "fishCount": 98,
+      "fishSchoolGroups": 6,
+      "fishDepthLayers": 3,
+      "smallFishCount": 100,
+      "jellyfishCount": 18,
+      "algaeRibbonCount": 44,
+      "seagrassBandGroups": 3,
+      "seagrassZones": 3,
+      "bubbleCount": 190,
+      "moteCount": 320,
+      "particleTotal": 572,
+      "camPos": {
+        "x": 0.25,
+        "y": 2.366,
+        "z": 14.117
+      },
+      "camFov": 39,
+      "heroScreenHeightFrac": 0.2237,
+      "camDiag": {
+        "mode": "free-play",
+        "overridden": false,
+        "fov": 39,
+        "occluded": false,
+        "hitId": "",
+        "nominalDist": 8.15,
+        "armDist": 8.15,
+        "extraLift": 0,
+        "minClearance": 2.23222538404828,
+        "minClearanceSource": "terrain"
+      },
+      "waterReflection": {
+        "enabled": true,
+        "layerName": "water-reflection-layer",
+        "type": "planar-mirrored-rt",
+        "rtWidth": 384,
+        "rtHeight": 216,
+        "planeY": 7.2,
+        "strength": 0.78,
+        "renderedFrames": 6,
+        "reflectsSceneContent": true,
+        "threeStageTransition": true,
+        "shorelineFoam": true
+      },
+      "reflectionPixels": {
+        "rtWidth": 384,
+        "rtHeight": 216,
+        "rtCoverage": 1,
+        "rtMeanLuma": 50.94,
+        "rtColorStd": 36.14,
+        "domeMeanDelta": 19.62,
+        "domeMaxDelta": 178,
+        "domeChangedFraction": 0.8363,
+        "reflectionVisibilityPct": 83.6,
+        "pixelDetectable": true
+      },
+      "foregroundFraming": null
+    }
+  },
+  "portrait": {
+    "file": "a38-5-reflect-390x844.png",
+    "metrics": {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "calls": 105,
+      "tris": 1243560,
+      "fishCount": 98,
+      "fishSchoolGroups": 6,
+      "fishDepthLayers": 3,
+      "smallFishCount": 100,
+      "jellyfishCount": 18,
+      "algaeRibbonCount": 44,
+      "seagrassBandGroups": 3,
+      "seagrassZones": 3,
+      "bubbleCount": 190,
+      "moteCount": 320,
+      "particleTotal": 572,
+      "camPos": {
+        "x": 0.25,
+        "y": 2.137,
+        "z": 11.577
+      },
+      "camFov": 54,
+      "heroScreenHeightFrac": 0.2284,
+      "camDiag": {
+        "mode": "free-play",
+        "overridden": false,
+        "fov": 54,
+        "occluded": false,
+        "hitId": "",
+        "nominalDist": 5.6,
+        "armDist": 5.6,
+        "extraLift": 0,
+        "minClearance": 1.9283721091393702,
+        "minClearanceSource": "terrain"
+      },
+      "waterReflection": {
+        "enabled": true,
+        "layerName": "water-reflection-layer",
+        "type": "planar-mirrored-rt",
+        "rtWidth": 384,
+        "rtHeight": 216,
+        "planeY": 7.2,
+        "strength": 0.78,
+        "renderedFrames": 6,
+        "reflectsSceneContent": true,
+        "threeStageTransition": true,
+        "shorelineFoam": true
+      },
+      "reflectionPixels": {
+        "rtWidth": 384,
+        "rtHeight": 216,
+        "rtCoverage": 1,
+        "rtMeanLuma": 42.46,
+        "rtColorStd": 26.45,
+        "domeMeanDelta": 14.72,
+        "domeMaxDelta": 134,
+        "domeChangedFraction": 0.9732,
+        "reflectionVisibilityPct": 97.3,
+        "pixelDetectable": true
+      },
+      "foregroundFraming": null
+    }
+  }
+}

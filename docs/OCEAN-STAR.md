@@ -773,3 +773,70 @@
 | **竖屏悬浮 (`390×844`)** | [os-swim-hover-390x844.png](./reference/oceanstar/shots/os-swim-hover-390x844.png) | 离地 **`+3.928 m`**（`vy = 0.000 m/s`、`hoverBobY = +7.1 cm`）、`9` 粒微气泡、左上 `水中悬浮 · +3.9m`、`calls = 102` | **PASS** |
 | **竖屏下沉落地 (`390×844`)** | [os-swim-descend-land-390x844.png](./reference/oceanstar/shots/os-swim-descend-land-390x844.png) | 稳落海床（`y = 0.113 m`，误差 **`0.00 cm`**、`grounded = true`）、`10` 团沙尘 + `27` 粒气泡尾迹、自动恢复地面行走 | **PASS** |
 | **全门禁总验** | — | `tsc --noEmit`、`build-tests.sh`、`52/52` 单测、`npm run build`、`e2e/smoke.mjs`（`SMOKE OK`）、`measure-look.mjs`（`LOOK OK`）全绿 | **PASS** |
+
+---
+
+## 23. A38 专项升级：④ 水中生活感、⑤ 水反射与岸线过渡、⑥ 镜头构图（`os-water` 车道）
+
+围绕 A38 三项专项要求，在 `os-water` 分支按 ④ → ⑤ → ⑥ 顺序逐项落地并以同机位 `1280×720` 与竖屏 `390×844` 实拍留档对照（脚本 [scripts/shoot-a38-compare.mjs](../scripts/shoot-a38-compare.mjs)），全部渲染与几何数据统一由 [src/game/ocean-star.ts](../src/game/ocean-star.ts)（不 import `three`）驱动，着色器与实例化实现位于 [src/render/assets/ocean-star/props.ts](../src/render/assets/ocean-star/props.ts)、[src/render/assets/ocean-star/materials.ts](../src/render/assets/ocean-star/materials.ts) 与 [src/render/ocean-star.ts](../src/render/ocean-star.ts)。
+
+### 23.1 逐项技术方案
+
+1. **④ 水中生活感（全 `InstancedMesh` 合批 + 错相动态）**：
+   - **鱼群密度翻倍并分 3 个深度层**：原 4 群 44 条鱼扩编为 **6 群 98 条鱼（`2.23×` 原值）**，划分为 `shallow`（浅水层 `y ≈ 8.1–8.4 m`，32 条，浅海亮青背光着色）、`mid`（中水层 `y ≈ 4.6–5.8 m`，34 条，中层钴青礁鱼）、`deep`（深水层 `y ≈ 2.05–2.35 m`，32 条，近底深靛蓝礁鱼）三个显式深度层；每条鱼携带独立 `aFishParams`（相位/摆尾频/微色差/层号）在顶点着色器做正弦躯干-尾鳍波动，保留靠近惊散回队行为。
+   - **飘浮水母（18 只 · 1 次 `InstancedMesh`）**：自定义花瓣伞盖 + 4 条分段触须几何（~136 tris/只），`NormalBlending` 半透明菲涅尔荧光着色器（青蓝/粉紫双色系），按个体相位驱动伞盖节律收缩、浮力上冲与触须相位滞后摆动。
+   - **群游小鱼（100 条 · 5 群 · 1 次 `InstancedMesh`）**：紧凑 3D 菱形鱼体 + 叉尾（14 tris/条），沿 5 条礁石/浅滩/珊瑚冠紧致回环成群游动，顶点高频摆尾叠加侧身银青反光闪烁。
+   - **海草 3 生态分带（`shallow-shoal` / `mid-meadow` / `deep-reef`）**：在遵循统一海流 `SEABED_CURRENT_DIR` 的基础上，为 3 条海草带配置独立生态着色、摆幅（`0.13 / 0.18 / 0.24`）、摆频（`1.18 / 0.98 / 0.82`）与行波相位差（`4.05 / 0.45 / 2.15 rad`）。
+   - **悬浮藻类丝带（44 条 · 1 次 `InstancedMesh`）**：6 段渐细透光丝带（12 tris/条），顶点多频行波 S 形卷曲 + 顺流漂浮，各丝带严格错相。
+
+2. **⑤ 水反射 + 湿沙→浅水→深水三段过渡 + 岸边泡沫带**：
+   - **实时平面镜像反射层（`water-reflection-layer`，`384×216 RGBA WebGLRenderTarget`）**：每帧主渲染前由镜像反射相机（跨 `planeY = 7.2 m` 垂直镜像，跳过阴影与微粒、切换防反馈兜底贴图杜绝 WebGL2 feedback loop）将真实 3D 地标（橙珊瑚、蓝岩峭壁、砂岩阶梯、珊瑚林与远景山脊）渲染至离屏反射纹理；`waterSurfaceDome` 通过分辨率无关裁剪空间 UV `(u, 1-v)` 叠加 6 列波面法线折射扰动实时采样该反射纹理，令水面穹顶真实映出波纹扭曲的场景倒影而非纯程序噪声。
+   - **湿沙 → 浅水 → 深水三段过渡与岸边泡沫带**：在海床四层 PBR 地形着色器中引入连续水深阶段场 `waterStageT`——Stage 1 湿沙（高耸受光暖金湿沙与微反光）、Stage 2 浅水（浅礁通道青绿水膜与微弱实时倒影光泽）、Stage 3 深水（深槽与外盆 Beer-Lambert 深海青蓝吸收），并在湿沙/浅水交界线及岩岸/砂岩台阶接缝处叠加顺水流呼吸脉动的蕾丝状有机海沫带（`foamBandMask`）。
+
+3. **⑥ 镜头构图（默认机位下沉 0.3–0.5m + FOV 略收 + 前景岩体/珊瑚画框 + A28 不变量）**：
+   - **默认机位与视野**：`OCEAN_STAR_CAMERAS.freePlay` 将 `eyeHeightOffset` 由 `1.52 m → 1.12 m`、`defaultPitch` 由 `0.09 → 0.088`、`fovLandscape` 由 `39° → 36.5°`（收窄 `2.5°`，仍在 `35–40°` 区间）、`fovPortrait` 由 `54° → 51°`（收窄 `3.0°`），`distLandscape/Portrait` 微调为 `8.55 / 5.85 m` 以维持主角屏高 `23.1% / 23.6%`（`18–25%` 区间）；实测默认机位高度较基线精确下降 **`0.381 m`（横屏）/ `0.389 m`（竖屏）**，严格落在 `0.30–0.50 m` 区间，视线由前景湿沙与主角自然仰望指向主地标 `orange-coral`（`NDC (-0.104, +0.101)`）。
+   - **前景框架岩体/珊瑚（`foreground-frame-rock-coral`）**：于默认画面左下（`fg-frame-left`, `(-2.42, y, 10.15)`）与右下（`fg-frame-right`, `(2.78, y, 9.80)`）前景构筑层理礁岩 + 粉/紫/橙/青珊瑚簇作为自然画面框架，位于主角前方（`frameDepth 4.33 m < heroDepth 8.46 m`）、稳落视野边角（`NDC x ∈ [-1.302, -0.816]`），与主角包围盒零重叠且不遮挡视线；底座岩体注册入 `buildCameraObstacles` 保障自由绕行不穿模，同时避免在水平横移时触发虚假遮挡急拉（6s 行走镜头速度尖峰仅 `1.20× ≤ 3×`）。
+
+### 23.2 每项前后对照截图（同机位 `1280×720` + 竖屏 `390×844`）
+
+- **④ 水中生活感（Baseline vs After ④）**：
+  - 横屏 `1280×720` 左右对照：[a38-cmp-4-life-1280x720.png](./reference/oceanstar/shots/a38-cmp-4-life-1280x720.png)（单图：[baseline](./reference/oceanstar/shots/a38-0-baseline-1280x720.png) → [after ④](./reference/oceanstar/shots/a38-4-life-1280x720.png)）
+  - 竖屏 `390×844` 左右对照：[a38-cmp-4-life-390x844.png](./reference/oceanstar/shots/a38-cmp-4-life-390x844.png)（单图：[baseline](./reference/oceanstar/shots/a38-0-baseline-390x844.png) → [after ④](./reference/oceanstar/shots/a38-4-life-390x844.png)）
+
+  ![A38 ④ 水中生活感 1280x720 前后对照](./reference/oceanstar/shots/a38-cmp-4-life-1280x720.png)
+
+- **⑤ 水反射与岸线过渡（After ④ vs After ⑤）**：
+  - 横屏 `1280×720` 左右对照：[a38-cmp-5-reflect-1280x720.png](./reference/oceanstar/shots/a38-cmp-5-reflect-1280x720.png)（单图：[before ⑤](./reference/oceanstar/shots/a38-4-life-1280x720.png) → [after ⑤](./reference/oceanstar/shots/a38-5-reflect-1280x720.png)）
+  - 竖屏 `390×844` 左右对照：[a38-cmp-5-reflect-390x844.png](./reference/oceanstar/shots/a38-cmp-5-reflect-390x844.png)（单图：[before ⑤](./reference/oceanstar/shots/a38-4-life-390x844.png) → [after ⑤](./reference/oceanstar/shots/a38-5-reflect-390x844.png)）
+
+  ![A38 ⑤ 水反射与岸线过渡 1280x720 前后对照](./reference/oceanstar/shots/a38-cmp-5-reflect-1280x720.png)
+
+- **⑥ 镜头构图（After ⑤ vs After ⑥）**：
+  - 横屏 `1280×720` 左右对照：[a38-cmp-6-camera-1280x720.png](./reference/oceanstar/shots/a38-cmp-6-camera-1280x720.png)（单图：[before ⑥](./reference/oceanstar/shots/a38-5-reflect-1280x720.png) → [after ⑥](./reference/oceanstar/shots/a38-6-camera-1280x720.png)）
+  - 竖屏 `390×844` 左右对照：[a38-cmp-6-camera-390x844.png](./reference/oceanstar/shots/a38-cmp-6-camera-390x844.png)（单图：[before ⑥](./reference/oceanstar/shots/a38-5-reflect-390x844.png) → [after ⑥](./reference/oceanstar/shots/a38-6-camera-390x844.png)）
+
+  ![A38 ⑥ 镜头构图 1280x720 前后对照](./reference/oceanstar/shots/a38-cmp-6-camera-1280x720.png)
+
+### 23.3 逐阶段实测数值对照表（Mac Metal GPU）
+
+| 阶段 | 视口 | Draw Calls | 三角面 (`tris`) | 主鱼群（层数 / 总数） | 群游小鱼 / 水母 / 藻带 / 海草带 | 气泡+微粒+生态漂浮总数 | 水面反射可见度（RT 覆盖 / 色差 Std / 穹顶像素差 / 可见占比） | 默认机位 Y / FOV / 主角屏高 |
+| --- | --- | ---: | ---: | --- | --- | ---: | --- | --- |
+| **0. 基线（Baseline）** | `1280×720` | `127` | `1,332,724` | `1 层 / 44 条` | `0 / 0 / 0 / 3 组(无分带)` | `510` | 无反射层（`0%`） | `2.366 m` / `39.0°` / `22.4%` |
+| **0. 基线（Baseline）** | `390×844` | `104` | `1,239,572` | `1 层 / 44 条` | `0 / 0 / 0 / 3 组(无分带)` | `510` | 无反射层（`0%`） | `2.137 m` / `54.0°` / `22.8%` |
+| **④ 水中生活感后** | `1280×720` | `128` (`+1`) | `1,336,712` (`+4k`) | **`3 层 / 98 条` (`2.23×`)** | **`100 / 18 / 44 / 3 生态带`** | **`572`** | 无反射层（`0%`） | `2.366 m` / `39.0°` / `22.4%` |
+| **④ 水中生活感后** | `390×844` | `105` (`+1`) | `1,243,560` (`+4k`) | **`3 层 / 98 条` (`2.23×`)** | **`100 / 18 / 44 / 3 生态带`** | **`572`** | 无反射层（`0%`） | `2.137 m` / `54.0°` / `22.8%` |
+| **⑤ 水反射 + 岸线后** | `1280×720` | `128` (`+0`) | `1,336,712` (`+0`) | `3 层 / 98 条` | `100 / 18 / 44 / 3 生态带` | `572` | **`100%` / `Std 36.14` / `Δmean 19.62, max 178` / `83.6%`** | `2.366 m` / `39.0°` / `22.4%` |
+| **⑤ 水反射 + 岸线后** | `390×844` | `105` (`+0`) | `1,243,560` (`+0`) | `3 层 / 98 条` | `100 / 18 / 44 / 3 生态带` | `572` | **`100%` / `Std 26.45` / `Δmean 14.72, max 134` / `97.3%`** | `2.137 m` / `54.0°` / `22.8%` |
+| **⑥ 镜头构图终版** | `1280×720` | **`135`** (`≤400`) | **`1,334,240`** (`≤1.5M`) | **`3 层 / 98 条`** | **`100 / 18 / 44 / 3 生态带`** | **`572`** | **`100%` / `Std 36.37` / `Δmean 20.20, max 178` / `91.8%`** | **`1.985 m (-0.381 m)` / `36.5° (-2.5°)` / `23.1%`** |
+| **⑥ 镜头构图终版** | `390×844` | **`107`** (`≤400`) | **`1,243,880`** (`≤1.5M`) | **`3 层 / 98 条`** | **`100 / 18 / 44 / 3 生态带`** | **`572`** | **`100%` / `Std 27.35` / `Δmean 15.93, max 137` / `98.1%`** | **`1.748 m (-0.389 m)` / `51.0° (-3.0°)` / `23.6%`** |
+
+### 23.4 A38 机器断言与全量门禁实测汇总
+
+| 断言 / 门禁项 | 目标要求 | 实测结果 | 结论 |
+| --- | --- | --- | :---: |
+| **鱼群分层与密度** | 分层数 `= 3` 且总数 `≥ 2×44 = 88` | **`3` 层**（shallow 32 / mid 34 / deep 32）共 **`98` 条（`2.23×`）**；另含 100 条群游小鱼、18 只水母、44 条悬浮藻带、3 生态海草带（全错相动态） | **PASS** |
+| **反射层存在与像素可检出** | 反射层存在、反映真实场景、像素可检出 + 三段过渡 + 岸边泡沫 | `water-reflection-layer` `384×216` 实时镜像 RT，`rtCoverage=100%`、`rtColorStd=36.37–37.80`、穹顶像素差 `Δmean=20.20–22.68 / max=178`、可见占比 **`90.7–91.8%`**（竖屏 `98.1%`）、`pixelDetectable=true` | **PASS** |
+| **默认机位高度下降 & FOV 收窄** | 默认机位高度降 `0.30–0.50 m`、FOV 略收 | 横屏降 **`-0.381 m`**（`2.366→1.985 m`）、FOV `39°→36.5°`；竖屏降 **`-0.389 m`**（`2.137→1.748 m`）、FOV `54°→51.0°` | **PASS** |
+| **前景框架在视野内且不挡主角** | 框架遮挡物在 FOV 内、位于前景且不挡主角、视线指向主地标 | `fg-frame-left` `inFov=true`、`isForeground=true`（`4.33 m < 8.46 m`）、`blocksHero=false`、`heroOverlap=false`、`orange-coral` 位于中心视线 `NDC (-0.104, +0.101)` | **PASS** |
+| **A28 相机 6 项不变量** | 不穿模 `≥0.35 m`、XY/Y 阻尼、遮挡回退 `≥12%`、模式切换恢复跟随 | `minClear=0.430 m ≥ 0.35 m`、`stepΔY=0.037 m`、`camSpike=1.20× ≤ 3×`、`stop@0.4s=0.000 m`、`orbitDrift=0.000 m`、`occVis≥62%`、`overrideEscape=ok` | **PASS** |
+| **全量 6 项工程与画质门禁** | `tsc` / `build-tests` / `node --test` / `build` / `smoke` / `measure-look` | `tsc --noEmit` 0 错、`56/56` 单测全绿、`npm run build` PASS、`e2e/smoke.mjs` **`SMOKE OK`**、`SEER_FAST=1` & 全量 `measure-look.mjs` **`LOOK OK`**（`satRatio=1.031 ≤ 1.250`、5 区色相 Δ `10.2°/23.0°/8.5°/21.6°/6.5°` 全 `≤ 25°`） | **PASS** |

@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   analyzeBiomeMetrics,
   analyzeOceanStarWalkability,
+  BASELINE_FISH_COUNT,
   BIOME_IDS,
   BIOME_SPECS,
   biomeAt,
@@ -18,11 +19,18 @@ import {
   countPlacementsInFrustum,
   enforceCameraClearance,
   estimateHeroScreenHeightFraction,
+  evaluateAlgaeRibbonPos,
   evaluateCameraClearance,
   evaluateFishLoopPos,
   evaluateFishScatterOffset,
+  evaluateForegroundFraming,
+  evaluateJellyfishPos,
+  evaluateSmallFishPos,
+  FISH_DEPTH_LAYERS,
+  FOREGROUND_FRAME_SPECS,
   isSlopeWalkable,
   OCEAN_STAR,
+  OCEAN_STAR_CAMERA_BASELINE,
   OCEAN_STAR_CAMERAS,
   OceanStarWalker,
   overlapsCollider,
@@ -33,6 +41,7 @@ import {
   SANDSTONE_TERRACE_TIERS,
   sandstoneTerraceCenterU,
   SEABED_CURRENT_DIR,
+  SEAGRASS_ZONE_IDS,
   solveCameraArmOcclusion,
   supportHeightAt,
   terraceLocalToWorld,
@@ -1175,4 +1184,98 @@ test('A35+A37 high ledges via ascend-then-descend (0.48-0.58m), auto-step <=0.35
   }
   assert.ok(wallSlideDist >= 2.2, `failed to slide along angled wall: dist=${wallSlideDist.toFixed(2)}m`);
   assert.ok(Math.abs(wallW.x - 6) >= 0.8, `did not slide laterally along wall: x=${wallW.x.toFixed(2)}`);
+});
+
+test('A38 ④ underwater life: 3 fish depth layers with >=2x baseline count, drifting jellyfish, schooling small fish, 3 seagrass zones & algae ribbons with phase offsets', () => {
+  const eco = world.ecology;
+
+  // 1) Fish schools: 3 distinct depth layers (shallow/mid/deep) and total >= 2x original baseline (44 -> >= 88)
+  const layersPresent = new Set(eco.fishSchools.map((s) => s.depthLayer));
+  assert.equal(layersPresent.size, 3, `expected 3 fish depth layers, got ${layersPresent.size}`);
+  for (const layer of FISH_DEPTH_LAYERS) {
+    assert.ok(layersPresent.has(layer), `missing fish depth layer "${layer}"`);
+  }
+  const totalFish = eco.fishSchools.reduce((acc, s) => acc + s.count, 0);
+  assert.ok(
+    totalFish >= BASELINE_FISH_COUNT * 2,
+    `fish total ${totalFish} must be >= 2x baseline (${BASELINE_FISH_COUNT * 2})`,
+  );
+  // Distinct phase offsets across schools
+  const fishPhases = new Set(eco.fishSchools.map((s) => s.phaseOffset));
+  assert.equal(fishPhases.size, eco.fishSchools.length, 'each fish school must have a distinct phaseOffset');
+
+  // 2) Drifting jellyfish with animated motion & distinct phases
+  assert.ok(eco.jellyfish.length >= 12, `jellyfish count ${eco.jellyfish.length} < 12`);
+  const jPhases = new Set(eco.jellyfish.map((j) => Number(j.phase.toFixed(3))));
+  assert.equal(jPhases.size, eco.jellyfish.length, 'jellyfish must have distinct phases');
+  const j0 = evaluateJellyfishPos(eco.jellyfish[0], 0);
+  const j1 = evaluateJellyfishPos(eco.jellyfish[0], 1.1);
+  assert.ok(Math.hypot(j1.x - j0.x, j1.y - j0.y, j1.z - j0.z) > 0.08, 'jellyfish must animate/drift over time');
+
+  // 3) Schooling small fish / fry with animated motion
+  assert.ok(eco.smallFishShoals.length >= 4, `smallFishShoals ${eco.smallFishShoals.length} < 4`);
+  const smallTotal = eco.smallFishShoals.reduce((acc, s) => acc + s.count, 0);
+  assert.ok(smallTotal >= 60, `small fish total ${smallTotal} < 60`);
+  const sf0 = evaluateSmallFishPos(eco.smallFishShoals[0], 0, 0);
+  const sf1 = evaluateSmallFishPos(eco.smallFishShoals[0], 0, 1.0);
+  assert.ok(Math.hypot(sf1.x - sf0.x, sf1.z - sf0.z) > 0.25, 'small fish must swim along shoal loop');
+
+  // 4) Seagrass zonation across 3 ecological zones with distinct phase offsets
+  const sgZones = new Set(eco.seagrassBands.map((b) => b.zone));
+  assert.equal(sgZones.size, SEAGRASS_ZONE_IDS.length, `expected 3 seagrass zones, got ${sgZones.size}`);
+  const sgPhases = new Set(eco.seagrassBands.map((b) => b.phaseOffset));
+  assert.equal(sgPhases.size, eco.seagrassBands.length, 'seagrass bands must have distinct phase offsets');
+
+  // 5) Suspended algae ribbons with staggered phases & drift motion
+  assert.ok(eco.algaeRibbons.length >= 24, `algaeRibbons count ${eco.algaeRibbons.length} < 24`);
+  const ar0 = evaluateAlgaeRibbonPos(eco.algaeRibbons[0], 0);
+  const ar1 = evaluateAlgaeRibbonPos(eco.algaeRibbons[0], 1.2);
+  assert.ok(Math.hypot(ar1.x - ar0.x, ar1.y - ar0.y, ar1.z - ar0.z) > 0.05, 'algae ribbons must drift/undulate over time');
+});
+
+test('A38 ⑤+⑥ water reflection shaders & camera framing (height lowered 0.3–0.5m, narrower FOV, foreground frame in FOV & non-blocking hero)', () => {
+  const matSrc = readFileSync(path.resolve(process.cwd(), 'src/render/assets/ocean-star/materials.ts'), 'utf8');
+  const renderSrc = readFileSync(path.resolve(process.cwd(), 'src/render/ocean-star.ts'), 'utf8');
+
+  // Water reflection layer + 3-stage shore transition + shoreline foam wired
+  assert.ok(matSrc.includes('uSceneReflectionMap'), 'water reflection texture uniform missing');
+  assert.ok(matSrc.includes('waterTransition') && matSrc.includes('hasShorelineFoam'), '3-stage shore transition & foam metadata missing');
+  assert.ok(matSrc.includes('stageWetSand') && matSrc.includes('stageShallow') && matSrc.includes('stageDeep'), '3-stage wet-sand/shallow/deep shader bands missing');
+  assert.ok(matSrc.includes('foamBandMask'), 'shoreline foam band shader missing');
+  assert.ok(renderSrc.includes('renderWaterReflection') && renderSrc.includes('measureWaterReflectionPixels'), 'live planar reflection pass & pixel probe missing');
+
+  // Default camera lowered by 0.3–0.5m & FOV slightly narrowed in BOTH landscape and portrait
+  const fp = OCEAN_STAR_CAMERAS.freePlay;
+  const base = OCEAN_STAR_CAMERA_BASELINE;
+  const landBaseY = world.spawn.y + base.eyeHeightOffset + Math.sin(base.defaultPitch) * base.distLandscape;
+  const landNewY = world.spawn.y + fp.eyeHeightOffset + Math.sin(fp.defaultPitch) * fp.distLandscape;
+  const landDrop = landBaseY - landNewY;
+  assert.ok(landDrop >= 0.30 && landDrop <= 0.50, `landscape default cam height drop ${landDrop.toFixed(3)}m outside 0.30..0.50m`);
+
+  const portBaseY = world.spawn.y + base.eyeHeightOffset + Math.sin(base.defaultPitch) * base.distPortrait;
+  const portNewY = world.spawn.y + fp.eyeHeightOffset + Math.sin(fp.defaultPitch) * fp.distPortrait;
+  const portDrop = portBaseY - portNewY;
+  assert.ok(portDrop >= 0.30 && portDrop <= 0.50, `portrait default cam height drop ${portDrop.toFixed(3)}m outside 0.30..0.50m`);
+
+  assert.ok(fp.fovLandscape < base.fovLandscape, `landscape FOV ${fp.fovLandscape} not narrowed below ${base.fovLandscape}`);
+  assert.ok(fp.fovPortrait < base.fovPortrait, `portrait FOV ${fp.fovPortrait} not narrowed below ${base.fovPortrait}`);
+
+  // Foreground framing rock+coral in FOV, in front of hero, does NOT block hero, sightline aligned to orange-coral
+  assert.ok(FOREGROUND_FRAME_SPECS.length >= 1, 'FOREGROUND_FRAME_SPECS missing');
+  const camPos = {
+    x: world.spawn.x,
+    y: landNewY,
+    z: world.spawn.z + Math.cos(fp.defaultPitch) * fp.distLandscape,
+  };
+  const camLook = {
+    x: world.spawn.x,
+    y: world.spawn.y + fp.lookHeightOffset,
+    z: world.spawn.z - fp.lookAheadDist,
+  };
+  const framing = evaluateForegroundFraming(camPos, camLook, fp.fovLandscape, 16 / 9, world.spawn, world);
+  assert.equal(framing.inFov, true, `foreground frame must be visible in FOV: ${JSON.stringify(framing)}`);
+  assert.equal(framing.isForeground, true, `foreground frame must sit in front of hero: ${JSON.stringify(framing)}`);
+  assert.equal(framing.blocksHero, false, `foreground frame must not block hero: ${JSON.stringify(framing)}`);
+  assert.equal(framing.heroOverlap, false, `foreground frame must not overlap hero AABB: ${JSON.stringify(framing)}`);
+  assert.equal(framing.sightlineAlignedToLandmark, true, `sightline must point to orange-coral: ${JSON.stringify(framing)}`);
 });
