@@ -624,3 +624,29 @@
 | **水体深度带（浅亮青 → 深墨蓝）** | `WATER_DEPTH_BANDS`（4 档：`shallow #4ae8f8` → `mid-shoal #1ea8e8` → `deep-reef #0e52a8` → `abyss #061844`）+ `waterDepthBandAt()` | 接入 `waterSurfaceDome` 视角四段水体深度渐变 + Beer-Lambert 深度衰减与高度雾协同 | **4 档深度带**，亮度单调递减 | **PASS** |
 
 - **渲染预算与 REF5/REF6 门禁**：`calls = 67–101 <= 400`，`tris = 1.20M–1.36M <= 1.50M`，`SEER_FAST=1 node scripts/measure-look.mjs` 全绿（`mean = 133.17`, `satRatio = 1.012 <= 1.250`, 5 区色相 Δ 均 `<= 25°`），`node e2e/smoke.mjs` 全绿，`34/34` 单测全绿。
+
+---
+
+## 19. 第二轮双车道合入（`os-world` + `os-biome`）与 Mac GPU 全量实拍总验（Merge Round 2）
+
+在 `origin/ocean-star-round1`（已含 `os-move` / `os-bubble` / `os-cam` / `os-audio` 四条能力）基础上，依次合入 `os-world`（8.13× 扩展世界 + 5×5 分块地形 LOD + 360° 四层远景 + 18 处走近切换实模地标 + 32 道 360° 体积光柱）与 `os-biome`（MAP-PLAN §1 四生态带 + §4 闭环惊散鱼群 / 3 条顺流海草带 / 礁缝沙面气泡涟漪 / 珊瑚呼吸光 / 4 档水体深度带），**两边能力 100% 保留、全部冲突清零**。
+
+### 19.1 关键融合整合点
+
+1. **分块地形 × 四生态带顶点权重无缝合流**（[src/render/assets/ocean-star/terrainChunks.ts](../src/render/assets/ocean-star/terrainChunks.ts)）：为全部 25 块（`5×5`，含 3 级 LOD 与防裂缝裙边）分块海床几何补全 `aBiomeWeights` 四维顶点属性，使 `240×240 m` 扩展海床与四生态带配色、粗糙度、焦散偏移及南沙原风纹沙完全融合。
+2. **A29 真实透明气泡 × §4 生态气泡源点 × 360° 外环冒出点三合一**（[src/game/ocean-star.ts](../src/game/ocean-star.ts)、[src/render/ocean-star.ts](../src/render/ocean-star.ts)、[src/render/assets/ocean-star/materials.ts](../src/render/assets/ocean-star/materials.ts)）：以 `world.ecology.bubbleSources`（15 处礁缝/沙面源点，覆盖 core/north/east/south 及外环 360° 浅滩）+ 3 处中近景冒出点共 **18 处冒出点**驱动 4 个按生态带分组的 `InstancedMesh`，保留 `NormalBlending` 菲涅尔折射/反射着色器、三档小多大少分布（`118 / 51 / 21`）、错相摆动与形变、`36` 圈地形贴合扩散涟漪及 `90` 团微细沙尘扰动。
+3. **四组闭环鱼群 + 三条海草带与外环海草共存 + 三角面预算稳控**：在保留 `core/north/east` 3 组惊散闭环鱼群基础上增设 `fish-loop-south`（共 **4 组 44 条鱼**），海草保留 3 组顺流海草带并单独合批外环扩展海草；同时保留东断崖 3 道专属光柱与 32 道 360° 体积光柱，优化高模小珊瑚/蘑菇/晶簇阴影投射（已有独立接触影接地），将全量融合后的渲染三角面稳控在 **`1.03M–1.33M ≤ 1.50M`**、Draw Calls **`104–130 ≤ 400`**。
+4. **相机与 REF5/REF6 色彩守恒**：保留 `os-cam` 全部防穿模/防遮挡/竖屏平滑 FOV 与 `far = 480` 远裁剪面，同时支持 `os-biome` 的 `biomeOverride` 预设切换与 `τ = 0.32 s` 走入平滑过渡；微调南沙原边界起始（`z: 7.8..10.6`）与核心海草避让主道，在 8.13× 扩展世界下仍保持四区密度排序（`north 2.566 > core 0.916 > east 0.322 > south 0.137 /m²`）与 REF5/REF6 五区色相全绿。
+
+### 19.2 Mac Metal GPU 全量重拍结果汇总
+
+| 实拍视角 / 生态带 | Mac GPU 存档路径 | 核心实测指标 | 结论 |
+| --- | --- | --- | :---: |
+| **Hero 全景 (`1280×720`)** | [ocean-star-hero-1280x720.png](./reference/oceanstar/shots/ocean-star-hero-1280x720.png) | `medSat = 0.453`（`ratio = 1.034 ≤ 1.250`）；5 区色相 Δ：`10.9° / 24.0° / 9.3° / 12.7° / 8.4°`（全 `≤ 25°`） | **PASS** |
+| **横屏实玩 (`844×390`)** | [ocean-star-landscape-844x390.png](./reference/oceanstar/shots/ocean-star-landscape-844x390.png) | `mean = 129.32`、`p95 = 207.45`、`darkFrac = 0.00`、`calls = 130`、`tris = 1,331,904`、`heroH = 22.4%`、`FOV = 39°` | **PASS** |
+| **竖屏实玩 (`390×844`)** | [ocean-star-portrait-390x844.png](./reference/oceanstar/shots/ocean-star-portrait-390x844.png) | `mean = 145.27`、`calls = 104`、`tris = 1,222,566`、`heroH = 22.8%`、`FOV = 54°`、按钮零重叠 | **PASS** |
+| **生态带 1 · 核心浅滩** | [biome-core-1280x720.png](./reference/oceanstar/shots/biome-core-1280x720.png) | `Hue = 205.7°`、`Luma = 149.4`（最亮）、`density = 0.916 /m²`、`calls = 120`、`tris = 1,233,238` | **PASS** |
+| **生态带 2 · 北珊瑚林** | [biome-north-1280x720.png](./reference/oceanstar/shots/biome-north-1280x720.png) | `Hue = 264.4°`、`Luma = 96.8`、`density = 2.566 /m²`（最高）、`calls = 108`、`tris = 1,124,534` | **PASS** |
+| **生态带 3 · 东断崖** | [biome-east-1280x720.png](./reference/oceanstar/shots/biome-east-1280x720.png) | `Hue = 227.2°`、`Luma = 80.7`（最暗）、`density = 0.322 /m²`、`calls = 114`、`tris = 1,089,236` | **PASS** |
+| **生态带 4 · 南沙原** | [biome-south-1280x720.png](./reference/oceanstar/shots/biome-south-1280x720.png) | `Hue = 42.1°`、`Luma = 133.8`、`density = 0.137 /m²`、`calls = 108`、`tris = 1,026,688` | **PASS** |
+| **四区两两差异 & 生态门禁** | [biome-4zone-cmp.png](./reference/oceanstar/shots/biome-4zone-cmp.png) | 6 组最小色相差 **`21.5° ≥ 20°`**、最小亮度差 **`15.6 ≥ 15`**；鱼群靠近惊散 **`6 条`**；`44/44` 单测、`e2e/smoke.mjs`、`measure-look.mjs` 全绿 | **PASS** |

@@ -419,14 +419,14 @@ export const BIOME_SPECS: Record<BiomeId, BiomeSpec> = {
     groundRockTint: [1.0, 1.0, 1.0],
     groundRoughness: 0.52,
     sandRippleAmp: 1.0,
-    fogColorHex: 0x1c78cc,
-    fogMidHex: 0x1e80d8,
-    fogFarHex: 0x1656b2,
-    heightFogHex: 0x1560c0,
+    fogColorHex: 0x1a72cc,
+    fogMidHex: 0x1a74d4,
+    fogFarHex: 0x1452b0,
+    heightFogHex: 0x145cbe,
     fogDensityMul: 0.96,
     lightIntensity: 1.18,
     sunColorHex: 0xfff8ec,
-    hemiSkyHex: 0x52dcff,
+    hemiSkyHex: 0x42c4ff,
     hemiGroundHex: 0x264e7c,
     hemiIntensity: 1.22,
     godRayBoost: 1.06,
@@ -529,11 +529,11 @@ export const BIOME_SPECS: Record<BiomeId, BiomeSpec> = {
     fogFarHex: 0x426e76,
     heightFogHex: 0x6a9288,
     fogDensityMul: 0.78,
-    lightIntensity: 0.88,
+    lightIntensity: 0.82,
     sunColorHex: 0xffd87e,
     hemiSkyHex: 0x8ec8ba,
     hemiGroundHex: 0x765820,
-    hemiIntensity: 0.78,
+    hemiIntensity: 0.71,
     godRayBoost: 0.96,
     densityTier: 'low',
     targetDensityMin: 0.08,
@@ -933,8 +933,8 @@ export function biomeWeightsAt(x: number, z: number): BiomeWeights {
   const wNorthRaw = (1 - smoothstep(-8.2, -5.2, z + wobble * 0.65)) * (1 - smoothstep(4.0, 6.6, x + wobble * 0.55));
   // East Abyssal Cliff: x > 5.0 (yields to South Sand Plain beyond z > 7.4)
   const wEastRaw = smoothstep(4.0, 6.8, x + wobble * 0.70) * (1 - smoothstep(6.2, 8.8, z + wobble * 0.55));
-  // South Sand Plain: z > 6.8 (wide open golden wind-rippled sand plain south of spawn)
-  const wSouthRaw = smoothstep(6.5, 9.2, z + wobble * 0.65);
+  // South Sand Plain: z > 7.8 (wide open golden wind-rippled sand plain south of spawn, keeping REF1 core sand pure!)
+  const wSouthRaw = smoothstep(7.8, 10.6, z + wobble * 0.65);
 
   const outerSum = wNorthRaw + wEastRaw + wSouthRaw;
   const wCoreRaw = Math.max(0.0, 1.0 - Math.min(1.0, outerSum));
@@ -1799,9 +1799,9 @@ export function buildOceanStarWorld(): OceanStarWorld {
         { x: -4.4, z: -0.8, scale: 0.88 },
         { x: -3.6, z: 3.9, scale: 0.84 },
         { x: -4.8, z: 6.1, scale: 1.0 },
-        { x: -2.2, z: 6.2, scale: 0.92 },
-        { x: 0.6, z: 6.4, scale: 0.88 },
-        { x: 3.2, z: 5.8, scale: 0.92 },
+        { x: -5.4, z: 5.2, scale: 0.92 },
+        { x: -4.2, z: 4.8, scale: 0.88 },
+        { x: 4.4, z: 4.4, scale: 0.92 },
         { x: 4.2, z: 5.1, scale: 0.82 },
         { x: 4.0, z: 2.6, scale: 0.86 },
         { x: 4.4, z: -1.8, scale: 0.84 },
@@ -2227,12 +2227,12 @@ export function buildOceanStarWorld(): OceanStarWorld {
       size: { x: sc * 0.65, y: sc * 0.55, z: sc * 0.65 },
     });
   }
-  for (let i = 0; i < 48; i++) {
+  for (let i = 0; i < 84; i++) {
     const cx = -27.5 + worldRng() * 15.5;
-    const cz = -5.0 + worldRng() * 11.4;
+    const cz = -5.0 + worldRng() * 12.2;
     if (biomeAt(cx, cz) !== 'core' || lagoonNormalizedRadius(cx, cz) > 0.92) continue;
     const kind: AssetKind =
-      i % 6 === 0 ? 'seashell' : i % 4 === 0 ? 'small-coral' : i % 2 === 0 ? 'grass-tuft' : 'pebble';
+      i % 4 === 0 ? 'small-coral' : i % 2 === 0 ? 'grass-tuft' : 'pebble';
     const sc = kind === 'pebble' ? 0.52 + worldRng() * 0.68 : 0.64 + worldRng() * 0.42;
     addPlacement({
       name: `west-core-shoal-${i + 1}`,

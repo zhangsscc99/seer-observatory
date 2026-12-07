@@ -132,14 +132,14 @@ var BIOME_SPECS = {
     groundRockTint: [1, 1, 1],
     groundRoughness: 0.52,
     sandRippleAmp: 1,
-    fogColorHex: 1865932,
-    fogMidHex: 1999064,
-    fogFarHex: 1463986,
-    heightFogHex: 1401024,
+    fogColorHex: 1733324,
+    fogMidHex: 1733844,
+    fogFarHex: 1331888,
+    heightFogHex: 1334462,
     fogDensityMul: 0.96,
     lightIntensity: 1.18,
     sunColorHex: 16775404,
-    hemiSkyHex: 5430527,
+    hemiSkyHex: 4375807,
     hemiGroundHex: 2510460,
     hemiIntensity: 1.22,
     godRayBoost: 1.06,
@@ -242,11 +242,11 @@ var BIOME_SPECS = {
     fogFarHex: 4353654,
     heightFogHex: 6984328,
     fogDensityMul: 0.78,
-    lightIntensity: 0.88,
+    lightIntensity: 0.82,
     sunColorHex: 16767102,
     hemiSkyHex: 9357498,
     hemiGroundHex: 7755808,
-    hemiIntensity: 0.78,
+    hemiIntensity: 0.71,
     godRayBoost: 0.96,
     densityTier: "low",
     targetDensityMin: 0.08,
@@ -495,7 +495,7 @@ function biomeWeightsAt(x, z) {
   const wobble = fbm2D(x * 0.16 + 2.7, z * 0.16 - 3.4, 2) * 0.7;
   const wNorthRaw = (1 - smoothstep(-8.2, -5.2, z + wobble * 0.65)) * (1 - smoothstep(4, 6.6, x + wobble * 0.55));
   const wEastRaw = smoothstep(4, 6.8, x + wobble * 0.7) * (1 - smoothstep(6.2, 8.8, z + wobble * 0.55));
-  const wSouthRaw = smoothstep(6.5, 9.2, z + wobble * 0.65);
+  const wSouthRaw = smoothstep(7.8, 10.6, z + wobble * 0.65);
   const outerSum = wNorthRaw + wEastRaw + wSouthRaw;
   const wCoreRaw = Math.max(0, 1 - Math.min(1, outerSum));
   const total = wCoreRaw + wNorthRaw + wEastRaw + wSouthRaw;
@@ -1278,9 +1278,9 @@ function buildOceanStarWorld() {
         { x: -4.4, z: -0.8, scale: 0.88 },
         { x: -3.6, z: 3.9, scale: 0.84 },
         { x: -4.8, z: 6.1, scale: 1 },
-        { x: -2.2, z: 6.2, scale: 0.92 },
-        { x: 0.6, z: 6.4, scale: 0.88 },
-        { x: 3.2, z: 5.8, scale: 0.92 },
+        { x: -5.4, z: 5.2, scale: 0.92 },
+        { x: -4.2, z: 4.8, scale: 0.88 },
+        { x: 4.4, z: 4.4, scale: 0.92 },
         { x: 4.2, z: 5.1, scale: 0.82 },
         { x: 4, z: 2.6, scale: 0.86 },
         { x: 4.4, z: -1.8, scale: 0.84 }
@@ -1728,11 +1728,11 @@ function buildOceanStarWorld() {
       size: { x: sc * 0.65, y: sc * 0.55, z: sc * 0.65 }
     });
   }
-  for (let i = 0; i < 48; i++) {
+  for (let i = 0; i < 84; i++) {
     const cx = -27.5 + worldRng() * 15.5;
-    const cz = -5 + worldRng() * 11.4;
+    const cz = -5 + worldRng() * 12.2;
     if (biomeAt(cx, cz) !== "core" || lagoonNormalizedRadius(cx, cz) > 0.92) continue;
-    const kind = i % 6 === 0 ? "seashell" : i % 4 === 0 ? "small-coral" : i % 2 === 0 ? "grass-tuft" : "pebble";
+    const kind = i % 4 === 0 ? "small-coral" : i % 2 === 0 ? "grass-tuft" : "pebble";
     const sc = kind === "pebble" ? 0.52 + worldRng() * 0.68 : 0.64 + worldRng() * 0.42;
     addPlacement({
       name: `west-core-shoal-${i + 1}`,

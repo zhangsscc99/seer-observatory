@@ -543,7 +543,7 @@ function buildBubbleStreams(
   for (const biome of BIOME_IDS) {
     const groupItems = items.filter((it) => it.biome === biome);
     if (!groupItems.length) continue;
-    const geo = new THREE.SphereGeometry(1, 18, 14);
+    const geo = new THREE.SphereGeometry(1, 16, 12);
     const bubbleParams = new Float32Array(groupItems.length * 4);
     for (let i = 0; i < groupItems.length; i++) {
       const b = groupItems[i];
@@ -1988,7 +1988,7 @@ export class OceanStarController {
       addInstancedBatch('coral-pink-glb-instanced', asset.geometry, asset.material, transforms, {
         castShadow: true,
         receiveShadow: true,
-        lodDist: 46,
+        lodDist: 40,
       });
       for (const p of list) {
         if (p.tier === 'near') addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.2, p.scale.z * 1.2);
@@ -2009,9 +2009,9 @@ export class OceanStarController {
         sz: p.scale.z * 1.22,
       }));
       addInstancedBatch('coral-purple-glb-instanced', asset.geometry, asset.material, transforms, {
-        castShadow: true,
+        castShadow: false,
         receiveShadow: true,
-        lodDist: 46,
+        lodDist: 40,
       });
       for (const p of list) {
         if (p.tier === 'near') addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.1, p.scale.z * 1.1);
@@ -2032,9 +2032,9 @@ export class OceanStarController {
         sz: p.scale.z * 1.08,
       }));
       addInstancedBatch('orange-tuft-glb-instanced', asset.geometry, asset.material, transforms, {
-        castShadow: true,
+        castShadow: false,
         receiveShadow: true,
-        lodDist: 46,
+        lodDist: 40,
       });
       for (const p of list) {
         if (p.tier === 'near') addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.02, p.scale.z * 1.02);
@@ -2055,9 +2055,9 @@ export class OceanStarController {
         sz: p.scale.z,
       }));
       addInstancedBatch('coral-blue-glb-instanced', asset.geometry, asset.material, transforms, {
-        castShadow: true,
+        castShadow: false,
         receiveShadow: true,
-        lodDist: 46,
+        lodDist: 40,
       });
       for (const p of list) {
         if (p.tier === 'near') addContactShadow(p.pos.x, p.pos.z, p.scale.x * 0.9, p.scale.z * 0.9);
@@ -2078,9 +2078,9 @@ export class OceanStarController {
         sz: p.scale.z * 1.95,
       }));
       addInstancedBatch('seaweed-green-glb-instanced', asset.geometry, asset.material, transforms, {
-        castShadow: true,
+        castShadow: false,
         receiveShadow: true,
-        lodDist: 46,
+        lodDist: 40,
       });
       for (const p of list) {
         if (p.tier === 'near' && p.pos.y < 1.2) addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.5, p.scale.z * 1.5);
@@ -2101,9 +2101,9 @@ export class OceanStarController {
         sz: p.scale.z * 0.68,
       }));
       addInstancedBatch('mushroom-pink-glb-instanced', asset.geometry, asset.material, transforms, {
-        castShadow: true,
+        castShadow: false,
         receiveShadow: true,
-        lodDist: 40,
+        lodDist: 34,
       });
       for (const p of list) {
         if (p.tier === 'near') addContactShadow(p.pos.x, p.pos.z, p.scale.x * 0.95, p.scale.z * 0.95, 0.016);
@@ -2124,9 +2124,9 @@ export class OceanStarController {
         sz: p.scale.z * 1.28,
       }));
       addInstancedBatch('crystal-glb-instanced', asset.geometry, asset.material, transforms, {
-        castShadow: true,
+        castShadow: false,
         receiveShadow: true,
-        lodDist: 48,
+        lodDist: 40,
       });
       for (const p of list) {
         if (p.tier === 'near') addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.12, p.scale.z * 1.12);
