@@ -155,3 +155,37 @@
 | **零占位加载与后处理工业化** | 零 primitive 占位、21 件加载完一次性 reveal；ACES + 描边 + Bloom + SMAA/FXAA + 三档降级 + 软阴影/AO | **已修** | `e2e/smoke.mjs` 实测首帧即 `express + 20/20 GLBs + 0 primitive`、断网停加载页可重试恢复、`74 calls / 481k tris`、61 枚接触 AO + 1024 PCFSoft 软阴影。 |
 | **单件 GLB 模型几何精细度** | REF5/REF6 级别锐利倒角岩块、独立雕刻石碑与饱满多枝珊瑚 | **部分受限于原资产** | 当前 20 件资产为第二阶段单图 Tripo 生成低中模（`rock-pitted-a.glb` 底部右下角自带一块烘焙石碑残影，`orange-coral.glb` 枝干略粗、`cave-glow.glb` 洞口拱形略宽）。本轮已通过着色器校色、旋转藏影与接触 AO 最大化收口；**根本解决路径**留给第五阶段 `GOAL-QUALITY.md`（按单件高质量参考重出 6 件 hero 高面数资产 + 接入 CC0 岩面细节法线）。 |
 | **移动端真机帧时验证** | 真机 `DPR ≤ 2` 下 p95 帧时 `≤ 22 ms` | **待真机实测** | Headless SwiftShader 软件渲染无法代表真机 GPU 耗时；已在 `postprocess.ts` 完整实现 `high / medium / low` 三档降级（含半分辨率阴影、FXAA 降级、低档关闭实时 ShadowMap 保留 61 枚接触 AO），上线后于真机补测 p95。 |
+
+---
+
+## 8. 主角行走 / Idle 动画平滑化修复记录（`os-anim`）
+
+针对线上手机真机反馈的 **“人物行走不能是抽搐抖动”** 问题，严格限定改动范围为 [src/render/robot.ts](../src/render/robot.ts) 与 [src/render/ocean-star.ts](../src/render/ocean-star.ts) 中的主角更新与第三人称镜头跟随逻辑（零触碰地形、材质、水面与 UI），并把 6s 连续行走防抖断言纳入 [e2e/smoke.mjs](../e2e/smoke.mjs)。
+
+### 8.1 根因定位
+
+1. **相位频率混叠（抽搐主因）**：原 `OceanStarWalker` 以 `walkSpeed = 4.8 m/s` 累加 `walkPhase += moved * 2.6`，`robot.ts` 再套用 `a = (phase / 0.55) * π`，导致角频率高达 `71.3 rad/s`（60fps 下 `1.19 rad/帧`，30fps 手机端 `2.38 rad/帧`，触发奈奎斯特混叠与左右倾角逐帧正负翻转）；叠加 `Math.abs(Math.sin(a))` 的 `C⁰` 尖点，产生 22–35 Hz 高频上下抽动。
+2. **二值起停与零阻尼 snapping**：原实现起停瞬间速度由 `0 → 4.8 m/s` 跳变，`gait` 与 `idleK` 单帧切换，`robotView.group.position/rotation` 与第三人称 `camera.position/lookAt` 每帧硬拷贝无阻尼，180° 急转首帧转向可达 `36°/帧`（30fps 达 `72°/帧`）。
+
+### 8.2 修复方案
+
+- **连续速度驱动步频与摆幅**（`src/render/robot.ts`）：移除 `(phase / 0.55) * π` 放大换算，改为由指数阻尼后的 `smoothSpeed` 连续驱动 `gait`、`run`（`smoothstep` 连续过渡，非二值切换）与角频率 `strideOmega`，单调积分 `stridePhase`（单帧增量硬上限 `0.32 rad ≤ 0.35 rad`），跨步/起停零相位跳变，起停过渡 `≤ 0.2 s`。
+- **缓动上下起伏与错相四肢摆动**（`src/render/robot.ts`）：垂直起伏改用 `C^∞` 缓动波 `smoothstep(0.5 - 0.5·cos(2φ))` 并加独立阻尼；针对 `seer-express.glb` 单网格通过 `uHeroToRig / uHeroFromRig` 归一化空间在 `onBeforeCompile` 注入柔和的左右脚/左右臂顶点击摆变形，四肢采用反相 + 错相滞后（`0.24 rad`）与差异化时间常数（腿 `42/46 ms`、臂 `58/62 ms`），避免四肢同帧突变。
+- **主角位移/转向阻尼与临界阻尼镜头跟随**（`src/render/ocean-star.ts`）：输入向量与奔跑权重做 `τ = 48–65 ms` 平滑并匹配 1 m 赛尔体型的步行速度（`2.15 m/s`）；主角视觉位移 XZ/Y 分别阻尼平滑，朝向采用指数阻尼 + `7.2°/帧` 速率限幅（急转与起停均 `≤ 8°/帧` 且 `≤ 0.2 s` 过渡）；第三人称相机位置、观察目标与视角拖拽全部改为二阶临界阻尼弹簧 `smoothDampScalar`（无超调、无速度尖峰）。
+
+### 8.3 修复前后 6s 连续行走量化对比与 12 帧序列自查
+
+- **12 帧连续行走截图序列对照**（33 ms/帧，模拟 30fps 手机端真实步态）：
+  - 修复前 12 帧：[docs/reference/oceanstar/shots/walk-seq-before-12f.png](./reference/oceanstar/shots/walk-seq-before-12f.png) — 逐帧滚转角在 `-2.8° → +2.4° → -0.7° → -1.4° → +2.8° → -2.5°` 剧烈翻转，高度在 `3.9 cm ↔ 1.0 cm` 跳变，肉眼呈明显抽搐。
+  - 修复后 12 帧：[docs/reference/oceanstar/shots/walk-seq-after-12f.png](./reference/oceanstar/shots/walk-seq-after-12f.png) — 连续 12 帧高度平滑过渡 `2.3 → 2.3 → 2.3 → 1.9 → 1.3 → 0.7 → 0.3 → 0.1 → 0.1 → 0.2 → 0.6 → 1.2 cm`，滚转平滑摆动 `+1.9° → +2.0° → … → 0.0° → -1.3°`，双脚交替迈步自然无撕裂。
+  - 上下并排对照总览：[docs/reference/oceanstar/shots/walk-seq-before-after-cmp.png](./reference/oceanstar/shots/walk-seq-before-after-cmp.png)
+
+| 指标（6s / 360 帧 @ 60fps 连续行走采样） | 修复前（BEFORE） | 修复后（AFTER） | 门禁阈值（`e2e/smoke.mjs`） | 结论 |
+| --- | ---: | ---: | :---: | :---: |
+| 相邻帧最大位移 `maxDisp` | `10.66 cm` | **`3.58 cm`** | `≤ 4.00 cm` | **PASS**（-66.4%） |
+| 相邻帧最大朝向变化 `maxHead`（含 90°/180° 急转） | `36.00°`（180° 急转） | **`7.17°`** | `≤ 8.00°/帧` | **PASS**（-80.1%） |
+| 相邻帧动画相位差 `maxΔφ` | `1.188 rad` | **`0.115 rad`** | `≤ 0.350 rad` | **PASS**（-90.3%） |
+| 垂直起伏单帧最大变化 `bobΔ` | `37.11 mm` | **`3.29 mm`** | `≤ 8.00 mm` | **PASS**（-91.1%） |
+| 四肢摆动单帧最大变化 `limbΔ` | 无缓动/突变 | **`0.095`** | `≤ 0.180` | **PASS** |
+| 镜头速度尖峰比 `maxCamSpeed / meanCamSpeed` | `1.32×`（无阻尼硬跟） | **`1.09×`** | `≤ 3.00×` | **PASS** |
+| 半速摇杆连续性 & 起停过渡 `≤ 0.2 s` | 二值跳变 | 连续响应 + `≤ 0.20 s` 平滑起停 | 自动化断言 | **PASS** |

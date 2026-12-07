@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import {
   analyzeOceanStarWalkability,
   buildOceanStarWorld,
+  OCEAN_STAR,
   OceanStarWalker,
   REQUIRED_ANCHORS,
   terrainHeightAt,
@@ -383,6 +384,52 @@ function createUnderwaterEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
   return target.texture;
 }
 
+// ── PROTAGONIST LOCOMOTION & THIRD-PERSON CAMERA DAMPING CONSTANTS ───────────────────
+const HERO_WALK_SPEED = 2.15; // m/s (~3.58 cm/frame @ 60fps <= 4cm; matches 1m chibi robot)
+const HERO_RUN_SPEED = 3.55; // m/s
+const HERO_MOVE_TAU = 0.048; // s (start/stop/turn input transition <= 0.2s)
+const HERO_RUN_TAU = 0.065; // s (continuous walk <-> run blend)
+const HERO_POS_XZ_TAU = 0.015; // s (damped tracking within <4cm of physics walker)
+const HERO_POS_Y_TAU = 0.085; // s (smooth vertical step/slope glide)
+const HERO_HEADING_TAU = 0.055; // s (smooth turn <= 0.2s)
+const HERO_MAX_TURN_RAD_PER_FRAME = (7.2 * Math.PI) / 180; // <= 8 deg/frame hard bound
+const HERO_MAX_TURN_RAD_PER_SEC = (430 * Math.PI) / 180;
+const CAM_POS_XZ_SMOOTH = 0.13; // s (critically damped spring)
+const CAM_POS_Y_SMOOTH = 0.17; // s
+const CAM_LOOK_SMOOTH = 0.10; // s
+const CAM_ANGLE_SMOOTH = 0.075; // s
+
+function expDampAlpha(dt: number, tau: number): number {
+  if (dt <= 0) return 0;
+  return 1 - Math.exp(-dt / Math.max(1e-4, tau));
+}
+
+function wrapAngleRad(angle: number): number {
+  let a = angle;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+/** Critically damped spring (zero overshoot, C1 continuous velocity — eliminates camera spikes). */
+function smoothDampScalar(
+  current: number,
+  target: number,
+  vel: { v: number },
+  smoothTime: number,
+  dt: number,
+): number {
+  if (dt <= 0) return current;
+  const st = Math.max(0.0001, smoothTime);
+  const omega = 2 / st;
+  const x = omega * dt;
+  const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  const change = current - target;
+  const temp = (vel.v + omega * change) * dt;
+  vel.v = (vel.v - omega * temp) * exp;
+  return target + (change + temp) * exp;
+}
+
 // ── RUNTIME REPORT & CONTROLLER ──────────────────────────────────────────────────────
 
 export interface OceanStarCameraState {
@@ -459,6 +506,27 @@ export class OceanStarController {
   private lastSteps = 0;
   private camOverride: { pos: THREE.Vector3; lookAt: THREE.Vector3; fov: number } | null = null;
   private readonly tmpLook = new THREE.Vector3();
+
+  // Damped protagonist input, visual transform, and third-person camera follow state
+  private smoothMoveX = 0;
+  private smoothMoveY = 0;
+  private smoothRun = 0;
+  private readonly heroPos = new THREE.Vector3();
+  private heroHeading = Math.PI;
+  private heroInitialized = false;
+  private readonly camCurPos = new THREE.Vector3();
+  private readonly camCurLook = new THREE.Vector3();
+  private readonly camPosVelX = { v: 0 };
+  private readonly camPosVelY = { v: 0 };
+  private readonly camPosVelZ = { v: 0 };
+  private readonly camLookVelX = { v: 0 };
+  private readonly camLookVelY = { v: 0 };
+  private readonly camLookVelZ = { v: 0 };
+  private camYawSmooth = 0;
+  private camPitchSmooth = 0.22;
+  private camYawVel = { v: 0 };
+  private camPitchVel = { v: 0 };
+  private camInitialized = false;
 
   constructor() {
     this.world = buildOceanStarWorld();
@@ -562,8 +630,12 @@ export class OceanStarController {
 
     this.group.visible = false;
     robotView.group.visible = false;
-    robotView.group.position.set(this.walker.x, this.walker.y, this.walker.z);
-    robotView.group.rotation.y = this.walker.heading;
+    this.heroPos.set(this.walker.x, this.walker.y, this.walker.z);
+    this.heroHeading = this.walker.heading;
+    this.heroInitialized = true;
+    this.camInitialized = false;
+    robotView.group.position.copy(this.heroPos);
+    robotView.group.rotation.y = this.heroHeading;
 
     this.active = true;
   }
@@ -1344,10 +1416,32 @@ export class OceanStarController {
     this.walker.reset(this.world.spawn, this.world.spawn.heading);
     this.lastSteps = this.walker.steps;
     this.camOverride = null;
+    this.smoothMoveX = 0;
+    this.smoothMoveY = 0;
+    this.smoothRun = 0;
+    this.heroPos.set(this.walker.x, this.walker.y, this.walker.z);
+    this.heroHeading = this.walker.heading;
+    this.heroInitialized = true;
+    this.camInitialized = false;
+    this.camPosVelX.v = 0;
+    this.camPosVelY.v = 0;
+    this.camPosVelZ.v = 0;
+    this.camLookVelX.v = 0;
+    this.camLookVelY.v = 0;
+    this.camLookVelZ.v = 0;
+    this.camYawVel.v = 0;
+    this.camPitchVel.v = 0;
+    if (this.robotView) {
+      this.robotView.group.position.copy(this.heroPos);
+      this.robotView.group.rotation.y = this.heroHeading;
+      this.robotView.resetAnim();
+    }
     if (camState) {
       camState.yaw = 0.0;
       camState.pitch = 0.22;
       camState.zoom = 1.0;
+      this.camYawSmooth = camState.yaw;
+      this.camPitchSmooth = camState.pitch;
     }
   }
 
@@ -1368,6 +1462,7 @@ export class OceanStarController {
 
   clearCamera(): void {
     this.camOverride = null;
+    this.camInitialized = false;
   }
 
   getAssetSummary(): GlbLoadSummary {
@@ -1385,17 +1480,46 @@ export class OceanStarController {
   ): void {
     if (!this.active) return;
 
+    const safeDt = Math.min(0.05, Math.max(0, Number.isFinite(dt) ? dt : 0));
+
     if (this.revealed) {
       const lookDrag = controls.consumeLook();
       camState.yaw -= lookDrag.dx * 0.0055;
       camState.pitch = clamp(camState.pitch + lookDrag.dy * 0.004, 0.12, 0.95);
 
+      // Smooth movement vector & run blend so start/stop/turn/sprint have <= 0.2s continuous transition
+      const rawMag = Math.hypot(controls.moveX, controls.moveY);
+      const normX = rawMag > 1 ? controls.moveX / rawMag : controls.moveX;
+      const normY = rawMag > 1 ? controls.moveY / rawMag : controls.moveY;
+      const moveAlpha = expDampAlpha(safeDt, HERO_MOVE_TAU);
+      this.smoothMoveX += (normX - this.smoothMoveX) * moveAlpha;
+      this.smoothMoveY += (normY - this.smoothMoveY) * moveAlpha;
+      if (Math.hypot(this.smoothMoveX, this.smoothMoveY) < 0.004 && rawMag < 0.01) {
+        this.smoothMoveX = 0;
+        this.smoothMoveY = 0;
+      }
+
+      const targetRun = controls.run && rawMag > 0.05 ? 1 : 0;
+      this.smoothRun += (targetRun - this.smoothRun) * expDampAlpha(safeDt, HERO_RUN_TAU);
+
+      // Convert desired continuous speed to OceanStarWalker input magnitude (walker uses mag^2 when mag < 1)
+      const smoothMag = Math.min(1, Math.hypot(this.smoothMoveX, this.smoothMoveY));
+      let walkerMoveX = 0;
+      let walkerMoveY = 0;
+      if (smoothMag > 0.005) {
+        const desiredSpeed = (HERO_WALK_SPEED + (HERO_RUN_SPEED - HERO_WALK_SPEED) * this.smoothRun) * smoothMag;
+        const speedRatio = clamp(desiredSpeed / OCEAN_STAR.walkSpeed, 0, 0.99);
+        const inputMag = Math.sqrt(speedRatio);
+        walkerMoveX = (this.smoothMoveX / smoothMag) * inputMag;
+        walkerMoveY = (this.smoothMoveY / smoothMag) * inputMag;
+      }
+
       this.walker.update(
-        dt,
+        safeDt,
         {
-          moveX: controls.moveX,
-          moveY: controls.moveY,
-          run: controls.run,
+          moveX: walkerMoveX,
+          moveY: walkerMoveY,
+          run: false,
           camYaw: camState.yaw,
         },
         this.world,
@@ -1407,12 +1531,34 @@ export class OceanStarController {
       }
     }
 
+    if (!this.heroInitialized) {
+      this.heroPos.set(this.walker.x, this.walker.y, this.walker.z);
+      this.heroHeading = this.walker.heading;
+      this.heroInitialized = true;
+    }
+
+    // Damped hero visual displacement & rate-limited smooth heading (no snapping, <= 8 deg/frame)
+    const prevHeroX = this.heroPos.x;
+    const prevHeroZ = this.heroPos.z;
+    const posXZAlpha = expDampAlpha(safeDt, HERO_POS_XZ_TAU);
+    const posYAlpha = expDampAlpha(safeDt, HERO_POS_Y_TAU);
+    this.heroPos.x += (this.walker.x - this.heroPos.x) * posXZAlpha;
+    this.heroPos.z += (this.walker.z - this.heroPos.z) * posXZAlpha;
+    this.heroPos.y += (this.walker.y - this.heroPos.y) * posYAlpha;
+
+    const headDiff = wrapAngleRad(this.walker.heading - this.heroHeading);
+    const rawHeadStep = headDiff * expDampAlpha(safeDt, HERO_HEADING_TAU);
+    const maxHeadStep = Math.min(HERO_MAX_TURN_RAD_PER_FRAME, HERO_MAX_TURN_RAD_PER_SEC * safeDt);
+    this.heroHeading = wrapAngleRad(this.heroHeading + clamp(rawHeadStep, -maxHeadStep, maxHeadStep));
+
+    const visualSpeed = safeDt > 1e-4 ? Math.hypot(this.heroPos.x - prevHeroX, this.heroPos.z - prevHeroZ) / safeDt : 0;
+
     if (this.robotView) {
       this.robotView.group.visible = this.revealed && !this.camOverride;
-      this.robotView.group.position.set(this.walker.x, this.walker.y, this.walker.z);
-      this.robotView.group.rotation.y = this.walker.heading;
+      this.robotView.group.position.copy(this.heroPos);
+      this.robotView.group.rotation.y = this.heroHeading;
       this.robotView.setHover(false);
-      this.robotView.animate(this.walker.walkPhase, this.walker.speed, time, dt);
+      this.robotView.animate(this.walker.walkPhase, visualSpeed, time, safeDt);
     }
 
     const wantNear = 0.12;
@@ -1426,15 +1572,64 @@ export class OceanStarController {
     } else {
       const portrait = (camera.aspect || 1) < 1;
       const dist = (portrait ? 6.2 : 5.6) * (camState.zoom || 1);
-      const pitch = clamp(camState.pitch, 0.12, 0.95);
-      const cp = Math.cos(pitch);
-      const ox = Math.sin(camState.yaw) * cp * dist;
-      const oy = Math.sin(pitch) * dist + 1.45;
-      const oz = Math.cos(camState.yaw) * cp * dist;
-      camera.position.set(this.walker.x + ox, this.walker.y + oy, this.walker.z + oz);
-      const fwdX = -Math.sin(camState.yaw) * 3.5;
-      const fwdZ = -Math.cos(camState.yaw) * 3.5;
-      this.tmpLook.set(this.walker.x + fwdX, this.walker.y + 1.55, this.walker.z + fwdZ);
+      const targetPitch = clamp(camState.pitch, 0.12, 0.95);
+      if (!this.camInitialized) {
+        this.camYawSmooth = camState.yaw;
+        this.camPitchSmooth = targetPitch;
+        this.camYawVel.v = 0;
+        this.camPitchVel.v = 0;
+      } else {
+        this.camYawSmooth = smoothDampScalar(
+          this.camYawSmooth,
+          camState.yaw,
+          this.camYawVel,
+          CAM_ANGLE_SMOOTH,
+          safeDt,
+        );
+        this.camPitchSmooth = smoothDampScalar(
+          this.camPitchSmooth,
+          targetPitch,
+          this.camPitchVel,
+          CAM_ANGLE_SMOOTH,
+          safeDt,
+        );
+      }
+
+      const cp = Math.cos(this.camPitchSmooth);
+      const ox = Math.sin(this.camYawSmooth) * cp * dist;
+      const oy = Math.sin(this.camPitchSmooth) * dist + 1.45;
+      const oz = Math.cos(this.camYawSmooth) * cp * dist;
+      const targetCamX = this.heroPos.x + ox;
+      const targetCamY = this.heroPos.y + oy;
+      const targetCamZ = this.heroPos.z + oz;
+
+      const fwdX = -Math.sin(this.camYawSmooth) * 3.5;
+      const fwdZ = -Math.cos(this.camYawSmooth) * 3.5;
+      const targetLookX = this.heroPos.x + fwdX;
+      const targetLookY = this.heroPos.y + 1.55;
+      const targetLookZ = this.heroPos.z + fwdZ;
+
+      if (!this.camInitialized) {
+        this.camCurPos.set(targetCamX, targetCamY, targetCamZ);
+        this.camCurLook.set(targetLookX, targetLookY, targetLookZ);
+        this.camPosVelX.v = 0;
+        this.camPosVelY.v = 0;
+        this.camPosVelZ.v = 0;
+        this.camLookVelX.v = 0;
+        this.camLookVelY.v = 0;
+        this.camLookVelZ.v = 0;
+        this.camInitialized = true;
+      } else {
+        this.camCurPos.x = smoothDampScalar(this.camCurPos.x, targetCamX, this.camPosVelX, CAM_POS_XZ_SMOOTH, safeDt);
+        this.camCurPos.y = smoothDampScalar(this.camCurPos.y, targetCamY, this.camPosVelY, CAM_POS_Y_SMOOTH, safeDt);
+        this.camCurPos.z = smoothDampScalar(this.camCurPos.z, targetCamZ, this.camPosVelZ, CAM_POS_XZ_SMOOTH, safeDt);
+        this.camCurLook.x = smoothDampScalar(this.camCurLook.x, targetLookX, this.camLookVelX, CAM_LOOK_SMOOTH, safeDt);
+        this.camCurLook.y = smoothDampScalar(this.camCurLook.y, targetLookY, this.camLookVelY, CAM_LOOK_SMOOTH, safeDt);
+        this.camCurLook.z = smoothDampScalar(this.camCurLook.z, targetLookZ, this.camLookVelZ, CAM_LOOK_SMOOTH, safeDt);
+      }
+
+      camera.position.copy(this.camCurPos);
+      this.tmpLook.copy(this.camCurLook);
       camera.lookAt(this.tmpLook);
       wantFov = portrait ? 72 : 58;
     }
