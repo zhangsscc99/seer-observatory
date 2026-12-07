@@ -242,7 +242,6 @@ try {
   assert.ok(report.underwater.bubbleCount >= 20, `bubbleCount ${report.underwater.bubbleCount} < 20`);
   assert.ok(report.underwater.fishCount >= 8, `fishCount ${report.underwater.fishCount} < 8`);
   assert.ok(report.underwater.moteCount >= 60, `moteCount ${report.underwater.moteCount} < 60`);
-
   // A29 realistic underwater bubble assertions (true Fresnel transparency, rim>center luma, >=3 size tiers, staggered phases, emission disturbance)
   const bRep = report.underwater.bubbles;
   assert.ok(bRep, 'underwater.bubbles telemetry report missing');
@@ -298,6 +297,33 @@ try {
   step(
     `A29 realistic bubbles ok (alphaMed=${bPix.alphaMedian}<=0.45, alphaCtr=${bPix.alphaCenterMean}, rimLuma=${bPix.rimLuma}>ctrLuma=${bPix.centerLuma}, eff=${bPix.rimEffectiveLuma}>${bPix.centerEffectiveLuma}, specMax=${bPix.specMaxLuma} frac=${bPix.specBrightFraction}, tiers=${bRep.sizeTierCount} [${bRep.tierCounts.join('/')}], minΔφ=${bRep.minAdjacentRisePhaseDelta}/${bRep.minAdjacentSwayPhaseDelta}, vents=${bRep.ventCount} ripples=${bRep.rippleCount} dust=${bRep.sandPuffCount})`,
   );
+
+  // MAP-PLAN §1 (4 biomes) & §4 (ecology) runtime invariants
+  assert.equal(report.biome?.biomeCount, 4, `expected 4 biomes, got ${report.biome?.biomeCount}`);
+  assert.ok(
+    (report.biome?.metrics?.minPairwiseHueDiffDeg ?? 0) >= 20,
+    `biome minPairwiseHueDiffDeg ${report.biome?.metrics?.minPairwiseHueDiffDeg} < 20`,
+  );
+  assert.ok(
+    (report.biome?.metrics?.minPairwiseLumaDiff ?? 0) >= 15,
+    `biome minPairwiseLumaDiff ${report.biome?.metrics?.minPairwiseLumaDiff} < 15`,
+  );
+  assert.ok((report.ecology?.fishSchoolGroups ?? 0) >= 3, `fishSchoolGroups ${report.ecology?.fishSchoolGroups} < 3`);
+  assert.ok(
+    (report.ecology?.seagrassBandGroups ?? 0) >= 3,
+    `seagrassBandGroups ${report.ecology?.seagrassBandGroups} < 3`,
+  );
+  assert.ok(
+    (report.ecology?.bubbleSourceGroups ?? 0) >= 3,
+    `bubbleSourceGroups ${report.ecology?.bubbleSourceGroups} < 3`,
+  );
+  assert.ok(
+    (report.ecology?.reefCreviceSources ?? 0) >= 3 && (report.ecology?.sandVentSources ?? 0) >= 3,
+    `bubble sources must bind to reef crevices & sand vents: ${JSON.stringify(report.ecology)}`,
+  );
+  assert.ok((report.ecology?.bubbleRippleCount ?? 0) >= 6, `bubbleRippleCount ${report.ecology?.bubbleRippleCount} < 6`);
+  assert.equal(report.ecology?.coralBreathEnabled, true, 'coral breathing glow (0.9-1.1) must be enabled');
+  assert.ok((report.ecology?.waterDepthBands ?? 0) >= 4, `waterDepthBands ${report.ecology?.waterDepthBands} < 4`);
   step(
     `8 anchors=1, walkable ${report.walkability.walkableAreaM2.toFixed(0)}m² (slope<=${report.terrain.maxWalkableSlopeDeg}°), density=${report.density.visibleInRef1}/${report.density.totalPlacements}, calls=${report.renderInfo?.calls ?? '?'}, tris=${report.renderInfo?.triangles ?? '?'}, heroH=${(report.camera.heroScreenHeightFraction * 100).toFixed(1)}%, shadows+AO(${report.shadows.contactShadowCount}=${report.shadows.radialContactCount}R+${report.shadows.linearContactCount}L in ${report.shadows.contactShadowDrawCalls}dc), waterPhysics(Snell+TIR+4w+depthCaustics), heightFog, ${report.underwater.distantLayers}L ridges+basin, heroAnim(${report.heroAnimation.state})`,
   );

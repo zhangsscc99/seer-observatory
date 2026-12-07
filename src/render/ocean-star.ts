@@ -6,25 +6,39 @@
 // layout-driven instanced elements, and REF1 replica + free-play camera modes (FOV 35–40°, hero 18–25%).
 import * as THREE from 'three';
 import {
+  analyzeBiomeMetrics,
   analyzeOceanStarWalkability,
+  BIOME_IDS,
+  BIOME_SPECS,
+  biomeAt,
+  biomeWeightsAt,
   buildCameraObstacles,
   buildOceanStarWorld,
   CAMERA_COLLISION,
+  CORAL_PULSE_SPEC,
   countPlacementsInFrustum,
   enforceCameraClearance,
   estimateHeroScreenHeightFraction,
   evaluateCameraClearance,
+  evaluateFishLoopPos,
+  evaluateFishScatterOffset,
   OCEAN_STAR,
   OCEAN_STAR_CAMERAS,
   OceanStarWalker,
   REQUIRED_ANCHORS,
-  supportHeightAt,
+  SEABED_CURRENT_DIR,
   solveCameraArmOcclusion,
+  supportHeightAt,
   terrainHeightAt,
+  WATER_DEPTH_BANDS,
   WORLD_EXPANSION_SPEC,
   type AnchorName,
+  type BiomeId,
+  type BiomeMetricsReport,
+  type BiomeWeights,
   type CameraMode,
   type CameraObstacleVolume,
+  type FishSchoolSpec,
   type OceanStarWorld,
   type Placement,
   type ProximityLandmarkSpec,
@@ -123,6 +137,16 @@ export const OCEAN_STAR_CAMERA_PRESETS: readonly OceanStarCameraPreset[] = [
     lookAt: [0.0, 1.0, -4.0],
     fov: 54,
   },
+  ...BIOME_IDS.map((id) => {
+    const cam = BIOME_SPECS[id].camera;
+    return {
+      name: cam.name,
+      label: cam.label,
+      pos: [cam.pos.x, cam.pos.y, cam.pos.z] as [number, number, number],
+      lookAt: [cam.lookAt.x, cam.lookAt.y, cam.lookAt.z] as [number, number, number],
+      fov: cam.fov,
+    };
+  }),
 ];
 
 interface InstanceTransform {
@@ -249,6 +273,7 @@ function buildMarineParticulates(count: number): { points: THREE.Points; count: 
 }
 
 interface BubbleVentSpec {
+  biome: BiomeId;
   x: number;
   z: number;
   ventY: number;
@@ -256,9 +281,11 @@ interface BubbleVentSpec {
   count: number;
   kind: 'sand' | 'crevice';
   rippleRadius: number;
+  ripplePeriodSec: number;
 }
 
 interface BubbleItem {
+  biome: BiomeId;
   ventIndex: number;
   ventX: number;
   ventZ: number;
@@ -277,6 +304,13 @@ interface BubbleItem {
   wobbleAmp: number;
   deformAmp: number;
   seed: number;
+}
+
+interface BubbleGroupRuntime {
+  biome: BiomeId;
+  mesh: THREE.InstancedMesh;
+  paramsAttr: THREE.InstancedBufferAttribute;
+  items: BubbleItem[];
 }
 
 interface BubbleSandPuffItem {
@@ -331,18 +365,19 @@ export interface BubbleRuntimeReport {
 }
 
 /**
- * Rising underwater bubble trains emerging from reef crevices & seabed sand vents (A29):
+ * Rising underwater bubble trains emerging from reef crevices & seabed sand vents (A29 + MAP-PLAN §4):
+ * - Driven by `world.ecology.bubbleSources` across all 4 biomes + 3 midground core vents
  * - 3 non-overlapping size tiers (small ~60% > medium ~28% > large ~12%)
  * - Buoyancy-correlated rise speeds, staggered per-bubble rise & sway phases
  * - Non-spherical oblate deformation + capillary wobble + helical/zigzag rising sway
- * - Ground-conforming expanding vent ripples & rising sand-dust silt puffs at every emission point
+ * - Grouped into per-biome InstancedMeshes + ground-conforming expanding vent ripples & rising sand-dust silt puffs
  */
 function buildBubbleStreams(
   mats: OceanStarMaterials,
   world: OceanStarWorld,
 ): {
-  mesh: THREE.InstancedMesh;
-  paramsAttr: THREE.InstancedBufferAttribute;
+  group: THREE.Group;
+  groups: BubbleGroupRuntime[];
   items: BubbleItem[];
   vents: BubbleVentSpec[];
   rippleMesh: THREE.InstancedMesh;
@@ -350,26 +385,28 @@ function buildBubbleStreams(
   sandDustMesh: THREE.InstancedMesh;
   sandDustAttr: THREE.InstancedBufferAttribute;
   sandPuffs: BubbleSandPuffItem[];
+  totalBubbles: number;
 } {
   const rng = mulberry32(4419);
+  const group = new THREE.Group();
+  group.name = 'underwater-bubble-streams';
 
-  // Anchor world bubble columns to actual seabed / reef-crevice floor + add 3 midground sand/coral vents
-  // visible in both landscape (844x390) and portrait (390x844) views
+  // Anchor all world.ecology.bubbleSources (core/north/east/south + 360° outer lagoon) + 3 midground A29 vents
   const vents: BubbleVentSpec[] = [];
-  for (let idx = 0; idx < world.atmosphere.bubbleColumns.length; idx++) {
-    const col = world.atmosphere.bubbleColumns[idx];
-    const floorY = terrainHeightAt(col.x, col.z);
-    // Columns tucked against cliffs/caves emerge from rock crevices slightly above sand; floor columns emerge from sand
-    const isCrevice = idx === 0 || idx === 2 || idx === 3 || idx === 6;
-    const ventY = isCrevice ? Math.max(floorY + 0.08, Math.min(col.minY, floorY + 0.55)) : floorY + 0.03;
+  for (const src of world.ecology.bubbleSources) {
+    const floorY = terrainHeightAt(src.x, src.z);
+    const isCrevice = src.anchorType === 'reef-crevice';
+    const ventY = isCrevice ? Math.max(floorY + 0.08, Math.min(src.y, floorY + 0.55)) : floorY + 0.03;
     vents.push({
-      x: col.x,
-      z: col.z,
+      biome: src.biome,
+      x: src.x,
+      z: src.z,
       ventY,
-      spanY: col.spanY,
-      count: col.count,
+      spanY: src.spanY,
+      count: src.count,
       kind: isCrevice ? 'crevice' : 'sand',
-      rippleRadius: isCrevice ? 0.68 : 0.60,
+      rippleRadius: src.rippleRadius,
+      ripplePeriodSec: src.ripplePeriodSec,
     });
   }
 
@@ -384,6 +421,7 @@ function buildBubbleStreams(
   for (const ev of extraVents) {
     const floorY = terrainHeightAt(ev.x, ev.z);
     vents.push({
+      biome: biomeAt(ev.x, ev.z),
       x: ev.x,
       z: ev.z,
       ventY: floorY + (ev.kind === 'crevice' ? 0.08 : 0.03),
@@ -391,6 +429,7 @@ function buildBubbleStreams(
       count: ev.count,
       kind: ev.kind,
       rippleRadius: ev.kind === 'crevice' ? 0.66 : 0.58,
+      ripplePeriodSec: 2.2,
     });
   }
 
@@ -423,10 +462,10 @@ function buildBubbleStreams(
       // Strictly separated size tiers (small < medium < large), clear & graceful at mobile & desktop viewports
       const radius =
         tier === 0
-          ? 0.042 + rng() * 0.026 // 0.042 .. 0.068 m (delicate sparkling micro-bubbles, majority)
+          ? 0.042 + rng() * 0.026
           : tier === 1
-            ? 0.090 + rng() * 0.040 // 0.090 .. 0.130 m (medium clear glass bubbles)
-            : 0.162 + rng() * 0.048; // 0.162 .. 0.210 m (large oblate wobbling hero bubbles)
+            ? 0.090 + rng() * 0.040
+            : 0.162 + rng() * 0.048;
 
       // Buoyancy: larger bubbles ascend faster and flatten more under hydrostatic drag
       const speed =
@@ -476,6 +515,7 @@ function buildBubbleStreams(
       const swayAmp = tier === 0 ? 0.15 + rng() * 0.14 : tier === 1 ? 0.20 + rng() * 0.16 : 0.24 + rng() * 0.16;
 
       items.push({
+        biome: vent.biome,
         ventIndex: vIdx,
         ventX: vent.x,
         ventZ: vent.z,
@@ -498,24 +538,31 @@ function buildBubbleStreams(
     }
   }
 
-  // Smooth high-segment sphere (18x14 = 504 tris) eliminates faceted decagon silhouettes
-  const geo = new THREE.SphereGeometry(1, 18, 14);
-  const bubbleParams = new Float32Array(items.length * 4);
-  for (let i = 0; i < items.length; i++) {
-    const b = items[i];
-    bubbleParams[i * 4] = b.seed;
-    bubbleParams[i * 4 + 1] = b.deformAmp;
-    bubbleParams[i * 4 + 2] = b.tier * 0.5;
-    bubbleParams[i * 4 + 3] = 1.0;
-  }
-  const paramsAttr = new THREE.InstancedBufferAttribute(bubbleParams, 4);
-  paramsAttr.setUsage(THREE.DynamicDrawUsage);
-  geo.setAttribute('aBubbleParams', paramsAttr);
+  // Smooth high-segment sphere (18x14 = 504 tris) grouped per-biome with per-instance `aBubbleParams`
+  const groups: BubbleGroupRuntime[] = [];
+  for (const biome of BIOME_IDS) {
+    const groupItems = items.filter((it) => it.biome === biome);
+    if (!groupItems.length) continue;
+    const geo = new THREE.SphereGeometry(1, 18, 14);
+    const bubbleParams = new Float32Array(groupItems.length * 4);
+    for (let i = 0; i < groupItems.length; i++) {
+      const b = groupItems[i];
+      bubbleParams[i * 4] = b.seed;
+      bubbleParams[i * 4 + 1] = b.deformAmp;
+      bubbleParams[i * 4 + 2] = b.tier * 0.5;
+      bubbleParams[i * 4 + 3] = 1.0;
+    }
+    const paramsAttr = new THREE.InstancedBufferAttribute(bubbleParams, 4);
+    paramsAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aBubbleParams', paramsAttr);
 
-  const mesh = new THREE.InstancedMesh(geo, mats.bubble, items.length);
-  mesh.name = 'underwater-bubble-streams';
-  mesh.renderOrder = 4;
-  mesh.frustumCulled = false;
+    const mesh = new THREE.InstancedMesh(geo, mats.bubble, groupItems.length);
+    mesh.name = `underwater-bubbles-${biome}`;
+    mesh.renderOrder = 4;
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    groups.push({ biome, mesh, paramsAttr, items: groupItems });
+  }
 
   // ── Emission Point Concentric Ripples (2 staggered rings per vent, terrain-normal aligned) ──
   const rippleCount = vents.length * 2;
@@ -553,13 +600,14 @@ function buildBubbleStreams(
       rippleMesh.setMatrixAt(rIdx, dummy.matrix);
 
       rippleParams[rIdx * 4] = (vIdx * 0.29 + k * 0.51 + rng() * 0.15) % 1;
-      rippleParams[rIdx * 4 + 1] = 0.52 + rng() * 0.24;
+      rippleParams[rIdx * 4 + 1] = 1.0 / Math.max(0.8, v.ripplePeriodSec) + rng() * 0.20;
       rippleParams[rIdx * 4 + 2] = k === 0 ? 0.85 : 0.55;
       rippleParams[rIdx * 4 + 3] = v.kind === 'crevice' ? 1.0 : 0.0;
     }
   }
   rippleGeo.setAttribute('aRippleParams', new THREE.InstancedBufferAttribute(rippleParams, 4));
   rippleMesh.instanceMatrix.needsUpdate = true;
+  group.add(rippleMesh);
 
   // ── Emission Point Sand-Dust / Silt Disturbance Motes (5 subtle puffs per vent) ──
   const sandPuffs: BubbleSandPuffItem[] = [];
@@ -591,10 +639,11 @@ function buildBubbleStreams(
   sandDustMesh.name = 'underwater-bubble-sand-puffs';
   sandDustMesh.renderOrder = 3;
   sandDustMesh.frustumCulled = false;
+  group.add(sandDustMesh);
 
   return {
-    mesh,
-    paramsAttr,
+    group,
+    groups,
     items,
     vents,
     rippleMesh,
@@ -602,95 +651,68 @@ function buildBubbleStreams(
     sandDustMesh,
     sandDustAttr,
     sandPuffs,
+    totalBubbles: items.length,
   };
 }
 
-interface FishItem {
-  centerX: number;
-  centerY: number;
-  centerZ: number;
-  radiusX: number;
-  radiusZ: number;
-  speed: number;
-  phase: number;
+interface FishInstanceRuntime {
+  indexInSchool: number;
   scale: number;
-  bobAmp: number;
+  scatterX: number;
+  scatterY: number;
+  scatterZ: number;
+  lastX: number;
+  lastZ: number;
+  scattered: boolean;
 }
 
-/** Distant swimming fish school silhouettes gliding beneath the 360° water-surface god rays (REF5/REF6). */
+interface FishSchoolRuntime {
+  spec: FishSchoolSpec;
+  mesh: THREE.InstancedMesh;
+  fish: FishInstanceRuntime[];
+}
+
+/**
+ * Closed-Loop Fish Schools (4 distinct InstancedMesh groups covering Core, North, East & South Lagoon, MAP-PLAN §4 + OS-WORLD)
+ * that glide along deterministic seabed routes and scatter smoothly when the player approaches.
+ */
 function buildFishSchools(
   mats: OceanStarMaterials,
-  totalCount: number,
-): { mesh: THREE.InstancedMesh; items: FishItem[] } {
+  world: OceanStarWorld,
+): { group: THREE.Group; schools: FishSchoolRuntime[]; totalFish: number } {
   const rng = mulberry32(7331);
-  const items: FishItem[] = [];
-  const school1 = Math.min(11, totalCount);
-  const school2 = Math.min(9, Math.max(0, totalCount - school1));
-  const rem = Math.max(0, totalCount - school1 - school2);
-  const school3 = Math.ceil(rem * 0.5);
-  const school4 = rem - school3;
-
-  // Core REF1 northern schools (exact positions preserved!)
-  for (let i = 0; i < school1; i++) {
-    items.push({
-      centerX: -4.2 + (rng() - 0.5) * 3.8,
-      centerY: 9.8 + (rng() - 0.5) * 2.0,
-      centerZ: -17.0 + (rng() - 0.5) * 3.2,
-      radiusX: 2.0 + rng() * 1.4,
-      radiusZ: 0.8 + rng() * 0.7,
-      speed: 0.16 + rng() * 0.08,
-      phase: rng() * Math.PI * 2,
-      scale: 0.66 + rng() * 0.62,
-      bobAmp: 0.18 + rng() * 0.18,
-    });
-  }
-  for (let i = 0; i < school2; i++) {
-    items.push({
-      centerX: 1.8 + (rng() - 0.5) * 3.8,
-      centerY: 11.2 + (rng() - 0.5) * 2.0,
-      centerZ: -19.5 + (rng() - 0.5) * 3.0,
-      radiusX: 2.4 + rng() * 1.5,
-      radiusZ: 0.9 + rng() * 0.8,
-      speed: -0.14 - rng() * 0.08,
-      phase: rng() * Math.PI * 2,
-      scale: 0.56 + rng() * 0.52,
-      bobAmp: 0.16 + rng() * 0.16,
-    });
-  }
-  // Outer South & East/West lagoon fish schools so every direction has living underwater motion!
-  for (let i = 0; i < school3; i++) {
-    items.push({
-      centerX: -6.0 + (rng() - 0.5) * 18.0,
-      centerY: 8.6 + (rng() - 0.5) * 2.6,
-      centerZ: 28.0 + (rng() - 0.5) * 8.0,
-      radiusX: 3.4 + rng() * 2.2,
-      radiusZ: 1.6 + rng() * 1.2,
-      speed: 0.13 + rng() * 0.07,
-      phase: rng() * Math.PI * 2,
-      scale: 0.62 + rng() * 0.58,
-      bobAmp: 0.20 + rng() * 0.18,
-    });
-  }
-  for (let i = 0; i < school4; i++) {
-    const side = i % 2 === 0 ? 1 : -1;
-    items.push({
-      centerX: side * (26.0 + rng() * 8.0),
-      centerY: 9.2 + (rng() - 0.5) * 2.6,
-      centerZ: 5.0 + (rng() - 0.5) * 16.0,
-      radiusX: 2.2 + rng() * 1.4,
-      radiusZ: 3.2 + rng() * 1.8,
-      speed: (side > 0 ? 1 : -1) * (0.14 + rng() * 0.07),
-      phase: rng() * Math.PI * 2,
-      scale: 0.60 + rng() * 0.52,
-      bobAmp: 0.18 + rng() * 0.18,
-    });
-  }
+  const group = new THREE.Group();
+  group.name = 'underwater-fish-schools';
   const geo = createFishSilhouetteGeometry();
-  const mesh = new THREE.InstancedMesh(geo, mats.fishSilhouette, items.length);
-  mesh.name = 'underwater-fish-school';
-  mesh.renderOrder = 2;
-  mesh.frustumCulled = false;
-  return { mesh, items };
+  const schools: FishSchoolRuntime[] = [];
+  let totalFish = 0;
+
+  for (const spec of world.ecology.fishSchools) {
+    const fish: FishInstanceRuntime[] = [];
+    for (let i = 0; i < spec.count; i++) {
+      const p0 = evaluateFishLoopPos(spec, i, 0);
+      const sc = spec.scaleRange[0] + rng() * (spec.scaleRange[1] - spec.scaleRange[0]);
+      fish.push({
+        indexInSchool: i,
+        scale: sc,
+        scatterX: 0,
+        scatterY: 0,
+        scatterZ: 0,
+        lastX: p0.x,
+        lastZ: p0.z,
+        scattered: false,
+      });
+    }
+    const mesh = new THREE.InstancedMesh(geo, mats.fishSilhouette, fish.length);
+    mesh.name = `underwater-fish-school-${spec.id}`;
+    mesh.renderOrder = 2;
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    schools.push({ spec, mesh, fish });
+    totalFish += fish.length;
+  }
+
+  return { group, schools, totalFish };
 }
 
 interface GodRaySpec {
@@ -802,6 +824,54 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): { mesh: THREE.Instanc
   }
   mesh.instanceMatrix.needsUpdate = true;
   return { mesh, totalCount: specs.length };
+}
+
+/**
+ * 3 towering volumetric god-ray pillars plunging into the dark East Abyssal Cliff/Trench (MAP-PLAN §1: 体积光大).
+ * Kept in its own InstancedMesh (1 draw call) whose opacity ramps strongly inside East Cliff without perturbing REF1 framing.
+ */
+function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.InstancedMesh; mat: THREE.ShaderMaterial } {
+  const mat = mats.godRay.clone();
+  mat.uniforms.uTime = mats.shared.uTime;
+  mat.uniforms.uQualityLevel = mats.shared.uQualityLevel;
+  mat.uniforms.uBiomeGodRayMul = { value: 1.0 };
+  mat.uniforms.uColorDeep = { value: new THREE.Color(0x4a30ff) };
+  mat.uniforms.uColorSurface = { value: new THREE.Color(0xa6a2ff) };
+  mat.uniforms.uOpacity = { value: 0.08 };
+
+  const specs: GodRaySpec[] = [
+    { pos: [7.4, 7.6, -1.6], topScale: 1.55, height: 15.8, rotZ: 0.16, rotX: 0.05, phase: 0.8, depthWeight: 1.45, swayAmp: 0.22, brightness: 1.45 },
+    { pos: [9.4, 7.8, 0.8], topScale: 1.75, height: 16.4, rotZ: 0.20, rotX: -0.04, phase: 2.4, depthWeight: 1.55, swayAmp: 0.24, brightness: 1.55 },
+    { pos: [6.8, 7.5, 2.2], topScale: 1.42, height: 15.4, rotZ: 0.12, rotX: 0.04, phase: 4.1, depthWeight: 1.35, swayAmp: 0.20, brightness: 1.35 },
+  ];
+
+  const geo = new THREE.CylinderGeometry(0.62, 1.85, 1.0, 12, 4, true);
+  const shaftParams = new Float32Array(specs.length * 4);
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    shaftParams[i * 4] = s.phase;
+    shaftParams[i * 4 + 1] = s.depthWeight;
+    shaftParams[i * 4 + 2] = s.swayAmp;
+    shaftParams[i * 4 + 3] = s.brightness;
+  }
+  geo.setAttribute('aShaftParams', new THREE.InstancedBufferAttribute(shaftParams, 4));
+
+  const mesh = new THREE.InstancedMesh(geo, mat, specs.length);
+  mesh.name = 'east-cliff-volumetric-god-rays';
+  mesh.renderOrder = 3;
+  mesh.frustumCulled = false;
+
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    dummy.position.set(s.pos[0], s.pos[1], s.pos[2]);
+    dummy.rotation.set(s.rotX, 0, s.rotZ);
+    dummy.scale.set(s.topScale, s.height, s.topScale);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  return { mesh, mat };
 }
 
 /** Underwater PMREM environment map (bright turquoise Snell's window overhead + dark deep-ocean floor below). */
@@ -1058,6 +1128,27 @@ export interface OceanStarRuntimeReport {
     };
     godRays360Count: number;
   };
+  biome: {
+    activeBiome: BiomeId;
+    activeWeights: BiomeWeights;
+    biomeCount: number;
+    metrics: BiomeMetricsReport;
+  };
+  ecology: {
+    fishSchoolGroups: number;
+    fishCount: number;
+    fishScatteringCount: number;
+    seagrassBandGroups: number;
+    seagrassCurrentDir: { x: number; z: number };
+    bubbleSourceGroups: number;
+    bubbleSourceCount: number;
+    reefCreviceSources: number;
+    sandVentSources: number;
+    bubbleRippleCount: number;
+    coralBreathEnabled: boolean;
+    coralBreathRange: [number, number];
+    waterDepthBands: number;
+  };
 }
 
 export class OceanStarController {
@@ -1069,7 +1160,9 @@ export class OceanStarController {
   readonly walker: OceanStarWalker;
   readonly presets = OCEAN_STAR_CAMERA_PRESETS;
 
+  private readonly hemiLight: THREE.HemisphereLight;
   private readonly sunLight: THREE.DirectionalLight;
+  private readonly scatterFill: THREE.DirectionalLight;
   private readonly waterSurfaceDome: THREE.Mesh;
   private readonly terrainSystem: ChunkedTerrainSystem;
   private readonly groundMesh: THREE.Mesh;
@@ -1078,17 +1171,21 @@ export class OceanStarController {
   private readonly godRayMesh: THREE.InstancedMesh;
   private readonly godRayTotalCount: number;
   private godRayCount: number;
-  private readonly bubbleMesh: THREE.InstancedMesh;
-  private readonly bubbleParamsAttr: THREE.InstancedBufferAttribute;
+  private readonly eastGodRayMesh: THREE.InstancedMesh;
+  private readonly eastGodRayMat: THREE.ShaderMaterial;
+  private readonly bubbleGroupRoot: THREE.Group;
+  private readonly bubbleGroups: BubbleGroupRuntime[];
   private readonly bubbleItems: BubbleItem[];
   private readonly bubbleVents: BubbleVentSpec[];
   private readonly bubbleRippleMesh: THREE.InstancedMesh;
   private readonly bubbleRippleCount: number;
+  private readonly bubbleTotalCount: number;
   private readonly bubbleSandDustMesh: THREE.InstancedMesh;
   private readonly bubbleSandDustAttr: THREE.InstancedBufferAttribute;
   private readonly bubbleSandPuffs: BubbleSandPuffItem[];
-  private readonly fishMesh: THREE.InstancedMesh;
-  private readonly fishItems: FishItem[];
+  private readonly fishGroupRoot: THREE.Group;
+  private readonly fishSchools: FishSchoolRuntime[];
+  private readonly fishTotalCount: number;
   private readonly footDustMesh: THREE.InstancedMesh;
   private readonly footDustPool: FootParticle[] = [];
   private readonly footBubbleMesh: THREE.InstancedMesh;
@@ -1102,6 +1199,11 @@ export class OceanStarController {
   private totalBubblesSpawned = 0;
   private activeDustCount = 0;
   private activeBubbleCount = 0;
+  private seagrassBandGroups = 0;
+  private activeBiomeId: BiomeId = 'core';
+  private activeBiomeWeights: BiomeWeights = { core: 1, north: 0, east: 0, south: 0 };
+  private readonly tmpColorA = new THREE.Color();
+  private readonly tmpColorB = new THREE.Color();
   private readonly animDummy = new THREE.Object3D();
   private readonly lodBatches: LodManagedBatch[] = [];
   private readonly proximityLodEntries: ProximityLodEntry[] = [];
@@ -1127,7 +1229,13 @@ export class OceanStarController {
   private getPostStatus: (() => PostProcessStatus) | null = null;
   private getLodScale: (() => number) | null = null;
   private cameraMode: CameraMode = 'free-play';
-  private camOverride: { pos: THREE.Vector3; lookAt: THREE.Vector3; fov: number; showHero: boolean } | null = null;
+  private camOverride: {
+    pos: THREE.Vector3;
+    lookAt: THREE.Vector3;
+    fov: number;
+    showHero: boolean;
+    biomeOverride?: BiomeId;
+  } | null = null;
   private readonly tmpLook = new THREE.Vector3();
   private readonly tmpFoot = new THREE.Vector3();
   private readonly tmpHead = new THREE.Vector3();
@@ -1198,6 +1306,7 @@ export class OceanStarController {
     const hemi = new THREE.HemisphereLight(0x42c2f8, 0x224672, 1.08);
     hemi.position.set(0, 32, 0);
     this.group.add(hemi);
+    this.hemiLight = hemi;
 
     const sun = new THREE.DirectionalLight(0xfff5e4, 2.15);
     sun.position.set(-6.0, 30, 9.5);
@@ -1219,6 +1328,7 @@ export class OceanStarController {
     const scatterFill = new THREE.DirectionalLight(0x2e90f0, 0.50);
     scatterFill.position.set(12, 16, -15);
     this.group.add(scatterFill);
+    this.scatterFill = scatterFill;
 
     const domeGeo = new THREE.SphereGeometry(380, 32, 22);
     this.waterSurfaceDome = new THREE.Mesh(domeGeo, this.mats.waterSurfaceDome);
@@ -1235,31 +1345,35 @@ export class OceanStarController {
     this.group.add(this.motes);
 
     const bubbles = buildBubbleStreams(this.mats, this.world);
-    this.bubbleMesh = bubbles.mesh;
-    this.bubbleParamsAttr = bubbles.paramsAttr;
-    this.bubbleMesh.frustumCulled = false;
+    this.bubbleGroupRoot = bubbles.group;
+    this.bubbleGroups = bubbles.groups;
     this.bubbleItems = bubbles.items;
     this.bubbleVents = bubbles.vents;
     this.bubbleRippleMesh = bubbles.rippleMesh;
     this.bubbleRippleCount = bubbles.rippleCount;
+    this.bubbleTotalCount = bubbles.totalBubbles;
     this.bubbleSandDustMesh = bubbles.sandDustMesh;
     this.bubbleSandDustAttr = bubbles.sandDustAttr;
     this.bubbleSandPuffs = bubbles.sandPuffs;
-    this.group.add(this.bubbleRippleMesh);
-    this.group.add(this.bubbleSandDustMesh);
-    this.group.add(this.bubbleMesh);
+    this.group.add(this.bubbleGroupRoot);
 
-    const fish = buildFishSchools(this.mats, this.world.atmosphere.fishCount);
-    this.fishMesh = fish.mesh;
-    this.fishItems = fish.items;
-    this.group.add(this.fishMesh);
+    const fish = buildFishSchools(this.mats, this.world);
+    this.fishGroupRoot = fish.group;
+    this.fishSchools = fish.schools;
+    this.fishTotalCount = fish.totalFish;
+    this.group.add(this.fishGroupRoot);
 
-    // Converging diagonal underwater volumetric god rays (8 instanced tapered shafts, 1 draw call)
+    // Converging diagonal underwater volumetric god rays (8 core shafts + 3 towering East Cliff shafts)
     const rays = buildVolumetricGodRays(this.mats);
     this.godRayMesh = rays.mesh;
     this.godRayTotalCount = rays.totalCount;
     this.godRayCount = rays.totalCount;
     this.group.add(rays.mesh);
+
+    const eastRays = buildEastCliffGodRays(this.mats);
+    this.eastGodRayMesh = eastRays.mesh;
+    this.eastGodRayMat = eastRays.mat;
+    this.group.add(this.eastGodRayMesh);
 
     // Pooled sprint/jump foot sand-dust puffs & underwater bubble wake (2 lightweight InstancedMeshes; 0 count at idle)
     const dustGeo = new THREE.IcosahedronGeometry(0.13, 1);
@@ -1328,7 +1442,7 @@ export class OceanStarController {
     }
     this.group.add(this.footBubbleMesh);
 
-    this.animateUnderwaterLife(0);
+    this.animateUnderwaterLife(0, 0);
   }
 
   mount(
@@ -1474,9 +1588,17 @@ export class OceanStarController {
     root.name = 'ocean-star-assembled';
     this.assembledGroup = root;
 
-    // Enhance all GLB rock/coral/terrace materials with cohesive top-down rim light, darkened undersides & water-depth attenuation
+    // Enhance all GLB rock/coral/terrace materials with cohesive top-down rim light, darkened undersides, water-depth attenuation & coral breathing glow (0.9..1.1)
     const warmLandmarks = new Set<OceanStarGlbId>(['coral-orange', 'plateau-a', 'stairs', 'starfish']);
     const semiWarmLandmarks = new Set<OceanStarGlbId>(['coral-pink', 'coral-purple', 'mushroom-pink', 'blob-green']);
+    const breathingCorals = new Set<OceanStarGlbId>([
+      'coral-orange',
+      'coral-pink',
+      'coral-purple',
+      'coral-blue',
+      'blob-green',
+      'mushroom-pink',
+    ]);
     for (const [id, asset] of glbMap.entries()) {
       const warmPreserve = warmLandmarks.has(id) ? 0.85 : semiWarmLandmarks.has(id) ? 0.62 : 0.0;
       const isHeroCoralOrRock =
@@ -1495,6 +1617,7 @@ export class OceanStarController {
         depthAttenScale: id === 'starfish' ? 0.78 : 0.92,
         depthCyanShift: warmPreserve > 0.5 ? 0.10 : 0.24,
         warmPreserve,
+        coralBreath: breathingCorals.has(id),
       });
     }
 
@@ -2090,22 +2213,49 @@ export class OceanStarController {
       });
     }
 
-    // Swaying underwater seagrass / kelp ribbons
+    // 3 Flowing Underwater Seagrass Bands aligned to SEABED_CURRENT_DIR (3 distinct InstancedMesh groups, MAP-PLAN §4)
+    // + outer mid-lagoon swaying seagrass/kelp clusters (OS-WORLD)
     {
-      const transforms: InstanceTransform[] = byKindNonFar('seagrass-blade').map((p) => ({
-        x: p.pos.x,
-        y: p.pos.y - 0.03,
-        z: p.pos.z,
-        rotY: p.rotY,
-        sx: p.scale.x,
-        sy: p.scale.y,
-        sz: p.scale.z,
-      }));
-      addInstancedBatch('seagrass-blade-instanced', createSeagrassBladeGeometry(), this.mats.seagrass, transforms, {
-        castShadow: false,
-        receiveShadow: true,
-        lodDist: 44,
-      });
+      this.seagrassBandGroups = 0;
+      const bladeGeo = createSeagrassBladeGeometry();
+      const nonFarSeagrass = byKindNonFar('seagrass-blade');
+      for (let bIdx = 0; bIdx < this.world.ecology.seagrassBands.length; bIdx++) {
+        const band = this.world.ecology.seagrassBands[bIdx];
+        const bandPlacements = nonFarSeagrass.filter((p) => p.bandId === band.id);
+        if (!bandPlacements.length) continue;
+        const transforms: InstanceTransform[] = bandPlacements.map((p) => ({
+          x: p.pos.x,
+          y: p.pos.y - 0.03,
+          z: p.pos.z,
+          rotY: p.rotY,
+          sx: p.scale.x,
+          sy: p.scale.y,
+          sz: p.scale.z,
+        }));
+        addInstancedBatch(`seagrass-band-${bIdx}-${band.id}`, bladeGeo, this.mats.seagrass, transforms, {
+          castShadow: false,
+          receiveShadow: true,
+          lodDist: 46,
+        });
+        this.seagrassBandGroups++;
+      }
+      const outerSeagrass = nonFarSeagrass.filter((p) => !p.bandId);
+      if (outerSeagrass.length > 0) {
+        const transforms: InstanceTransform[] = outerSeagrass.map((p) => ({
+          x: p.pos.x,
+          y: p.pos.y - 0.03,
+          z: p.pos.z,
+          rotY: p.rotY,
+          sx: p.scale.x,
+          sy: p.scale.y,
+          sz: p.scale.z,
+        }));
+        addInstancedBatch('seagrass-blade-outer-instanced', bladeGeo, this.mats.seagrass, transforms, {
+          castShadow: false,
+          receiveShadow: true,
+          lodDist: 44,
+        });
+      }
     }
 
     // Small reef coral clusters & sea-fans (across 4 stylized variants)
@@ -2518,49 +2668,52 @@ export class OceanStarController {
     });
   }
 
-  private animateUnderwaterLife(time: number): void {
+  private animateUnderwaterLife(time: number, dt = 0): void {
     const d = this.animDummy;
-    const bParams = this.bubbleParamsAttr.array as Float32Array;
-    for (let i = 0; i < this.bubbleItems.length; i++) {
-      const b = this.bubbleItems[i];
-      const frac = (((time * b.speed) / b.spanY + b.phase) % 1 + 1) % 1;
-      const y = b.minY + frac * b.spanY;
+    // 1) Update all per-biome A29 Fresnel bubble chain groups (reef crevices & sand vents)
+    for (const grp of this.bubbleGroups) {
+      const bParams = grp.paramsAttr.array as Float32Array;
+      for (let i = 0; i < grp.items.length; i++) {
+        const b = grp.items[i];
+        const frac = (((time * b.speed) / b.spanY + b.phase) % 1 + 1) % 1;
+        const y = b.minY + frac * b.spanY;
 
-      // Narrow emergence right out of reef crevice / sand vent, widening smoothly as bubbles sway upward
-      const swayEnv = 0.14 + 0.86 * Math.min(1, Math.pow(frac * 2.4, 0.72));
-      const ang1 = time * b.swayFreq + b.swayPhase;
-      const ang2 = time * b.swayFreq * 1.73 + b.swayPhase * 2.13;
-      const swayX = (Math.sin(ang1) + 0.32 * Math.sin(ang2)) * b.swayAmp * swayEnv;
-      const swayZ = (Math.cos(ang1 * 0.87 + 0.6) + 0.28 * Math.cos(ang2 * 0.91)) * b.swayAmp * 0.78 * swayEnv;
-      const x = b.ventX + b.mouthJitterX * (0.45 + 0.55 * swayEnv) + swayX;
-      const z = b.ventZ + b.mouthJitterZ * (0.45 + 0.55 * swayEnv) + swayZ;
+        // Narrow emergence right out of reef crevice / sand vent, widening smoothly as bubbles sway upward
+        const swayEnv = 0.14 + 0.86 * Math.min(1, Math.pow(frac * 2.4, 0.72));
+        const ang1 = time * b.swayFreq + b.swayPhase;
+        const ang2 = time * b.swayFreq * 1.73 + b.swayPhase * 2.13;
+        const swayX = (Math.sin(ang1) + 0.32 * Math.sin(ang2)) * b.swayAmp * swayEnv;
+        const swayZ = (Math.cos(ang1 * 0.87 + 0.6) + 0.28 * Math.cos(ang2 * 0.91)) * b.swayAmp * 0.78 * swayEnv;
+        const x = b.ventX + b.mouthJitterX * (0.45 + 0.55 * swayEnv) + swayX;
+        const z = b.ventZ + b.mouthJitterZ * (0.45 + 0.55 * swayEnv) + swayZ;
 
-      // Smooth birth expansion at crevice mouth & gentle dissolution near water surface
-      const birthScale = Math.min(1, 0.30 + frac * 10.0);
-      const lifeAlpha = Math.min(1, frac * 11.0) * Math.min(1, (1 - frac) * 6.5);
-      // Slight pressure expansion as bubble rises toward surface
-      const r = b.radius * (0.88 + frac * 0.28) * birthScale;
+        // Smooth birth expansion at crevice mouth & gentle dissolution near water surface
+        const birthScale = Math.min(1, 0.30 + frac * 10.0);
+        const lifeAlpha = Math.min(1, frac * 11.0) * Math.min(1, (1 - frac) * 6.5);
+        // Slight pressure expansion as bubble rises toward surface
+        const r = b.radius * (0.88 + frac * 0.28) * birthScale;
 
-      // Non-spherical oblate deformation + capillary breathing wobble (volume-preserving)
-      const cap1 = Math.sin(time * (3.2 + b.swayFreq * 0.8) + b.seed) * b.wobbleAmp;
-      const cap2 = Math.cos(time * (2.6 + b.swayFreq * 0.65) + b.seed * 1.7) * b.wobbleAmp * 0.75;
-      const xzStretch = 1.0 / Math.sqrt(Math.max(0.55, b.oblateY));
-      const sx = Math.max(0.001, r * xzStretch * (1.0 + cap1));
-      const sy = Math.max(0.001, r * b.oblateY * (1.0 - cap1 * 0.85));
-      const sz = Math.max(0.001, r * xzStretch * (1.0 + cap2));
+        // Non-spherical oblate deformation + capillary breathing wobble (volume-preserving)
+        const cap1 = Math.sin(time * (3.2 + b.swayFreq * 0.8) + b.seed) * b.wobbleAmp;
+        const cap2 = Math.cos(time * (2.6 + b.swayFreq * 0.65) + b.seed * 1.7) * b.wobbleAmp * 0.75;
+        const xzStretch = 1.0 / Math.sqrt(Math.max(0.55, b.oblateY));
+        const sx = Math.max(0.001, r * xzStretch * (1.0 + cap1));
+        const sy = Math.max(0.001, r * b.oblateY * (1.0 - cap1 * 0.85));
+        const sz = Math.max(0.001, r * xzStretch * (1.0 + cap2));
 
-      // Gentle aerodynamic tilt leaning into instantaneous horizontal sway velocity
-      const velX = Math.cos(ang1) * b.swayAmp * swayEnv;
-      const velZ = -Math.sin(ang1 * 0.87 + 0.6) * b.swayAmp * 0.78 * swayEnv;
-      d.position.set(x, y, z);
-      d.rotation.set(clamp(velZ * 0.45, -0.22, 0.22), b.seed * 0.5, clamp(-velX * 0.45, -0.22, 0.22));
-      d.scale.set(sx, sy, sz);
-      d.updateMatrix();
-      this.bubbleMesh.setMatrixAt(i, d.matrix);
-      bParams[i * 4 + 3] = lifeAlpha;
+        // Gentle aerodynamic tilt leaning into instantaneous horizontal sway velocity
+        const velX = Math.cos(ang1) * b.swayAmp * swayEnv;
+        const velZ = -Math.sin(ang1 * 0.87 + 0.6) * b.swayAmp * 0.78 * swayEnv;
+        d.position.set(x, y, z);
+        d.rotation.set(clamp(velZ * 0.45, -0.22, 0.22), b.seed * 0.5, clamp(-velX * 0.45, -0.22, 0.22));
+        d.scale.set(sx, sy, sz);
+        d.updateMatrix();
+        grp.mesh.setMatrixAt(i, d.matrix);
+        bParams[i * 4 + 3] = lifeAlpha;
+      }
+      grp.mesh.instanceMatrix.needsUpdate = true;
+      grp.paramsAttr.needsUpdate = true;
     }
-    this.bubbleMesh.instanceMatrix.needsUpdate = true;
-    this.bubbleParamsAttr.needsUpdate = true;
 
     // Subtle swirling sand-dust / silt disturbance around bubble emission vents
     const dParams = this.bubbleSandDustAttr.array as Float32Array;
@@ -2589,22 +2742,161 @@ export class OceanStarController {
     this.bubbleSandDustMesh.instanceMatrix.needsUpdate = true;
     this.bubbleSandDustAttr.needsUpdate = true;
 
-    for (let i = 0; i < this.fishItems.length; i++) {
-      const f = this.fishItems[i];
-      const ang = time * f.speed + f.phase;
-      const x = f.centerX + Math.cos(ang) * f.radiusX;
-      const z = f.centerZ + Math.sin(ang) * f.radiusZ;
-      const y = f.centerY + Math.sin(time * 1.1 + f.phase * 2.0) * f.bobAmp;
-      const dx = -Math.sin(ang) * f.radiusX * f.speed;
-      const dz = Math.cos(ang) * f.radiusZ * f.speed;
-      const yaw = Math.atan2(-dz, dx);
-      d.position.set(x, y, z);
-      d.rotation.set(0, yaw, Math.sin(time * 3.8 + f.phase) * 0.08);
-      d.scale.set(f.scale, f.scale * 0.92, f.scale);
-      d.updateMatrix();
-      this.fishMesh.setMatrixAt(i, d.matrix);
+    // 2) Update all 3 fixed closed-loop fish schools with smooth player-approach scatter
+    const heroRef = this.heroInitialized
+      ? { x: this.heroPos.x, y: this.heroPos.y, z: this.heroPos.z }
+      : { x: this.walker.x, y: this.walker.y, z: this.walker.z };
+    const scatterInAlpha = dt > 0 ? expDampAlpha(dt, 0.16) : 1.0;
+    const regroupAlpha = dt > 0 ? expDampAlpha(dt, 0.95) : 1.0;
+
+    for (const school of this.fishSchools) {
+      for (let i = 0; i < school.fish.length; i++) {
+        const f = school.fish[i];
+        const nominal = evaluateFishLoopPos(school.spec, f.indexInSchool, time);
+        const targetScatter = evaluateFishScatterOffset(
+          nominal,
+          heroRef,
+          school.spec.scatterRadius,
+          school.spec.scatterStrength,
+        );
+        const scatterMag = Math.hypot(targetScatter.x, targetScatter.y, targetScatter.z);
+        const alpha = scatterMag > 0.05 ? scatterInAlpha : regroupAlpha;
+        f.scatterX += (targetScatter.x - f.scatterX) * alpha;
+        f.scatterY += (targetScatter.y - f.scatterY) * alpha;
+        f.scatterZ += (targetScatter.z - f.scatterZ) * alpha;
+        f.scattered = Math.hypot(f.scatterX, f.scatterY, f.scatterZ) > 0.18;
+
+        const x = nominal.x + f.scatterX;
+        const y = nominal.y + f.scatterY;
+        const z = nominal.z + f.scatterZ;
+
+        // Orient smoothly along actual swimming/darting velocity vector
+        let vx = x - f.lastX;
+        let vz = z - f.lastZ;
+        if (Math.hypot(vx, vz) < 1e-4) {
+          const nextNom = evaluateFishLoopPos(school.spec, f.indexInSchool, time + 0.05);
+          vx = nextNom.x - nominal.x;
+          vz = nextNom.z - nominal.z;
+        }
+        f.lastX = x;
+        f.lastZ = z;
+        const yaw = Math.atan2(-vz, vx);
+        const tailFreq = f.scattered ? 9.5 : 3.8;
+        d.position.set(x, y, z);
+        d.rotation.set(0, yaw, Math.sin(time * tailFreq + f.indexInSchool * 0.9) * (f.scattered ? 0.16 : 0.08));
+        d.scale.set(f.scale, f.scale * 0.92, f.scale);
+        d.updateMatrix();
+        school.mesh.setMatrixAt(i, d.matrix);
+      }
+      school.mesh.instanceMatrix.needsUpdate = true;
     }
-    this.fishMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /**
+   * Smoothly blend lighting intensity, sun/hemi color, fog color/density, water-column tint,
+   * and East Cliff volumetric god rays according to active 4-biome weights (MAP-PLAN §1).
+   * Pure `core` weights reproduce the exact REF5/REF6-calibrated baseline with zero drift.
+   */
+  private applyBiomeAtmosphere(w: BiomeWeights): void {
+    const core = BIOME_SPECS.core;
+    const north = BIOME_SPECS.north;
+    const east = BIOME_SPECS.east;
+    const south = BIOME_SPECS.south;
+
+    // Normalize weights
+    const sum = Math.max(1e-5, w.core + w.north + w.east + w.south);
+    const wc = w.core / sum;
+    const wn = w.north / sum;
+    const we = w.east / sum;
+    const ws = w.south / sum;
+
+    this.activeBiomeWeights = { core: wc, north: wn, east: we, south: ws };
+    let dom: BiomeId = 'core';
+    let best = wc;
+    if (wn > best) {
+      dom = 'north';
+      best = wn;
+    }
+    if (we > best) {
+      dom = 'east';
+      best = we;
+    }
+    if (ws > best) dom = 'south';
+    this.activeBiomeId = dom;
+
+    const mixColor = (target: THREE.Color, cHex: number, nHex: number, eHex: number, sHex: number) => {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      this.tmpColorA.setHex(cHex);
+      r += this.tmpColorA.r * wc;
+      g += this.tmpColorA.g * wc;
+      b += this.tmpColorA.b * wc;
+      this.tmpColorA.setHex(nHex);
+      r += this.tmpColorA.r * wn;
+      g += this.tmpColorA.g * wn;
+      b += this.tmpColorA.b * wn;
+      this.tmpColorA.setHex(eHex);
+      r += this.tmpColorA.r * we;
+      g += this.tmpColorA.g * we;
+      b += this.tmpColorA.b * we;
+      this.tmpColorA.setHex(sHex);
+      r += this.tmpColorA.r * ws;
+      g += this.tmpColorA.g * ws;
+      b += this.tmpColorA.b * ws;
+      target.setRGB(r, g, b);
+    };
+
+    // Core baseline lightIntensity is 1.15 -> normalized factor 1.0 in core, 0.68 in north, 0.49 in east, 0.90 in south
+    const normLightMul =
+      (wc * core.lightIntensity + wn * north.lightIntensity + we * east.lightIntensity + ws * south.lightIntensity) /
+      core.lightIntensity;
+
+    this.sunLight.intensity = 2.28 * normLightMul;
+    mixColor(this.sunLight.color, core.sunColorHex, north.sunColorHex, east.sunColorHex, south.sunColorHex);
+
+    this.hemiLight.intensity =
+      wc * core.hemiIntensity + wn * north.hemiIntensity + we * east.hemiIntensity + ws * south.hemiIntensity;
+    mixColor(this.hemiLight.color, core.hemiSkyHex, north.hemiSkyHex, east.hemiSkyHex, south.hemiSkyHex);
+    mixColor(this.hemiLight.groundColor, core.hemiGroundHex, north.hemiGroundHex, east.hemiGroundHex, south.hemiGroundHex);
+
+    this.scatterFill.intensity = 0.50 * (wc * 1.0 + wn * 0.72 + we * 0.48 + ws * 0.92);
+
+    // Unified fog colors & density shift per biome
+    const fogDensityMul =
+      wc * core.fogDensityMul + wn * north.fogDensityMul + we * east.fogDensityMul + ws * south.fogDensityMul;
+    mixColor(this.mats.shared.uFogMidColor.value, core.fogMidHex, north.fogMidHex, east.fogMidHex, south.fogMidHex);
+    mixColor(this.mats.shared.uFogFarColor.value, core.fogFarHex, north.fogFarHex, east.fogFarHex, south.fogFarHex);
+    mixColor(
+      this.mats.shared.uHeightFogColor.value,
+      core.heightFogHex,
+      north.heightFogHex,
+      east.heightFogHex,
+      south.heightFogHex,
+    );
+    this.mats.shared.uHeightFogMaxDensity.value = 0.36 * fogDensityMul;
+
+    if (this.sceneRef) {
+      if (this.sceneRef.fog instanceof THREE.FogExp2) {
+        mixColor(this.sceneRef.fog.color, core.fogColorHex, north.fogColorHex, east.fogColorHex, south.fogColorHex);
+        this.sceneRef.fog.density = 0.0050 * fogDensityMul;
+      }
+      if (this.sceneRef.background instanceof THREE.Color) {
+        mixColor(this.tmpColorB, 0x1664b8, 0x46226a, 0x071642, 0x22789a);
+        this.sceneRef.background.copy(this.tmpColorB);
+      }
+    }
+
+    // Shared shader biome light & water-column tint (luminous turquoise-white in core, magenta in north, cold indigo in east, warm gold in south)
+    this.mats.shared.uBiomeLightMul.value = wc * 1.14 + wn * 1.18 + we * 0.30 + ws * 0.64;
+    mixColor(this.mats.shared.uBiomeWaterTint.value, 0xc8fff6, 0xff92f4, 0x4622ec, 0xf6d478);
+
+    // Volumetric god rays: standard in core/north/south, dramatically larger & brighter in East Cliff!
+    const godRayBoost =
+      wc * core.godRayBoost + wn * north.godRayBoost + we * east.godRayBoost + ws * south.godRayBoost;
+    this.mats.shared.uBiomeGodRayMul.value = godRayBoost;
+    this.eastGodRayMat.uniforms.uOpacity.value = we * 0.62;
+    this.eastGodRayMesh.visible = we > 0.04;
   }
 
   private updateLod(camPos: THREE.Vector3, camera?: THREE.PerspectiveCamera): void {
@@ -2991,7 +3283,9 @@ export class OceanStarController {
         lookAt: new THREE.Vector3(c.lookAt.x, c.lookAt.y, c.lookAt.z),
         fov: c.fov,
         showHero: opts.showHero ?? true,
+        biomeOverride: 'core',
       };
+      this.applyBiomeAtmosphere({ core: 1, north: 0, east: 0, south: 0 });
     } else {
       this.camOverride = null;
       if (this.robotView && this.revealed) {
@@ -3047,6 +3341,7 @@ export class OceanStarController {
     lookAt: [number, number, number],
     fov = REF1_CAM.fov,
     showHero = false,
+    biomeOverride?: BiomeId,
   ): void {
     this.cameraMode = 'ref1-replica';
     this.camOverride = {
@@ -3054,7 +3349,16 @@ export class OceanStarController {
       lookAt: new THREE.Vector3(lookAt[0], lookAt[1], lookAt[2]),
       fov,
       showHero,
+      biomeOverride,
     };
+    if (biomeOverride) {
+      this.applyBiomeAtmosphere({
+        core: biomeOverride === 'core' ? 1 : 0,
+        north: biomeOverride === 'north' ? 1 : 0,
+        east: biomeOverride === 'east' ? 1 : 0,
+        south: biomeOverride === 'south' ? 1 : 0,
+      });
+    }
   }
 
   applyPreset(name: string, opts: { showHero?: boolean } = {}): boolean {
@@ -3064,11 +3368,17 @@ export class OceanStarController {
     }
     const p = OCEAN_STAR_CAMERA_PRESETS.find((c) => c.name === name);
     if (!p) return false;
+    const matchedBiome = BIOME_IDS.find((id) => BIOME_SPECS[id].camera.name === name);
     if (name === 'ref1-replica') {
-      this.setCamera(p.pos, p.lookAt, p.fov, opts.showHero ?? true);
+      this.cameraMode = 'ref1-replica';
+      this.setCamera(p.pos, p.lookAt, p.fov, opts.showHero ?? true, 'core');
+    } else if (matchedBiome) {
+      this.cameraMode = 'ref1-replica';
+      this.setCamera(p.pos, p.lookAt, p.fov, opts.showHero ?? false, matchedBiome);
     } else {
-      // ref4-hero hides hero by default for pure REF5/REF6 colorimetric comparison
-      this.setCamera(p.pos, p.lookAt, p.fov, opts.showHero ?? false);
+      // ref4-hero hides hero by default & locks pure core atmosphere for REF5/REF6 colorimetric comparison
+      this.cameraMode = 'ref1-replica';
+      this.setCamera(p.pos, p.lookAt, p.fov, opts.showHero ?? false, 'core');
     }
     return true;
   }
@@ -3574,7 +3884,29 @@ export class OceanStarController {
     this.waterSurfaceDome.position.copy(camera.position);
     this.motes.position.y = Math.sin(time * 0.6) * 0.28;
     this.motes.rotation.y = time * 0.015;
-    this.animateUnderwaterLife(time);
+    // Smooth per-biome atmosphere transition (instant for explicit biome/REF1 presets; smooth 0.32s blend while walking!)
+    if (this.camOverride?.biomeOverride) {
+      const b = this.camOverride.biomeOverride;
+      this.applyBiomeAtmosphere({
+        core: b === 'core' ? 1 : 0,
+        north: b === 'north' ? 1 : 0,
+        east: b === 'east' ? 1 : 0,
+        south: b === 'south' ? 1 : 0,
+      });
+    } else {
+      const sampleX = this.camOverride ? this.camOverride.lookAt.x : this.heroPos.x;
+      const sampleZ = this.camOverride ? this.camOverride.lookAt.z : this.heroPos.z;
+      const targetW = biomeWeightsAt(sampleX, sampleZ);
+      const bAlpha = safeDt > 0 ? expDampAlpha(safeDt, 0.32) : 1.0;
+      this.applyBiomeAtmosphere({
+        core: this.activeBiomeWeights.core + (targetW.core - this.activeBiomeWeights.core) * bAlpha,
+        north: this.activeBiomeWeights.north + (targetW.north - this.activeBiomeWeights.north) * bAlpha,
+        east: this.activeBiomeWeights.east + (targetW.east - this.activeBiomeWeights.east) * bAlpha,
+        south: this.activeBiomeWeights.south + (targetW.south - this.activeBiomeWeights.south) * bAlpha,
+      });
+    }
+
+    this.animateUnderwaterLife(time, safeDt);
     this.updateFootParticles(safeDt, time);
 
     if (this.assembled) {
@@ -3668,7 +4000,8 @@ export class OceanStarController {
     tmpCam.lookAt(0, 0, 0);
     tmpCam.updateMatrixWorld();
 
-    const probeMesh = new THREE.Mesh(this.bubbleMesh.geometry, this.mats.bubble);
+    const probeGeo = this.bubbleGroups[0]?.mesh.geometry ?? new THREE.SphereGeometry(1, 18, 14);
+    const probeMesh = new THREE.Mesh(probeGeo, this.mats.bubble);
     probeMesh.scale.set(1.06, 0.88, 1.06);
     tmpScene.add(probeMesh);
 
@@ -3921,9 +4254,9 @@ export class OceanStarController {
         hasWaterSurfaceDome: Boolean(this.group.getObjectByName('underwater-surface-dome')),
         hasSkyDome: Boolean(this.group.getObjectByName('ocean-star-sky')),
         godRayCount: this.godRayCount,
-        bubbleCount: this.bubbleItems.length,
+        bubbleCount: this.bubbleTotalCount,
         bubbles: this.getBubbleReport(),
-        fishCount: this.fishItems.length,
+        fishCount: this.fishTotalCount,
         moteCount: this.moteCount,
         waterPhysics: {
           snellWindow: Boolean(this.mats.waterSurfaceDome.userData?.waterPhysics?.snellWindow),
@@ -3973,6 +4306,30 @@ export class OceanStarController {
           landmarks: proxLandmarks,
         },
         godRays360Count: this.godRayCount,
+      },
+      biome: {
+        activeBiome: this.activeBiomeId,
+        activeWeights: { ...this.activeBiomeWeights },
+        biomeCount: BIOME_IDS.length,
+        metrics: analyzeBiomeMetrics(this.world, 0.5),
+      },
+      ecology: {
+        fishSchoolGroups: this.fishSchools.length,
+        fishCount: this.fishTotalCount,
+        fishScatteringCount: this.fishSchools.reduce(
+          (acc, s) => acc + s.fish.filter((f) => f.scattered).length,
+          0,
+        ),
+        seagrassBandGroups: this.seagrassBandGroups,
+        seagrassCurrentDir: { ...SEABED_CURRENT_DIR },
+        bubbleSourceGroups: this.bubbleGroups.length,
+        bubbleSourceCount: this.world.ecology.bubbleSources.length,
+        reefCreviceSources: this.world.ecology.bubbleSources.filter((s) => s.anchorType === 'reef-crevice').length,
+        sandVentSources: this.world.ecology.bubbleSources.filter((s) => s.anchorType === 'sand-vent').length,
+        bubbleRippleCount: this.bubbleRippleCount,
+        coralBreathEnabled: Boolean(this.mats.smallCoralPink.userData?.coralBreath),
+        coralBreathRange: [CORAL_PULSE_SPEC.minIntensity, CORAL_PULSE_SPEC.maxIntensity],
+        waterDepthBands: WATER_DEPTH_BANDS.length,
       },
     };
   }

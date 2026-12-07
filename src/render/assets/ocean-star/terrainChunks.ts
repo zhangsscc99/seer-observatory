@@ -2,6 +2,7 @@
 // for Expanded Ocean Star · Coral Shoal (240m x 240m = 5x5 chunks of 48m x 48m).
 import * as THREE from 'three';
 import {
+  biomeWeightsAt,
   terrainHeightAt,
   terrainMaterialWeightsAt,
   WORLD_EXPANSION_SPEC,
@@ -58,6 +59,7 @@ function buildTerrainChunkGeometry(
   const uvs = new Float32Array(totalVerts * 2);
   const colors = new Float32Array(totalVerts * 3);
   const weights = new Float32Array(totalVerts * 4);
+  const biomeWeights = new Float32Array(totalVerts * 4);
 
   const half = size * 0.5;
   const eps = Math.max(0.45, size / segs);
@@ -96,6 +98,12 @@ function buildTerrainChunkGeometry(
       weights[i * 4 + 1] = w.wetSand;
       weights[i * 4 + 2] = w.sandstone;
       weights[i * 4 + 3] = w.rock;
+
+      const bw = biomeWeightsAt(wx, wz);
+      biomeWeights[i * 4] = bw.core;
+      biomeWeights[i * 4 + 1] = bw.north;
+      biomeWeights[i * 4 + 2] = bw.east;
+      biomeWeights[i * 4 + 3] = bw.south;
 
       let ao = 1.0;
       if (computeAo) {
@@ -151,6 +159,10 @@ function buildTerrainChunkGeometry(
     weights[dst * 4 + 1] = weights[srcIdx * 4 + 1];
     weights[dst * 4 + 2] = weights[srcIdx * 4 + 2];
     weights[dst * 4 + 3] = weights[srcIdx * 4 + 3];
+    biomeWeights[dst * 4] = biomeWeights[srcIdx * 4];
+    biomeWeights[dst * 4 + 1] = biomeWeights[srcIdx * 4 + 1];
+    biomeWeights[dst * 4 + 2] = biomeWeights[srcIdx * 4 + 2];
+    biomeWeights[dst * 4 + 3] = biomeWeights[srcIdx * 4 + 3];
     return dst;
   };
 
@@ -198,6 +210,7 @@ function buildTerrainChunkGeometry(
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.setAttribute('aMatWeights', new THREE.BufferAttribute(weights, 4));
+  geo.setAttribute('aBiomeWeights', new THREE.BufferAttribute(biomeWeights, 4));
   geo.setIndex(mainIndices);
   geo.computeBoundingBox();
   geo.computeBoundingSphere();

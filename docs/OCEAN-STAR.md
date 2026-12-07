@@ -568,3 +568,59 @@
 | **可行走面积与扩展倍率** | **`1,845.75 m²`**（基线 `227 m²` 的 **`8.13× ≥ 4×`**） | 坡度 `11.70° ≤ 12°` | 25 分块地形（`4×LOD0 + 12×LOD1 + 9×LOD2`） | `36,760` 地形三角面 | **PASS** |
 | **近/中/远三层与走近切换 LOD** | 近 `397` / 中 `280` / 远 `64`（密度严格递减） | `pl-south-arch`：`far-silhouette@30m → near-real@10.5m` | 32 道 360° 体积光柱（`1 draw call`） | 4 层 360° 远景 + 8 拱门 + 32 冠层剪影 | **PASS** |
 | **REF5/REF6 色彩与核心区守恒** | 8 锚点全 `= 1`，`medSat ratio = 1.063 ≤ 1.250` | 5 区色相 Δ：`11.2° / 23.7° / 9.5° / 18.8° / 5.8°`（全 `≤ 25°`） | `122`（横屏 `844×390`） | `1,375,070`（横屏 `844×390`） | **PASS** |
+
+---
+
+## 18. MAP-PLAN §1（四生态带分区）与 §4（海底生态氛围）实现与 4 区对照验收（`os-biome`）
+
+> 严格分层落地：全部 4 区地貌/配色/粗糙度/雾色/光强/散布密度与生态数据均写入纯逻辑单源 [src/game/ocean-star.ts](../src/game/ocean-star.ts)（零 `three` 导入、100% 单测可断言）；着色器、实时光照/雾混合与生态动画在 [src/render/assets/ocean-star/materials.ts](../src/render/assets/ocean-star/materials.ts) 与 [src/render/ocean-star.ts](../src/render/ocean-star.ts) 完成。
+
+### 18.1 四生态带（Biome）设计、走入过渡与实测数值对照
+
+海床地形网格通过顶点属性 `aBiomeWeights`（采样自 `biomeWeightsAt(x, z)`）实现平滑 4 区混合（地面配色、粗糙度、焦散色偏、风纹沙幅值），同时 `OceanStarController.update()` 根据玩家位置以 `τ = 0.32 s` 实时平滑过渡主光/半球光强度与色温、三层水下雾色与雾浓度、水体色偏及东断崖专属大型体积光柱，走入任一区域即可一眼感知换区。
+
+![四生态带 2×2 实拍总览对照](./reference/oceanstar/shots/biome-4zone-cmp.png)
+
+| 生态带 | 代表特征与地貌设定 | 地面粗糙度 / 光照强度 / 雾色偏移 | 可走面积 / 散布密度（设计档位） | 数据主色相 / 目标亮度 | 实拍主色相 / 实拍均值亮度（`1280×720`） | 实拍截图 |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| **1. 核心浅滩 (`core`)** | 暖白沙 + 亮青蓝浅水、最亮、中密度；保留 REF1/REF5/REF6 主构图 | 粗糙度 `0.52` ｜ 光强 `1.18`（最亮）｜ 清澈亮青雾 `#1c78cc` | `124.25 m²` ｜ **`1.844 /m²`**（中，目标 `0.9–2.4`） | `186.5°` / `190.9` | **`205.1°`** / **`151.9`**（最亮） | [biome-core-1280x720.png](./reference/oceanstar/shots/biome-core-1280x720.png) |
+| **2. 北珊瑚林 (`north`)** | 粉紫高饱和珊瑚林、林下微暗、密度最高（粉/紫分枝珊瑚+小珊瑚密林） | 粗糙度 `0.74` ｜ 光强 `0.78`（林下偏暗）｜ 粉紫散射雾 `#9c42b4` | `43.00 m²` ｜ **`3.256 /m²`**（最高，目标 `2.4–7.5`） | `312.6°` / `126.4` | **`267.7°`** / **`99.7`**（中偏暗） | [biome-north-1280x720.png](./reference/oceanstar/shots/biome-north-1280x720.png) |
+| **3. 东断崖 (`east`)** | 冷靛深沟岩壁、最暗、3 道专属大型体积光柱自水面斜切而下 | 粗糙度 `0.88` ｜ 光强 `0.24`（最暗）｜ 深冷靛雾 `#0c0a48` ｜ 光柱 `1.95×` | `46.25 m²` ｜ **`1.039 /m²`**（低，目标 `0.15–1.2`） | `225.0°` / `73.2` | **`227.7°`** / **`79.9`**（最暗） | [biome-east-1280x720.png](./reference/oceanstar/shots/biome-east-1280x720.png) |
+| **4. 南沙原 (`south`)** | 暖黄开阔沙原、强化顺水流非对称风纹沙（`2.35×`）、稀疏贝壳海草 | 粗糙度 `0.42` ｜ 光强 `0.88`（亮）｜ 暖青浅雾 `#5c8c8a` | `77.75 m²` ｜ **`0.232 /m²`**（低，目标 `0.08–0.85`） | `41.1°` / `160.4` | **`42.7°`** / **`136.8`**（亮） | [biome-south-1280x720.png](./reference/oceanstar/shots/biome-south-1280x720.png) |
+
+#### 4 区单张高清实拍对照
+
+- **核心浅滩（`core`）**：
+  ![核心浅滩 biome-core](./reference/oceanstar/shots/biome-core-1280x720.png)
+- **北珊瑚林（`north`）**：
+  ![北珊瑚林 biome-north](./reference/oceanstar/shots/biome-north-1280x720.png)
+- **东断崖（`east`）**：
+  ![东断崖 biome-east](./reference/oceanstar/shots/biome-east-1280x720.png)
+- **南沙原（`south`）**：
+  ![南沙原 biome-south](./reference/oceanstar/shots/biome-south-1280x720.png)
+
+#### 4 区两两色相差（≥ 20°）与亮度差（≥ 15）全矩阵验证（`node scripts/shoot-biomes.mjs`）
+
+| 区域对 | 数据色相差 | 实拍色相差（门禁 `≥ 20°`） | 数据亮度差 | 实拍亮度差（门禁 `≥ 15`） | 结论 |
+| --- | ---: | ---: | ---: | ---: | :---: |
+| `core` ↔ `north` | `126.2°` | **`62.6°`** | `64.6` | **`52.2`** | **PASS** |
+| `core` ↔ `east` | `38.5°` | **`22.6°`** | `117.7` | **`72.0`** | **PASS** |
+| `core` ↔ `south` | `145.4°` | **`162.4°`** | `30.6` | **`15.1`** | **PASS** |
+| `north` ↔ `east` | `87.6°` | **`40.0°`** | `53.2` | **`19.8`** | **PASS** |
+| `north` ↔ `south` | `88.5°` | **`135.0°`** | `34.0` | **`37.1`** | **PASS** |
+| `east` ↔ `south` | `176.1°` | **`175.0°`** | `87.2` | **`56.9`** | **PASS** |
+
+- **密度排序实测**：`north (3.256/m²) > core (1.844/m²) > east (1.039/m²) > south (0.232/m²)`，完全符合 MAP-PLAN §1 设定；
+- **亮度排序实测**：`core (151.9) > south (136.8) > north (99.7) > east (79.9)`，完全符合 MAP-PLAN §1 设定。
+
+### 18.2 海底生态氛围（MAP-PLAN §4）实现与断言验收
+
+| 生态要素 | 数据定义（`src/game/ocean-star.ts`） | 渲染与交互实现（`src/render/`） | 实测实例组 / 数量 | 结论 |
+| --- | --- | --- | --- | :---: |
+| **鱼群 3 条固定环线（靠近散开）** | `world.ecology.fishSchools`（`fish-loop-core` / `fish-loop-north` / `fish-loop-east`）+ `evaluateFishLoopPos` / `evaluateFishScatterOffset` | 3 组独立 `InstancedMesh` 沿闭合环线巡游；主角进入 `4.5–4.8 m` 范围时鱼群平滑向外/向上疾游散开并调转游向，离开后自动回队 | **3 组**（共 34 条；靠近实测同时散开 **6 条**） | **PASS** |
+| **海草 3 条飘动带（流向一致）** | `world.ecology.seagrassBands`（`seagrass-band-core` / `north` / `south`），统一绑定 `SEABED_CURRENT_DIR = (0.34, 0.94)` | 3 组独立 `InstancedMesh`；顶点着色器以统一 `uCurrentDir` 驱动顺水流方向行波摆动与横向微颤 | **3 组**（44 株海草带，流向偏差 `0°`） | **PASS** |
+| **气泡源点绑礁缝与沙面（成串+涟漪）** | `world.ecology.bubbleSources`（6 处 `reef-crevice` 礁缝 + 3 处 `sand-vent` 沙面，含精确海床高度与涟漪周期/半径） | 4 组按区 `InstancedMesh` 成串菲涅尔透明气泡 + 1 组 `underwater-bubble-ripples`（每源点 2 圈错相扩散涟漪） | **4 个气泡组 / 9 个源点**（6 礁缝 + 3 沙面，**18 圈涟漪**，100 粒气泡） | **PASS** |
+| **珊瑚呼吸发光（0.9–1.1 慢周期）** | `CORAL_PULSE_SPEC = { min: 0.9, max: 1.1, periodSec: 6.4 }` + `coralBreathIntensityAt()` | 注入 4 种小珊瑚及 6 类珊瑚 GLB（`coral-orange/pink/purple/blue`、`blob-green`、`mushroom-pink`）片元着色器，带空间相位波 | 周期 `6.4 s`，严格钳位 `[0.90, 1.10]` | **PASS** |
+| **水体深度带（浅亮青 → 深墨蓝）** | `WATER_DEPTH_BANDS`（4 档：`shallow #4ae8f8` → `mid-shoal #1ea8e8` → `deep-reef #0e52a8` → `abyss #061844`）+ `waterDepthBandAt()` | 接入 `waterSurfaceDome` 视角四段水体深度渐变 + Beer-Lambert 深度衰减与高度雾协同 | **4 档深度带**，亮度单调递减 | **PASS** |
+
+- **渲染预算与 REF5/REF6 门禁**：`calls = 67–101 <= 400`，`tris = 1.20M–1.36M <= 1.50M`，`SEER_FAST=1 node scripts/measure-look.mjs` 全绿（`mean = 133.17`, `satRatio = 1.012 <= 1.250`, 5 区色相 Δ 均 `<= 25°`），`node e2e/smoke.mjs` 全绿，`34/34` 单测全绿。
