@@ -1,7 +1,7 @@
 // Standalone HUD root for Ocean Star · Coral Shoal.
 // Unified white semi-transparent glassmorphism (DIRECTIVES C5 / GOAL-QUALITY §5.5).
 import './styles.css';
-import type { ZoneId } from '../../game/ocean-star.ts';
+import type { SwimState, ZoneId } from '../../game/ocean-star.ts';
 import { ControlsHint } from './ControlsHint.ts';
 import { ErrorAlert, LoadingOverlay, ToastBar, type ErrorAlertOptions } from './StatusOverlay.ts';
 import { applyOceanStarTheme } from './theme.ts';
@@ -18,8 +18,10 @@ export interface OceanStarHudOptions extends TouchPadHandlers {
 export interface HudMoveState {
   running: boolean;
   sprintBlend: number;
-  airborne: boolean;
-  jumpHeld: boolean;
+  swimState: SwimState;
+  ascendHeld: boolean;
+  descendHeld: boolean;
+  altitudeM: number;
 }
 
 export class OceanStarHud {
@@ -48,8 +50,8 @@ export class OceanStarHud {
         onToggleMute: opts.onToggleMute,
         onReset: opts.onReset,
         onSprintHold: opts.onSprintHold,
-        onJumpPress: opts.onJumpPress,
-        onJumpRelease: opts.onJumpRelease,
+        onAscendHold: opts.onAscendHold,
+        onDescendHold: opts.onDescendHold,
       },
       opts.muted,
     );
@@ -98,17 +100,27 @@ export class OceanStarHud {
   setMoveState(state: HudMoveState): void {
     const sprinting = state.running || state.sprintBlend > 0.15;
     this.touchPad.setRunning(sprinting);
-    this.touchPad.setJumpState(state.jumpHeld, state.airborne);
+    this.touchPad.setVerticalState(state.ascendHeld, state.descendHeld);
 
-    if (state.airborne) {
+    const alt = Math.max(0, state.altitudeM).toFixed(1);
+    const mult = (1 + 0.9 * Math.max(0, Math.min(1, state.sprintBlend))).toFixed(1);
+
+    if (state.swimState === 'ascending') {
       this.moveStatusEl.classList.remove('is-hidden');
-      this.moveStatusEl.dataset.mode = 'jump';
-      this.moveStatusText.textContent = sprinting ? '冲刺跃起' : '跳跃中';
+      this.moveStatusEl.dataset.mode = 'ascend';
+      this.moveStatusText.textContent = sprinting ? `冲刺上浮 · +${alt}m` : `上浮中 · +${alt}m`;
+    } else if (state.swimState === 'descending') {
+      this.moveStatusEl.classList.remove('is-hidden');
+      this.moveStatusEl.dataset.mode = 'descend';
+      this.moveStatusText.textContent = `下沉中 · +${alt}m`;
+    } else if (state.swimState === 'hovering') {
+      this.moveStatusEl.classList.remove('is-hidden');
+      this.moveStatusEl.dataset.mode = 'hover';
+      this.moveStatusText.textContent = sprinting ? `冲刺游动 · ${mult}×` : `水中悬浮 · +${alt}m`;
     } else if (sprinting) {
-      const mult = (1 + 0.9 * Math.max(0, Math.min(1, state.sprintBlend))).toFixed(1);
       this.moveStatusEl.classList.remove('is-hidden');
       this.moveStatusEl.dataset.mode = 'sprint';
-      this.moveStatusText.textContent = `奔跑中 · ${mult}×`;
+      this.moveStatusText.textContent = `冲刺中 · ${mult}×`;
     } else {
       this.moveStatusEl.classList.add('is-hidden');
       this.moveStatusEl.dataset.mode = 'idle';

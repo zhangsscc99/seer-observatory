@@ -1,22 +1,27 @@
 // Unified input for Ocean Star: keyboard + mouse drag + touch (floating left
-// joystick styled by Ocean Star UI, right half drag-to-look, touch sprint btn).
+// joystick styled by Ocean Star UI, right half drag-to-look, touch sprint / ascend / descend).
 // Produces plain numbers; knows nothing about Three.js.
 
 export class Controls {
   /** -1..1 */
   moveX = 0;
   moveY = 0;
-  /** true when Shift is held or touch sprint button is held */
+  /** true when Shift is held or touch sprint ("冲刺") button is held */
   run = false;
   /** set by touch sprint button in src/ui/ocean-star/TouchPad.ts */
   runBtn = false;
-  /** true while Space or touch jump button is currently depressed */
-  jumpHeld = false;
+  /** true while Space or touch ascend ("上浮") button is held */
+  ascend = false;
+  /** set by touch ascend button in src/ui/ocean-star/TouchPad.ts */
+  ascendBtn = false;
+  /** true while Ctrl / Q or touch descend ("下沉") button is held */
+  descend = false;
+  /** set by touch descend button in src/ui/ocean-star/TouchPad.ts */
+  descendBtn = false;
   onReset: () => void = () => {};
   onAnyGesture: () => void = () => {};
 
   private keys = new Set<string>();
-  private jumpQueued = false;
   private lookDX = 0;
   private lookDY = 0;
   private stickId = -1;
@@ -44,21 +49,18 @@ export class Controls {
       this.keys.add(e.code);
       this.onAnyGesture();
       if (e.code === 'KeyR') this.onReset();
-      if (e.code === 'Space') {
-        this.jumpQueued = true;
-        this.jumpHeld = true;
-      }
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
-      if (e.code === 'Space') this.jumpHeld = false;
     });
     window.addEventListener('blur', () => {
       this.keys.clear();
       this.runBtn = false;
-      this.jumpHeld = false;
-      this.jumpQueued = false;
+      this.ascendBtn = false;
+      this.descendBtn = false;
+      this.ascend = false;
+      this.descend = false;
     });
 
     surface.addEventListener('pointerdown', (e) => {
@@ -130,25 +132,8 @@ export class Controls {
     this.moveX = x;
     this.moveY = y;
     this.run = this.key('ShiftLeft', 'ShiftRight') || this.runBtn;
-  }
-
-  /** Trigger a rising-edge jump (called by touch jump button). */
-  triggerJump(): void {
-    this.onAnyGesture();
-    this.jumpQueued = true;
-    this.jumpHeld = true;
-  }
-
-  /** Release touch jump button hold state. */
-  releaseJump(): void {
-    this.jumpHeld = this.key('Space');
-  }
-
-  /** Consume pending rising-edge jump request once per press. */
-  consumeJump(): boolean {
-    const out = this.jumpQueued;
-    this.jumpQueued = false;
-    return out;
+    this.ascend = this.key('Space') || this.ascendBtn;
+    this.descend = this.key('ControlLeft', 'ControlRight', 'KeyQ') || this.descendBtn;
   }
 
   /** Accumulated look drag in CSS px since the last call. */

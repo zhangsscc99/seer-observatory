@@ -202,14 +202,14 @@
   color: var(--os-text-secondary);
 }
 
-/* ── Bottom-right Action Cluster: Sprint + Jump (each >= 56px, >=48px min) ── */
+/* ── Bottom-right Action Cluster: Sprint + Ascend + Descend (each >= 48px) ─ */
 .os-bottom-actions {
   position: absolute;
   right: calc(16px + var(--os-sr));
   bottom: calc(20px + var(--os-sb));
   display: flex;
   align-items: flex-end;
-  gap: 12px;
+  gap: 10px;
   pointer-events: none;
 }
 
@@ -229,21 +229,18 @@
 }
 
 .os-sprint-btn.is-active,
-.os-jump-btn.is-active {
+.os-ascend-btn.is-active,
+.os-descend-btn.is-active {
   box-shadow: var(--os-shadow-active), 0 0 0 1.5px var(--os-indicator);
 }
 
-.os-jump-btn.is-airborne {
-  opacity: 0.72;
-  border-color: var(--os-border-hover);
-}
-
 .os-sprint-label,
-.os-jump-label {
+.os-ascend-label,
+.os-descend-label {
   display: block;
 }
 
-/* ── Compact Movement Status Pill (Sprint / Jump live HUD feedback) ──────── */
+/* ── Compact Movement Status Pill (Sprint / Swim live HUD feedback) ──────── */
 .os-move-status {
   position: absolute;
   left: calc(14px + var(--os-sl));
@@ -283,7 +280,7 @@
   position: absolute;
   left: calc(14px + var(--os-sl));
   bottom: calc(16px + var(--os-sb));
-  max-width: calc(100vw - 172px);
+  max-width: calc(100vw - 244px);
   padding: 8px 14px;
   border-radius: var(--os-radius-sm);
   box-shadow: var(--os-shadow-subtle);
@@ -514,19 +511,16 @@
   }
 
   .os-bottom-actions {
-    right: calc(14px + var(--os-sr));
+    right: calc(12px + var(--os-sr));
     bottom: calc(24px + var(--os-sb));
-    gap: 12px;
+    gap: 8px;
   }
 
-  .os-sprint-btn {
-    width: 60px;
-    height: 60px;
-  }
-
-  .os-jump-btn {
-    width: 64px;
-    height: 64px;
+  .os-sprint-btn,
+  .os-ascend-btn,
+  .os-descend-btn {
+    width: 56px;
+    height: 56px;
   }
 
   .os-move-status {
@@ -538,8 +532,8 @@
 
   .os-hint {
     left: calc(12px + var(--os-sl));
-    bottom: calc(32px + var(--os-sb));
-    max-width: calc(100vw - 172px);
+    bottom: calc(30px + var(--os-sb));
+    max-width: calc(100vw - 216px);
     font-size: 11px;
     padding: 7px 11px;
   }
@@ -568,13 +562,14 @@
   .os-bottom-actions {
     right: calc(14px + var(--os-sr));
     bottom: calc(16px + var(--os-sb));
-    gap: 10px;
+    gap: 8px;
   }
 
   .os-sprint-btn,
-  .os-jump-btn {
-    width: 56px;
-    height: 56px;
+  .os-ascend-btn,
+  .os-descend-btn {
+    width: 54px;
+    height: 54px;
   }
 
   .os-move-status {
@@ -585,7 +580,7 @@
 
   .os-hint {
     bottom: calc(16px + var(--os-sb));
-    max-width: calc(100vw - 160px);
+    max-width: calc(100vw - 216px);
     font-size: 11px;
     padding: 7px 12px;
   }

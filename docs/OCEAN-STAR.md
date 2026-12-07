@@ -695,3 +695,50 @@
 | **跳上 0.3–0.6m 台阶 & 禁二段跳** | 精确落于高台地面 ±2cm，空中禁二段跳 | 实梯跳阶 `+0.33 m` + 单测 `0.48 m / 0.58 m` 高台误差 `0.00 cm`，二段跳被拦截 | **PASS** |
 | **自动上阶上限 & 全程无 >0.5s 卡死** | 单级 `≤0.35 m`，楼梯/岩块/墙体卡死 `≤0.5 s` | `maxStepHeight = 0.35 m`；全路径 `maxStall = 0.00 s`、`rockSlideStall = 0.00 s` | **PASS** |
 | **渲染与色彩门禁** | `tsc` / 单测 / `build` / `smoke` / `measure-look` | `44/44` 单测全绿、`SMOKE OK`、`LOOK OK`（`satRatio = 1.109`、5 区色相全绿） | **PASS** |
+
+---
+
+## 21. 海底三维自由上浮 / 悬浮 / 下沉与「冲刺」改版（A37，`os-swim` 车道）
+
+针对用户原话 **「我觉得既然是海底那么是能自由选择上浮和下沉的 把跳跃按钮去掉 换成这俩 然后奔跑改写成冲刺」**（A37，并严格遵守 A28 相机不变量与 A34 无脚步声），彻底移除跳跃按钮与弹道跳跃逻辑，升级为海底三维阻尼浮力移动系统，并将全部高度、停速、浮力微动、落地恢复、按钮文案、竖屏三键布局与相机跟随断言写入单测（[src/game/ocean-star.test.ts](../src/game/ocean-star.test.ts)）与端到端门禁（[e2e/smoke.mjs](../e2e/smoke.mjs)）。
+
+### 21.1 核心实现要点
+
+1. **彻底移除跳跃、空格改为上浮**（[src/input/controls.ts](../src/input/controls.ts)、[src/game/ocean-star.ts](../src/game/ocean-star.ts)、[src/audio/sfx.ts](../src/audio/sfx.ts)）：
+   - 删除 `#osJumpBtn`、`iconJump`、`triggerJump`/`consumeJump`、`jumpVelocity`、`jumpHeld` 及 `'jump'` 音效分支；
+   - `Space` 键改为按住持续**上浮**，`Ctrl` / `Q` 改为按住持续**下沉**；水平移动仍保持 `WASD`/方向键与左触屏摇杆，奔跑热键 `Shift` 保持 1.9× 冲刺。
+2. **海底三维阻尼上浮 / 悬浮 / 下沉物理**（[src/game/ocean-star.ts](../src/game/ocean-star.ts) `OceanStarWalker`）：
+   - 配置 `waterSurfaceY = 16.5 m`、安全水下上限 `maxSwimY = 13.5 m`（顶部 `1.2 m` 软减速缓冲带，主角头顶始终低于水面穹顶 ≥ 1.65 m，绝不穿出水面）、上浮稳态速率 `1.85 m/s`、下沉稳态速率 `2.45 m/s`；
+   - 垂直加速阻尼 `swimAccelTau = 0.11 s`、松手减速阻尼 `swimStopTau = 0.068 s`（禁止瞬间吸附，松手后 **`0.4 s` 内竖直速度平滑归零至 `0.000 m/s`**）；
+   - 水中悬浮（`swimState = 'hovering'`）叠加柔和正弦浮力微浮动（`hoverBobAmp = 0.085 m`，频率 `1.65 rad/s`），下沉接触海床时自动贴地（误差 `0.00 cm`）并无感恢复地面行走。
+3. **右下三键白玻璃拟态 HUD &「冲刺」改名**（[src/ui/ocean-star/TouchPad.ts](../src/ui/ocean-star/TouchPad.ts)、[src/ui/ocean-star/OceanStarHud.ts](../src/ui/ocean-star/OceanStarHud.ts)、[src/ui/ocean-star/styles.css](../src/ui/ocean-star/styles.css)、[src/ui/ocean-star/icons.ts](../src/ui/ocean-star/icons.ts)）：
+   - 右下 `.os-bottom-actions` 并列排布 **冲刺（`#osSprintBtn`）/ 上浮（`#osAscendBtn`）/ 下沉（`#osDescendBtn`）** 三键，全部复用纯白半透明 `.os-glass` 与单色线框 SVG 图标；
+   - 竖屏 `390×844` 实测三键均为 **`56×56 px`（≥ 48 px）**，无跳跃按钮、无旧「奔跑」文案，与左上横幅、右上复位/静音键、左下操作提示全部零重叠、零滚动；
+   - 「冲刺」保持 `1.90×` 速度倍率、步频/摆幅联动、FOV 推近与 `≤ 0.3 s` 平滑回落，并在地面与水下均喷射清晰沙尘/菲涅尔气泡尾迹。
+4. **游泳姿态倾斜、菲涅尔气泡尾迹与 A28 相机垂直跟随**（[src/render/robot.ts](../src/render/robot.ts)、[src/render/ocean-star.ts](../src/render/ocean-star.ts)）：
+   - 上浮时躯干平滑仰倾（`-14.1°`）、下沉时前倾俯潜（`+16°–21°`）、悬浮时柔和直立微摆配水下打水肢体动画，脚底双层接触影持续投影于正下方海床；
+   - 复用 A29 真实透明菲涅尔气泡对象池（扩容至 56 枚，仍为 1 draw call），上浮/下沉/悬浮与冲刺均持续释放自然尾迹并在触及水面穹顶前自动消散；
+   - 第三人称临界阻尼弹簧臂与 `enforceCameraClearance` 新增水面天花板 `CAMERA_COLLISION.maxCameraY = 15.85 m < 16.5 m`，全程垂直跟随实测无抖动（`maxΔY ≤ 0.09 m/帧`）、零穿模（`minClear ≥ 0.35 m`），遵守全部 A28 相机不变量。
+
+### 21.2 竖屏 `390×844` 四态自检截图（地面 / 上浮中 / 悬浮 / 下沉落地）
+
+![竖屏 390x844 四态总览：地面 / 上浮中 / 悬浮 / 下沉落地](./reference/oceanstar/shots/os-swim-portrait-4states.png)
+
+| 状态 | 竖屏 `390×844` 实拍截图 | 实测遥测与视觉核验 |
+| :---: | :---: | --- |
+| **1. 地面（Ground）** | ![地面 390x844](./reference/oceanstar/shots/os-swim-ground-390x844.png) | `y = 0.113 m`、`grounded = true`、`FOV = 54.0°`；右下并列「冲刺 / 上浮 / 下沉」（各 `56×56 px`）白玻璃拟态无遮挡，无跳跃按钮 |
+| **2. 上浮中（Ascend）** | ![上浮中 390x844](./reference/oceanstar/shots/os-swim-ascend-390x844.png) | 离地 **`+3.681 m`**（`vy = +1.850 m/s`）、机身仰倾 **`-14.1°`**、脚下持续涌出 `21` 粒真实菲涅尔透明气泡尾迹；「上浮」键白环激活，左上显示 `上浮中 · +3.7m`，相机平稳抬升（`camY = 5.63 m`，净空 `4.90 m`） |
+| **3. 悬浮（Hover）** | ![悬浮 390x844](./reference/oceanstar/shots/os-swim-hover-390x844.png) | 松手 `0.4 s` 内 `vy` 平滑归零至 **`0.000 m/s`**；离地 **`+3.806 m`**、柔和浮力上下浮动（`hoverBobY = +8.5 cm`，全幅 `0.169 m`）、姿态柔和回正（`-1.4°`）、稀疏上升微气泡，左上显示 `水中悬浮 · +3.8m` |
+| **4. 下沉落地（Land）** | ![下沉落地 390x844](./reference/oceanstar/shots/os-swim-descend-land-390x844.png) | 持续下沉回到海床（`y = 0.113 m`，落地误差 **`0.00 cm`**、`grounded = true`、`swimState = 'ground'`）；脚周扬起 `10` 团沙尘与 `27` 粒上升菲涅尔气泡尾迹，自动恢复地面行走 |
+
+### 21.3 自动化断言与全门禁实测汇总
+
+| 断言项 | 目标门禁（A37 + A28 + A34） | 实测结果（单测 40/40 + `e2e/smoke.mjs`） | 结论 |
+| --- | --- | --- | :---: |
+| 按住上浮 3s 上升高度与安全上限 | 上升 `≥ 2.5 m` 且 `≤ maxSwimY < 16.5 m` | **`+5.35 m`**（长按 12s 平滑停在 `13.50 m`，相机最高 `15.75 m < 16.5 m`） | **PASS** |
+| 松手 0.4s 内竖直速度归零与浮力悬浮 | 无瞬间吸附、`0.4 s` 内 `|vy| ≤ 0.02`、悬浮微浮动 | 首帧平滑阻尼、`0.4 s` 时 **`vy = 0.000 m/s`**、`hoverBobSpan = 0.169 m` | **PASS** |
+| 按住下沉 3s 落地并恢复行走 | 落到海床 `±2 cm`、恢复地面行走（无脚步声） | 2.3s 触底（误差 **`0.00 cm`**），立即恢复步行（`footstepSfx = 0`） | **PASS** |
+| 冲刺按钮文案、1.9× 速度与尾迹 | 文案为「冲刺」、`≥ 1.8×`、尾迹、0.3s 平滑回落 | 文案 **`冲刺`**、**`1.90×`**、沙尘 `17` + 气泡 `17`、FOV `39.0°→35.6°→38.8°` | **PASS** |
+| 上浮/下沉姿态倾斜与气泡尾迹 | 仰倾/俯潜 + 气泡尾迹 | 上浮 `-0.25 rad` / 下沉 `+0.37 rad`、上浮/下沉各释放 `≥ 8` 粒菲涅尔气泡 | **PASS** |
+| 相机垂直跟随不抖不穿模（A28） | 净空 `≥ 0.35 m`、无突跳、`maxCamY < 16.5 m` | 全程最小净空 **`1.69 m`**（走图 `0.430 m`）、`maxCamY = 15.75 m`、6 项不变量全过 | **PASS** |
+| 竖屏 `390×844` HUD 布局 | 无跳跃按钮、三键 `≥ 48 px` 且互不重叠、白玻璃态 | `#osJumpBtn = null`，`冲刺 / 上浮 / 下沉` 均 **`56×56 px`**、零重叠零滚动 | **PASS** |

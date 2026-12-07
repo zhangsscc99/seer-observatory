@@ -351,8 +351,25 @@ export const OCEAN_STAR = {
   sprintMultiplier: 1.9,
   sprintRiseTau: 0.06,
   sprintFallTau: 0.065,
-  gravity: 20.0,
-  jumpVelocity: 7.0,
+  /** World Y height of the underwater surface dome (matches shader uWaterSurfaceY). */
+  waterSurfaceY: 16.5,
+  /** Safe underwater ceiling for hero feet so hero head (~+1.35m) stays safely below the water surface dome. */
+  maxSwimY: 13.5,
+  /** Soft ceiling cushion band (m) below maxSwimY for smooth deceleration before surface stop. */
+  swimCeilingCushion: 1.2,
+  /** Steady upward swim speed (m/s) when holding ascend (Space / #osAscendBtn). */
+  swimAscendSpeed: 1.85,
+  /** Steady downward swim speed (m/s) when holding descend (Ctrl / Q / #osDescendBtn). */
+  swimDescendSpeed: 2.45,
+  /** Smooth acceleration damping time constant (s) for vertical swim start (no instant snap). */
+  swimAccelTau: 0.11,
+  /** Smooth deceleration damping time constant (s) for vertical swim stop (reaches 0 within <=0.4s). */
+  swimStopTau: 0.068,
+  /** Gentle buoyancy float bobbing amplitude (m) and angular frequency (rad/s) while hovering mid-water. */
+  hoverBobAmp: 0.085,
+  hoverBobFreq: 1.65,
+  /** Outer horizontal soft swim bounds keeping mid-water swimming within the 8.1x expanded lagoon. */
+  swimBounds: { minX: -46.0, maxX: 46.0, minZ: -34.0, maxZ: 46.0 },
   landCrouchDuration: 0.24,
   /** Maximum single-step vertical rise (m) for smooth grounded auto step-up (A31/A35 <= 0.35m). */
   maxStepHeight: 0.35,
@@ -2816,6 +2833,8 @@ export const CAMERA_COLLISION = {
   safeClearance: 0.42,
   /** Minimum third-person spring-arm distance (m) when pulled in to avoid occlusion/walls. */
   minArmDist: 1.85,
+  /** Safe underwater ceiling for camera Y so camera never pierces above the 16.5m water surface dome. */
+  maxCameraY: 15.85,
 } as const;
 
 export interface CameraObstacleVolume {
@@ -3127,10 +3146,13 @@ export function enforceCameraClearance(
     if (!moved) break;
   }
 
-  // Final guaranteed terrain/step floor
+  // Final guaranteed terrain/step floor and underwater ceiling below water surface dome
   const finalSurfY = maxSupportHeightAround(px, pz, Math.max(0.36, minClear * 0.9), world);
   if (py < finalSurfY + minClear) {
     py = finalSurfY + minClear;
+  }
+  if (py > CAMERA_COLLISION.maxCameraY) {
+    py = Math.max(finalSurfY + minClear, CAMERA_COLLISION.maxCameraY);
   }
 
   return { x: px, y: py, z: pz };
@@ -3386,15 +3408,19 @@ export function countPlacementsInFrustum(
   return { visibleCount, visibleAnchors };
 }
 
-// ── THIRD-PERSON WALKER (pure physics, no Three.js) ──────────────────────────────────
+// ── THIRD-PERSON UNDERWATER WALKER / SWIMMER (pure physics, no Three.js) ────────────
+
+export type SwimState = 'ground' | 'ascending' | 'hovering' | 'descending';
 
 export interface WalkerInput {
   moveX: number;
   moveY: number;
   run: boolean;
   camYaw: number;
-  /** Rising-edge jump request (Space or touch jump button); ignored while airborne. */
-  jump?: boolean;
+  /** True while ascend control (Space or #osAscendBtn) is held. */
+  ascend?: boolean;
+  /** True while descend control (Ctrl / Q or #osDescendBtn) is held. */
+  descend?: boolean;
   /** Optional base walk speed override (m/s); defaults to OCEAN_STAR.walkSpeed. */
   baseWalkSpeed?: number;
 }
@@ -3405,6 +3431,7 @@ export class OceanStarWalker {
   z: number;
   heading: number;
   speed = 0;
+  /** Smoothly damped vertical swim velocity (m/s); decays cleanly to 0 within <=0.4s on release. */
   vy = 0;
   grounded = true;
   /** Exact physical support height beneath the walker (m). */
@@ -3415,24 +3442,29 @@ export class OceanStarWalker {
   slopeDeg = 0;
   /** Vertical visual elevation change during the latest update tick (m). */
   lastStepDeltaY = 0;
+  /** True whenever hero is off the seabed in 3D underwater swim/hover mode. */
+  swimming = false;
+  /** Current vertical locomotion state for HUD, posture tilt & trails. */
+  swimState: SwimState = 'ground';
   /** Smooth 0..1 sprint blend (rises on hold, decays smoothly <= 0.3s on release). */
   sprintBlend = 0;
-  airTime = 0;
-  lastAirTime = 0;
-  jumpStartY = 0;
-  jumpPeakY = 0;
-  lastJumpHeight = 0;
-  jumpCount = 0;
-  justJumped = false;
+  /** Smooth 0..1 buoyancy hover blend (rises when suspended with ~0 vertical velocity). */
+  hoverWeight = 0;
+  /** Continuous phase (rad) for gentle sinusoidal buoyancy bobbing while hovering. */
+  hoverPhase = 0;
+  /** Gentle visual buoyancy offset (m) around y while hovering (does not jitter vy). */
+  hoverBobY = 0;
+  /** Height above seabed support surface at current (x, z). */
+  altitude = 0;
+  /** Fired on the single frame hero smoothly settles back onto seabed from swimming. */
   justLanded = false;
-  /** 1..0 landing crouch cushion envelope triggered on touchdown. */
+  /** 1..0 soft touchdown cushion envelope triggered on seabed settle. */
   landCrouch = 0;
   walkPhase = 0;
   steps = 0;
   zone: ZoneId = 'center-path';
   biome: BiomeId = 'core';
   private stepAccum = 0;
-  private prevJumpInput = false;
 
   constructor(spawn: { x: number; y: number; z: number; heading: number }) {
     this.x = spawn.x;
@@ -3440,8 +3472,6 @@ export class OceanStarWalker {
     this.z = spawn.z;
     this.groundY = spawn.y;
     this.heading = spawn.heading;
-    this.jumpStartY = spawn.y;
-    this.jumpPeakY = spawn.y;
     this.zone = zoneAt(this.x, this.z);
     this.biome = biomeAt(this.x, this.z);
   }
@@ -3458,19 +3488,17 @@ export class OceanStarWalker {
     this.speed = 0;
     this.vy = 0;
     this.grounded = true;
+    this.swimming = false;
+    this.swimState = 'ground';
     this.sprintBlend = 0;
-    this.airTime = 0;
-    this.lastAirTime = 0;
-    this.jumpStartY = pos.y;
-    this.jumpPeakY = pos.y;
-    this.lastJumpHeight = 0;
-    this.jumpCount = 0;
-    this.justJumped = false;
+    this.hoverWeight = 0;
+    this.hoverPhase = 0;
+    this.hoverBobY = 0;
+    this.altitude = 0;
     this.justLanded = false;
     this.landCrouch = 0;
     this.walkPhase = 0;
     this.stepAccum = 0;
-    this.prevJumpInput = false;
     this.zone = zoneAt(this.x, this.z);
     this.biome = biomeAt(this.x, this.z);
   }
@@ -3564,29 +3592,13 @@ export class OceanStarWalker {
   update(dt: number, input: WalkerInput, world: OceanStarWorld): void {
     const safeDt = Math.max(0, dt);
     const prevVisualY = this.y;
-
-    // 1) Rising-edge jump takeoff (strictly grounded — zero mid-air double jump)
-    this.justJumped = false;
     this.justLanded = false;
-    const jumpNow = Boolean(input.jump);
-    const jumpEdge = jumpNow && !this.prevJumpInput;
-    this.prevJumpInput = jumpNow;
 
-    if (jumpEdge && this.grounded) {
-      const takeoffY = Math.max(this.y, supportHeightAt(this.x, this.z, world));
-      this.y = takeoffY;
-      this.groundY = takeoffY;
-      this.grounded = false;
-      this.vy = OCEAN_STAR.jumpVelocity;
-      this.airTime = 0;
-      this.jumpStartY = takeoffY;
-      this.jumpPeakY = takeoffY;
-      this.jumpCount++;
-      this.justJumped = true;
-      this.landCrouch = 0;
-    }
+    const ascendHeld = Boolean(input.ascend);
+    const descendHeld = Boolean(input.descend);
+    const vertDir = (ascendHeld ? 1 : 0) - (descendHeld ? 1 : 0);
 
-    // 2) Smooth sprint blend (rises on hold, smoothly decays <= 0.3s on release)
+    // 1) Smooth sprint blend (rises on hold, smoothly decays <= 0.3s on release)
     const mag = Math.hypot(input.moveX, input.moveY);
     const wantsRun = Boolean(input.run) && mag > 0.05;
     const sprintTau = wantsRun ? OCEAN_STAR.sprintRiseTau : OCEAN_STAR.sprintFallTau;
@@ -3598,7 +3610,52 @@ export class OceanStarWalker {
     const baseWalk = input.baseWalkSpeed ?? OCEAN_STAR.walkSpeed;
     const maxSpeed = baseWalk * (1 + (OCEAN_STAR.sprintMultiplier - 1) * this.sprintBlend);
 
-    // 3) Sub-stepped 3D capsule move-and-slide locomotion (slope normal projection + wall slide + <=0.35m auto-step)
+    // 2) Vertical underwater buoyancy & thrust (smooth exponential damping, zero snapping)
+    const groundBefore = supportHeightAt(this.x, this.z, world);
+    if (this.grounded && vertDir > 0) {
+      // Lift off smoothly from seabed into underwater swimming
+      const takeoffY = Math.max(this.y, groundBefore);
+      this.y = takeoffY;
+      this.groundY = takeoffY;
+      this.grounded = false;
+      this.swimming = true;
+      this.landCrouch = 0;
+    }
+
+    if (!this.grounded) {
+      let targetVy = 0;
+      if (vertDir > 0) {
+        // Soft deceleration cushion as hero approaches safe ceiling below water surface dome
+        const distToCeiling = Math.max(0, OCEAN_STAR.maxSwimY - this.y);
+        const ceilingFactor = clamp(distToCeiling / Math.max(0.1, OCEAN_STAR.swimCeilingCushion), 0, 1);
+        targetVy = OCEAN_STAR.swimAscendSpeed * ceilingFactor;
+      } else if (vertDir < 0) {
+        targetVy = -OCEAN_STAR.swimDescendSpeed;
+      }
+
+      const vertTau = targetVy === 0 ? OCEAN_STAR.swimStopTau : OCEAN_STAR.swimAccelTau;
+      const vertAlpha = safeDt > 0 ? 1 - Math.exp(-safeDt / Math.max(1e-4, vertTau)) : 0;
+      const prevVy = this.vy;
+      this.vy += (targetVy - this.vy) * vertAlpha;
+      if (targetVy === 0 && Math.abs(this.vy) < 0.018) {
+        this.vy = 0;
+      }
+      if (vertDir > 0 && this.y >= OCEAN_STAR.maxSwimY - 1e-4 && this.vy > 0) {
+        this.vy = 0;
+      }
+
+      this.y += 0.5 * (prevVy + this.vy) * safeDt;
+      if (this.y > OCEAN_STAR.maxSwimY) {
+        this.y = OCEAN_STAR.maxSwimY;
+        if (this.vy > 0) this.vy = 0;
+      }
+    } else {
+      this.vy = 0;
+      this.swimming = false;
+      if (this.y < groundBefore - OCEAN_STAR.maxStepHeight - 0.05) this.y = groundBefore;
+    }
+
+    // 3) Sub-stepped 3D capsule move-and-slide locomotion (grounded 50° slope + <=0.35m auto-step, or 3D underwater swim)
     if (mag > 0.05) {
       const ix = input.moveX / mag;
       const iy = input.moveY / mag;
@@ -3631,7 +3688,13 @@ export class OceanStarWalker {
         const colY = this.grounded ? Math.max(this.y, curSupY) : this.y;
 
         // First resolve 3D capsule against solid colliders (natural tangential wall sliding!)
-        let res = resolveCollisions(px + subDx, pz + subDz, colY, OCEAN_STAR.playerRadius, world);
+        const targetX = this.grounded
+          ? px + subDx
+          : clamp(px + subDx, OCEAN_STAR.swimBounds.minX, OCEAN_STAR.swimBounds.maxX);
+        const targetZ = this.grounded
+          ? pz + subDz
+          : clamp(pz + subDz, OCEAN_STAR.swimBounds.minZ, OCEAN_STAR.swimBounds.maxZ);
+        let res = resolveCollisions(targetX, targetZ, colY, OCEAN_STAR.playerRadius, world);
 
         // Anti-snag around small standalone rocks/corals: if hitting dead-center, add gentle tangential slide
         if (res.collided && res.smallRockHit) {
@@ -3693,12 +3756,10 @@ export class OceanStarWalker {
         const drop = prevGround - this.groundY;
 
         if (drop > 0.55) {
-          // Walking off a steep high cliff drop (> 0.55m): transition cleanly to gravity fall
+          // Walking off a steep high cliff drop (> 0.55m): transition cleanly into underwater buoyancy hover/swim
           this.grounded = false;
+          this.swimming = true;
           this.vy = 0;
-          this.airTime = 0;
-          this.jumpStartY = this.y;
-          this.jumpPeakY = this.y;
         } else if (!onStep && Math.abs(this.groundY - this.y) <= 0.25) {
           // Continuous sloped terrain (<= 50°): adhere cleanly along surface normal without floating or lag
           this.y = this.groundY;
@@ -3718,6 +3779,8 @@ export class OceanStarWalker {
           this.steps++;
         }
         this.walkPhase += moved * 2.6;
+      } else {
+        this.walkPhase += moved * 2.2;
       }
 
       const targetHeading = Math.atan2(wx, wz);
@@ -3733,35 +3796,67 @@ export class OceanStarWalker {
         const alpha = 1 - Math.exp(-safeDt / 0.048);
         this.y += (this.groundY - this.y) * alpha;
         if (Math.abs(this.groundY - this.y) < 0.001) this.y = this.groundY;
+      } else {
+        // Guard against descending vertically straight into a solid rock/coral collider
+        const res = resolveCollisions(this.x, this.z, this.y, OCEAN_STAR.playerRadius, world);
+        this.x = res.x;
+        this.z = res.z;
       }
     }
 
-    // 4) Ballistic gravity integration & ground touchdown detection (allows landing on elevated 0.3–0.6m+ ledges!)
+    // 4) Seabed/ledge touchdown & automatic ground-walking restoration (lands cleanly on elevated steps/terraces!)
+    const groundY = supportHeightAt(this.x, this.z, world);
+    this.groundY = groundY;
     if (!this.grounded) {
-      this.airTime += safeDt;
-      const prevVy = this.vy;
-      const nextVy = prevVy - OCEAN_STAR.gravity * safeDt;
-      this.y += 0.5 * (prevVy + nextVy) * safeDt;
-      this.vy = nextVy;
-      if (this.y > this.jumpPeakY) this.jumpPeakY = this.y;
-
-      const groundY = supportHeightAt(this.x, this.z, world);
-      this.groundY = groundY;
-      if (this.vy <= 0 && this.y <= groundY + 1e-4) {
+      if (this.y <= groundY + 1e-4 && vertDir <= 0) {
+        const impactSpeed = Math.abs(this.vy);
         this.y = groundY;
         this.vy = 0;
         this.grounded = true;
+        this.swimming = false;
         this.justLanded = true;
-        this.lastAirTime = this.airTime;
-        this.lastJumpHeight = Math.max(0, this.jumpPeakY - this.jumpStartY);
-        this.landCrouch = 1.0;
+        this.landCrouch = clamp(impactSpeed / 3.4, 0.28, 0.72);
         this.refreshSurfaceMetrics(world);
+      } else if (this.y < groundY) {
+        // Swimming over rising seabed/terrace while ascending: ride cleanly above terrain
+        this.y = groundY;
       }
     } else if (this.landCrouch > 0) {
       this.landCrouch = Math.max(0, this.landCrouch - safeDt / OCEAN_STAR.landCrouchDuration);
     }
 
     this.lastStepDeltaY = this.y - prevVisualY;
+
+    // 5) Swim state classification & gentle mid-water buoyancy hover bob
+    this.altitude = Math.max(0, this.y - groundY);
+    if (this.grounded) {
+      this.swimming = false;
+      this.swimState = 'ground';
+    } else {
+      this.swimming = true;
+      if (vertDir > 0 || this.vy > 0.14) {
+        this.swimState = 'ascending';
+      } else if (vertDir < 0 || this.vy < -0.14) {
+        this.swimState = 'descending';
+      } else {
+        this.swimState = 'hovering';
+      }
+    }
+
+    const wantHover = !this.grounded && vertDir === 0 && Math.abs(this.vy) < 0.25 ? 1 : 0;
+    const hoverAlpha = safeDt > 0 ? 1 - Math.exp(-safeDt / 0.16) : 0;
+    this.hoverWeight += (wantHover - this.hoverWeight) * hoverAlpha;
+    if (wantHover === 0 && this.hoverWeight < 0.004) this.hoverWeight = 0;
+    if (this.hoverWeight > 0.001) {
+      this.hoverPhase += safeDt * OCEAN_STAR.hoverBobFreq;
+      // Clamp visual hover bob so hero never dips below seabed or breaches water surface ceiling
+      const rawBob = Math.sin(this.hoverPhase) * OCEAN_STAR.hoverBobAmp * this.hoverWeight;
+      const maxUp = Math.max(0, OCEAN_STAR.maxSwimY - this.y);
+      const maxDown = Math.max(0, this.y - groundY);
+      this.hoverBobY = clamp(rawBob, -maxDown, maxUp);
+    } else {
+      this.hoverBobY = 0;
+    }
     this.zone = zoneAt(this.x, this.z);
     this.biome = biomeAt(this.x, this.z);
   }
