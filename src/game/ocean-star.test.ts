@@ -3,23 +3,39 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {
+  analyzeBiomeMetrics,
   analyzeOceanStarWalkability,
+  BIOME_IDS,
+  BIOME_SPECS,
+  biomeAt,
+  biomeWeightsAt,
   buildCameraObstacles,
   buildOceanStarWorld,
   CAMERA_COLLISION,
+  circularHueDiffDeg,
+  CORAL_PULSE_SPEC,
+  coralBreathIntensityAt,
   countPlacementsInFrustum,
   enforceCameraClearance,
   estimateHeroScreenHeightFraction,
   evaluateCameraClearance,
+  evaluateFishLoopPos,
+  evaluateFishScatterOffset,
   OCEAN_STAR,
   OCEAN_STAR_CAMERAS,
   OceanStarWalker,
   overlapsCollider,
   REQUIRED_ANCHORS,
+  rgbToHueDeg,
+  rgbToLuma,
+  SEABED_CURRENT_DIR,
   solveCameraArmOcclusion,
   supportHeightAt,
   terrainHeightAt,
   terrainMaterialWeightsAt,
+  WATER_DEPTH_BANDS,
+  waterDepthBandAt,
+  WORLD_EXPANSION_SPEC,
 } from './ocean-star.ts';
 
 const world = buildOceanStarWorld();
@@ -605,5 +621,182 @@ test('ocean-star camera collision & occlusion solver enforces >= 0.35m clearance
       cl.minClearance >= CAMERA_COLLISION.minClearance,
       `stress point (${pt.x},${pt.y},${pt.z}) resolved clearance ${cl.minClearance.toFixed(3)}m < 0.35m (${cl.source})`,
     );
+  }
+});
+
+test('ocean-star expanded world delivers >= 4x walkable area, 3-tier near/mid/far geometry with decreasing density, and 8-sector proximity landmarks', () => {
+  const minTargetArea = WORLD_EXPANSION_SPEC.baselineWalkableAreaM2 * WORLD_EXPANSION_SPEC.minExpansionFactor;
+  assert.ok(
+    report.walkableAreaM2 >= minTargetArea,
+    `walkableAreaM2 ${report.walkableAreaM2.toFixed(1)} < 4x baseline (${minTargetArea} m²)`,
+  );
+
+  // Near / Mid / Far tiers must all contain real placements and taper in spatial density
+  const counts = { near: 0, mid: 0, far: 0 };
+  for (const p of world.placements) {
+    counts[p.tier]++;
+  }
+  assert.ok(counts.near >= 150, `near tier count ${counts.near} < 150`);
+  assert.ok(counts.mid >= 100, `mid tier count ${counts.mid} < 100`);
+  assert.ok(counts.far >= 30, `far tier count ${counts.far} < 30`);
+
+  const nearArea = Math.PI * WORLD_EXPANSION_SPEC.nearRadiusM ** 2;
+  const midArea = Math.PI * (WORLD_EXPANSION_SPEC.midRadiusM ** 2 - WORLD_EXPANSION_SPEC.nearRadiusM ** 2);
+  const farArea = Math.PI * (120 ** 2 - WORLD_EXPANSION_SPEC.midRadiusM ** 2);
+  const nearDensity = counts.near / nearArea;
+  const midDensity = counts.mid / midArea;
+  const farDensity = counts.far / farArea;
+  assert.ok(nearDensity > midDensity, `expected nearDensity (${nearDensity.toFixed(4)}) > midDensity (${midDensity.toFixed(4)})`);
+  assert.ok(midDensity > farDensity && farDensity > 0, `expected midDensity (${midDensity.toFixed(4)}) > farDensity (${farDensity.toFixed(5)}) > 0`);
+
+  // All 8 compass sectors must have explorable proximity-LOD landmarks with walkable approaches
+  const sectors = new Set(world.proximityLandmarks.map((l) => l.sector));
+  for (const dir of ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const) {
+    assert.ok(sectors.has(dir), `missing proximity-LOD landmark in compass sector ${dir}`);
+  }
+  for (const lm of world.proximityLandmarks) {
+    const y = supportHeightAt(lm.walkableApproach.x, lm.walkableApproach.z, world);
+    assert.equal(
+      overlapsCollider(lm.walkableApproach.x, lm.walkableApproach.z, y, OCEAN_STAR.playerRadius, world),
+      false,
+      `proximity landmark ${lm.id} walkableApproach overlaps collider`,
+    );
+  }
+
+  // Expanded 240m terrain heightfield must extend continuously around all 8 directions without drop-offs
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2;
+    const hMid = terrainHeightAt(Math.sin(ang) * 55, 6.0 + Math.cos(ang) * 55);
+    const hFar = terrainHeightAt(Math.sin(ang) * 105, 6.0 + Math.cos(ang) * 105);
+    assert.ok(hMid > 0.05 && hFar > 1.0, `terrain drop-off detected at dir ${i}: hMid=${hMid}, hFar=${hFar}`);
+  }
+});
+
+test('MAP-PLAN §1: 4 biomes have >=20 deg hue diff, >=15 luma diff, distinct roughness/fog/light, and density order', () => {
+  const biomeReport = analyzeBiomeMetrics(world, 0.5);
+
+  // All 4 biomes exist, are walkable & reachable from spawn, and weights always normalize to 1
+  for (const id of BIOME_IDS) {
+    const spec = BIOME_SPECS[id];
+    const m = biomeReport.biomes[id];
+    assert.ok(m, `missing biome metrics for "${id}"`);
+    assert.equal(m.reachable, true, `biome "${id}" waypoint must be reachable from spawn`);
+    assert.ok(m.walkableAreaM2 >= 25, `biome "${id}" walkable area too small: ${m.walkableAreaM2}m²`);
+    assert.equal(biomeAt(spec.waypoint.x, spec.waypoint.z), id, `waypoint for "${id}" must resolve to "${id}"`);
+
+    const bw = biomeWeightsAt(spec.waypoint.x, spec.waypoint.z);
+    const sum = bw.core + bw.north + bw.east + bw.south;
+    assert.ok(Math.abs(sum - 1) < 1e-5, `biome weights at "${id}" do not sum to 1: ${sum}`);
+
+    // Verified scatter density falls within configured target band
+    assert.ok(
+      m.scatterDensityPerM2 >= spec.targetDensityMin && m.scatterDensityPerM2 <= spec.targetDensityMax,
+      `biome "${id}" scatter density ${m.scatterDensityPerM2}/m² outside [${spec.targetDensityMin}, ${spec.targetDensityMax}]`,
+    );
+  }
+
+  // Pairwise primary hue diff >= 20 deg and luminance diff >= 15 across ALL 6 pairs
+  for (let i = 0; i < BIOME_IDS.length; i++) {
+    for (let j = i + 1; j < BIOME_IDS.length; j++) {
+      const a = BIOME_SPECS[BIOME_IDS[i]];
+      const b = BIOME_SPECS[BIOME_IDS[j]];
+      const dh = circularHueDiffDeg(rgbToHueDeg(a.primaryColor), rgbToHueDeg(b.primaryColor));
+      const dl = Math.abs(rgbToLuma(a.primaryColor) - rgbToLuma(b.primaryColor));
+      assert.ok(dh >= 20, `biomes ${a.id} vs ${b.id} hue diff ${dh.toFixed(1)}° < 20°`);
+      assert.ok(dl >= 15, `biomes ${a.id} vs ${b.id} luma diff ${dl.toFixed(1)} < 15`);
+      assert.notEqual(a.fogColorHex, b.fogColorHex, `biomes ${a.id} vs ${b.id} share identical fog color`);
+      assert.notEqual(a.groundRoughness, b.groundRoughness, `biomes ${a.id} vs ${b.id} share identical roughness`);
+    }
+  }
+  assert.ok(biomeReport.minPairwiseHueDiffDeg >= 20, `minPairwiseHueDiffDeg ${biomeReport.minPairwiseHueDiffDeg} < 20`);
+  assert.ok(biomeReport.minPairwiseLumaDiff >= 15, `minPairwiseLumaDiff ${biomeReport.minPairwiseLumaDiff} < 15`);
+
+  // Strict density ordering: north (highest) > core (medium) > east (low) & south (low)
+  const dNorth = biomeReport.biomes.north.scatterDensityPerM2;
+  const dCore = biomeReport.biomes.core.scatterDensityPerM2;
+  const dEast = biomeReport.biomes.east.scatterDensityPerM2;
+  const dSouth = biomeReport.biomes.south.scatterDensityPerM2;
+  assert.ok(dNorth > dCore, `north density ${dNorth} must exceed core density ${dCore}`);
+  assert.ok(dCore > dEast, `core density ${dCore} must exceed east density ${dEast}`);
+  assert.ok(dCore > dSouth, `core density ${dCore} must exceed south density ${dSouth}`);
+
+  // Lighting & god-ray biome identity: core brightest, east darkest & largest god rays, south strongest wind ripples
+  assert.ok(BIOME_SPECS.core.lightIntensity > BIOME_SPECS.south.lightIntensity);
+  assert.ok(BIOME_SPECS.south.lightIntensity > BIOME_SPECS.north.lightIntensity);
+  assert.ok(BIOME_SPECS.north.lightIntensity > BIOME_SPECS.east.lightIntensity);
+  assert.ok(BIOME_SPECS.east.godRayBoost > BIOME_SPECS.core.godRayBoost * 1.5);
+  assert.ok(BIOME_SPECS.south.sandRippleAmp > BIOME_SPECS.core.sandRippleAmp * 1.8);
+});
+
+test('MAP-PLAN §4: ecology has >=3 fish loops (with approach scatter), >=3 aligned seagrass bands, >=3 bubble sources (crevice+sand+ripples), 0.9-1.1 coral breath & depth bands', () => {
+  const eco = world.ecology;
+
+  // 1) Fish schools: >= 3 fixed closed loops with outward scatter when hero approaches
+  assert.ok(eco.fishSchools.length >= 3, `fishSchools count ${eco.fishSchools.length} < 3`);
+  for (const school of eco.fishSchools) {
+    assert.ok(school.count >= 8, `fish school ${school.id} too small: ${school.count}`);
+    const p0 = evaluateFishLoopPos(school, 0, 0);
+    const period = (Math.PI * 2) / Math.abs(school.angularSpeed);
+    const pLoop = evaluateFishLoopPos(school, 0, period);
+    assert.ok(
+      Math.hypot(pLoop.x - p0.x, pLoop.z - p0.z) < 0.05,
+      `fish school ${school.id} must form a closed loop`,
+    );
+    // Hero far away -> zero scatter
+    const farOff = evaluateFishScatterOffset(p0, { x: p0.x + 20, y: p0.y, z: p0.z + 20 }, school.scatterRadius, school.scatterStrength);
+    assert.equal(Math.hypot(farOff.x, farOff.y, farOff.z), 0, 'fish should not scatter when hero is far');
+    // Hero close -> strong outward + upward scatter
+    const nearOff = evaluateFishScatterOffset(p0, { x: p0.x - 1.0, y: p0.y - 0.8, z: p0.z }, school.scatterRadius, school.scatterStrength);
+    assert.ok(nearOff.x > 0.5 && nearOff.y > 0.1, `fish should scatter outward when hero approaches: ${JSON.stringify(nearOff)}`);
+  }
+
+  // 2) Seagrass: >= 3 flowing bands, all strictly aligned to SEABED_CURRENT_DIR
+  assert.ok(eco.seagrassBands.length >= 3, `seagrassBands count ${eco.seagrassBands.length} < 3`);
+  for (const band of eco.seagrassBands) {
+    assert.ok(band.points.length >= 10, `seagrass band ${band.id} has too few points: ${band.points.length}`);
+    assert.ok(
+      Math.abs(band.flowDir.x - SEABED_CURRENT_DIR.x) < 1e-6 &&
+        Math.abs(band.flowDir.z - SEABED_CURRENT_DIR.z) < 1e-6,
+      `seagrass band ${band.id} flow direction diverges from SEABED_CURRENT_DIR`,
+    );
+    const tagged = world.placements.filter((p) => p.kind === 'seagrass-blade' && p.bandId === band.id);
+    assert.equal(tagged.length, band.points.length, `seagrass placements for ${band.id} mismatch`);
+  }
+
+  // 3) Bubble sources: >= 3 groups bound to both reef crevices & seabed sand vents with ripples
+  assert.ok(eco.bubbleSources.length >= 3, `bubbleSources count ${eco.bubbleSources.length} < 3`);
+  const creviceSources = eco.bubbleSources.filter((s) => s.anchorType === 'reef-crevice');
+  const sandSources = eco.bubbleSources.filter((s) => s.anchorType === 'sand-vent');
+  assert.ok(creviceSources.length >= 3, `reef-crevice bubble sources ${creviceSources.length} < 3`);
+  assert.ok(sandSources.length >= 3, `sand-vent bubble sources ${sandSources.length} < 3`);
+  for (const src of eco.bubbleSources) {
+    const gy = terrainHeightAt(src.x, src.z);
+    assert.ok(src.y >= gy - 0.05 && src.y <= gy + 0.8, `bubble source ${src.id} y=${src.y} detached from terrain ${gy}`);
+    assert.ok(src.rippleRadius >= 0.5 && src.ripplePeriodSec >= 1.5, `bubble source ${src.id} missing valid ripple spec`);
+  }
+
+  // 4) Coral breathing glow: slow cycle strictly bounded within [0.9, 1.1]
+  assert.equal(eco.coralPulse.minIntensity, 0.9);
+  assert.equal(eco.coralPulse.maxIntensity, 1.1);
+  assert.ok(eco.coralPulse.periodSec >= 4.0, `coral breath period ${eco.coralPulse.periodSec}s too fast`);
+  let minB = Infinity;
+  let maxB = -Infinity;
+  for (let i = 0; i <= 64; i++) {
+    const t = (i / 64) * CORAL_PULSE_SPEC.periodSec;
+    const v = coralBreathIntensityAt(t, 0, eco.coralPulse);
+    assert.ok(v >= 0.9 - 1e-6 && v <= 1.1 + 1e-6, `coral breath ${v} outside [0.9, 1.1]`);
+    if (v < minB) minB = v;
+    if (v > maxB) maxB = v;
+  }
+  assert.ok(minB <= 0.905 && maxB >= 1.095, `coral breath did not span [0.9, 1.1]: [${minB}, ${maxB}]`);
+
+  // 5) Water depth bands: shallow bright cyan -> deep ink blue (strictly decreasing luma)
+  assert.ok(WATER_DEPTH_BANDS.length >= 4, `waterDepthBands ${WATER_DEPTH_BANDS.length} < 4`);
+  assert.equal(waterDepthBandAt(14.0, 16.5).id, 'shallow');
+  assert.equal(waterDepthBandAt(-2.0, 16.5).id, 'abyss');
+  for (let i = 1; i < WATER_DEPTH_BANDS.length; i++) {
+    const prevL = rgbToLuma(WATER_DEPTH_BANDS[i - 1].rgb);
+    const curL = rgbToLuma(WATER_DEPTH_BANDS[i].rgb);
+    assert.ok(prevL > curL + 20, `water depth band ${WATER_DEPTH_BANDS[i].id} luma ${curL} not darker than ${prevL}`);
   }
 });
