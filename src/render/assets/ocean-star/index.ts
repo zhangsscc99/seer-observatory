@@ -17,7 +17,22 @@ export {
   type LoadedGlbAsset,
   type OceanStarGlbId,
 } from './glb-loader.ts';
-export { buildRidgeBackdrop } from './landmarks.ts';
+export { buildRidgeBackdrop, type DistantBackdropMeta } from './landmarks.ts';
+export {
+  getHeightFogSnapshot,
+  HEIGHT_FOG_DEFAULTS,
+  isUnderwaterFogChunkPatched,
+  patchUnderwaterHeightFogChunk,
+  type HeightFogConfigSnapshot,
+  type UnderwaterHeightFogUniforms,
+} from './fogRig.ts';
+export {
+  buildDefaultOceanStarLinearSeams,
+  createOceanStarContactShadows,
+  type LinearContactSpec,
+  type OceanStarContactShadowResult,
+  type RadialContactSpec,
+} from './contactShadow.ts';
 export {
   createBoulderGeometry,
   createFishSilhouetteGeometry,

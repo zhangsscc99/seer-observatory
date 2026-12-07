@@ -7,6 +7,11 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { OceanStarMaterials } from './materials.ts';
+import {
+  bindUnderwaterHeightFogUniforms,
+  buildUnderwaterHeightFogGlsl,
+  UNDERWATER_HEIGHT_FOG_UNIFORM_DECL,
+} from './fogRig.ts';
 
 export type OceanStarGlbId =
   | 'rock-pitted-a'
@@ -547,16 +552,13 @@ function createCalibratedToonMaterial(
   const causticStr = cal.causticStrength ?? 0;
 
   mat.customProgramCacheKey = () =>
-    `os-glb-uw-v5-${recolorStr > 0 ? 1 : 0}-${colorModeNum}-${glowMode}-${sway > 0 ? 1 : 0}-${causticStr > 0 ? 1 : 0}`;
+    `os-glb-uw-v7-${recolorStr > 0 ? 1 : 0}-${colorModeNum}-${glowMode}-${sway > 0 ? 1 : 0}-${causticStr > 0 ? 1 : 0}`;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = mats.shared.uTime;
     shader.uniforms.uSunDirWorld = mats.shared.uSunDirWorld;
-    shader.uniforms.uFogMidColor = mats.shared.uFogMidColor;
-    shader.uniforms.uFogFarColor = mats.shared.uFogFarColor;
-    shader.uniforms.uFogNearStart = mats.shared.uFogNearStart;
-    shader.uniforms.uFogMidEnd = mats.shared.uFogMidEnd;
-    shader.uniforms.uFogFarEnd = mats.shared.uFogFarEnd;
+    shader.uniforms.uWaterSurfaceY = mats.shared.uWaterSurfaceY;
+    bindUnderwaterHeightFogUniforms(shader.uniforms, mats.shared);
     shader.uniforms.uCausticMap = mats.shared.uCausticMap;
 
     shader.uniforms.uOsTint = { value: tintCol };
@@ -667,11 +669,8 @@ function createCalibratedToonMaterial(
     shader.fragmentShader =
       `uniform float uTime;
        uniform vec3 uSunDirWorld;
-       uniform vec3 uFogMidColor;
-       uniform vec3 uFogFarColor;
-       uniform float uFogNearStart;
-       uniform float uFogMidEnd;
-       uniform float uFogFarEnd;
+       uniform float uWaterSurfaceY;
+       ${UNDERWATER_HEIGHT_FOG_UNIFORM_DECL}
        uniform sampler2D uCausticMap;
        uniform vec3 uOsTint;
        uniform float uOsSat;
@@ -744,23 +743,33 @@ function createCalibratedToonMaterial(
           gl_FragColor.rgb += uOsRimCol * osRim;
 
           // Delicate fine animated underwater caustics projected onto upward-facing rock/cliff/terrace planes (REF5!)
+          // Modulated physically by water-column depth (sharper & brighter near upper cliff/terrace shelves, softer near floor)
           if (uOsCausticStr > 0.001) {
-            vec2 cUv1 = (vOsWorldPos.xz + vOsWorldPos.y * 0.25) * 0.26 + vec2(uTime * 0.022, uTime * 0.014);
-            vec2 cUv2 = (vOsWorldPos.xz - vOsWorldPos.y * 0.22) * 0.34 - vec2(uTime * 0.017, -uTime * 0.018) + vec2(0.31, 0.67);
-            float c1 = texture2D(uCausticMap, cUv1).r;
-            float c2 = texture2D(uCausticMap, cUv2).r;
-            float cWeb = smoothstep(0.20, 0.86, max(c1, c2 * 0.86));
+            vec3 sDirG = normalize(uSunDirWorld);
+            float wDepth = max(0.6, uWaterSurfaceY - vOsWorldPos.y);
+            float depthAtten = clamp(exp(-max(0.0, wDepth - 6.5) * 0.068), 0.36, 1.42);
+            float shallowK = clamp(1.0 - (wDepth - 5.5) / 14.0, 0.0, 1.0);
+            vec2 projXZ = vOsWorldPos.xz - (sDirG.xz / max(sDirG.y, 0.35)) * vOsWorldPos.y;
+            vec2 cUv1 = projXZ * 0.25 + vec2(uTime * 0.022, uTime * 0.014);
+            vec2 cUv2 = projXZ * 0.33 - vec2(uTime * 0.017, -uTime * 0.018) + vec2(0.31, 0.67);
+            vec2 cs1 = texture2D(uCausticMap, cUv1).rg;
+            vec2 cs2 = texture2D(uCausticMap, cUv2).rg;
+            float cWeb = smoothstep(0.18, 0.86, max(cs1.r, cs2.r * 0.86)) * mix(0.68, 1.05, shallowK) + (cs1.g * cs2.g) * mix(0.45, 0.22, shallowK);
             float upMask = smoothstep(0.18, 0.74, osN.y);
             float cFade = 1.0 - smoothstep(14.0, 32.0, length(cameraPosition - vOsWorldPos));
-            gl_FragColor.rgb += vec3(0.52, 0.94, 1.0) * cWeb * uOsCausticStr * upMask * (0.30 + 0.70 * cFade) * (0.45 + 0.55 * sunLit);
+            vec3 cTint = mix(vec3(0.44, 0.88, 1.0), vec3(0.68, 0.98, 1.0), shallowK);
+            gl_FragColor.rgb += cTint * cWeb * uOsCausticStr * depthAtten * upMask * (0.30 + 0.70 * cFade) * (0.45 + 0.55 * sunLit);
           }
 
-          // 3-layer underwater cyan-blue scattering & distance attenuation (preserves midground vividness + deep blue far depth)
-          float camDist = length(cameraPosition - vOsWorldPos);
-          float midFog = smoothstep(uFogNearStart, uFogMidEnd, camDist) * 0.22;
-          float farFog = smoothstep(uFogMidEnd * 0.78, uFogFarEnd, camDist) * 0.46;
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogMidColor, clamp(midFog, 0.0, 0.30));
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogFarColor, clamp(farFog, 0.0, 0.58));
+          // Unified underwater height fog (denser near seabed floor, clearer higher up) + 3-layer pelagic scattering
+          ${buildUnderwaterHeightFogGlsl({
+            fogScaleExpr: '1.0',
+            midStrength: 0.22,
+            midClamp: 0.30,
+            farStrength: 0.46,
+            farClamp: 0.58,
+            heightScale: 0.90,
+          })}
           #include <dithering_fragment>`,
         );
   };

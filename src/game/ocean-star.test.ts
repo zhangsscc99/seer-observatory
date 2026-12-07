@@ -325,11 +325,24 @@ test('CC0 third-party PBR textures, shell model, total public/models <= 40MB, an
     `public/models total ${(totalModelBytes / 1024 / 1024).toFixed(2)}MB > 40MB`,
   );
 
-  // Verify THIRD_PARTY_NOTICES.md & license archive exist and register all CC0 assets
+  // Verify THIRD_PARTY_NOTICES.md & license archive exist and register all CC0 + MIT + web3A adapted sources
   const noticesPath = path.resolve(process.cwd(), 'THIRD_PARTY_NOTICES.md');
   assert.equal(existsSync(noticesPath), true, 'missing THIRD_PARTY_NOTICES.md');
   const notices = readFileSync(noticesPath, 'utf8');
-  for (const token of ['coast_sand_01', 'coral_ground_02', 'mossy_sandstone', 'coast_land_rocks_01', 'lambis_shell', 'CC0', 'https://polyhaven.com/a/']) {
+  for (const token of [
+    'coast_sand_01',
+    'coral_ground_02',
+    'mossy_sandstone',
+    'coast_land_rocks_01',
+    'lambis_shell',
+    'CC0',
+    'https://polyhaven.com/a/',
+    'web3A',
+    'fogRig.ts',
+    'contactShadow.ts',
+    'distantMountains.ts',
+    'pondWater.ts',
+  ]) {
     assert.ok(notices.includes(token), `THIRD_PARTY_NOTICES.md missing "${token}"`);
   }
   assert.equal(
@@ -337,4 +350,26 @@ test('CC0 third-party PBR textures, shell model, total public/models <= 40MB, an
     true,
     'missing assets-src/third-party/polyhaven/LICENSE-CC0.txt',
   );
+});
+
+test('6-ladder LOOK-PROMPTS methodology is enforced via dispatch template, look-round runner, and CI checker', () => {
+  const root = process.cwd();
+  const dispatchPath = path.resolve(root, 'docs/templates/LOOK-ROUND-DISPATCH.md');
+  const runnerPath = path.resolve(root, 'scripts/look-round.mjs');
+  const checkerPath = path.resolve(root, 'scripts/check-look-workflow.mjs');
+  const promptsPath = path.resolve(root, 'docs/OCEAN-STAR-LOOK-PROMPTS.md');
+
+  assert.equal(existsSync(dispatchPath), true, 'missing docs/templates/LOOK-ROUND-DISPATCH.md');
+  assert.equal(existsSync(runnerPath), true, 'missing scripts/look-round.mjs');
+  assert.equal(existsSync(checkerPath), true, 'missing scripts/check-look-workflow.mjs');
+  assert.equal(existsSync(promptsPath), true, 'missing docs/OCEAN-STAR-LOOK-PROMPTS.md');
+
+  const dispatch = readFileSync(dispatchPath, 'utf8');
+  for (const tok of ['L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'REF5', 'REF6', 'BEFORE', 'AFTER', 'scripts/look-round.mjs']) {
+    assert.ok(dispatch.includes(tok), `LOOK-ROUND-DISPATCH.md missing "${tok}"`);
+  }
+  const runner = readFileSync(runnerPath, 'utf8');
+  for (const gate of ['tsc', 'build-tests.sh', 'src/game/', 'shoot-ocean-star.mjs', 'e2e/smoke.mjs', 'measure-look.mjs']) {
+    assert.ok(runner.includes(gate), `scripts/look-round.mjs missing mandatory gate "${gate}"`);
+  }
 });

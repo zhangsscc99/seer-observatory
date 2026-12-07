@@ -9,21 +9,22 @@
 - 形态：只有一个场景 `ocean-star`，主角 `seer-express.glb`，20 件 Tripo 资产，独立 UI
 - 部署校验：`/seer/` HTTP 200；`/seer/models/oceanstar/*.glb` 200；`server/dist/models/oceanstar` 21 个文件
 
-## 门禁（Mac 侧 Round 8 · `os-terrain` 复验，2026-12-07）
+## 门禁（Mac 侧 Round 11 · `os-port` 复验，2026-12-07）
 
 - `npx tsc --noEmit` 通过
-- `bash scripts/build-tests.sh && node --test src/game/` 28/28 通过（含高度场坡度≤12°、4 层混合、同屏密度≥150、REF1/自由双机位 FOV 35–40° & 主角占比 18–25%、CC0 资产与 `THIRD_PARTY_NOTICES.md` 断言）
-- `npm run build` 通过（`dist/assets/index-*.js` 986 kB，gzip 295 kB）
-- `node e2e/smoke.mjs` **SMOKE OK**（首帧即 `heroSource=express` + `20/20 glbs` + `0` primitive 占位 + 加载页隐藏 + 断网重试恢复 + 8 锚点各 1 + 可走 227㎡ / 坡度 5.59° + 同屏密度 `302/339` 含 CC0 纹理与 `lambis_shell.glb` + `calls=80 / tris=1.10M` + 软阴影/106 AO + 流动焦散 + 水面穹顶/7光柱/80气泡/20鱼群/200微粒 + 双机位切换 `ref1-replica fov=40° heroH=19.7% ↔ free-play fov=39° heroH=22.4%` + 后处理三档切换 + 竖屏零滚动/DPR≤2/按钮≥48px）
-- `node scripts/measure-look.mjs` **LOOK OK**（横屏 `mean=121.30`, `p95=203.07`, `darkFrac=0.00`, `heroH=22.4%`；竖屏 `mean=144.99`, `heroH=22.8%`；REF5/REF6 水下取色门禁：`medSat ratio=1.145 <= 1.250`，5 区色相偏差 `7.2° / 20.3° / 7.5° / 7.5° / 7.0°`，均值 `9.9°` 全绿）
-- `src/` 内无 `space / cabin / dock / ocean-deep` 及占位逻辑残留；`src/ui/ocean-star/` 零改动
+- `bash scripts/build-tests.sh && node --test src/game/` 30/30 通过（含高度场坡度≤12°、4 层混合、同屏密度≥150、REF1/自由双机位、CC0 + `web3A` 第三方登记、6 阶 LOOK-PROMPTS 仓库强制流程断言）
+- `npm run build` 通过（`dist/assets/index-*.js` ~1007 kB，gzip ~301 kB）
+- `node e2e/smoke.mjs` **SMOKE OK**（首帧即 `heroSource=express` + `20/20 glbs` + `0` primitive 占位 + 断网重试恢复 + 8 锚点各 1 + 水体物理 Snell 窗/TIR/4 频波纹/水深焦散 + 底床高度雾 + 4 层远景山脊与深海盆地 + 双批软接触阴影 `170 = 158R + 12L` 仅 `2 calls` + 主角顶点分区关节着色器 `idle → walk` 状态切换 + `calls=84 / tris=1.10M` + 竖屏零滚动/DPR≤2/按钮≥48px）
+- `node scripts/measure-look.mjs` **LOOK OK**（横屏 `mean=121.13`, `p95=200.21`, `darkFrac=0.00`, `calls=84`, `tris=1.10M`, `ao=170`；竖屏 `mean=145.16`；REF5/REF6 水下取色门禁 `satRatio = 1.093 <= 1.250`、5 区色相偏差 `6.7° / 19.9° / 7.1° / 11.5° / 8.1°` 全绿）
+- `node scripts/check-look-workflow.mjs` **WORKFLOW CHECK OK**（6 阶模板、派单模板、单轮运行器、对照图工件与 `THIRD_PARTY_NOTICES.md` 全校验通过）
 
 ## 进行中的车道
 
 | 车道 | 机器 | 模型 | 干什么 | 状态 |
 | --- | --- | --- | --- | --- |
 | `lane-iterate2` | Mac `~/wb-oceanstar` | agy `gemini-4-neon-high` | 删占位 + 技术自评 + 海底重构（§7）+ Round 1–4 对照 REF5/REF6 迭代 + `OCEAN-STAR-LOOK-PROMPTS.md` | **已完成**（已合并部署） |
-| `os-terrain` | Mac `~/wb-os-terrain` | agy `gemini-4-neon-high` | 真高度场地形 + 4 层 Poly Haven CC0 PBR 贴图 + 流动焦散/湿边高光 + CC0 贝壳与 150+ 元素密度 + REF1/自由双机位（FOV 39–40°、主角 20–23%）+ Round 5–8 对照迭代 | **已完成**（待合并部署；6 项门禁 100% 全绿） |
+| `os-terrain` | Mac `~/wb-os-terrain` | agy `gemini-4-neon-high` | 真高度场地形 + 4 层 Poly Haven CC0 PBR 贴图 + 流动焦散/湿边高光 + CC0 贝壳与 150+ 元素密度 + REF1/自由双机位（FOV 39–40°、主角 20–23%）+ Round 5–8 对照迭代 | **已完成**（commit `beb4fed`） |
+| `os-port` | Mac `~/wb-os-port` | agy `gemini-4-neon-high` | 差异点 4–9 收口：水体物理（Snell 窗/TIR/4 频波纹/水深焦散）、改编 `web3A/fogRig.ts` 底床高度雾、改编 `web3A/contactShadow.ts` 双批软接触阴影、主角顶点关节 `idle/walk/run` 动作评估与实现、4 层远景剪影 + 深海盆地、6 阶 LOOK-PROMPTS 仓库强制流程（派单模板 + `look-round.mjs` + `check-look-workflow.mjs`）+ Round 9–11 对照迭代 | **已完成**（待合并部署；7 项门禁 100% 全绿） |
 
 ## 下一步（按 DIRECTIVES 排）
 
