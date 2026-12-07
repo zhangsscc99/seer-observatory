@@ -289,6 +289,8 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
     }
     if (
       !runtime.shadows.shadowMapEnabled ||
+      runtime.shadows.shadowMapType !== 'PCFSoftShadowMap' ||
+      (runtime.shadows.shadowRadius ?? 0) < 2.0 ||
       runtime.shadows.contactShadowCount < 140 ||
       (runtime.shadows.linearContactCount ?? 0) < 10 ||
       !runtime.shadows.heroContactShadow
@@ -356,6 +358,158 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
       await waitFrames(page, 2);
       const heroPng = await page.screenshot({ timeout: 120000 });
       writeFileSync(path.join(DOC_SHOTS, 'ocean-star-hero-1280x720.png'), heroPng);
+
+      // Capture rays-off frame immediately to isolate exact volumetric godray pixels for golden sunlight metrics
+      await page.evaluate(() => {
+        const rays = window.__seer.oceanStar.group.getObjectByName('volumetric-god-rays');
+        if (rays) rays.visible = false;
+      });
+      await waitFrames(page, 1);
+      const heroNoRaysPng = await page.screenshot({ timeout: 120000 });
+      await page.evaluate(() => {
+        const rays = window.__seer.oceanStar.group.getObjectByName('volumetric-god-rays');
+        if (rays) rays.visible = true;
+      });
+
+      const sunMetrics = await page.evaluate(
+        async ({ b64On, b64Off }) => {
+          const loadPx = async (b64) => {
+            const img = new Image();
+            await new Promise((res, rej) => {
+              img.onload = res;
+              img.onerror = rej;
+              img.src = `data:image/png;base64,${b64}`;
+            });
+            const c = document.createElement('canvas');
+            c.width = img.naturalWidth;
+            c.height = img.naturalHeight;
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            ctx.drawImage(img, 0, 0);
+            return { data: ctx.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
+          };
+
+          const on = await loadPx(b64On);
+          const off = await loadPx(b64Off);
+          const { w, h } = on;
+
+          // 1) Godray core pixels (upper-mid water y=4%..34%, x=12%..86% where golden shafts visibly add red radiance)
+          const raySamples = [];
+          for (let y = Math.floor(h * 0.04); y < Math.floor(h * 0.34); y += 2) {
+            for (let x = Math.floor(w * 0.12); x < Math.floor(w * 0.86); x += 2) {
+              const i = (y * w + x) * 4;
+              const rOn = on.data[i];
+              const gOn = on.data[i + 1];
+              const bOn = on.data[i + 2];
+              const rOff = off.data[i];
+              const bOff = off.data[i + 2];
+              const dR = rOn - rOff;
+              if (dR >= 16) {
+                raySamples.push({ rOn, gOn, bOn, dR, dB: bOn - bOff });
+              }
+            }
+          }
+          // Measure over the luminous godray shaft cores (top 25% of ray-lit pixels by dR, min 400 samples)
+          raySamples.sort((a, b) => b.dR - a.dR);
+          const coreN = Math.min(raySamples.length, Math.max(400, Math.floor(raySamples.length * 0.25)));
+          let rayR = 0;
+          let rayB = 0;
+          let rayDR = 0;
+          let rayDB = 0;
+          for (let k = 0; k < coreN; k++) {
+            rayR += raySamples[k].rOn;
+            rayB += raySamples[k].bOn;
+            rayDR += Math.max(0, raySamples[k].dR);
+            rayDB += Math.max(0, raySamples[k].dB);
+          }
+          const godRayRB = coreN > 0 ? rayR / Math.max(1, rayB) : 0;
+
+          // 2) Shadow region cool blue-purple ratio B/R (bottom 30% luminance in scene below water surface y=20%..94%)
+          const sceneLumas = [];
+          const scenePixels = [];
+          for (let y = Math.floor(h * 0.2); y < Math.floor(h * 0.94); y += 2) {
+            for (let x = 0; x < w; x += 2) {
+              const i = (y * w + x) * 4;
+              const r = on.data[i];
+              const g = on.data[i + 1];
+              const b = on.data[i + 2];
+              const l = 0.299 * r + 0.587 * g + 0.114 * b;
+              if (l >= 12) {
+                sceneLumas.push(l);
+                scenePixels.push([r, b, l]);
+              }
+            }
+          }
+          sceneLumas.sort((a, b) => a - b);
+          const shadowCut = sceneLumas[Math.floor(sceneLumas.length * 0.3)] ?? 90;
+          let shR = 0;
+          let shB = 0;
+          let shN = 0;
+          for (let k = 0; k < scenePixels.length; k++) {
+            if (scenePixels[k][2] <= shadowCut) {
+              shR += scenePixels[k][0];
+              shB += scenePixels[k][1];
+              shN++;
+            }
+          }
+          const shadowBR = shN > 0 ? shB / Math.max(1, shR) : 0;
+
+          // 3) 5 vertical bands (water surface -> seabed) trimmed-mean (15%-85%) monotonic brightness
+          const bands = [];
+          for (let band = 0; band < 5; band++) {
+            const y0 = Math.floor((band * h) / 5);
+            const y1 = Math.floor(((band + 1) * h) / 5);
+            const vals = [];
+            for (let y = y0; y < y1; y += 2) {
+              for (let x = 0; x < w; x += 2) {
+                const i = (y * w + x) * 4;
+                vals.push(0.299 * on.data[i] + 0.587 * on.data[i + 1] + 0.114 * on.data[i + 2]);
+              }
+            }
+            vals.sort((a, b) => a - b);
+            const lo = Math.floor(vals.length * 0.15);
+            const hi = Math.floor(vals.length * 0.85);
+            let tSum = 0;
+            for (let k = lo; k < hi; k++) tSum += vals[k];
+            bands.push(Number((tSum / Math.max(1, hi - lo)).toFixed(2)));
+          }
+          const monotonic =
+            bands[0] > bands[1] && bands[1] > bands[2] && bands[2] > bands[3] && bands[3] > bands[4];
+
+          return {
+            godRayCoreCount: coreN,
+            godRayTotalLit: raySamples.length,
+            godRayRB: Number(godRayRB.toFixed(3)),
+            godRayMeanR: coreN > 0 ? Number((rayR / coreN).toFixed(1)) : 0,
+            godRayMeanB: coreN > 0 ? Number((rayB / coreN).toFixed(1)) : 0,
+            godRayDeltaR: coreN > 0 ? Number((rayDR / coreN).toFixed(1)) : 0,
+            godRayDeltaB: coreN > 0 ? Number((rayDB / coreN).toFixed(1)) : 0,
+            shadowCount: shN,
+            shadowCutLuma: Number(shadowCut.toFixed(1)),
+            shadowBR: Number(shadowBR.toFixed(3)),
+            bands,
+            monotonic,
+          };
+        },
+        { b64On: heroPng.toString('base64'), b64Off: heroNoRaysPng.toString('base64') },
+      );
+
+      const godRayPass = sunMetrics.godRayCoreCount >= 200 && sunMetrics.godRayRB >= 1.15;
+      const shadowPass = sunMetrics.shadowCount >= 500 && sunMetrics.shadowBR >= 1.1;
+      const monoPass = sunMetrics.monotonic;
+      console.log('── Golden underwater sunlight gate (1280x720)');
+      console.log(
+        `${godRayPass ? 'PASS' : 'FAIL'}  godRay R/B  ${sunMetrics.godRayRB.toFixed(3)} >= 1.150 (n=${sunMetrics.godRayCoreCount}/${sunMetrics.godRayTotalLit}, meanR=${sunMetrics.godRayMeanR}, meanB=${sunMetrics.godRayMeanB}, ΔR=${sunMetrics.godRayDeltaR}, ΔB=${sunMetrics.godRayDeltaB})`,
+      );
+      console.log(
+        `${shadowPass ? 'PASS' : 'FAIL'}  shadow B/R  ${sunMetrics.shadowBR.toFixed(3)} >= 1.100 (n=${sunMetrics.shadowCount}, luma<=${sunMetrics.shadowCutLuma})`,
+      );
+      console.log(
+        `${monoPass ? 'PASS' : 'FAIL'}  vertical↓   [${sunMetrics.bands.join(' > ')}] (monotonic surface -> seabed)`,
+      );
+      if (!godRayPass || !shadowPass || !monoPass) {
+        viewOk = false;
+      }
+
       const cmp = await compareWithRef1(page, heroPng, { makeSideBySide: false });
       console.log('── REF5/REF6 underwater colorimetric gate (1280x720, A40)');
       console.log(

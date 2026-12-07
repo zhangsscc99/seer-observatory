@@ -4459,3 +4459,37 @@ test("A39/A40 color & saturation discipline: per-category caps, 8%/20m monotonic
   assert.ok(glbSrc.includes("osClampSrgbSaturation") && glbSrc.includes("OCEAN_STAR_COLOR_SPEC.emissiveScale"), "glb-loader.ts must clamp saturation & scale emissive x0.7");
   assert.ok(postSrc.includes("OceanStarColorGradeShader") && postSrc.includes("OCEAN_STAR_COLOR_SPEC.bloom.threshold"), "postprocess.ts must wire ColorGradePass & A40 bloom spec");
 });
+test("A39/A27/A38 golden underwater sunlight, warm godrays, soft PCF shadows, and measure-look assertions are wired", () => {
+  const root = process.cwd();
+  const oceanStarSrc = readFileSync(path.resolve(root, "src/render/ocean-star.ts"), "utf8");
+  const materialsSrc = readFileSync(path.resolve(root, "src/render/assets/ocean-star/materials.ts"), "utf8");
+  const measureLookSrc = readFileSync(path.resolve(root, "scripts/measure-look.mjs"), "utf8");
+  const sunHexMatch = oceanStarSrc.match(/new THREE\.DirectionalLight\(0x([0-9a-fA-F]{6})/);
+  assert.ok(sunHexMatch, "expected main DirectionalLight hex color in src/render/ocean-star.ts");
+  const sunHex = parseInt(sunHexMatch[1], 16);
+  const sR = sunHex >> 16 & 255;
+  const sG = sunHex >> 8 & 255;
+  const sB = sunHex & 255;
+  assert.equal(sR, 255, `main sun light red channel expected 0xff, got 0x${sR.toString(16)}`);
+  assert.ok(sG >= 184 && sG <= 207, `main sun light green channel 0x${sG.toString(16)} outside #ffb85c..#ffcf8f`);
+  assert.ok(sB >= 92 && sB <= 143, `main sun light blue channel 0x${sB.toString(16)} outside #ffb85c..#ffcf8f`);
+  assert.ok(oceanStarSrc.includes("THREE.PCFSoftShadowMap"), "expected PCFSoftShadowMap enforcement");
+  const radMatch = oceanStarSrc.match(/sun\.shadow\.radius\s*=\s*([0-9.]+)/);
+  assert.ok(radMatch && Number(radMatch[1]) >= 3, "expected soft shadow radius >= 3.0");
+  const grSurfMatch = materialsSrc.match(/uColorSurface:\s*\{\s*value:\s*new THREE\.Color\(0x([0-9a-fA-F]{6})\)/);
+  const grDeepMatch = materialsSrc.match(/uColorDeep:\s*\{\s*value:\s*new THREE\.Color\(0x([0-9a-fA-F]{6})\)/);
+  assert.ok(grSurfMatch && grDeepMatch, "expected godray uColorSurface and uColorDeep hex colors");
+  for (const [name, hexStr] of [
+    ["uColorSurface", grSurfMatch[1]],
+    ["uColorDeep", grDeepMatch[1]]
+  ]) {
+    const c = parseInt(hexStr, 16);
+    const r = c >> 16 & 255;
+    const b = c & 255;
+    assert.ok(r / Math.max(1, b) >= 1.5, `godray ${name} (0x${hexStr}) should be warm gold (R/B >= 1.5)`);
+  }
+  assert.ok(measureLookSrc.includes("godRayRB >= 1.15"), "measure-look missing godRay R/B >= 1.15 assertion");
+  assert.ok(measureLookSrc.includes("shadowBR >= 1.1"), "measure-look missing shadow B/R >= 1.10 assertion");
+  assert.ok(measureLookSrc.includes("sunMetrics.monotonic"), "measure-look missing vertical monotonic brightness assertion");
+  assert.ok(measureLookSrc.includes("cmp.satPass") && measureLookSrc.includes("cmp.huePass"), "measure-look missing sat/hue gate");
+});
