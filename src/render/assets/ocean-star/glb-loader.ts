@@ -272,12 +272,14 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       baseRotY: -Math.PI / 2,
       tint: 0x9aaec8,
       satBoost: 0.56,
-      brightness: 0.92,
+      brightness: 0.94,
       rimColor: 0xb8c8da,
-      rimStrength: 0.10,
+      rimStrength: 0.11,
       coolShadowStrength: 0.42,
-      specStrength: 0.04,
-      normalScale: 0.38,
+      specStrength: 0.05,
+      causticStrength: 0.08,
+      normalScale: 0.52,
+      rockDetail: 0.86,
     },
   },
   {
@@ -289,12 +291,14 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       baseRotY: -Math.PI / 2,
       tint: 0xa0b0c8,
       satBoost: 0.56,
-      brightness: 0.94,
+      brightness: 0.96,
       rimColor: 0xbdcadd,
-      rimStrength: 0.10,
+      rimStrength: 0.11,
       coolShadowStrength: 0.40,
-      specStrength: 0.04,
-      normalScale: 0.36,
+      specStrength: 0.05,
+      causticStrength: 0.08,
+      normalScale: 0.50,
+      rockDetail: 0.82,
     },
   },
   {
@@ -306,14 +310,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       baseRotY: -Math.PI / 2,
       tint: 0xa2b0c6,
       satBoost: 0.54,
-      brightness: 0.94,
+      brightness: 0.95,
       glowKind: 'cyan',
       glowStrength: 0.85 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
       rimColor: 0xb6cad8,
       rimStrength: 0.11,
       coolShadowStrength: 0.42,
       specStrength: 0.05,
-      normalScale: 0.38,
+      causticStrength: 0.07,
+      normalScale: 0.50,
+      rockDetail: 0.78,
     },
   },
   {
@@ -325,14 +331,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       baseRotY: -Math.PI / 2,
       tint: 0xa4b4c8,
       satBoost: 0.54,
-      brightness: 0.94,
+      brightness: 0.95,
       glowKind: 'cyan',
       glowStrength: 0.5 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
       rimColor: 0xbed0dc,
       rimStrength: 0.10,
       coolShadowStrength: 0.38,
-      specStrength: 0.04,
-      normalScale: 0.36,
+      specStrength: 0.05,
+      causticStrength: 0.08,
+      normalScale: 0.48,
+      rockDetail: 0.78,
     },
   },
   {
@@ -344,14 +352,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       baseRotY: -Math.PI / 2,
       tint: 0xaab4c8,
       satBoost: 0.52,
-      brightness: 0.94,
+      brightness: 0.95,
       glowKind: 'cyan',
       glowStrength: 0.72 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
       rimColor: 0xb8cad8,
       rimStrength: 0.11,
       coolShadowStrength: 0.42,
       specStrength: 0.05,
-      normalScale: 0.38,
+      causticStrength: 0.07,
+      normalScale: 0.50,
+      rockDetail: 0.76,
     },
   },
   {
@@ -824,15 +834,16 @@ function createCalibratedToonMaterial(
             float relMod = clamp((dot(osN, osSunDir) - dot(osGeomN, osSunDir)) * 1.35 * rdMask, -0.20, 0.22);
             gl_FragColor.rgb *= (1.0 + relMod);
 
-            // Strata band variation & ARM crevice AO darkening
-            float aoFactor = mix(1.0, clamp(arm.r * (1.0 - strataGroove * 0.22), 0.48, 1.0), rdMask * 0.78);
-            float bandTint = 1.0 + strataW * 0.075 * rdMask;
+            // Strata band variation & ARM crevice AO darkening + vertical sea-cliff fracture detail
+            float vertCrackG = (1.0 - abs(sin((vOsWorldPos.x * 1.15 + vOsWorldPos.z * 0.95 + sin(vOsWorldPos.y * 0.9) * 0.8) * 3.14159))) - 0.5;
+            float aoFactor = mix(1.0, clamp(arm.r * (1.0 - strataGroove * 0.26), 0.48, 1.0), rdMask * 0.82);
+            float bandTint = 1.0 + (strataW * 0.115 + vertCrackG * 0.085) * rdMask;
             gl_FragColor.rgb *= aoFactor * bandTint;
 
             // Screen-space curvature edge-wear highlight on sculpted rock ridges/bevels
             float ssCurv = length(fwidth(osGeomN)) / max(length(fwidth(vOsWorldPos)), 0.008);
             float wearEdge = smoothstep(0.55, 2.35, ssCurv) * smoothstep(-0.1, 0.55, dot(osN, osSunDir));
-            gl_FragColor.rgb += gl_FragColor.rgb * (0.22 * wearEdge * rdMask) + vec3(0.04, 0.06, 0.09) * wearEdge * rdMask;
+            gl_FragColor.rgb += gl_FragColor.rgb * (0.24 * wearEdge * rdMask) + vec3(0.04, 0.06, 0.09) * wearEdge * rdMask;
           }
 
           float osNdl = dot(osN, osSunDir);
@@ -840,9 +851,17 @@ function createCalibratedToonMaterial(
           float shadowMask = 1.0 - sunLit;
 
           // Low-saturation cool-blue shadow shift (warm-gold key vs muted cool-blue shadow, A40)
+          // Preserve crisp rock strata & underwater bounce relief inside broad shadow overhangs (e.g. arches & cliffs)
           float glbShLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
           vec3 glbShDesat = mix(vec3(glbShLuma), gl_FragColor.rgb, 0.76);
-          vec3 coolShadowTint = glbShDesat * vec3(0.76, 0.84, 0.96) + vec3(0.012, 0.020, 0.036);
+          vec3 coolShadowTint = glbShDesat * vec3(0.76, 0.84, 0.96) + vec3(0.014, 0.022, 0.040);
+          if (uOsRockDetail > 0.001) {
+            float shStrata = sin(vOsWorldPos.y * 2.5 + vOsWorldPos.x * 0.45 - vOsWorldPos.z * 0.38);
+            float shCrease = (1.0 - abs(sin((vOsWorldPos.x * 1.35 + vOsWorldPos.z * 1.15) * 3.14159))) - 0.5;
+            float shGrain = (osHash21(floor(vOsWorldPos.xz * 2.8 + vOsWorldPos.y * 2.4)) - 0.5) * 2.0;
+            float shRelief = (shStrata * 0.16 + shCrease * 0.14 + shGrain * 0.09) * uOsRockDetail;
+            coolShadowTint = (coolShadowTint + vec3(0.014, 0.020, 0.032) * uOsRockDetail) * clamp(1.0 + shRelief, 0.72, 1.32);
+          }
           gl_FragColor.rgb = mix(gl_FragColor.rgb, coolShadowTint, shadowMask * uOsCoolShadow);
 
           // Hand-painted micro-brush variation
@@ -890,9 +909,19 @@ function createCalibratedToonMaterial(
             midStrength: 0.22,
             midClamp: 0.32,
             farStrength: 0.52,
-            farClamp: 0.68,
+            farClamp: 0.62,
             heightScale: 0.90,
           })}
+          // Preserve subtle geological stone strata & fracture texture on outer rock GLBs (e.g. arches & cliffs) through mist
+          if (uOsRockDetail > 0.001) {
+            float glbFarDist = length(cameraPosition - vOsWorldPos);
+            float glbFarPres = smoothstep(10.0, 26.0, glbFarDist);
+            float glbStrata = sin((vOsWorldPos.y * 2.1 + vOsWorldPos.x * 0.42 - vOsWorldPos.z * 0.36) * 3.14159);
+            float glbCrack = (1.0 - abs(sin((vOsWorldPos.x * 1.1 + vOsWorldPos.z * 0.95) * 3.14159))) - 0.5;
+            float glbGrain = (osHash21(floor(vOsWorldPos.xz * 2.2 + vOsWorldPos.y * 1.9)) - 0.5) * 2.0;
+            float glbPostRel = (glbStrata * 0.11 + glbCrack * 0.12 + glbGrain * 0.10) * uOsRockDetail * glbFarPres;
+            gl_FragColor.rgb *= clamp(1.0 + glbPostRel, 0.78, 1.26);
+          }
           #include <dithering_fragment>`,
         );
   };

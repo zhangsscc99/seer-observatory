@@ -43,6 +43,7 @@ import {
   SEAGRASS_ZONE_IDS,
   solveCameraArmOcclusion,
   supportHeightAt,
+  sweepCameraRayObstacles,
   terrainHeightAt,
   WATER_DEPTH_BANDS,
   WORLD_EXPANSION_SPEC,
@@ -889,6 +890,7 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): { mesh: THREE.Instanc
   ];
 
   // ── Mid-Lagoon 360° Volumetric Shafts (12 shafts at r = 28..44m across E/SE/S/SW/W/NW/NE) ──
+  // Tops extend cleanly above waterSurfaceY (16.5m) so suspended high-altitude views never see flat mid-water cutoffs
   const midAngles = [
     -Math.PI * 0.68, -Math.PI * 0.52, -Math.PI * 0.36, -Math.PI * 0.20,
     -Math.PI * 0.06, Math.PI * 0.08, Math.PI * 0.22, Math.PI * 0.36,
@@ -899,16 +901,17 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): { mesh: THREE.Instanc
     const rad = 30.0 + (i % 3) * 6.5;
     const x = Math.sin(ang) * rad;
     const z = 6.0 + Math.cos(ang) * rad;
+    const h = 23.5 + (i % 2) * 2.5;
     specs.push({
-      pos: [x, 11.8 + (i % 2) * 1.2, z],
-      topScale: 1.45 + (i % 3) * 0.28,
-      height: 21.5 + (i % 2) * 2.5,
-      rotZ: Math.sin(ang) * 0.18 - 0.08,
-      rotX: Math.cos(ang) * 0.14,
+      pos: [x, 10.6 + (i % 2) * 0.8, z],
+      topScale: 1.55 + (i % 3) * 0.30,
+      height: h,
+      rotZ: Math.sin(ang) * 0.16 - 0.07,
+      rotX: Math.cos(ang) * 0.12,
       phase: 0.7 + i * 1.13,
-      depthWeight: 0.84 + (i % 3) * 0.10,
-      swayAmp: 0.28,
-      brightness: 0.96,
+      depthWeight: 0.78 + (i % 3) * 0.08,
+      swayAmp: 0.30,
+      brightness: 0.86,
     });
   }
 
@@ -924,20 +927,20 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): { mesh: THREE.Instanc
     const x = Math.sin(ang) * rad;
     const z = 6.0 + Math.cos(ang) * rad;
     specs.push({
-      pos: [x, 17.5 + (i % 2) * 2.5, z],
-      topScale: 2.35 + (i % 3) * 0.45,
-      height: 33.0 + (i % 2) * 4.5,
-      rotZ: Math.sin(ang) * 0.16 - 0.06,
-      rotX: Math.cos(ang) * 0.12,
+      pos: [x, 14.5 + (i % 2) * 1.5, z],
+      topScale: 2.65 + (i % 3) * 0.50,
+      height: 36.0 + (i % 2) * 4.5,
+      rotZ: Math.sin(ang) * 0.14 - 0.05,
+      rotX: Math.cos(ang) * 0.10,
       phase: 1.4 + i * 0.91,
-      depthWeight: 0.68 + (i % 2) * 0.12,
-      swayAmp: 0.42,
-      brightness: 0.94,
+      depthWeight: 0.58 + (i % 2) * 0.10,
+      swayAmp: 0.44,
+      brightness: 0.80,
     });
   }
 
-  // Open tapered cylinder (top radius 0.52 -> bottom radius 1.35, unit height, 12 radial x 4 height segs)
-  const geo = new THREE.CylinderGeometry(0.52, 1.35, 1.0, 12, 4, true);
+  // Smooth 24-sided open tapered cylinder (eliminates faceted quad silhouette edges from every angle)
+  const geo = new THREE.CylinderGeometry(0.58, 1.58, 1.0, 24, 8, true);
   const shaftParams = new Float32Array(specs.length * 4);
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
@@ -974,18 +977,19 @@ function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.Instance
   const mat = mats.godRay.clone();
   mat.uniforms.uTime = mats.shared.uTime;
   mat.uniforms.uQualityLevel = mats.shared.uQualityLevel;
+  mat.uniforms.uWaterSurfaceY = mats.shared.uWaterSurfaceY;
   mat.uniforms.uBiomeGodRayMul = { value: 1.0 };
   mat.uniforms.uColorDeep = { value: new THREE.Color(0x6478a4) };
   mat.uniforms.uColorSurface = { value: new THREE.Color(0xb8c4da) };
   mat.uniforms.uOpacity = { value: 0.06 };
 
   const specs: GodRaySpec[] = [
-    { pos: [7.4, 7.6, -1.6], topScale: 1.55, height: 15.8, rotZ: 0.16, rotX: 0.05, phase: 0.8, depthWeight: 1.45, swayAmp: 0.22, brightness: 1.45 },
-    { pos: [9.4, 7.8, 0.8], topScale: 1.75, height: 16.4, rotZ: 0.20, rotX: -0.04, phase: 2.4, depthWeight: 1.55, swayAmp: 0.24, brightness: 1.55 },
-    { pos: [6.8, 7.5, 2.2], topScale: 1.42, height: 15.4, rotZ: 0.12, rotX: 0.04, phase: 4.1, depthWeight: 1.35, swayAmp: 0.20, brightness: 1.35 },
+    { pos: [7.4, 9.2, -1.6], topScale: 1.75, height: 19.6, rotZ: 0.16, rotX: 0.05, phase: 0.8, depthWeight: 1.15, swayAmp: 0.26, brightness: 1.15 },
+    { pos: [9.4, 9.4, 0.8], topScale: 1.95, height: 20.2, rotZ: 0.20, rotX: -0.04, phase: 2.4, depthWeight: 1.25, swayAmp: 0.28, brightness: 1.22 },
+    { pos: [6.8, 9.0, 2.2], topScale: 1.62, height: 19.2, rotZ: 0.12, rotX: 0.04, phase: 4.1, depthWeight: 1.08, swayAmp: 0.24, brightness: 1.08 },
   ];
 
-  const geo = new THREE.CylinderGeometry(0.62, 1.85, 1.0, 12, 4, true);
+  const geo = new THREE.CylinderGeometry(0.68, 2.05, 1.0, 24, 8, true);
   const shaftParams = new Float32Array(specs.length * 4);
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
@@ -1291,6 +1295,8 @@ export interface OceanStarRuntimeReport {
     freePlayEyeHeightOffset: number;
     baselineEyeHeightOffset: number;
     foregroundFraming: ForegroundFramingReport;
+    minClearance: number;
+    minClearanceSource: string;
   };
   worldExpansion: {
     walkableAreaM2: number;
@@ -2976,7 +2982,7 @@ export class OceanStarController {
 
     this.group.add(root);
 
-    // Cache static hero-landmark solid meshes with world AABBs for fast secondary raycast occlusion
+    // Cache static hero-landmark & solid outer proximity-landmark meshes with world AABBs for fast secondary raycast occlusion
     this.group.updateMatrixWorld(true);
     this.camOccluderEntries.length = 0;
     const occluderNames = new Set([
@@ -2995,6 +3001,23 @@ export class OceanStarController {
         }
       }
     });
+    for (const entry of this.proximityLodEntries) {
+      if (
+        entry.spec.kind === 'rock-spire' ||
+        entry.spec.kind === 'crystal-reef' ||
+        entry.spec.kind === 'reef-arch' ||
+        entry.spec.kind === 'ruin-gate'
+      ) {
+        entry.nearGroup.traverse((child) => {
+          if ((child as THREE.Mesh).isMesh) {
+            const box = new THREE.Box3().setFromObject(child);
+            if (!box.isEmpty()) {
+              this.camOccluderEntries.push({ mesh: child, box });
+            }
+          }
+        });
+      }
+    }
   }
 
   private animateUnderwaterLife(time: number, dt = 0): void {
@@ -3586,7 +3609,8 @@ export class OceanStarController {
     this.camSidestepVelZ.v = 0;
   }
 
-  /** Secondary visual-mesh raycast check (AABB broadphase) against major hero rock/coral/terrace GLBs. */
+  /** Secondary visual-mesh raycast check (AABB broadphase) against major hero rock/coral/terrace GLBs.
+   * Casts both hero->camera AND camera->hero so single-sided (FrontSide) cliff overhangs facing the camera are ALWAYS caught! */
   private raycastLandmarkOcclusion(
     ox: number,
     oy: number,
@@ -3617,6 +3641,26 @@ export class OceanStarController {
         bestName = entry.mesh.name;
       }
     }
+
+    // Reverse ray (camera -> hero) catches single-sided FrontSide cliff walls/overhangs facing the camera
+    this.camRayOrigin.set(tx, ty, tz);
+    this.camRayDir.negate();
+    this.camRaycaster.set(this.camRayOrigin, this.camRayDir);
+    this.camRaycaster.near = 0.05;
+    this.camRaycaster.far = Math.max(0.06, len - nearSkip);
+    for (let i = 0; i < this.camOccluderEntries.length; i++) {
+      const entry = this.camOccluderEntries[i];
+      if (!this.camRaycaster.ray.intersectsBox(entry.box)) continue;
+      const hits = this.camRaycaster.intersectObject(entry.mesh, false);
+      if (hits.length > 0) {
+        const distFromHero = len - hits[0].distance;
+        if (distFromHero < bestDist) {
+          bestDist = distFromHero;
+          bestName = entry.mesh.name;
+        }
+      }
+    }
+
     return bestDist < len ? { hit: true, dist: bestDist, name: bestName } : { hit: false, dist: Infinity, name: '' };
   }
 
@@ -4053,17 +4097,15 @@ export class OceanStarController {
         this.camFovSmooth = targetFov;
         this.resetCameraSprings();
       } else {
-        // Critically damped pivot in XZ & Y (zero overshoot, converges <= 0.4s on stop, tightens on sprint)
+        // Critically damped pivot in XZ & Y (zero overshoot, converges <= 0.4s on stop, tightens on sprint & vertical swim)
         const pivotXZSmooth = CAM_PIVOT_XZ_SMOOTH * (1 - 0.28 * this.smoothRun);
+        const pivotYSmooth = this.walker.grounded ? CAM_PIVOT_Y_SMOOTH : 0.052;
         this.camPivot.x = smoothDampScalar(this.camPivot.x, this.heroPos.x, this.camPivotVelX, pivotXZSmooth, safeDt);
-        this.camPivot.y = smoothDampScalar(this.camPivot.y, this.heroPos.y, this.camPivotVelY, CAM_PIVOT_Y_SMOOTH, safeDt);
+        this.camPivot.y = smoothDampScalar(this.camPivot.y, this.heroPos.y, this.camPivotVelY, pivotYSmooth, safeDt);
         this.camPivot.z = smoothDampScalar(this.camPivot.z, this.heroPos.z, this.camPivotVelZ, pivotXZSmooth, safeDt);
         // Critically damped shortest-arc orbit angles (no chord-cutting, no tail-whip)
         this.camYawSmooth = smoothDampAngle(this.camYawSmooth, camState.yaw, this.camYawVel, CAM_ANGLE_SMOOTH, safeDt);
         this.camPitchSmooth = smoothDampScalar(this.camPitchSmooth, targetPitch, this.camPitchVel, CAM_ANGLE_SMOOTH, safeDt);
-        // Critically damped FOV transition: fast <=0.3s sprint push/return, smooth non-jumping portrait<->landscape blend
-        const fovSmooth = Math.abs(targetFov - this.camFovSmooth) > 5.0 ? CAM_FOV_ORIENT_SMOOTH : CAM_FOV_SPRINT_SMOOTH;
-        this.camFovSmooth = smoothDampScalar(this.camFovSmooth, targetFov, this.camFovVel, fovSmooth, safeDt, 75);
       }
 
       // C1-smooth orbit pitch floor & look-up transition (no C0 derivative kink at pitch=0.02)
@@ -4092,6 +4134,7 @@ export class OceanStarController {
       let desiredLift = armSol.extraLift;
       let occluded = armSol.occluded;
       let hitId = armSol.hitId;
+      const minFrameDist = portrait ? 4.55 : 6.45;
       {
         const candX = this.camPivot.x + orbitDirX * desiredArmDist;
         const candY = this.camPivot.y + orbitDirY * desiredArmDist + fp.eyeHeightOffset + desiredLift;
@@ -4119,17 +4162,58 @@ export class OceanStarController {
           const hitName = meshHitChest.dist <= meshHitHead.dist ? meshHitChest.name : meshHitHead.name;
           const safeMeshDist = clamp(bestHitDist - CAMERA_COLLISION.safeClearance - 0.12, CAMERA_COLLISION.minArmDist, desiredArmDist);
           if (safeMeshDist < desiredArmDist) {
-            desiredArmDist = safeMeshDist;
-            const pullF = clamp(
-              1 - (desiredArmDist - CAMERA_COLLISION.minArmDist) / Math.max(0.5, nominalDist - CAMERA_COLLISION.minArmDist),
-              0,
-              1,
-            );
-            desiredLift = Math.max(desiredLift, pullF * 0.28);
-            occluded = true;
-            hitId = `mesh:${hitName}`;
+            // Before collapsing armDist below minFrameDist (which zooms in past 30% hero height),
+            // test if a smooth upward lift over the landmark clears the sightline while keeping nominal framing!
+            let clearedByLift = false;
+            if (safeMeshDist < minFrameDist && this.camPivot.y + fp.eyeHeightOffset < CAMERA_COLLISION.maxCameraY - 2.4) {
+              for (const tryLift of [1.1, 1.85, 2.55]) {
+                const lx = this.camPivot.x + orbitDirX * nominalDist;
+                const ly = Math.min(CAMERA_COLLISION.maxCameraY - 0.1, this.camPivot.y + orbitDirY * nominalDist + fp.eyeHeightOffset + tryLift);
+                const lz = this.camPivot.z + orbitDirZ * nominalDist;
+                const clL = evaluateCameraClearance(lx, ly, lz, this.world, this.camObstacles);
+                const reC = this.raycastLandmarkOcclusion(this.heroPos.x, this.heroPos.y + 0.74, this.heroPos.z, lx, ly, lz, 0.72);
+                const reH = this.raycastLandmarkOcclusion(this.heroPos.x, this.heroPos.y + 1.12, this.heroPos.z, lx, ly, lz, 0.72);
+                if (clL.minClearance >= CAMERA_COLLISION.safeClearance && !reC.hit && !reH.hit) {
+                  desiredArmDist = nominalDist;
+                  desiredLift = Math.max(desiredLift, tryLift);
+                  occluded = true;
+                  hitId = `lift:${hitName}`;
+                  clearedByLift = true;
+                  break;
+                }
+              }
+            }
+            if (!clearedByLift) {
+              desiredArmDist = safeMeshDist;
+              const pullF = clamp(
+                1 - (desiredArmDist - CAMERA_COLLISION.minArmDist) / Math.max(0.5, nominalDist - CAMERA_COLLISION.minArmDist),
+                0,
+                1,
+              );
+              desiredLift = Math.max(desiredLift, pullF * 0.35);
+              occluded = true;
+              hitId = `mesh:${hitName}`;
+            }
           }
         }
+      }
+
+      // If still pulled below minFrameDist by an obstacle behind camera, gently widen FOV
+      // so protagonist screen height stays inside 14%–30% even in tight corners!
+      const effCloseDist = this.camInitialized ? Math.min(desiredArmDist, this.camArmDistSmooth) : desiredArmDist;
+      const actualCloseFovBoost =
+        effCloseDist < minFrameDist
+          ? clamp(((minFrameDist / Math.max(effCloseDist, 1.85)) - 1.0) * (portrait ? 38 : 28), 0, portrait ? 24 : 18)
+          : 0;
+      const effTargetFov = targetFov + actualCloseFovBoost;
+      if (this.camInitialized) {
+        const fovSmooth =
+          actualCloseFovBoost > 0.05
+            ? 0.055
+            : Math.abs(effTargetFov - this.camFovSmooth) > 5.0
+              ? CAM_FOV_ORIENT_SMOOTH
+              : CAM_FOV_SPRINT_SMOOTH;
+        this.camFovSmooth = smoothDampScalar(this.camFovSmooth, effTargetFov, this.camFovVel, fovSmooth, safeDt, 140);
       }
 
       if (!this.camInitialized) {
@@ -4150,13 +4234,14 @@ export class OceanStarController {
         );
 
         const liftSmooth = desiredLift > this.camLiftSmooth ? CAM_LIFT_UP_SMOOTH : CAM_LIFT_DOWN_SMOOTH;
+        const liftMaxSpeed = this.walker.grounded ? 0.85 : 1.4;
         this.camLiftSmooth = smoothDampScalar(
           this.camLiftSmooth,
           desiredLift,
           this.camLiftVel,
           liftSmooth,
           safeDt,
-          1.2,
+          liftMaxSpeed,
         );
       }
 
@@ -4180,12 +4265,10 @@ export class OceanStarController {
       const effLookAhead = fp.lookAheadDist * (1 - closeFactor) + 1.4 * closeFactor;
       const effLookHeight = fp.lookHeightOffset * (1 - closeFactor) + OCEAN_STAR.heroVisualHeight * 0.68 * closeFactor;
 
+      const desiredRawCamY = this.camPivot.y + orbitDirY * this.camArmDistSmooth + effEyeHeight + this.camLiftSmooth;
       const rawCamPos = {
         x: this.camPivot.x + orbitDirX * this.camArmDistSmooth,
-        y: Math.min(
-          CAMERA_COLLISION.maxCameraY,
-          this.camPivot.y + orbitDirY * this.camArmDistSmooth + effEyeHeight + this.camLiftSmooth,
-        ),
+        y: Math.min(CAMERA_COLLISION.maxCameraY, desiredRawCamY),
         z: this.camPivot.z + orbitDirZ * this.camArmDistSmooth,
       };
       // Hard post-damping clearance guarantee: strictly >= 0.35m from terrain/steps/rocks/props on EVERY frame!
@@ -4197,13 +4280,19 @@ export class OceanStarController {
         CAMERA_COLLISION.safeClearance,
       );
 
-      // If backed tightly against a sheer wall/cliff (e.g. pitted-cliff) so clearance pushed camera
-      // within 1.25m horizontally of the hero (or a close-range cliff lobe blocks sightline within 2.0m),
-      // evaluate open tangent candidates and smoothly damp a sidestep offset so hero stays cleanly framed!
+      // Orbital obstacle avoidance: if a coral bush, rock, or cliff wall pulled the camera inside minFrameDist
+      // OR still blocks the lower/torso sightline to the hero, evaluate smooth orbital arc candidates around
+      // the hero at comfortable framing distance so hero stays 100% visible (>=60% px) and within 14–30% height!
       const pushedHorizDist = Math.hypot(safeCamPos.x - this.heroPos.x, safeCamPos.z - this.heroPos.z);
+      const pushed3dDist = Math.hypot(
+        safeCamPos.x - this.heroPos.x,
+        safeCamPos.y - (this.heroPos.y + 0.64),
+        safeCamPos.z - this.heroPos.z,
+      );
+      const tooClose = pushed3dDist < (portrait ? 3.65 : 2.35);
       const closeWallBlocked =
-        pushedHorizDist < 2.0 &&
-        this.raycastLandmarkOcclusion(
+        (pushedHorizDist < 2.2 || tooClose) &&
+        (this.raycastLandmarkOcclusion(
           this.heroPos.x,
           this.heroPos.y + 0.78,
           this.heroPos.z,
@@ -4211,50 +4300,127 @@ export class OceanStarController {
           safeCamPos.y,
           safeCamPos.z,
           0.45,
-        ).hit;
+        ).hit ||
+          sweepCameraRayObstacles(
+            this.heroPos.x,
+            this.heroPos.y + 0.62,
+            this.heroPos.z,
+            safeCamPos.x,
+            safeCamPos.y,
+            safeCamPos.z,
+            this.camObstacles,
+            { radius: 0.18, includeProps: true, steps: 20 },
+          ).hit);
       let wantSideX = 0;
       let wantSideY = 0;
       let wantSideZ = 0;
-      if (pushedHorizDist < 1.25 || closeWallBlocked) {
-        const tanX = Math.cos(this.camYawSmooth);
-        const tanZ = -Math.sin(this.camYawSmooth);
-        const fwdOpenX = -Math.sin(this.camYawSmooth);
-        const fwdOpenZ = -Math.cos(this.camYawSmooth);
-        const offsets: Array<[number, number, number]> = [
-          [tanX * 1.45, 0.15, tanZ * 1.45],
-          [-tanX * 1.45, 0.15, -tanZ * 1.45],
-          [fwdOpenX * 1.15 + tanX * 1.15, 0.25, fwdOpenZ * 1.15 + tanZ * 1.15],
-          [fwdOpenX * 1.15 - tanX * 1.15, 0.25, fwdOpenZ * 1.15 - tanZ * 1.15],
-          [fwdOpenX * 1.65, 0.35, fwdOpenZ * 1.65],
+      if (pushedHorizDist < 1.25 || closeWallBlocked || tooClose) {
+        const candDist = Math.max(minFrameDist + 0.05, nominalDist * 0.86);
+        const arcOffsets: Array<[number, number, number]> = [
+          // [yawDeltaRad, liftY, explicitOrScaleDist (negative => absolute meters from hero!)]
+          [0.0, 1.05, 0.96],
+          [0.42, 0.72, 0.98],
+          [-0.42, 0.72, 0.98],
+          [0.78, 0.85, 0.95],
+          [-0.78, 0.85, 0.95],
+          [1.22, 0.92, 0.92],
+          [-1.22, 0.92, 0.92],
+          [1.70, 0.95, 0.90],
+          [-1.70, 0.95, 0.90],
+          [Math.PI, 0.90, 0.88],
+          // Close-quarters open tangent / alcove escape candidates (absolute radius 1.35..1.65m)
+          [1.57, 0.15, -1.45],
+          [-1.57, 0.15, -1.45],
+          [2.36, 0.25, -1.55],
+          [-2.36, 0.25, -1.55],
+          [Math.PI, 0.30, -1.45],
+          [Math.PI, 0.35, -1.65],
         ];
+        const tightWallTrap = pushedHorizDist < 2.2;
         let bestCand = safeCamPos;
         let bestScore = -1e9;
-        for (const [ox, oy, oz] of offsets) {
+        for (const [dYaw, liftY, dScale] of arcOffsets) {
+          if (dScale < 0 && !tightWallTrap) continue;
+          const yAng = this.camYawSmooth + dYaw;
+          const rDist = dScale < 0 ? -dScale : candDist * dScale;
+          const rawX = this.heroPos.x + Math.sin(yAng) * cp * rDist;
+          const rawY = Math.min(
+            CAMERA_COLLISION.maxCameraY - 0.08,
+            this.heroPos.y + Math.sin(orbitPitch) * rDist + effEyeHeight + liftY,
+          );
+          const rawZ = this.heroPos.z + Math.cos(yAng) * cp * rDist;
           const cand = enforceCameraClearance(
-            { x: this.heroPos.x + ox, y: safeCamPos.y + oy, z: this.heroPos.z + oz },
+            { x: rawX, y: rawY, z: rawZ },
             this.heroPos,
             this.world,
             this.camObstacles,
             CAMERA_COLLISION.safeClearance,
           );
-          const blocked = this.raycastLandmarkOcclusion(
+          const meshBlocked = this.raycastLandmarkOcclusion(
             this.heroPos.x,
-            this.heroPos.y + 0.78,
+            this.heroPos.y + 0.74,
             this.heroPos.z,
             cand.x,
             cand.y,
             cand.z,
             0.35,
           ).hit;
+          const meshLowerBlocked = this.raycastLandmarkOcclusion(
+            this.heroPos.x,
+            this.heroPos.y + 0.34,
+            this.heroPos.z,
+            cand.x,
+            cand.y,
+            cand.z,
+            0.35,
+          ).hit;
+          const lowerBlocked = sweepCameraRayObstacles(
+            this.heroPos.x,
+            this.heroPos.y + 0.36,
+            this.heroPos.z,
+            cand.x,
+            cand.y,
+            cand.z,
+            this.camObstacles,
+            { radius: 0.16, includeProps: true, steps: 20 },
+          ).hit;
+          const torsoBlocked = sweepCameraRayObstacles(
+            this.heroPos.x,
+            this.heroPos.y + 0.74,
+            this.heroPos.z,
+            cand.x,
+            cand.y,
+            cand.z,
+            this.camObstacles,
+            { radius: 0.18, includeProps: true, steps: 20 },
+          ).hit;
           const cl = evaluateCameraClearance(cand.x, cand.y, cand.z, this.world, this.camObstacles).minClearance;
-          const hDist = Math.hypot(cand.x - this.heroPos.x, cand.z - this.heroPos.z);
-          const score = (blocked ? -100 : 10) + Math.min(cl, 1.2) * 3 + Math.min(hDist, 2.2) * 2;
+          const d3 = Math.hypot(cand.x - this.heroPos.x, cand.y - (this.heroPos.y + 0.64), cand.z - this.heroPos.z);
+          const distPenalty = tightWallTrap
+            ? d3 < 1.15
+              ? (1.15 - d3) * 14
+              : 0
+            : d3 < minFrameDist
+              ? (minFrameDist - d3) * 18
+              : d3 > nominalDist * 1.08
+                ? (d3 - nominalDist * 1.08) * 10
+                : 0;
+          const yawPenalty = tightWallTrap ? 0 : Math.abs(dYaw) * 2.2;
+          const clearanceBonus = tightWallTrap ? Math.min(cl, 2.0) * 6 : Math.min(cl, 1.2) * 3;
+          const score =
+            (meshBlocked ? -120 : 25) +
+            (meshLowerBlocked ? -45 : 15) +
+            (torsoBlocked ? -90 : 20) +
+            (lowerBlocked ? -45 : 15) +
+            clearanceBonus -
+            distPenalty -
+            yawPenalty;
           if (score > bestScore) {
             bestScore = score;
             bestCand = cand;
           }
         }
-        const blend = closeWallBlocked ? 1.0 : clamp((1.25 - pushedHorizDist) / 0.45, 0, 1);
+        const blend = closeWallBlocked || tooClose ? 1.0 : clamp((1.25 - pushedHorizDist) / 0.45, 0, 1);
         wantSideX = (bestCand.x - safeCamPos.x) * blend;
         wantSideY = (bestCand.y - safeCamPos.y) * blend;
         wantSideZ = (bestCand.z - safeCamPos.z) * blend;
@@ -4263,10 +4429,13 @@ export class OceanStarController {
       if (!this.camInitialized) {
         this.camSidestep.set(wantSideX, wantSideY, wantSideZ);
       } else {
-        const sideSmooth = wantSideX !== 0 || wantSideZ !== 0 ? 0.08 : 0.14;
-        this.camSidestep.x = smoothDampScalar(this.camSidestep.x, wantSideX, this.camSidestepVelX, sideSmooth, safeDt);
-        this.camSidestep.y = smoothDampScalar(this.camSidestep.y, wantSideY, this.camSidestepVelY, sideSmooth, safeDt);
-        this.camSidestep.z = smoothDampScalar(this.camSidestep.z, wantSideZ, this.camSidestepVelZ, sideSmooth, safeDt);
+        const trappedEscape = pushedHorizDist < 1.55 || closeWallBlocked;
+        const sideSmooth = trappedEscape ? 0.09 : wantSideX !== 0 || wantSideZ !== 0 ? 0.14 : 0.18;
+        const sideMaxSpeed = trappedEscape ? 6.5 : 2.8;
+        const sideMaxSpeedY = this.walker.grounded ? 0.85 : 1.5;
+        this.camSidestep.x = smoothDampScalar(this.camSidestep.x, wantSideX, this.camSidestepVelX, sideSmooth, safeDt, sideMaxSpeed);
+        this.camSidestep.y = smoothDampScalar(this.camSidestep.y, wantSideY, this.camSidestepVelY, sideSmooth, safeDt, sideMaxSpeedY);
+        this.camSidestep.z = smoothDampScalar(this.camSidestep.z, wantSideZ, this.camSidestepVelZ, sideSmooth, safeDt, sideMaxSpeed);
       }
 
       if (this.camSidestep.lengthSq() > 1e-6) {
@@ -4283,19 +4452,63 @@ export class OceanStarController {
         );
       }
 
+      // Smooth grounded micro-step vertical discontinuities (e.g. stair risers) while strictly preserving >= 0.365m clearance!
+      if (this.camInitialized && this.walker.grounded) {
+        const maxGroundedDY = Math.max(0.012, safeDt * 2.35); // <= 0.039m at 60fps
+        const clampedY = clamp(safeCamPos.y, this.camCurPos.y - maxGroundedDY, this.camCurPos.y + maxGroundedDY);
+        if (
+          clampedY !== safeCamPos.y &&
+          evaluateCameraClearance(safeCamPos.x, clampedY, safeCamPos.z, this.world, this.camObstacles).minClearance >=
+            CAMERA_COLLISION.minClearance + 0.015
+        ) {
+          safeCamPos = { x: safeCamPos.x, y: clampedY, z: safeCamPos.z };
+        }
+      }
+
       this.camCurPos.set(safeCamPos.x, safeCamPos.y, safeCamPos.z);
 
-      // Compute final look target using ACTUAL post-clearance distance to hero so hero NEVER crops out!
+      // Final exact hero-height FOV safeguard: if actual post-sidestep distance is still tighter than
+      // minFrameDist, ensure wantFov keeps protagonist projected height <= 29% (strictly inside 14%–30%)!
+      const finalDistToHero = Math.hypot(
+        this.camCurPos.x - this.heroPos.x,
+        this.camCurPos.y - (this.heroPos.y + OCEAN_STAR.heroVisualHeight * 0.5),
+        this.camCurPos.z - this.heroPos.z,
+      );
+      const minTanHalfFor30 = OCEAN_STAR.heroVisualHeight / (2 * Math.max(finalDistToHero, 1.6) * 0.285);
+      const minFovFor30 = (Math.atan(minTanHalfFor30) * 360) / Math.PI;
+      if (minFovFor30 > this.camFovSmooth) {
+        this.camFovSmooth = Math.min(76, minFovFor30);
+      }
+
+      // Compute final look target coupled to orbit pitch, underwater ceiling pin, and actual distance to hero:
+      // - At defaultPitch (0.088) on seabed, preserves exact REF1/spawn look framing.
+      // - When pitching higher (looking downward) OR approaching water ceiling (+10..+13.5m), smoothly
+      //   re-centers gaze toward hero torso so the protagonist NEVER slides off the bottom of the screen!
       const actualHorizDist = Math.hypot(safeCamPos.x - this.heroPos.x, safeCamPos.z - this.heroPos.z);
       const tightT = clamp((2.4 - actualHorizDist) / 1.3, 0, 1);
       const tightFactor = tightT * tightT * (3 - 2 * tightT);
-      const finalLookAhead = effLookAhead * (1 - tightFactor) + 0.35 * tightFactor;
-      const finalLookHeight = effLookHeight * (1 - tightFactor) + OCEAN_STAR.heroVisualHeight * 0.66 * tightFactor;
+      const pitchDownRaw = clamp((this.camPitchSmooth - fp.defaultPitch) / 0.30, 0, 1);
+      const pitchDownFactor = pitchDownRaw * pitchDownRaw * (3 - 2 * pitchDownRaw);
+      const ceilingPinRaw = clamp((desiredRawCamY - (CAMERA_COLLISION.maxCameraY - 1.6)) / 1.6, 0, 1);
+      const ceilingPinFactor = ceilingPinRaw * ceilingPinRaw * (3 - 2 * ceilingPinRaw);
+      const liftPullRaw = clamp((this.camLiftSmooth - 0.35) / 1.0, 0, 1);
+      const liftPullFactor = liftPullRaw * liftPullRaw * (3 - 2 * liftPullRaw) * 0.65;
+      const sideMag = this.camSidestep.length();
+      const sideFocusRaw = clamp(sideMag / 1.2, 0, 1);
+      const sideFocusFactor = sideFocusRaw * sideFocusRaw * (3 - 2 * sideFocusRaw);
+      const focusHeroFactor = Math.max(tightFactor, pitchDownFactor, ceilingPinFactor, liftPullFactor, sideFocusFactor);
+
+      // When camera sidesteps around a sheer cliff (even to hero's front/side), aim directly at hero so hero is NEVER behind camera!
+      const heroCenterY = OCEAN_STAR.heroVisualHeight * 0.64;
+      const lookAheadBase = effLookAhead * (1 - focusHeroFactor) + 0.55 * focusHeroFactor;
+      const finalLookAhead = lookAheadBase * (1 - sideFocusFactor);
+      const finalLookHeight = effLookHeight * (1 - focusHeroFactor) + heroCenterY * focusHeroFactor;
 
       const fwdX = -Math.sin(this.camYawSmooth) * finalLookAhead;
       const fwdZ = -Math.cos(this.camYawSmooth) * finalLookAhead;
       const lookUpT = clamp((0.02 - this.camPitchSmooth) / 0.24, 0, 1);
-      const lookUpExtra = lookUpT * lookUpT * (3 - 2 * lookUpT) * 5.2 * (1 - tightFactor);
+      const lookUpScale = portrait ? 2.1 : 3.2;
+      const lookUpExtra = lookUpT * lookUpT * (3 - 2 * lookUpT) * lookUpScale * (1 - focusHeroFactor);
       const targetLookX = this.camPivot.x + fwdX;
       const targetLookY = Math.min(
         OCEAN_STAR.waterSurfaceY - 0.35,
@@ -4303,21 +4516,110 @@ export class OceanStarController {
       );
       const targetLookZ = this.camPivot.z + fwdZ;
 
-      const camLookSmooth = CAM_LOOK_SMOOTH * (1 - 0.28 * this.smoothRun);
+      const camLookSmoothXZ = CAM_LOOK_SMOOTH * (1 - 0.28 * this.smoothRun);
+      const camLookSmoothY = this.walker.grounded ? camLookSmoothXZ : 0.052;
 
       if (!this.camInitialized) {
         this.camCurLook.set(targetLookX, targetLookY, targetLookZ);
         this.camInitialized = true;
       } else {
-        this.camCurLook.x = smoothDampScalar(this.camCurLook.x, targetLookX, this.camLookVelX, camLookSmooth, safeDt);
-        this.camCurLook.y = smoothDampScalar(this.camCurLook.y, targetLookY, this.camLookVelY, camLookSmooth, safeDt);
-        this.camCurLook.z = smoothDampScalar(this.camCurLook.z, targetLookZ, this.camLookVelZ, camLookSmooth, safeDt);
+        this.camCurLook.x = smoothDampScalar(this.camCurLook.x, targetLookX, this.camLookVelX, camLookSmoothXZ, safeDt);
+        this.camCurLook.y = smoothDampScalar(this.camCurLook.y, targetLookY, this.camLookVelY, camLookSmoothY, safeDt);
+        this.camCurLook.z = smoothDampScalar(this.camCurLook.z, targetLookZ, this.camLookVelZ, camLookSmoothXZ, safeDt);
+      }
+
+      // Hard analytical viewport framing guardrail: guarantees protagonist feet clear bottom edge/HUD
+      // and head clears top banner on EVERY frame across walking, swimming, pitching, and occlusion!
+      wantFov = this.camFovSmooth;
+      this.tmpLook.copy(this.camCurLook);
+      {
+        const cx = this.camCurPos.x;
+        const cy = this.camCurPos.y;
+        const cz = this.camCurPos.z;
+        let fx = this.tmpLook.x - cx;
+        let fy = this.tmpLook.y - cy;
+        let fz = this.tmpLook.z - cz;
+        const distLook = Math.hypot(fx, fy, fz);
+        if (distLook > 1e-3) {
+          fx /= distLook;
+          fy /= distLook;
+          fz /= distLook;
+          // Right vector R = normalize(F x (0,1,0)) = (-fz, 0, fx) / hypot
+          const rLen = Math.hypot(fz, fx);
+          if (rLen > 1e-4) {
+            const rx = -fz / rLen;
+            const rz = fx / rLen;
+            // Camera Up vector U = R x F
+            const ux = -rz * fy;
+            const uy = rz * fx - rx * fz;
+            const uz = rx * fy;
+            const tanHalfV = Math.tan((wantFov * Math.PI) / 360);
+            const aspectNow = Math.max(0.3, camera.aspect || 1);
+            const tanHalfH = tanHalfV * aspectNow;
+
+            const hfx = this.heroPos.x - cx;
+            const hfy = this.heroPos.y - cy;
+            const hfz = this.heroPos.z - cz;
+            const hhy = this.heroPos.y + OCEAN_STAR.heroVisualHeight - cy;
+
+            const zFeet = hfx * fx + hfy * fy + hfz * fz;
+            const zHead = hfx * fx + hhy * fy + hfz * fz;
+
+            if (zFeet > 0.25 && zHead > 0.25) {
+              const yFeet = hfx * ux + hfy * uy + hfz * uz;
+              const yHead = hfx * ux + hhy * uy + hfz * uz;
+              const ndcFeetY = yFeet / (zFeet * tanHalfV);
+              const ndcHeadY = yHead / (zHead * tanHalfV);
+              // Portrait leaves clean margin above bottom action buttons (-0.62 => feet y<=81%, full 3D bbox y<=91%);
+              // landscape preserves exact REF1 spawn (-0.798 >= -0.82) while preventing edge clipping.
+              const minFeetNdcY = portrait ? -0.62 : -0.82;
+              const maxHeadNdcY = portrait ? 0.66 : 0.74;
+
+              let deltaPitch = 0;
+              if (ndcFeetY < minFeetNdcY) {
+                const alphaFeet = Math.atan2(yFeet, zFeet);
+                const targetAlphaFeet = Math.atan(minFeetNdcY * tanHalfV);
+                deltaPitch = targetAlphaFeet - alphaFeet; // positive => pitch camera downward
+              } else if (ndcHeadY > maxHeadNdcY) {
+                const alphaHead = Math.atan2(yHead, zHead);
+                const targetAlphaHead = Math.atan(maxHeadNdcY * tanHalfV);
+                deltaPitch = targetAlphaHead - alphaHead; // negative => pitch camera upward
+              }
+
+              if (Math.abs(deltaPitch) > 1e-4) {
+                const cpD = Math.cos(deltaPitch);
+                const spD = Math.sin(deltaPitch);
+                const nfx = fx * cpD - ux * spD;
+                const nfy = fy * cpD - uy * spD;
+                const nfz = fz * cpD - uz * spD;
+                this.tmpLook.set(cx + nfx * distLook, cy + nfy * distLook, cz + nfz * distLook);
+                fx = nfx;
+                fy = nfy;
+                fz = nfz;
+              }
+
+              // Horizontal safety guardrail (prevents hero clipping left/right edges during wall sidestep)
+              const xMid = hfx * rx + hfz * rz;
+              const zMid = 0.5 * (zFeet + zHead);
+              const ndcMidX = xMid / (zMid * tanHalfH);
+              const maxAbsNdcX = 0.52;
+              if (Math.abs(ndcMidX) > maxAbsNdcX) {
+                const alphaX = Math.atan2(xMid, zMid);
+                const targetAlphaX = Math.atan(Math.sign(ndcMidX) * maxAbsNdcX * tanHalfH);
+                const deltaYaw = alphaX - targetAlphaX;
+                const cyD = Math.cos(deltaYaw);
+                const syD = Math.sin(deltaYaw);
+                const nfx = fx * cyD + rx * syD;
+                const nfz = fz * cyD + rz * syD;
+                this.tmpLook.set(cx + nfx * distLook, cy + fy * distLook, cz + nfz * distLook);
+              }
+            }
+          }
+        }
       }
 
       camera.position.copy(this.camCurPos);
-      this.tmpLook.copy(this.camCurLook);
       camera.lookAt(this.tmpLook);
-      wantFov = this.camFovSmooth;
 
       const finalCl = evaluateCameraClearance(
         this.camCurPos.x,
@@ -4977,6 +5279,8 @@ export class OceanStarController {
         freePlayEyeHeightOffset: OCEAN_STAR_CAMERAS.freePlay.eyeHeightOffset,
         baselineEyeHeightOffset: OCEAN_STAR_CAMERA_BASELINE.eyeHeightOffset,
         foregroundFraming: this.measureForegroundFraming(),
+        minClearance: Number(this.camLastDiag.minClearance.toFixed(4)),
+        minClearanceSource: this.camLastDiag.minClearanceSource,
       },
       worldExpansion: {
         walkableAreaM2: Number(walkability.walkableAreaM2.toFixed(2)),

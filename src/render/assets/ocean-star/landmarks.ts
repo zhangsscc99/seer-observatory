@@ -19,8 +19,9 @@ export interface DistantBackdropMeta {
 }
 
 /**
- * Build a high-resolution smooth-beveled 3D seabed ridge massif along CatmullRom crest points,
- * with sculpted stepped rock strata shoulders (NO jagged paper-cut triangles!).
+ * Build a high-resolution sculpted 3D seabed ridge massif along CatmullRom crest points,
+ * with 10 vertical strata rows, stepped rock ledges, vertical sea-cliff fault grooves,
+ * and ridged-multifractal craggy crests (eliminates smooth cardboard-wall silhouettes).
  */
 function buildSculptedRidgeStrip(
   controlPoints: Array<[number, number, number]>,
@@ -28,19 +29,33 @@ function buildSculptedRidgeStrip(
   backSpreadZ: number,
   baseY: number,
   seedOffset: number,
-  subdivisions = 40,
+  subdivisions = 56,
 ): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(
     controlPoints.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
   );
   const cols = subdivisions + 1;
-  const rows = 6; // base-front -> lower-terrace -> mid-strata -> upper-shoulder -> crest -> back-toe
+  // 10 rows: front-toe -> lower-talus -> ledge-1 -> scarp-1 -> mid-terrace -> scarp-2 -> upper-ledge -> buttress -> crag-crest -> back-toe
+  const rowProfiles: ReadonlyArray<{ hFrac: number; zFrac: number; ribWeight: number; ledgeJitter: number }> = [
+    { hFrac: 0.0, zFrac: 1.0, ribWeight: 0.45, ledgeJitter: 0.0 },
+    { hFrac: 0.16, zFrac: 0.84, ribWeight: 0.72, ledgeJitter: 0.035 },
+    { hFrac: 0.24, zFrac: 0.68, ribWeight: 0.88, ledgeJitter: 0.045 },
+    { hFrac: 0.44, zFrac: 0.60, ribWeight: 1.0, ledgeJitter: 0.04 },
+    { hFrac: 0.52, zFrac: 0.44, ribWeight: 0.92, ledgeJitter: 0.05 },
+    { hFrac: 0.70, zFrac: 0.36, ribWeight: 0.95, ledgeJitter: 0.04 },
+    { hFrac: 0.78, zFrac: 0.22, ribWeight: 0.76, ledgeJitter: 0.038 },
+    { hFrac: 0.91, zFrac: 0.11, ribWeight: 0.58, ledgeJitter: 0.03 },
+    { hFrac: 1.0, zFrac: 0.0, ribWeight: 0.32, ledgeJitter: 0.05 },
+    { hFrac: 0.0, zFrac: -1.0, ribWeight: 0.0, ledgeJitter: 0.0 },
+  ];
+  const rows = rowProfiles.length;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
   const pt = new THREE.Vector3();
   for (let r = 0; r < rows; r++) {
+    const prof = rowProfiles[r];
     for (let c = 0; c < cols; c++) {
       const frac = c / subdivisions;
       curve.getPointAt(frac, pt);
@@ -48,43 +63,36 @@ function buildSculptedRidgeStrip(
       const cy = pt.y;
       const cz = pt.z;
 
-      const waveA = Math.sin(frac * Math.PI * 6.0 + seedOffset) * 0.78;
-      const waveB = Math.cos(frac * Math.PI * 11.5 - seedOffset * 0.7) * 0.42;
-      const ridgeFacet = Math.sin(frac * Math.PI * 19.0 + seedOffset * 1.3) * 0.18;
-      const strata = waveA + waveB + ridgeFacet;
+      // Multi-scale geological buttresses & vertical sea-erosion fault channels
+      const waveA = Math.sin(frac * Math.PI * 7.0 + seedOffset) * 0.95;
+      const waveB = Math.cos(frac * Math.PI * 14.5 - seedOffset * 0.7) * 0.56;
+      const buttressRib = Math.sin(frac * Math.PI * 25.0 + seedOffset * 1.4 + r * 0.16) * 0.42;
+      // Sharp eroded vertical gully notches (ridged wave) break up flat cliff walls
+      const faultGully = (1.0 - Math.abs(Math.sin(frac * Math.PI * 11.0 + seedOffset * 0.9))) * 0.78 - 0.39;
+      const cragCrest =
+        (1.0 - Math.abs(Math.sin(frac * Math.PI * 9.5 + seedOffset * 1.2))) * 0.85 +
+        Math.sin(frac * Math.PI * 21.0 - seedOffset * 0.6) * 0.36;
+      const strata = waveA + waveB + buttressRib + faultGully * 1.15;
 
       let x = cx;
       let y = cy;
       let z = cz;
 
-      if (r === 0) {
-        x = cx + strata * 0.35;
-        y = baseY;
-        z = cz + frontSpreadZ + waveA * 0.95;
-      } else if (r === 1) {
-        x = cx + strata * 0.44;
-        y = baseY + (cy - baseY) * (0.28 + 0.045 * waveA);
-        z = cz + frontSpreadZ * 0.74 + strata * 0.58;
-      } else if (r === 2) {
-        x = cx + strata * 0.48;
-        y = baseY + (cy - baseY) * (0.56 + 0.055 * waveB);
-        z = cz + frontSpreadZ * 0.44 + strata * 0.52;
-      } else if (r === 3) {
-        x = cx + strata * 0.28;
-        y = baseY + (cy - baseY) * (0.85 + 0.03 * waveA);
-        z = cz + frontSpreadZ * 0.18 + strata * 0.24;
-      } else if (r === 4) {
-        x = cx;
-        y = cy + ridgeFacet * 0.45;
-        z = cz;
-      } else {
+      if (r === rows - 1) {
         x = cx;
         y = baseY;
         z = cz - backSpreadZ;
+      } else {
+        const spanH = cy - baseY;
+        const crestH = r === rows - 2 ? cragCrest * 0.95 : 0;
+        const ledgeOffset = (waveB * 0.55 + faultGully * 0.45) * prof.ledgeJitter * spanH;
+        x = cx + strata * 0.34 * prof.ribWeight;
+        y = baseY + spanH * prof.hFrac + ledgeOffset + crestH;
+        z = cz + frontSpreadZ * prof.zFrac + (waveA * 0.75 + buttressRib * 1.15 + faultGully * 1.25) * prof.ribWeight;
       }
 
       positions.push(x, y, z);
-      uvs.push(frac * 5.0, r / (rows - 1));
+      uvs.push(frac * 6.0, r / (rows - 1));
     }
   }
 
@@ -141,18 +149,24 @@ function buildSculptedRockArch(
     const rx = (opts.baseRadiusX - archSpan * opts.midThinning) * taper * footFlare;
     const ry = (opts.baseRadiusY - archSpan * opts.midThinning * 0.82) * taper * (0.92 + footFlare * 0.12);
     const cragT =
-      Math.sin(t * Math.PI * 7.0 + opts.cragSeed) * 0.14 +
-      Math.cos(t * Math.PI * 13.0 - opts.cragSeed * 0.6) * 0.08;
+      Math.sin(t * Math.PI * 7.0 + opts.cragSeed) * 0.17 +
+      Math.cos(t * Math.PI * 15.0 - opts.cragSeed * 0.6) * 0.11 +
+      Math.sin(t * Math.PI * 25.0 + opts.cragSeed * 1.4) * 0.055;
 
     for (let j = 0; j < cols; j++) {
       const idx = i * cols + j;
       const theta = (j / opts.radialSegs) * Math.PI * 2;
       v.fromBufferAttribute(pos, idx).sub(center);
 
-      // Sculpted hexagonal-beveled rock cleavage instead of circular pipe cross-section!
-      const facet = 0.86 + 0.18 * Math.cos(theta * 3.0 + t * 5.0 + opts.cragSeed);
-      const dorsalFin = Math.max(0, Math.sin(theta)) * (0.22 + 0.14 * Math.sin(t * Math.PI * 9.0));
-      const flatBelly = v.y < 0 ? 0.78 : 1.0 + dorsalFin;
+      // Sculpted angular rock cleavage & stratified ledges instead of circular smooth clay pipe!
+      const facet =
+        0.84 +
+        0.18 * Math.cos(theta * 3.0 + t * 5.0 + opts.cragSeed) +
+        0.09 * Math.sin(theta * 5.0 - t * 9.0 + opts.cragSeed * 1.7);
+      const dorsalFin =
+        Math.max(0, Math.sin(theta)) *
+        (0.28 + 0.18 * (1.0 - Math.abs(Math.sin(t * Math.PI * 8.0 + opts.cragSeed))));
+      const flatBelly = v.y < 0 ? 0.74 : 1.0 + dorsalFin;
       const scaleMod = (1.0 + cragT) * facet;
 
       v.set(
@@ -291,8 +305,15 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
       ),
     );
 
-    const nearMerged = paintVerticalGradient(safeMerge(nearParts, true), 0x5e7090, 0x8ea4c4, -1.5, 19.5);
+    const nearRaw = safeMerge(nearParts, true);
     for (const g of nearParts) g.dispose();
+    const nearMerged = bakeRockCurvatureAttributes(nearRaw, {
+      botHex: 0x5c708e,
+      topHex: 0x90a6c4,
+      strataFreq: 0.78,
+      seed: 12.4,
+    });
+    nearRaw.dispose();
     const nearMesh = new THREE.Mesh(nearMerged, mats.ridgeNear);
     nearMesh.name = 'ridge-layer-1-near';
     nearMesh.receiveShadow = false;
@@ -315,8 +336,8 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
           new THREE.Vector3(10.8, 4.2, -2.6),
         ],
         {
-          tubularSegs: 42,
-          radialSegs: 10,
+          tubularSegs: 48,
+          radialSegs: 12,
           baseRadiusX: 1.95,
           baseRadiusY: 1.65,
           midThinning: 0.62,
@@ -335,8 +356,8 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
           new THREE.Vector3(10.6, 15.2, -6.2),
         ],
         {
-          tubularSegs: 34,
-          radialSegs: 10,
+          tubularSegs: 40,
+          radialSegs: 12,
           baseRadiusX: 2.15,
           baseRadiusY: 1.85,
           midThinning: 0.28,
@@ -363,12 +384,19 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
         4.6,
         -2.6,
         2.5,
-        36,
+        48,
       ),
     );
 
-    const midMerged = paintVerticalGradient(safeMerge(midParts, true), 0x667a9a, 0x94aac8, 1.0, 17.5);
+    const midRaw = safeMerge(midParts, true);
     for (const g of midParts) g.dispose();
+    const midMerged = bakeRockCurvatureAttributes(midRaw, {
+      botHex: 0x667a9a,
+      topHex: 0x94aac8,
+      strataFreq: 0.64,
+      seed: 27.8,
+    });
+    midRaw.dispose();
     const midMesh = new THREE.Mesh(midMerged, mats.ridgeMid);
     midMesh.name = 'ridge-layer-2-mid';
     group.add(midMesh);
@@ -395,12 +423,19 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
         5.2,
         -3.0,
         6.4,
-        36,
+        56,
       ),
     );
 
-    const farMerged = paintVerticalGradient(safeMerge(farParts, true), 0x6e84a2, 0x9cb4ce, -1.0, 20.5);
+    const farRaw = safeMerge(farParts, true);
     for (const g of farParts) g.dispose();
+    const farMerged = bakeRockCurvatureAttributes(farRaw, {
+      botHex: 0x6e84a2,
+      topHex: 0x9cb4ce,
+      strataFreq: 0.56,
+      seed: 41.2,
+    });
+    farRaw.dispose();
     const farMesh = new THREE.Mesh(farMerged, mats.ridgeFar);
     farMesh.name = 'ridge-layer-3-far';
     group.add(farMesh);
@@ -427,12 +462,19 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
         6.0,
         -4.2,
         9.1,
-        32,
+        48,
       ),
     );
 
-    const abyssMerged = paintVerticalGradient(safeMerge(abyssParts, true), 0x748aa4, 0x9ab2ca, -2.0, 24.0);
+    const abyssRaw = safeMerge(abyssParts, true);
     for (const g of abyssParts) g.dispose();
+    const abyssMerged = bakeRockCurvatureAttributes(abyssRaw, {
+      botHex: 0x748aa4,
+      topHex: 0x9ab2ca,
+      strataFreq: 0.44,
+      seed: 53.7,
+    });
+    abyssRaw.dispose();
     const abyssMesh = new THREE.Mesh(abyssMerged, mats.ridgeAbyss);
     abyssMesh.name = 'ridge-layer-4-abyss';
     group.add(abyssMesh);
@@ -689,24 +731,44 @@ function buildRadialSculptedRidgeArc(opts: {
   dipNorthWindow?: boolean;
 }): THREE.BufferGeometry {
   const cols = opts.segments + 1;
-  const rows = 6; // inner-toe -> lower-terrace -> mid-strata -> upper-shoulder -> crest -> back-toe
+  // 10-row stepped geological sea-cliff profile (talus -> terrace ledges -> vertical buttress scarps -> craggy crest -> back-toe)
+  const rowProfiles: ReadonlyArray<{ hFrac: number; rFrac: number; ribWeight: number; ledgeJitter: number }> = [
+    { hFrac: 0.0, rFrac: 1.0, ribWeight: 0.42, ledgeJitter: 0.0 },
+    { hFrac: 0.15, rFrac: 0.85, ribWeight: 0.72, ledgeJitter: 0.035 },
+    { hFrac: 0.23, rFrac: 0.68, ribWeight: 0.90, ledgeJitter: 0.045 },
+    { hFrac: 0.43, rFrac: 0.60, ribWeight: 1.0, ledgeJitter: 0.042 },
+    { hFrac: 0.51, rFrac: 0.43, ribWeight: 0.92, ledgeJitter: 0.05 },
+    { hFrac: 0.69, rFrac: 0.35, ribWeight: 0.96, ledgeJitter: 0.042 },
+    { hFrac: 0.78, rFrac: 0.21, ribWeight: 0.78, ledgeJitter: 0.04 },
+    { hFrac: 0.90, rFrac: 0.10, ribWeight: 0.56, ledgeJitter: 0.03 },
+    { hFrac: 1.0, rFrac: 0.0, ribWeight: 0.30, ledgeJitter: 0.05 },
+    { hFrac: 0.0, rFrac: -1.0, ribWeight: 0.0, ledgeJitter: 0.0 },
+  ];
+  const rows = rowProfiles.length;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
   for (let r = 0; r < rows; r++) {
+    const prof = rowProfiles[r];
     for (let c = 0; c < cols; c++) {
       const frac = c / opts.segments;
       const ang = opts.startAngle + (opts.endAngle - opts.startAngle) * frac;
       const sinA = Math.sin(ang);
       const cosA = Math.cos(ang);
 
-      // Multi-harmonic organic mountain ridge silhouette (broad peaks + secondary reef pinnacles + crags)
-      const peakA = Math.sin(ang * 5.0 + opts.seed) * 0.42;
-      const peakB = Math.cos(ang * 9.0 - opts.seed * 0.7) * 0.28;
-      const peakC = Math.sin(ang * 15.0 + opts.seed * 1.4) * 0.16;
-      const peakD = Math.cos(ang * 23.0 - opts.seed * 1.9) * 0.08;
-      let hNorm = clamp01(0.52 + peakA + peakB + peakC + peakD);
+      // Organic asymmetrical terraced underwater seamount silhouette
+      // Broad massif shoulders + eroded sea-cliff mesas + varied rocky crag summits (no uniform V-sawtooth!)
+      const warpA = ang + Math.sin(ang * 3.0 + opts.seed * 0.5) * 0.14;
+      const massifA = Math.sin(warpA * 4.0 + opts.seed) * 0.28 + Math.cos(warpA * 7.0 - opts.seed * 0.7) * 0.19;
+      const shoulderB = Math.sin(warpA * 12.0 + opts.seed * 1.3) * 0.12 + Math.cos(warpA * 19.0 - opts.seed * 1.1) * 0.075;
+      const cragMicro =
+        Math.sin(warpA * 31.0 + opts.seed * 1.9) * 0.048 +
+        Math.cos(warpA * 47.0 - opts.seed * 2.3) * 0.028;
+      // Soft geological mesa terracing on mid-upper elevations (quantizes slightly into flat-ish reef benches & ledges)
+      const rawH = clamp01(0.50 + massifA + shoulderB + cragMicro);
+      const terraceWave = Math.sin(rawH * Math.PI * 5.0) * 0.028;
+      let hNorm = clamp01(rawH + terraceWave);
 
       // Smoothly taper ends if arc is not a full 360° loop
       const fullLoop = Math.abs(opts.endAngle - opts.startAngle) >= Math.PI * 1.99;
@@ -728,34 +790,29 @@ function buildRadialSculptedRidgeArc(opts: {
         (Math.sin(ang * 4.0 + opts.seed * 0.6) * 0.6 + Math.cos(ang * 7.0 - opts.seed) * 0.4) *
           opts.radiusWaveAmp;
 
-      const strataWave = Math.sin(ang * 13.0 + opts.seed * 1.1) * 0.9 + Math.cos(ang * 21.0 - opts.seed) * 0.45;
+      // Vertical buttress ribs & sea-erosion fault gullies carving 3D depth across the entire cliff face
+      const faultGully = (1.0 - Math.abs(Math.sin(ang * 14.0 + opts.seed * 1.1))) * 2.2 - 1.1;
+      const ribWave =
+        Math.sin(ang * 23.0 - opts.seed * 0.8 + r * 0.14) * 1.15 +
+        Math.cos(ang * 37.0 + opts.seed * 1.7) * 0.55;
+      const strataDisp = faultGully + ribWave;
 
       let localR = rad;
       let y = crestY;
-      if (r === 0) {
-        localR = rad - opts.frontSpread - strataWave * 0.9;
-        y = opts.baseY;
-      } else if (r === 1) {
-        localR = rad - opts.frontSpread * 0.74 - strataWave * 0.6;
-        y = opts.baseY + (crestY - opts.baseY) * (0.28 + 0.04 * Math.sin(ang * 11.0 + opts.seed));
-      } else if (r === 2) {
-        localR = rad - opts.frontSpread * 0.44 - strataWave * 0.5;
-        y = opts.baseY + (crestY - opts.baseY) * (0.58 + 0.05 * Math.cos(ang * 17.0 - opts.seed));
-      } else if (r === 3) {
-        localR = rad - opts.frontSpread * 0.16 - strataWave * 0.25;
-        y = opts.baseY + (crestY - opts.baseY) * 0.86;
-      } else if (r === 4) {
-        localR = rad;
-        y = crestY;
-      } else {
+      if (r === rows - 1) {
         localR = rad + opts.backSpread;
         y = opts.baseY;
+      } else {
+        const spanH = crestY - opts.baseY;
+        const ledgeShift = (Math.sin(ang * 17.0 + opts.seed + r * 0.9) * 0.6 + faultGully * 0.28) * prof.ledgeJitter * spanH;
+        localR = rad - opts.frontSpread * prof.rFrac - strataDisp * prof.ribWeight;
+        y = opts.baseY + spanH * prof.hFrac + ledgeShift;
       }
 
       const wx = opts.centerX + sinA * localR;
       const wz = opts.centerZ + cosA * localR;
       positions.push(wx, y, wz);
-      uvs.push(frac * 12.0, r / (rows - 1));
+      uvs.push(frac * 16.0, r / (rows - 1));
     }
   }
 
@@ -1013,7 +1070,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       centerZ,
       startAngle: -Math.PI * 0.76,
       endAngle: Math.PI * 0.76,
-      segments: 72,
+      segments: 220,
       baseRadius: 60.0,
       radiusWaveAmp: 6.5,
       minHeight: 11.5,
@@ -1023,8 +1080,14 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       baseY: -2.0,
       seed: 1.7,
     });
-    const colored = paintVerticalGradient(arc, 0x546a84, 0x869eb6, -1.0, 22.5);
-    const mesh = new THREE.Mesh(colored, mats.horizonNear);
+    const baked = bakeRockCurvatureAttributes(arc, {
+      botHex: 0x546a84,
+      topHex: 0x869eb6,
+      strataFreq: 0.72,
+      seed: 11.7,
+    });
+    arc.dispose();
+    const mesh = new THREE.Mesh(baked, mats.horizonNear);
     mesh.name = 'horizon-ring-1-near';
     group.add(mesh);
     ringNames.push(mesh.name);
@@ -1039,7 +1102,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
         centerZ,
         startAngle: -Math.PI * 0.84,
         endAngle: Math.PI * 0.84,
-        segments: 76,
+        segments: 220,
         baseRadius: 84.0,
         radiusWaveAmp: 8.5,
         minHeight: 15.5,
@@ -1083,8 +1146,8 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       ];
       parts.push(
         buildSculptedRockArch(pts, {
-          tubularSegs: 20,
-          radialSegs: 7,
+          tubularSegs: 34,
+          radialSegs: 11,
           baseRadiusX: 2.4,
           baseRadiusY: 2.0,
           midThinning: 0.65,
@@ -1114,9 +1177,16 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       silhouetteFeatureCount++;
     }
 
-    const merged = paintVerticalGradient(safeMerge(parts, false), 0x58708a, 0x8aa2ba, -1.0, 29.0);
+    const rawMerged = safeMerge(parts, false);
     for (const p of parts) p.dispose();
-    const mesh = new THREE.Mesh(merged, mats.horizonMid);
+    const baked = bakeRockCurvatureAttributes(rawMerged, {
+      botHex: 0x58708a,
+      topHex: 0x8aa2ba,
+      strataFreq: 0.54,
+      seed: 24.3,
+    });
+    rawMerged.dispose();
+    const mesh = new THREE.Mesh(baked, mats.horizonMid);
     mesh.name = 'horizon-ring-2-mid';
     group.add(mesh);
     ringNames.push(mesh.name);
@@ -1131,7 +1201,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
         centerZ,
         startAngle: -Math.PI * 0.86,
         endAngle: Math.PI * 0.86,
-        segments: 88,
+        segments: 192,
         baseRadius: 128.0,
         radiusWaveAmp: 12.0,
         minHeight: 22.0,
@@ -1154,9 +1224,16 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       silhouetteFeatureCount++;
     }
 
-    const merged = paintVerticalGradient(safeMerge(parts, false), 0x5c748c, 0x8ca4ba, -2.0, 38.0);
+    const rawMerged = safeMerge(parts, false);
     for (const p of parts) p.dispose();
-    const mesh = new THREE.Mesh(merged, mats.horizonFar);
+    const baked = bakeRockCurvatureAttributes(rawMerged, {
+      botHex: 0x5c748c,
+      topHex: 0x8ca4ba,
+      strataFreq: 0.42,
+      seed: 37.2,
+    });
+    rawMerged.dispose();
+    const mesh = new THREE.Mesh(baked, mats.horizonFar);
     mesh.name = 'horizon-ring-3-far';
     group.add(mesh);
     ringNames.push(mesh.name);
@@ -1169,7 +1246,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       centerZ,
       startAngle: -Math.PI * 0.88,
       endAngle: Math.PI * 0.88,
-      segments: 72,
+      segments: 148,
       baseRadius: 174.0,
       radiusWaveAmp: 14.0,
       minHeight: 30.0,
@@ -1179,8 +1256,14 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       baseY: -5.0,
       seed: 11.4,
     });
-    const colored = paintVerticalGradient(arc, 0x5e768e, 0x8ca4b8, -3.0, 48.0);
-    const mesh = new THREE.Mesh(colored, mats.horizonAbyss);
+    const baked = bakeRockCurvatureAttributes(arc, {
+      botHex: 0x5e768e,
+      topHex: 0x8ca4b8,
+      strataFreq: 0.36,
+      seed: 61.4,
+    });
+    arc.dispose();
+    const mesh = new THREE.Mesh(baked, mats.horizonAbyss);
     mesh.name = 'horizon-ring-4-abyss';
     group.add(mesh);
     ringNames.push(mesh.name);

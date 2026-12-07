@@ -2650,7 +2650,8 @@ function buildCameraObstacles(world2) {
     if (p.role === "solid" || p.role === "hybrid" || p.role === "backdrop" || p.kind === "grass-tuft" || p.kind === "seagrass-blade" || p.kind === "pebble" || p.kind === "seashell" || p.kind === "starfish" || p.kind === "ridge-backdrop") {
       continue;
     }
-    if (p.size.y < 0.65) continue;
+    const minPropHeight = p.kind === "boulder-blue" || p.kind === "boulder-grey" ? 0.42 : 0.65;
+    if (p.size.y < minPropHeight) continue;
     const rad = Math.max(p.size.x, p.size.z) * 0.38;
     out.push({
       kind: "cylinder",
@@ -2845,6 +2846,19 @@ function enforceCameraClearance(pos, heroPos, world2, obstacles, minClear = CAME
   }
   return { x: px, y: py, z: pz };
 }
+function sweepCameraTerrainCrest(ax, ay, az, bx, by, bz, world2, margin = 0.16, steps = 16) {
+  let maxPen = 0;
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const px = ax + (bx - ax) * t;
+    const py = ay + (by - ay) * t;
+    const pz = az + (bz - az) * t;
+    const surfY = supportHeightAt(px, pz, world2);
+    const pen = surfY + margin - py;
+    if (pen > maxPen) maxPen = pen;
+  }
+  return maxPen;
+}
 function solveCameraArmOcclusion(heroPos, pivot, orbitDirX, orbitDirY, orbitDirZ, eyeHeightOffset, nominalDist, world2, obstacles) {
   const safeClear = CAMERA_COLLISION.safeClearance;
   const minDist = CAMERA_COLLISION.minArmDist;
@@ -2854,6 +2868,27 @@ function solveCameraArmOcclusion(heroPos, pivot, orbitDirX, orbitDirY, orbitDirZ
     z: pivot.z + orbitDirZ * dist
   });
   const idealPos = camAt(nominalDist, 0);
+  const terrainPen = sweepCameraTerrainCrest(
+    heroPos.x,
+    heroPos.y + 0.34,
+    heroPos.z,
+    idealPos.x,
+    idealPos.y,
+    idealPos.z,
+    world2,
+    0.16,
+    16
+  );
+  const hitLower = sweepCameraRayObstacles(
+    heroPos.x,
+    heroPos.y + 0.34,
+    heroPos.z,
+    idealPos.x,
+    idealPos.y,
+    idealPos.z,
+    obstacles,
+    { radius: 0.18, includeProps: true }
+  );
   const hitTorso = sweepCameraRayObstacles(
     heroPos.x,
     heroPos.y + 0.62,
@@ -2885,12 +2920,18 @@ function solveCameraArmOcclusion(heroPos, pivot, orbitDirX, orbitDirY, orbitDirZ
     worstHitT = hitHead.t;
     hitVol = hitHead.volume;
   }
-  if (!hitVol && endClear.minClearance < safeClear) {
-    const neededLift = clamp(safeClear - endClear.minClearance + 0.04, 0, 1.15);
+  if (hitLower.hit && hitLower.t < worstHitT) {
+    worstHitT = hitLower.t;
+    hitVol = hitLower.volume;
+  }
+  if (!hitVol && (endClear.minClearance < safeClear || terrainPen > 0.02)) {
+    const endpointLift = endClear.minClearance < safeClear ? safeClear - endClear.minClearance + 0.04 : 0;
+    const crestLift = terrainPen > 0.02 ? terrainPen * 1.45 + 0.08 : 0;
+    const neededLift = clamp(Math.max(endpointLift, crestLift), 0, 1.45);
     const liftedPos = camAt(nominalDist, neededLift);
     const liftedClear = evaluateCameraClearance(liftedPos.x, liftedPos.y, liftedPos.z, world2, obstacles);
     if (liftedClear.minClearance >= safeClear - 0.02) {
-      return { armDist: nominalDist, extraLift: neededLift, occluded: false, hitId: endClear.source };
+      return { armDist: nominalDist, extraLift: neededLift, occluded: false, hitId: terrainPen > 0.02 ? "terrain-crest" : endClear.source };
     }
     for (let s = 1; s <= 18; s++) {
       const testDist = nominalDist - (nominalDist - minDist) * s / 18;
@@ -2904,22 +2945,39 @@ function solveCameraArmOcclusion(heroPos, pivot, orbitDirX, orbitDirY, orbitDirZ
   if (!hitVol) {
     return { armDist: nominalDist, extraLift: 0, occluded: false, hitId: "" };
   }
-  if (hitVol.maxY <= idealPos.y + 0.55 && hitVol.maxY <= heroPos.y + 2.6) {
-    const tryLift = clamp(hitVol.maxY + safeClear - idealPos.y + 0.16, 0.25, 1.35);
-    const liftedPos = camAt(nominalDist, tryLift);
-    const reTorso = sweepCameraRayObstacles(
-      heroPos.x,
-      heroPos.y + 0.62,
-      heroPos.z,
-      liftedPos.x,
-      liftedPos.y,
-      liftedPos.z,
-      obstacles,
-      { radius: 0.22, includeProps: true }
+  if (!hitVol.isCollider || hitVol.maxY <= idealPos.y + 1.15 && hitVol.maxY <= heroPos.y + 2.9) {
+    const targetLift = clamp(
+      Math.max(hitVol.maxY + safeClear - idealPos.y + 0.3, terrainPen * 1.45 + 0.12),
+      0.32,
+      2.35
     );
-    const reClear = evaluateCameraClearance(liftedPos.x, liftedPos.y, liftedPos.z, world2, obstacles);
-    if (!reTorso.hit && reClear.minClearance >= safeClear) {
-      return { armDist: nominalDist, extraLift: tryLift, occluded: true, hitId: hitVol.id };
+    for (const tryLift of [targetLift, Math.min(2.45, targetLift + 0.55)]) {
+      const liftedPos = camAt(nominalDist, tryLift);
+      if (liftedPos.y > CAMERA_COLLISION.maxCameraY - 0.15) continue;
+      const reLower = sweepCameraRayObstacles(
+        heroPos.x,
+        heroPos.y + 0.34,
+        heroPos.z,
+        liftedPos.x,
+        liftedPos.y,
+        liftedPos.z,
+        obstacles,
+        { radius: 0.16, includeProps: true }
+      );
+      const reTorso = sweepCameraRayObstacles(
+        heroPos.x,
+        heroPos.y + 0.62,
+        heroPos.z,
+        liftedPos.x,
+        liftedPos.y,
+        liftedPos.z,
+        obstacles,
+        { radius: 0.22, includeProps: true }
+      );
+      const reClear = evaluateCameraClearance(liftedPos.x, liftedPos.y, liftedPos.z, world2, obstacles);
+      if (!reTorso.hit && !reLower.hit && reClear.minClearance >= safeClear) {
+        return { armDist: nominalDist, extraLift: tryLift, occluded: true, hitId: hitVol.id };
+      }
     }
   }
   const hitDist = nominalDist * worstHitT;
