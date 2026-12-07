@@ -21,12 +21,15 @@ const DOC_SHOTS = path.join(ROOT, 'docs/reference/oceanstar/shots');
 mkdirSync(E2E_SHOTS, { recursive: true });
 mkdirSync(DOC_SHOTS, { recursive: true });
 
-const LAUNCH_ARGS = [
-  '--use-gl=angle',
-  '--use-angle=swiftshader',
-  '--enable-unsafe-swiftshader',
-  '--no-sandbox',
-];
+const LAUNCH_ARGS =
+  process.platform === 'darwin' && !process.env.SEER_SWIFTSHADER
+    ? ['--use-gl=angle', '--use-angle=metal', '--no-sandbox']
+    : [
+        '--use-gl=angle',
+        '--use-angle=swiftshader',
+        '--enable-unsafe-swiftshader',
+        '--no-sandbox',
+      ];
 
 const THRESH = {
   meanMin: 110,

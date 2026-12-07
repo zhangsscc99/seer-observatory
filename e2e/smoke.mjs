@@ -19,12 +19,15 @@ import assert from 'node:assert/strict';
 
 const { chromium } = await import('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const LAUNCH_ARGS = [
-  '--use-gl=angle',
-  '--use-angle=swiftshader',
-  '--enable-unsafe-swiftshader',
-  '--no-sandbox',
-];
+const LAUNCH_ARGS =
+  process.platform === 'darwin' && !process.env.SEER_SWIFTSHADER
+    ? ['--use-gl=angle', '--use-angle=metal', '--no-sandbox']
+    : [
+        '--use-gl=angle',
+        '--use-angle=swiftshader',
+        '--enable-unsafe-swiftshader',
+        '--no-sandbox',
+      ];
 
 let BASE_URL = process.env.SEER_URL;
 let server = null;

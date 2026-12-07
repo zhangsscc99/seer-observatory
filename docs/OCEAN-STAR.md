@@ -267,3 +267,42 @@
 | **Round 14** | **(3) 地面地形与流动焦散斑块**（L2 + L4） | `shots/round-14-cmp.png` | 3 尺度高度场（大起伏+中起伏+顺水流 `SEABED_CURRENT_DIR` 细沙纹，`168×154` 网格）；废弃 Voronoi 网格裂纹、重写 512×512 周期域扭曲多波干涉流动斑块焦散 + 水深衰减；加密 4 型碎石/34 枚 CC0 贝壳/小礁块 | `calls: 93→93`；`tris: 1,089,904→1,244,224`；**`ao: 170→188`**；**`density: 302/339 → 366/403`**；`slope: 5.59°→11.05° <= 12°`；`luma: 124.8→122.8`；`satRatio: 1.155→1.149`；5 区色相 Δ：`7.0° / 20.1° / 7.9° / 6.3° / 5.8°`（均值 `9.4°`） | 竖屏与横屏前景湿沙网格裂纹感 100% 消除，呈现顺水流立体沙纹、有机流动焦散斑块与丰富碎石贝壳细节；全 6 门禁 PASS |
 | **Round 15** | **(4) 台阶/梯级一体成型无缝重构**（L2 + L4） | `shots/round-15-cmp.png` | 新增 `buildMonolithicSandstoneTerraceGeometry()` 水密一体雕刻砂岩台地（补全实心踢面/双侧护岩/海床深锚/洞窟接缝过渡）+ `mats.sandstoneTerrace` 同三平面岩石法线衔接 + 洞拱底部基座封缝 | `calls: 93→93`；`tris: 1,244,224→1,179,704`（`-64.5k` 更省面！）；`ao: 188`；`luma: 122.8→118.6`；`satRatio: 1.149→1.198`；5 区色相 Δ：`6.9° / 20.1° / 6.6° / 3.4° / 5.9°`（**均值 `8.6°`**） | 近景 `terrace-cave` 与全景核验台阶间及洞口下零透缝、零浮空边，与洞窟岩体无缝融为一体；全 6 门禁 PASS |
 | **Round 16**（终版自审定稿） | **4 项综合视觉精调与终审**（L1–L6） | `shots/round-16-cmp.png` | ① 抬升一体砂岩台地至 13 级（`topY=11.55m`）并提亮奶油砂岩反照率对齐 REF5/REF6 剪影；② 消除岩块近景三角阴影折痕（阻尼屏幕空间曲率噪声 + `normalBias=0.115`）；③ 略提浅沙洲有机焦散斑块对比度；④ 收紧仰望 Snell 窗外缘暗环反差 | `calls: 93/97`（预算 `≤400`）；`tris: 1,184,440`（横屏 `1,208,444`，预算 `≤1.5M`）；`ao: 188`（`176R+12L` 仅 `2 calls`）；`density: 366/403`；`slope: 11.05°`；`luma: 119.6`（横屏 `114.87` / 竖屏 `135.26`）；`satRatio: 1.201 <= 1.250` PASS；5 区色相 Δ：`左岩 6.9° / 中珊瑚 20.2° / 右台地 6.8° / 前景湿沙 0.3° / 上方水面 5.7°`（**5 区均值 `8.0°` 历史最优**） | **全量 7 门禁 100% PASS**；逐一核对横屏、竖屏、全景与 3 组近景/仰望视角，4 项真机批评全部达标认可 |
+
+---
+
+## 11. 水下光照专项升级（`os-light` 车道：自水面斜射体积光柱 + Snell 窗/焦散协同 + 水深衰减）
+
+> 改动严格收敛在渲染光照范围：[src/render/ocean-star.ts](../src/render/ocean-star.ts)（灯光/体积光/雾/画质降级）与 [src/render/assets/ocean-star/materials.ts](../src/render/assets/ocean-star/materials.ts)（光照着色与 GLB 顶面边缘光/水深衰减增强），并与 `os-port` 的三平面岩石细节/曲率 AO、Snell+TIR 水面穹顶、多尺度地形及一体砂岩台阶完整合并保留。
+
+### 11.1 核心实现要点
+
+1. **8 道自水面斜射体积光柱（God Rays，单次 `InstancedMesh` Draw Call）**：
+   - 采用开放锥形圆柱（`CylinderGeometry(0.52, 1.35)`）+ 径向法线菲涅尔柔和衰减（`pow(dot(N, V), 1.9)`），任意相机角度均无硬边折痕；总渲染开销从旧版 7 次 draw call 反而**降至 1 次 draw call**（全场景 `74 → 65 calls`）。
+   - 顶点着色器按每道光柱独立相位随水面波纹轻微摆动；按近中远分层配置 `depthWeight` 与相机距离衰减，实现**近亮远淡**；开启 `depthTest: true, depthWrite: false` 置于前景 `pitted-cliff`、`orange-coral`、`sandstone-terrace` 之后与远景山脊之前，**被岩体/珊瑚遮挡处自然断开**。
+2. **线性空间水面 Snell 窗 / 波光与底床焦散协同**：
+   - 修正 `waterSurfaceDome` 线性 HDR 色值，周边水体恢复 REF5/REF6 饱满深海青蓝，顶部中央形成高对比度的动态波纹 Snell 透光亮斑。
+   - 通过共享 uniform（`uSunDirWorld`、`uSnellCenterXZ`、`uWaterSurfaceY`）将水面波光与光柱落区投影至底床与朝上岩面，驱动双层滚动 Voronoi 焦散与中央亮区/外缘阴影的明暗节律。
+3. **明确自上而下方向感（顶面 > 侧面 > 底面）**：
+   - 主直射光自上而下倾斜投射（`(-6.0, 30.0, 9.5)`），半球光底部改为深海青靛（`0x163c6e`），PMREM 环境贴图同步压暗底面、提亮顶部 Snell 窗；3 阶卡通梯度阶跃重标定为 `0.30 / 0.68 / 0.98`，并通过 `enhanceGlbUnderwaterLighting` 为所有 20 件 GLB 岩体/珊瑚与程序化材质统一叠加**顶面亮边/边缘光 + 底面深蓝压暗**。
+4. **物理水深衰减与移动端三档降级**：
+   - 按 `uwDepth = (uWaterSurfaceY - worldPos.y) / uWaterSurfaceY` 叠加 Beer-Lambert 垂直亮度衰减与深水青化吸收（越深越暗越青，高处岩脊与珊瑚冠明亮、深处底床与阴影过渡更深更青）。
+   - `applyQualityTier` 支持三档平滑降级：`high`（8 道光柱 + 4 阶 FBM 水面 + 双层焦散 + 1024 软阴影）、`medium`（7 道光柱 + 2 阶水面 + 512 阴影）、`low`（6 道光柱 + 解析波纹水面 + 单采样焦散 + 关闭实时 ShadowMap 保留 61 枚接触 AO）。
+
+### 11.2 REF5 / REF6 并排对照图
+
+![REF5 | REF6 | OS-LIGHT 水下光照三栏并排对照](./reference/oceanstar/shots/ocean-star-light-cmp.png)
+
+- 并排对照产物：`docs/reference/oceanstar/shots/ocean-star-light-cmp.png`（左 `REF5` ｜ 中 `REF6` ｜ 右 `OS-LIGHT`，`2880×540` 等比 16:9）
+- 单图高清截图：`docs/reference/oceanstar/shots/ocean-star-light-hero.png`（`1280×720`）
+
+### 11.3 自动化机器判据实测（`node scripts/verify-underwater-light.mjs`）
+
+| 判据维度 | 目标要求 | 实测结果 | 结论 |
+| --- | --- | --- | :---: |
+| **自上而下亮度单调递减**（5 段垂直分带，去极值均值允许局部焦散高光） | `Band0 > Band1 > Band2 > Band3 > Band4`，总落差 `>= 25` | `trimmedMean`: `173.78 > 156.20 > 114.89 > 112.48 > 97.00`（落差 `76.78`）；`median`: `171.65 > 155.27 > 112.22 > 105.25 > 90.19` | **PASS** |
+| **底床非均匀焦散对比** | 底床区域亮度标准差 `>= 14`（禁止均匀一片亮） | `seabed luma std = 41.23` | **PASS** |
+| **可见光柱数量（像素检出）** | 截图中像素峰值检出 `>= 6` 道 | 原始像素高通检出 **9** 峰；光柱差分检出 **8** 峰（对应 8 道实体光柱） | **PASS** |
+| **光柱近亮远淡 / 遮挡断开 / 波纹摆动** | 近处光柱峰均值 > 远处；前景橙珊瑚像素几乎无穿透；帧间温和摆动 | `nearAvg 32.90 > farAvg 22.99`；橙珊瑚穿透 `3.10` vs 光柱峰 `36.35`（遮挡率 >91%）；`T1→T2` 帧差 `9.92` | **PASS** |
+| **顶面 > 侧面 > 底面亮度**（真实岩体与珊瑚可见像素按世界法线分类） | `top > side + 8` 且 `side > bot + 8` | `top = 142.90 (n=515) > side = 129.54 (n=1031) > bot = 105.98 (n=483)` | **PASS** |
+| **移动端降级档与渲染预算** | `high / medium / low` 降级正常，`calls <= 320, tris <= 700k` | `high(8 rays, 65 calls, 458,052 tris)` / `medium(7 rays)` / `low(6 rays, shadow=false)` | **PASS** |
+| **REF5 / REF6 色彩门禁** | `satRatio <= 1.25`，5 区色相 Δ 均 `<= 25°` | `satRatio = 1.129`，5 区平均 Δ `13.0°`（水面 `3.1°` / 湿沙 `14.0°` / 左岩 `14.7°` / 右台地 `14.9°` / 中珊瑚 `18.5°`） | **PASS** |

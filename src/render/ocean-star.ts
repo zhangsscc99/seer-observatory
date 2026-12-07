@@ -28,6 +28,7 @@ import type { Sfx } from '../audio/sfx.ts';
 import type { Controls } from '../input/controls.ts';
 import type { PostProcessStatus, QualityTier } from './postprocess.ts';
 import type { HeroAnimationSnapshot, HeroSourceState, RobotView } from './robot.ts';
+import { enhanceGlbUnderwaterLighting } from './assets/ocean-star/materials.ts';
 import {
   buildDefaultOceanStarLinearSeams,
   buildMonolithicSandstoneTerraceGeometry,
@@ -367,34 +368,81 @@ function buildFishSchools(
   return { mesh, items };
 }
 
-/** Converging diagonal underwater god-ray sunbeam shafts descending from the bright water surface (REF5/REF6). */
-function buildVolumetricGodRays(mats: OceanStarMaterials): { group: THREE.Group; count: number } {
-  const grp = new THREE.Group();
-  grp.name = 'volumetric-god-rays';
-  const specs: Array<{ pos: [number, number, number]; scale: [number, number]; rotZ: number; rotY: number }> = [
-    { pos: [-7.6, 13.0, -19.5], scale: [2.4, 17.5], rotZ: -0.34, rotY: 0.12 },
-    { pos: [-5.0, 13.4, -20.5], scale: [3.0, 18.5], rotZ: -0.24, rotY: 0.08 },
-    { pos: [-2.4, 13.8, -21.2], scale: [3.4, 19.0], rotZ: -0.12, rotY: 0.02 },
-    { pos: [0.4, 13.6, -20.8], scale: [3.0, 18.5], rotZ: 0.04, rotY: -0.05 },
-    { pos: [3.2, 13.0, -20.0], scale: [2.6, 17.5], rotZ: 0.16, rotY: -0.1 },
-    { pos: [-3.8, 12.2, -16.2], scale: [2.0, 14.5], rotZ: -0.20, rotY: 0.08 },
-    { pos: [-0.8, 12.4, -16.8], scale: [2.0, 14.5], rotZ: -0.04, rotY: -0.04 },
-  ];
-  const planeGeo = new THREE.PlaneGeometry(1, 1);
-  for (let i = 0; i < specs.length; i++) {
-    const s = specs[i];
-    const m = new THREE.Mesh(planeGeo, mats.godRay);
-    m.name = `god-ray-${i + 1}`;
-    m.position.set(s.pos[0], s.pos[1], s.pos[2]);
-    m.scale.set(s.scale[0], s.scale[1], 1);
-    m.rotation.set(0, s.rotY, s.rotZ);
-    m.renderOrder = 3;
-    grp.add(m);
-  }
-  return { group: grp, count: specs.length };
+interface GodRaySpec {
+  pos: [number, number, number];
+  topScale: number;
+  height: number;
+  rotZ: number;
+  rotX: number;
+  phase: number;
+  depthWeight: number;
+  swayAmp: number;
+  brightness: number;
 }
 
-/** Underwater PMREM environment map (bright turquoise water surface overhead + wet sand seabed bounce below). */
+/**
+ * 8 converging diagonal volumetric underwater god-ray shafts descending from the Snell's window (REF5/REF6).
+ * Rendered in 1 single InstancedMesh draw call using smooth tapered open cylinders:
+ * - Zero hard edges from any viewing angle via Fresnel radial falloff
+ * - Gently sways with surface wave ripples (vertex shader)
+ * - Near-bright / far-dim ("近亮远淡") via per-shaft depthWeight + distance attenuation
+ * - Naturally broken/occluded behind foreground rocks, cliffs & corals via depthTest
+ * - Degrades cleanly across quality tiers: high=8, medium=7, low=6
+ */
+function buildVolumetricGodRays(mats: OceanStarMaterials): { mesh: THREE.InstancedMesh; totalCount: number } {
+  // Ordered so indices 0..5 are core shafts (always visible even on low tier), 6 adds on medium, 7 on high.
+  // All shafts sit cleanly behind foreground landmarks (pitted-cliff, orange-coral, sandstone-terrace)
+  // and in front of ridge-backdrop (z=-26.5) so rocks & corals naturally occlude/break them.
+  const specs: GodRaySpec[] = [
+    // 1. Left-mid shaft (behind pitted-cliff edge — naturally broken by cliff & pink corals!)
+    { pos: [-12.2, 10.0, -16.8], topScale: 1.0, height: 18.4, rotZ: -0.32, rotX: 0.0, phase: 0.4, depthWeight: 0.74, swayAmp: 0.24, brightness: 0.90 },
+    // 2. Near-mid left-center shaft (bright, near)
+    { pos: [-8.4, 10.2, -15.0], topScale: 1.12, height: 19.0, rotZ: -0.23, rotX: 0.0, phase: 1.7, depthWeight: 1.24, swayAmp: 0.28, brightness: 1.18 },
+    // 3. Near-mid Snell core left shaft (brightest near shaft)
+    { pos: [-4.6, 10.6, -14.6], topScale: 1.24, height: 19.6, rotZ: -0.14, rotX: 0.0, phase: 2.9, depthWeight: 1.38, swayAmp: 0.30, brightness: 1.26 },
+    // 4. Near-mid center shaft (strictly behind orange-coral at z=-12.0 — cleanly cut by coral branches!)
+    { pos: [-0.8, 10.8, -15.8], topScale: 1.18, height: 19.4, rotZ: -0.04, rotX: 0.0, phase: 4.1, depthWeight: 1.30, swayAmp: 0.26, brightness: 1.18 },
+    // 5. Near-mid center-right shaft
+    { pos: [3.0, 10.6, -16.2], topScale: 1.08, height: 19.0, rotZ: 0.07, rotX: 0.0, phase: 5.3, depthWeight: 1.04, swayAmp: 0.24, brightness: 1.04 },
+    // 6. Mid-right shaft (partially occluded at lower right by sandstone-terrace!)
+    { pos: [7.0, 10.4, -18.2], topScale: 1.02, height: 18.6, rotZ: 0.17, rotX: 0.0, phase: 0.95, depthWeight: 0.68, swayAmp: 0.22, brightness: 0.86 },
+    // 7. Far right shaft (dimmer — near-bright / far-dim, medium + high)
+    { pos: [11.6, 11.2, -21.2], topScale: 1.04, height: 19.2, rotZ: 0.26, rotX: 0.0, phase: 2.35, depthWeight: 0.48, swayAmp: 0.20, brightness: 0.78 },
+    // 8. Far left shaft (dimmer — behind upper pitted-cliff crest, high only)
+    { pos: [-16.8, 11.2, -21.5], topScale: 1.06, height: 19.2, rotZ: -0.38, rotX: 0.0, phase: 3.65, depthWeight: 0.46, swayAmp: 0.20, brightness: 0.76 },
+  ];
+
+  // Open tapered cylinder (top radius 0.52 -> bottom radius 1.35, unit height, 12 radial x 4 height segs)
+  const geo = new THREE.CylinderGeometry(0.52, 1.35, 1.0, 12, 4, true);
+  const shaftParams = new Float32Array(specs.length * 4);
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    shaftParams[i * 4] = s.phase;
+    shaftParams[i * 4 + 1] = s.depthWeight;
+    shaftParams[i * 4 + 2] = s.swayAmp;
+    shaftParams[i * 4 + 3] = s.brightness;
+  }
+  geo.setAttribute('aShaftParams', new THREE.InstancedBufferAttribute(shaftParams, 4));
+
+  const mesh = new THREE.InstancedMesh(geo, mats.godRay, specs.length);
+  mesh.name = 'volumetric-god-rays';
+  mesh.renderOrder = 3;
+  mesh.frustumCulled = false;
+
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    dummy.position.set(s.pos[0], s.pos[1], s.pos[2]);
+    dummy.rotation.set(s.rotX, 0, s.rotZ);
+    dummy.scale.set(s.topScale, s.height, s.topScale);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  return { mesh, totalCount: specs.length };
+}
+
+/** Underwater PMREM environment map (bright turquoise Snell's window overhead + dark deep-ocean floor below). */
 function createUnderwaterEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
@@ -414,19 +462,20 @@ function createUnderwaterEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
       void main() {
         vec3 d = normalize(vDir);
         float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
-        vec3 seabed = vec3(0.76, 0.66, 0.48);
-        vec3 midWater = vec3(0.12, 0.46, 0.84);
+        // Dark deep-ocean underside preserves crisp Top > Side > Bottom; physical Snell's window cone overhead!
+        vec3 seabed = vec3(0.08, 0.18, 0.34);
+        vec3 midWater = vec3(0.11, 0.44, 0.80);
         vec3 tirCeiling = vec3(0.08, 0.38, 0.78);
-        vec3 surface = vec3(0.46, 0.90, 1.0);
+        vec3 surface = vec3(0.54, 0.94, 1.0);
         // Physical Snell's window cone (cos(48.6°) = 0.661) in environment reflection map
-        float cosUp = max(0.0, dot(d, normalize(vec3(-0.14, 0.94, 0.30))));
+        float cosUp = max(0.0, dot(d, normalize(vec3(-0.16, 0.95, 0.22))));
         float snellCone = smoothstep(0.58, 0.76, cosUp);
         vec3 upperCol = mix(tirCeiling, surface, snellCone);
         vec3 col = h < 0.48
           ? mix(seabed, midWater, smoothstep(0.0, 0.48, h))
           : mix(midWater, upperCol, smoothstep(0.48, 1.0, h));
-        float snell = pow(cosUp, 9.0);
-        col += vec3(0.48, 0.92, 1.0) * snell * 0.62;
+        float snell = pow(cosUp, 10.0);
+        col += vec3(0.64, 0.96, 1.0) * snell * 0.74;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -532,7 +581,9 @@ export class OceanStarController {
   private readonly groundVertexCount: number;
   private readonly motes: THREE.Points;
   private readonly moteCount: number;
-  private readonly godRayCount: number;
+  private readonly godRayMesh: THREE.InstancedMesh;
+  private readonly godRayTotalCount: number;
+  private godRayCount: number;
   private readonly bubbleMesh: THREE.InstancedMesh;
   private readonly bubbleItems: BubbleItem[];
   private readonly fishMesh: THREE.InstancedMesh;
@@ -571,16 +622,18 @@ export class OceanStarController {
     this.group.name = 'ocean-star-scene';
     this.group.visible = false;
 
-    const hemi = new THREE.HemisphereLight(0x3abcf6, 0xba9662, 1.18);
-    hemi.position.set(0, 30, 0);
+    // ── Underwater top-down surface light + ocean-cerulean/deep-ocean hemisphere + cool scatter fill (§7, REF5/REF6) ──
+    // Ocean-blue overhead + deep cerulean underside enforces crisp Top > Side > Bottom while keeping wet sand golden!
+    const hemi = new THREE.HemisphereLight(0x42c2f8, 0x224672, 1.08);
+    hemi.position.set(0, 32, 0);
     this.group.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff5e4, 1.88);
-    sun.position.set(-5.0, 29, 11);
+    const sun = new THREE.DirectionalLight(0xfff5e4, 2.15);
+    sun.position.set(-6.0, 30, 9.5);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.near = 4;
-    sun.shadow.camera.far = 68;
+    sun.shadow.camera.far = 72;
     sun.shadow.camera.left = -18;
     sun.shadow.camera.right = 18;
     sun.shadow.camera.top = 18;
@@ -590,9 +643,10 @@ export class OceanStarController {
     sun.shadow.radius = 3.5;
     this.group.add(sun);
     this.sunLight = sun;
+    this.mats.shared.uSunDirWorld.value.copy(sun.position).normalize();
 
-    const scatterFill = new THREE.DirectionalLight(0x1f76dc, 0.52);
-    scatterFill.position.set(14, 14, -18);
+    const scatterFill = new THREE.DirectionalLight(0x2e90f0, 0.50);
+    scatterFill.position.set(12, 16, -15);
     this.group.add(scatterFill);
 
     const domeGeo = new THREE.SphereGeometry(180, 32, 22);
@@ -620,9 +674,12 @@ export class OceanStarController {
     this.fishItems = fish.items;
     this.group.add(this.fishMesh);
 
+    // Converging diagonal underwater volumetric god rays (8 instanced tapered shafts, 1 draw call)
     const rays = buildVolumetricGodRays(this.mats);
-    this.godRayCount = rays.count;
-    this.group.add(rays.group);
+    this.godRayMesh = rays.mesh;
+    this.godRayTotalCount = rays.totalCount;
+    this.godRayCount = rays.totalCount;
+    this.group.add(rays.mesh);
     this.animateUnderwaterLife(0);
   }
 
@@ -645,10 +702,11 @@ export class OceanStarController {
 
     initGlbLoaders(renderer);
 
-    scene.background = new THREE.Color(0x1b6bc0);
-    scene.fog = new THREE.FogExp2(0x1e6ec2, 0.0045);
+    scene.background = new THREE.Color(0x1664b8);
+    // Exponential underwater cyan-blue depth scattering fog complementing unified height fog & 3-layer attenuation
+    scene.fog = new THREE.FogExp2(0x1c6fc4, 0.0050);
     scene.environment = null;
-    scene.environmentIntensity = 0.92;
+    scene.environmentIntensity = 0.80;
 
     if (!this.group.parent) scene.add(this.group);
     if (!robotView.group.parent) scene.add(robotView.group);
@@ -664,6 +722,13 @@ export class OceanStarController {
   }
 
   applyQualityTier(tier: QualityTier): void {
+    // Degrade underwater lighting shader complexity & volumetric god-ray shaft count cleanly for mobile
+    const qLevel = tier === 'high' ? 2.0 : tier === 'medium' ? 1.0 : 0.0;
+    this.mats.shared.uQualityLevel.value = qLevel;
+    const activeRays = tier === 'high' ? this.godRayTotalCount : tier === 'medium' ? Math.min(7, this.godRayTotalCount) : Math.min(6, this.godRayTotalCount);
+    this.godRayMesh.count = activeRays;
+    this.godRayCount = activeRays;
+
     if (!this.rendererRef) return;
     if (tier === 'low') {
       this.sunLight.castShadow = false;
@@ -750,6 +815,30 @@ export class OceanStarController {
     const root = new THREE.Group();
     root.name = 'ocean-star-assembled';
     this.assembledGroup = root;
+
+    // Enhance all GLB rock/coral/terrace materials with cohesive top-down rim light, darkened undersides & water-depth attenuation
+    const warmLandmarks = new Set<OceanStarGlbId>(['coral-orange', 'plateau-a', 'stairs', 'starfish']);
+    const semiWarmLandmarks = new Set<OceanStarGlbId>(['coral-pink', 'coral-purple', 'mushroom-pink', 'blob-green']);
+    for (const [id, asset] of glbMap.entries()) {
+      const warmPreserve = warmLandmarks.has(id) ? 0.85 : semiWarmLandmarks.has(id) ? 0.62 : 0.0;
+      const isHeroCoralOrRock =
+        id === 'coral-orange' ||
+        id === 'rock-pitted-a' ||
+        id === 'rock-pitted-b' ||
+        id === 'cave-glow' ||
+        id === 'coral-pink' ||
+        id === 'coral-purple' ||
+        id === 'blob-green' ||
+        id === 'plateau-a';
+      enhanceGlbUnderwaterLighting(asset.material, this.mats.shared, {
+        topRimStrength: isHeroCoralOrRock ? 0.28 : 0.20,
+        topBoost: isHeroCoralOrRock ? 0.16 : 0.12,
+        underDarken: id === 'stone-emblem' ? 0.42 : 0.56,
+        depthAttenScale: id === 'starfish' ? 0.78 : 0.92,
+        depthCyanShift: warmPreserve > 0.5 ? 0.10 : 0.24,
+        warmPreserve,
+      });
+    }
 
     const must = (id: OceanStarGlbId): LoadedGlbAsset => {
       const a = glbMap.get(id);
