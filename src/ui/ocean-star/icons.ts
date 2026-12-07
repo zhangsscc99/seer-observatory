@@ -61,6 +61,14 @@ export function iconSprint(size = 15): SVGSVGElement {
   ]);
 }
 
+export function iconJump(size = 16): SVGSVGElement {
+  return createIcon(size, [
+    { tag: 'path', attrs: { d: 'M12 16V5.5' } },
+    { tag: 'path', attrs: { d: 'M7.5 10 12 5.5 16.5 10' } },
+    { tag: 'path', attrs: { d: 'M6.5 19h11' } },
+  ]);
+}
+
 export function iconAlert(size = 22): SVGSVGElement {
   return createIcon(size, [
     { tag: 'circle', attrs: { cx: '12', cy: '12', r: '9' } },

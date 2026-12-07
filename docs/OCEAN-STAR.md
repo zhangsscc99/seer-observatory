@@ -340,3 +340,56 @@
 | 四肢摆动单帧最大变化 `limbΔ` | 无缓动/突变 | **`0.095`** | `≤ 0.180` | **PASS** |
 | 镜头速度尖峰比 `maxCamSpeed / meanCamSpeed` | `1.32×`（无阻尼硬跟） | **`1.09×`** | `≤ 3.00×` | **PASS** |
 | 半速摇杆连续性 & 起停过渡 `≤ 0.2 s` | 二值跳变 | 连续响应 + `≤ 0.20 s` 平滑起停 | 自动化断言 | **PASS** |
+
+---
+
+## 13. 奔跑实效与物理跳跃专项升级（`os-move`）
+
+针对用户实玩反馈 **“就是目前奔跑没有效果 加个跳跃按钮”**，在 `os-move` 分支完整落地两项交互与手感升级，并将全部速度、过渡、弹道高度、滞空、落地精度、防二段跳与竖屏 HUD 尺寸/防重叠断言写入单测（[src/game/ocean-star.test.ts](../src/game/ocean-star.test.ts)）及端到端门禁（[e2e/smoke.mjs](../e2e/smoke.mjs)）。
+
+### 13.1 奔跑系统修复与多感官联动
+
+- **根因修复**：① 原触屏输入中 `stickLen > 0.92` 自动置 `controls.run = true`，导致移动端推满摇杆后按住右下「奔跑」按钮无增量变化；② 原 `OceanStarController` 仅以 `3.55 / 2.15 ≈ 1.65×` 且经 `walkSpeed` 上限钳制驱动，缺少步幅、镜头 FOV、脚底粒子与 HUD 状态联动。
+- **核心改动**：
+  - **真速度提升与平滑回落**（[src/game/ocean-star.ts](../src/game/ocean-star.ts) `OceanStarWalker`、[src/input/controls.ts](../src/input/controls.ts)）：`controls.run` 严格由 `Shift` 或右下 `#osSprintBtn` 触发；`sprintBlend` 指数平滑上升（`τ = 60 ms`）至 **`1.90×`**（实玩 `2.15 → 4.085 m/s`，纯逻辑 `4.80 → 9.12 m/s`），松开后无突变平滑回落（`τ = 65 ms`，**`0.3 s` 内回落至行走速度 ±5% 内**）。
+  - **步频/摆幅与姿态联动**（[src/render/robot.ts](../src/render/robot.ts)）：奔跑时步频角速度 `strideOmega` 提升至 `1.70×`（`6.93 → 11.76 rad/s`）、腿/臂摆幅分别放大 `+44% / +48%`、躯干动态前倾（`2.8° → 10.4°`）。
+  - **镜头 FOV 轻微推近与跟随加速**（[src/render/ocean-star.ts](../src/render/ocean-star.ts)）：奔跑时横屏 FOV 平滑推近 `39.0° → 35.6°`（竖屏 `54.0° → 50.0°`）、跟随距离微收 `5.5%`、XZ/LookAt 临界阻尼弹簧响应提速 `36% / 30%`，松开 `0.3 s` 内平滑复原。
+  - **脚下沙尘与气泡尾迹 + HUD 状态反馈**（[src/render/ocean-star.ts](../src/render/ocean-star.ts)、[src/ui/ocean-star/OceanStarHud.ts](../src/ui/ocean-star/OceanStarHud.ts)）：新增 2 组轻量对象池 `InstancedMesh`（闲置 `count = 0` 零开销），奔跑时在左右脚后交替扬起暖金沙尘与菲涅尔水下气泡尾迹；HUD 同步点亮 `#osSprintBtn` 激活光环并在左上展示白玻璃态胶囊 `#osMoveStatus`（`奔跑中 · 1.9×`）。
+
+### 13.2 物理跳跃与竖屏玻璃拟态跳跃按钮
+
+- **真实弹道物理**（[src/game/ocean-star.ts](../src/game/ocean-star.ts)）：配置 `gravity = 20.0 m/s²`、`jumpVelocity = 7.0 m/s`，采用中点法精确积分，支持 `Space` 键与移动端右下 `#osJumpBtn` 触发：
+  - 跳跃最高点高度 **`1.225 m`**（目标 `0.9–1.6 m`）
+  - 总滞空时间 **`0.70 s`**（目标 `0.5–0.9 s`）
+  - 落地判定精确贴合海床/台阶支持面 `supportHeightAt(x, z)`，落地 `y` 误差 **`0.00 cm`**（目标 `±2 cm`）
+  - **空中严格禁止二段跳**：未接地（`!grounded`）期间再次按下空格或跳跃键不触发起跳、不改变上升速度
+- **跳跃姿态、地面投影影与落地缓冲尘土**（[src/render/robot.ts](../src/render/robot.ts)、[src/render/ocean-star.ts](../src/render/ocean-star.ts)、[src/audio/sfx.ts](../src/audio/sfx.ts)）：
+  - 起跳拉伸与收腿姿态、水下接触影随 `airHeight` 始终贴合海床地面而非悬空跟随；
+  - 落地触发 `0.24 s` 下蹲挤压缓冲（`scaleY` 最低 `0.85`、脚底贴地不穿模）与 12 团环形沙尘 + 7 粒上升气泡爆散，配程序化起跳/落地 WebAudio 音效。
+- **移动端右下跳跃按钮**（[src/ui/ocean-star/TouchPad.ts](../src/ui/ocean-star/TouchPad.ts)、[src/ui/ocean-star/styles.css](../src/ui/ocean-star/styles.css)）：
+  - 与「奔跑」并列置于 `.os-bottom-actions` 右下操作组，采用与现有 HUD 一致的纯白半透明玻璃拟态（`.os-glass` + 单色线框 SVG 图标）；
+  - 竖屏 `390×844` 实测尺寸：`#osSprintBtn = 60×60 px`、`#osJumpBtn = 64×64 px`（均 `≥ 48 px`），与 `#osResetBtn`、`#osMuteBtn`、`#osZoneBanner`、`#osControlsHint` 全部零遮挡、零滚动。
+
+### 13.3 竖屏 `390×844` 四态自检截图（站立 / 奔跑 / 跳跃中 / 落地）
+
+![竖屏 390x844 四态总览：站立 / 奔跑 / 跳跃中 / 落地缓冲](./reference/oceanstar/shots/os-move-portrait-4states.png)
+
+| 状态 | 竖屏 `390×844` 实拍截图 | 实测遥测与视觉核验 |
+| :---: | :---: | --- |
+| **1. 站立（Stand）** | ![站立 390x844](./reference/oceanstar/shots/os-move-stand-390x844.png) | `speed = 0.00 m/s`、`FOV = 54.0°`、`y = 0.113 m`；右下「奔跑 (60×60)」「跳跃 (64×64)」玻璃拟态并列无遮挡，左下提示完整无截断 |
+| **2. 奔跑（Sprint 1.9×）** | ![奔跑 390x844](./reference/oceanstar/shots/os-move-sprint-390x844.png) | `speed = 4.08 m/s`（**`1.90×`**）、`FOV = 50.0°`（推近 `-4.0°`）、`anim = run`；脚后扬起 `11` 团沙尘 + `14` 粒菲涅尔气泡尾迹，左上 `#osMoveStatus` 显示 `奔跑中 · 1.9×`，奔跑键亮环激活 |
+| **3. 跳跃中（Jump +1.22m）** | ![跳跃中 390x844](./reference/oceanstar/shots/os-move-jump-390x844.png) | 离地高度 **`+1.222 m`**（`airTime = 0.333 s`，近最高点）、接触影稳固投影在海床沙地、起跳气泡在下方上浮，左上胶囊显示 `跳跃中`，跳跃键置 `.is-airborne` |
+| **4. 落地缓冲（Land + Dust）** | ![落地缓冲 390x844](./reference/oceanstar/shots/os-move-land-390x844.png) | 完整滞空 **`0.70–0.72 s`**、峰值 **`1.225 m`**、落地 `y` 误差 **`0.00 cm`**；触发下蹲缓冲（`crouch = 0.76`, `scaleY = 0.878`）与脚周 `12` 团沙尘 + `7` 粒气泡环形爆散 |
+
+### 13.4 自动化断言与门禁实测汇总
+
+| 断言项 | 目标门禁 | 实测结果（单测 + `e2e/smoke.mjs`） | 结论 |
+| --- | --- | --- | :---: |
+| 奔跑速度倍率 | `≥ 1.8×` 行走速度 | **`1.90×`**（实玩 `2.15 → 4.085 m/s`，单测 `4.80 → 9.12 m/s`） | **PASS** |
+| 松开奔跑平滑回落 | `≤ 0.3 s` 内回落、无单帧突变 | `0.30 s` 回落至行走速度 `+1%` 以内，FOV `35.6° → 38.8°` 同步复原 | **PASS** |
+| 跳跃最高点高度 | `0.9 – 1.6 m` | **`1.225 m`**（Walker 与渲染模型双断言） | **PASS** |
+| 跳跃滞空时长 | `0.5 – 0.9 s` | **`0.70 s`** | **PASS** |
+| 落地 `y` 回归精度 | 地面 `±2 cm` | **`0.00 cm`**（Walker 与 Hero 网格均贴地） | **PASS** |
+| 空中禁止二段跳 | 上升/下落阶段二次按跳均无效 | `jumpCount` 保持 `1`、`vy` 无向上突变 | **PASS** |
+| 落地缓冲与尘土 | 下蹲缓冲 + 沙尘/气泡反馈 | `scaleY = 0.85`、`crouch = 0.76`、落地尘土+气泡爆散 | **PASS** |
+| 竖屏 HUD 跳跃按钮 | 存在、`≥ 48 px`、玻璃拟态、不遮挡 | `#osJumpBtn 64×64 px` + `#osSprintBtn 60×60 px`（`.os-glass`），全按钮/横幅/提示零重叠 | **PASS** |

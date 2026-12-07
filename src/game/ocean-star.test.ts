@@ -110,6 +110,121 @@ test('OceanStarWalker walks across clearing, climbs sandstone terrace step, and 
   assert.ok(w.x > -10.0, `walker clipped through pitted-cliff: x=${w.x}`);
 });
 
+test('OceanStarWalker sprint is >= 1.8x walk speed and smoothly falls back within 0.3s on release', () => {
+  const dt = 1 / 60;
+
+  // Measure steady walking speed along open central path
+  const walkW = new OceanStarWalker(world.spawn);
+  for (let i = 0; i < 30; i++) {
+    walkW.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0 }, world);
+  }
+  const walkSpeed = walkW.speed;
+  assert.ok(walkSpeed > 4.0, `unexpectedly low walkSpeed=${walkSpeed}`);
+
+  // Measure steady sprint speed along open central path
+  const runW = new OceanStarWalker(world.spawn);
+  let prevSprintSpeed = 0;
+  let maxRiseStep = 0;
+  for (let i = 0; i < 30; i++) {
+    runW.update(dt, { moveX: 0, moveY: 1, run: true, camYaw: 0 }, world);
+    if (i > 0) maxRiseStep = Math.max(maxRiseStep, Math.abs(runW.speed - prevSprintSpeed));
+    prevSprintSpeed = runW.speed;
+  }
+  const sprintSpeed = runW.speed;
+  const ratio = sprintSpeed / walkSpeed;
+  assert.ok(
+    ratio >= 1.8,
+    `sprint/walk speed ratio ${ratio.toFixed(3)}x < 1.8x (walk=${walkSpeed.toFixed(2)}, sprint=${sprintSpeed.toFixed(2)})`,
+  );
+  assert.ok(
+    maxRiseStep < (sprintSpeed - walkSpeed) * 0.45,
+    `sprint ramp had abrupt jump: maxRiseStep=${maxRiseStep.toFixed(3)}`,
+  );
+
+  // Release sprint while continuing to walk: must fall back smoothly within 0.3s (18 frames @ 60fps)
+  let prevFallSpeed = runW.speed;
+  let maxFallStep = 0;
+  for (let i = 0; i < 18; i++) {
+    runW.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0 }, world);
+    maxFallStep = Math.max(maxFallStep, Math.abs(runW.speed - prevFallSpeed));
+    prevFallSpeed = runW.speed;
+  }
+  const speedAfter300ms = runW.speed;
+  assert.ok(
+    maxFallStep < (sprintSpeed - walkSpeed) * 0.45,
+    `sprint release snapped abruptly: maxFallStep=${maxFallStep.toFixed(3)}`,
+  );
+  assert.ok(
+    speedAfter300ms <= walkSpeed * 1.05 && speedAfter300ms >= walkSpeed * 0.92,
+    `sprint did not smoothly return to walk within 0.3s: after300ms=${speedAfter300ms.toFixed(2)} vs walk=${walkSpeed.toFixed(2)}`,
+  );
+});
+
+test('OceanStarWalker jump physics: peak 0.9-1.6m, airtime 0.5-0.9s, landing +-2cm, no mid-air double jump, landing crouch', () => {
+  const dt = 1 / 60;
+  const w = new OceanStarWalker(world.spawn);
+  const startGroundY = supportHeightAt(w.x, w.z, world);
+  assert.equal(w.grounded, true);
+
+  // Trigger takeoff
+  w.update(dt, { moveX: 0, moveY: 0, run: false, jump: true, camYaw: 0 }, world);
+  assert.equal(w.grounded, false, 'walker must leave ground immediately on jump');
+  assert.equal(w.justJumped, true, 'justJumped flag must fire on takeoff');
+  assert.equal(w.jumpCount, 1);
+
+  let maxY = w.y;
+  let airFrames = 1;
+  let landed = false;
+
+  for (let f = 1; f < 120; f++) {
+    // Attempt mid-air double jumps during both ascent (f=10) and descent (f=28)
+    const tryDoubleJump = f === 10 || f === 28;
+    const prevVy = w.vy;
+    w.update(dt, { moveX: 0, moveY: 0, run: false, jump: tryDoubleJump, camYaw: 0 }, world);
+    if (tryDoubleJump && !w.grounded) {
+      assert.ok(w.vy < prevVy, `mid-air double jump altered vy upward at f=${f}: ${prevVy} -> ${w.vy}`);
+      assert.equal(w.jumpCount, 1, `double jump incremented jumpCount to ${w.jumpCount}`);
+    }
+    if (w.y > maxY) maxY = w.y;
+    if (!w.grounded) {
+      airFrames++;
+    } else {
+      landed = true;
+      assert.equal(w.justLanded, true, 'justLanded flag must fire on touchdown frame');
+      assert.ok(w.landCrouch > 0.8, `landing crouch cushion not triggered: ${w.landCrouch}`);
+      break;
+    }
+  }
+
+  assert.equal(landed, true, 'walker never landed within 2s');
+  const peakHeight = maxY - startGroundY;
+  const airTime = airFrames * dt;
+  const endGroundY = supportHeightAt(w.x, w.z, world);
+  const yError = Math.abs(w.y - endGroundY);
+
+  assert.ok(
+    peakHeight >= 0.9 && peakHeight <= 1.6,
+    `jump peakHeight ${peakHeight.toFixed(3)}m outside 0.9..1.6m`,
+  );
+  assert.ok(
+    airTime >= 0.5 && airTime <= 0.9,
+    `jump airtime ${airTime.toFixed(3)}s outside 0.5..0.9s`,
+  );
+  assert.ok(
+    yError <= 0.02,
+    `post-landing y error ${(yError * 100).toFixed(2)}cm > 2cm (y=${w.y.toFixed(4)}, ground=${endGroundY.toFixed(4)})`,
+  );
+
+  // Confirm crouch cushion smoothly recovers to 0 and a fresh ground jump works after landing
+  for (let i = 0; i < 20; i++) {
+    w.update(dt, { moveX: 0, moveY: 0, run: false, jump: false, camYaw: 0 }, world);
+  }
+  assert.equal(w.landCrouch, 0, 'landing crouch must recover to 0');
+  w.update(dt, { moveX: 0, moveY: 0, run: false, jump: true, camYaw: 0 }, world);
+  assert.equal(w.grounded, false, 'walker should be able to jump again after landing');
+  assert.equal(w.jumpCount, 2);
+});
+
 test('ocean-star compressed GLB pack has 20 assets, each <= 1.6MB and total <= 14MB', () => {
   const glbDir = path.resolve(process.cwd(), 'public/models/oceanstar');
   assert.equal(existsSync(glbDir), true, `missing compressed GLB dir: ${glbDir}`);

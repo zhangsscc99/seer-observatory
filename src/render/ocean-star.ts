@@ -14,6 +14,7 @@ import {
   OCEAN_STAR_CAMERAS,
   OceanStarWalker,
   REQUIRED_ANCHORS,
+  supportHeightAt,
   terrainHeightAt,
   terrainMaterialWeightsAt,
   type AnchorName,
@@ -490,18 +491,58 @@ function createUnderwaterEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
 
 // ── PROTAGONIST LOCOMOTION & THIRD-PERSON CAMERA DAMPING CONSTANTS ───────────────────
 const HERO_WALK_SPEED = 2.15; // m/s (~3.58 cm/frame @ 60fps <= 4cm; matches 1m chibi robot)
-const HERO_RUN_SPEED = 3.55; // m/s
+const HERO_RUN_SPEED = HERO_WALK_SPEED * OCEAN_STAR.sprintMultiplier; // ~4.085 m/s (1.90x walk >= 1.8x)
 const HERO_MOVE_TAU = 0.048; // s (start/stop/turn input transition <= 0.2s)
-const HERO_RUN_TAU = 0.065; // s (continuous walk <-> run blend)
 const HERO_POS_XZ_TAU = 0.015; // s (damped tracking within <4cm of physics walker)
-const HERO_POS_Y_TAU = 0.085; // s (smooth vertical step/slope glide)
+const HERO_POS_Y_TAU = 0.085; // s (smooth vertical step/slope glide on ground)
 const HERO_HEADING_TAU = 0.055; // s (smooth turn <= 0.2s)
 const HERO_MAX_TURN_RAD_PER_FRAME = (7.2 * Math.PI) / 180; // <= 8 deg/frame hard bound
 const HERO_MAX_TURN_RAD_PER_SEC = (430 * Math.PI) / 180;
-const CAM_POS_XZ_SMOOTH = 0.13; // s (critically damped spring)
+const CAM_POS_XZ_SMOOTH = 0.13; // s (critically damped spring; tightens on sprint)
 const CAM_POS_Y_SMOOTH = 0.17; // s
 const CAM_LOOK_SMOOTH = 0.10; // s
 const CAM_ANGLE_SMOOTH = 0.075; // s
+const CAM_FOV_SMOOTH = 0.075; // s (smooth sprint FOV push-in & <=0.3s release fallback)
+const CAM_FOV_SPRINT_DELTA_LANDSCAPE = -3.4; // 39° -> 35.6° slight FOV push-in while sprinting
+const CAM_FOV_SPRINT_DELTA_PORTRAIT = -4.0; // 54° -> 50.0° slight FOV push-in while sprinting
+const CAM_DIST_SPRINT_PULL = 0.055; // 5.5% slight camera follow pull-in during sprint
+
+const FOOT_DUST_POOL_SIZE = 44;
+const FOOT_BUBBLE_POOL_SIZE = 32;
+
+interface FootParticle {
+  alive: boolean;
+  age: number;
+  life: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  scale0: number;
+  scale1: number;
+  wobblePhase: number;
+}
+
+export interface MovementTelemetry {
+  speed: number;
+  walkSpeed: number;
+  runSpeed: number;
+  sprintBlend: number;
+  grounded: boolean;
+  vy: number;
+  airTime: number;
+  lastAirTime: number;
+  lastJumpHeight: number;
+  jumpCount: number;
+  landCrouch: number;
+  cameraFov: number;
+  activeDustCount: number;
+  activeBubbleCount: number;
+  totalDustSpawned: number;
+  totalBubblesSpawned: number;
+}
 
 function expDampAlpha(dt: number, tau: number): number {
   if (dt <= 0) return 0;
@@ -634,6 +675,18 @@ export class OceanStarController {
   private readonly bubbleItems: BubbleItem[];
   private readonly fishMesh: THREE.InstancedMesh;
   private readonly fishItems: FishItem[];
+  private readonly footDustMesh: THREE.InstancedMesh;
+  private readonly footDustPool: FootParticle[] = [];
+  private readonly footBubbleMesh: THREE.InstancedMesh;
+  private readonly footBubblePool: FootParticle[] = [];
+  private footDustCursor = 0;
+  private footBubbleCursor = 0;
+  private sprintParticleAccum = 0;
+  private sprintFootSide = 1;
+  private totalDustSpawned = 0;
+  private totalBubblesSpawned = 0;
+  private activeDustCount = 0;
+  private activeBubbleCount = 0;
   private readonly animDummy = new THREE.Object3D();
   private readonly lodBatches: LodManagedBatch[] = [];
   private contactShadowCount = 0;
@@ -677,6 +730,9 @@ export class OceanStarController {
   private camPitchSmooth = 0.22;
   private camYawVel = { v: 0 };
   private camPitchVel = { v: 0 };
+  private camCurFov = OCEAN_STAR_CAMERAS.freePlay.fovLandscape;
+  private readonly camFovVel = { v: 0 };
+  private camFovInitialized = false;
   private camInitialized = false;
 
   constructor() {
@@ -747,6 +803,64 @@ export class OceanStarController {
     this.godRayTotalCount = rays.totalCount;
     this.godRayCount = rays.totalCount;
     this.group.add(rays.mesh);
+
+    // Pooled sprint/jump foot sand-dust puffs & underwater bubble wake (2 lightweight InstancedMeshes; 0 count at idle)
+    const dustGeo = new THREE.IcosahedronGeometry(0.13, 1);
+    const dustMat = new THREE.MeshStandardMaterial({
+      color: 0xe6cb94,
+      roughness: 0.95,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+    });
+    this.footDustMesh = new THREE.InstancedMesh(dustGeo, dustMat, FOOT_DUST_POOL_SIZE);
+    this.footDustMesh.name = 'hero-foot-dust';
+    this.footDustMesh.count = 0;
+    this.footDustMesh.frustumCulled = false;
+    this.footDustMesh.renderOrder = 5;
+    for (let i = 0; i < FOOT_DUST_POOL_SIZE; i++) {
+      this.footDustPool.push({
+        alive: false,
+        age: 0,
+        life: 0.5,
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        scale0: 0.5,
+        scale1: 1.5,
+        wobblePhase: i * 1.37,
+      });
+    }
+    this.group.add(this.footDustMesh);
+
+    const trailBubbleGeo = new THREE.SphereGeometry(0.095, 10, 8);
+    this.footBubbleMesh = new THREE.InstancedMesh(trailBubbleGeo, this.mats.bubble, FOOT_BUBBLE_POOL_SIZE);
+    this.footBubbleMesh.name = 'hero-foot-bubbles';
+    this.footBubbleMesh.count = 0;
+    this.footBubbleMesh.frustumCulled = false;
+    this.footBubbleMesh.renderOrder = 6;
+    for (let i = 0; i < FOOT_BUBBLE_POOL_SIZE; i++) {
+      this.footBubblePool.push({
+        alive: false,
+        age: 0,
+        life: 0.7,
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        scale0: 0.6,
+        scale1: 1.2,
+        wobblePhase: i * 2.13,
+      });
+    }
+    this.group.add(this.footBubbleMesh);
+
     this.animateUnderwaterLife(0);
   }
 
@@ -1590,6 +1704,212 @@ export class OceanStarController {
     }
   }
 
+  private spawnFootDust(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    scale0: number,
+    scale1: number,
+    life: number,
+  ): void {
+    const p = this.footDustPool[this.footDustCursor];
+    this.footDustCursor = (this.footDustCursor + 1) % FOOT_DUST_POOL_SIZE;
+    p.alive = true;
+    p.age = 0;
+    p.life = life;
+    p.x = x;
+    p.y = y;
+    p.z = z;
+    p.vx = vx;
+    p.vy = vy;
+    p.vz = vz;
+    p.scale0 = scale0;
+    p.scale1 = scale1;
+    this.totalDustSpawned++;
+  }
+
+  private spawnFootBubble(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    scale0: number,
+    life: number,
+  ): void {
+    const p = this.footBubblePool[this.footBubbleCursor];
+    this.footBubbleCursor = (this.footBubbleCursor + 1) % FOOT_BUBBLE_POOL_SIZE;
+    p.alive = true;
+    p.age = 0;
+    p.life = life;
+    p.x = x;
+    p.y = y;
+    p.z = z;
+    p.vx = vx;
+    p.vy = vy;
+    p.vz = vz;
+    p.scale0 = scale0;
+    p.scale1 = scale0 * 1.35;
+    this.totalBubblesSpawned++;
+  }
+
+  private spawnTakeoffBurst(x: number, y: number, z: number): void {
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + 0.35;
+      const spd = 0.85 + (i % 3) * 0.25;
+      this.spawnFootDust(
+        x + Math.cos(ang) * 0.22,
+        y + 0.08,
+        z + Math.sin(ang) * 0.22,
+        Math.cos(ang) * spd,
+        0.55 + (i % 2) * 0.25,
+        Math.sin(ang) * spd,
+        0.55,
+        1.45,
+        0.48,
+      );
+    }
+    for (let i = 0; i < 5; i++) {
+      const ang = (i / 5) * Math.PI * 2 + 0.12;
+      this.spawnFootBubble(
+        x + Math.cos(ang) * 0.26,
+        y + 0.16,
+        z + Math.sin(ang) * 0.26,
+        Math.cos(ang) * 0.45,
+        1.25 + (i % 3) * 0.32,
+        Math.sin(ang) * 0.45,
+        0.65 + (i % 2) * 0.3,
+        0.72,
+      );
+    }
+  }
+
+  private spawnLandingBurst(x: number, y: number, z: number): void {
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2;
+      const spd = 1.15 + (i % 3) * 0.35;
+      this.spawnFootDust(
+        x + Math.cos(ang) * 0.28,
+        y + 0.09,
+        z + Math.sin(ang) * 0.28,
+        Math.cos(ang) * spd,
+        0.48 + (i % 3) * 0.22,
+        Math.sin(ang) * spd,
+        0.68,
+        1.85,
+        0.58,
+      );
+    }
+    for (let i = 0; i < 7; i++) {
+      const ang = (i / 7) * Math.PI * 2 + 0.4;
+      this.spawnFootBubble(
+        x + Math.cos(ang) * 0.32,
+        y + 0.14,
+        z + Math.sin(ang) * 0.32,
+        Math.cos(ang) * 0.55,
+        1.35 + (i % 3) * 0.35,
+        Math.sin(ang) * 0.55,
+        0.7 + (i % 3) * 0.24,
+        0.82,
+      );
+    }
+  }
+
+  private clearFootParticles(): void {
+    for (const p of this.footDustPool) p.alive = false;
+    for (const p of this.footBubblePool) p.alive = false;
+    this.footDustMesh.count = 0;
+    this.footBubbleMesh.count = 0;
+    this.activeDustCount = 0;
+    this.activeBubbleCount = 0;
+    this.sprintParticleAccum = 0;
+  }
+
+  private updateFootParticles(dt: number, time: number): void {
+    const d = this.animDummy;
+
+    let dustCount = 0;
+    for (let i = 0; i < this.footDustPool.length; i++) {
+      const p = this.footDustPool[i];
+      if (!p.alive) continue;
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.alive = false;
+        continue;
+      }
+      const frac = p.age / p.life;
+      const drag = Math.exp(-dt * 2.8);
+      p.vx *= drag;
+      p.vz *= drag;
+      p.vy = p.vy * Math.exp(-dt * 1.9) + 0.18 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      const fade = Math.sin(Math.min(1, frac * 3.5) * Math.PI * 0.5) * (1 - frac * frac);
+      const s = (p.scale0 + (p.scale1 - p.scale0) * frac) * Math.max(0.01, fade);
+      d.position.set(p.x, p.y, p.z);
+      d.rotation.set(frac * 2.2, p.wobblePhase + frac * 3.1, 0);
+      d.scale.set(s * 1.15, s * 0.78, s * 1.15);
+      d.updateMatrix();
+      this.footDustMesh.setMatrixAt(dustCount++, d.matrix);
+    }
+    this.footDustMesh.count = dustCount;
+    this.activeDustCount = dustCount;
+    if (dustCount > 0) this.footDustMesh.instanceMatrix.needsUpdate = true;
+
+    let bubbleCount = 0;
+    for (let i = 0; i < this.footBubblePool.length; i++) {
+      const p = this.footBubblePool[i];
+      if (!p.alive) continue;
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.alive = false;
+        continue;
+      }
+      const frac = p.age / p.life;
+      p.vx *= Math.exp(-dt * 2.0);
+      p.vz *= Math.exp(-dt * 2.0);
+      p.x += (p.vx + Math.sin(time * 5.2 + p.wobblePhase) * 0.24) * dt;
+      p.y += p.vy * dt;
+      p.z += (p.vz + Math.cos(time * 4.4 + p.wobblePhase) * 0.24) * dt;
+      const fade = Math.min(1, frac * 6) * Math.max(0, 1 - Math.pow(frac, 2.2));
+      const s = (p.scale0 + (p.scale1 - p.scale0) * frac) * Math.max(0.01, fade);
+      d.position.set(p.x, p.y, p.z);
+      d.rotation.set(0, 0, 0);
+      d.scale.setScalar(s);
+      d.updateMatrix();
+      this.footBubbleMesh.setMatrixAt(bubbleCount++, d.matrix);
+    }
+    this.footBubbleMesh.count = bubbleCount;
+    this.activeBubbleCount = bubbleCount;
+    if (bubbleCount > 0) this.footBubbleMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  getMovementTelemetry(): MovementTelemetry {
+    return {
+      speed: this.walker.speed,
+      walkSpeed: HERO_WALK_SPEED,
+      runSpeed: HERO_RUN_SPEED,
+      sprintBlend: this.smoothRun,
+      grounded: this.walker.grounded,
+      vy: this.walker.vy,
+      airTime: this.walker.airTime,
+      lastAirTime: this.walker.lastAirTime,
+      lastJumpHeight: this.walker.lastJumpHeight,
+      jumpCount: this.walker.jumpCount,
+      landCrouch: this.walker.landCrouch,
+      cameraFov: this.lastCameraRef?.fov ?? this.camCurFov,
+      activeDustCount: this.activeDustCount,
+      activeBubbleCount: this.activeBubbleCount,
+      totalDustSpawned: this.totalDustSpawned,
+      totalBubblesSpawned: this.totalBubblesSpawned,
+    };
+  }
+
   resetToSpawn(camState?: OceanStarCameraState): void {
     this.walker.reset(this.world.spawn, this.world.spawn.heading);
     this.lastSteps = this.walker.steps;
@@ -1598,6 +1918,9 @@ export class OceanStarController {
     this.smoothMoveX = 0;
     this.smoothMoveY = 0;
     this.smoothRun = 0;
+    this.camFovVel.v = 0;
+    this.camFovInitialized = false;
+    this.clearFootParticles();
     this.heroPos.set(this.walker.x, this.walker.y, this.walker.z);
     this.heroHeading = this.walker.heading;
     this.heroInitialized = true;
@@ -1725,7 +2048,7 @@ export class OceanStarController {
       camState.yaw -= lookDrag.dx * 0.0055;
       camState.pitch = clamp(camState.pitch + lookDrag.dy * 0.004, -0.22, 0.85);
 
-      // Smooth movement vector & run blend so start/stop/turn/sprint have <= 0.2s continuous transition
+      // Smooth movement vector so start/stop/turn have <= 0.2s continuous transition
       const rawMag = Math.hypot(controls.moveX, controls.moveY);
       const normX = rawMag > 1 ? controls.moveX / rawMag : controls.moveX;
       const normY = rawMag > 1 ? controls.moveY / rawMag : controls.moveY;
@@ -1737,35 +2060,76 @@ export class OceanStarController {
         this.smoothMoveY = 0;
       }
 
-      const targetRun = controls.run && rawMag > 0.05 ? 1 : 0;
-      this.smoothRun += (targetRun - this.smoothRun) * expDampAlpha(safeDt, HERO_RUN_TAU);
-
-      // Convert desired continuous speed to OceanStarWalker input magnitude (walker uses mag^2 when mag < 1)
-      const smoothMag = Math.min(1, Math.hypot(this.smoothMoveX, this.smoothMoveY));
-      let walkerMoveX = 0;
-      let walkerMoveY = 0;
-      if (smoothMag > 0.005) {
-        const desiredSpeed = (HERO_WALK_SPEED + (HERO_RUN_SPEED - HERO_WALK_SPEED) * this.smoothRun) * smoothMag;
-        const speedRatio = clamp(desiredSpeed / OCEAN_STAR.walkSpeed, 0, 0.99);
-        const inputMag = Math.sqrt(speedRatio);
-        walkerMoveX = (this.smoothMoveX / smoothMag) * inputMag;
-        walkerMoveY = (this.smoothMoveY / smoothMag) * inputMag;
-      }
+      const wantsJump =
+        typeof controls.consumeJump === 'function'
+          ? controls.consumeJump()
+          : Boolean((controls as { jump?: boolean }).jump);
 
       this.walker.update(
         safeDt,
         {
-          moveX: walkerMoveX,
-          moveY: walkerMoveY,
-          run: false,
+          moveX: this.smoothMoveX,
+          moveY: this.smoothMoveY,
+          run: Boolean(controls.run),
+          jump: wantsJump,
           camYaw: camState.yaw,
+          baseWalkSpeed: HERO_WALK_SPEED,
         },
         this.world,
       );
+      this.smoothRun = this.walker.sprintBlend;
+
+      if (this.walker.justJumped) {
+        sfx.play('jump');
+        this.spawnTakeoffBurst(this.walker.x, this.walker.y, this.walker.z);
+      }
+      if (this.walker.justLanded) {
+        sfx.play('land');
+        this.spawnLandingBurst(this.walker.x, this.walker.y, this.walker.z);
+      }
 
       if (this.walker.steps !== this.lastSteps) {
         this.lastSteps = this.walker.steps;
         sfx.play('footstep');
+      }
+
+      // Emit sand-dust & underwater bubble trail behind hero feet while sprinting on seabed
+      if (this.smoothRun > 0.22 && this.walker.grounded && this.walker.speed > 2.35) {
+        this.sprintParticleAccum += safeDt * (9 + 14 * this.smoothRun);
+        while (this.sprintParticleAccum >= 1) {
+          this.sprintParticleAccum -= 1;
+          this.sprintFootSide = -this.sprintFootSide;
+          const backX = -Math.sin(this.heroHeading);
+          const backZ = -Math.cos(this.heroHeading);
+          const sideX = Math.cos(this.heroHeading) * this.sprintFootSide;
+          const sideZ = -Math.sin(this.heroHeading) * this.sprintFootSide;
+          const fx = this.walker.x + backX * 0.24 + sideX * 0.16;
+          const fz = this.walker.z + backZ * 0.24 + sideZ * 0.16;
+          const fy = this.walker.y + 0.08;
+          this.spawnFootDust(
+            fx,
+            fy,
+            fz,
+            backX * (0.9 + 0.4 * this.smoothRun) + sideX * 0.32,
+            0.48 + 0.28 * this.smoothRun,
+            backZ * (0.9 + 0.4 * this.smoothRun) + sideZ * 0.32,
+            0.52,
+            1.42,
+            0.48,
+          );
+          this.spawnFootBubble(
+            fx + sideX * 0.08,
+            fy + 0.10,
+            fz + sideZ * 0.08,
+            backX * 0.45 + sideX * 0.22,
+            1.15 + 0.45 * this.smoothRun,
+            backZ * 0.45 + sideZ * 0.22,
+            0.58 + 0.28 * this.smoothRun,
+            0.78,
+          );
+        }
+      } else {
+        this.sprintParticleAccum = 0;
       }
     }
 
@@ -1776,13 +2140,18 @@ export class OceanStarController {
     }
 
     // Damped hero visual displacement & rate-limited smooth heading (no snapping, <= 8 deg/frame)
+    // Track ballistic jump Y directly while airborne & on touchdown so peak height and +-2cm landing stay exact
     const prevHeroX = this.heroPos.x;
     const prevHeroZ = this.heroPos.z;
     const posXZAlpha = expDampAlpha(safeDt, HERO_POS_XZ_TAU);
     const posYAlpha = expDampAlpha(safeDt, HERO_POS_Y_TAU);
     this.heroPos.x += (this.walker.x - this.heroPos.x) * posXZAlpha;
     this.heroPos.z += (this.walker.z - this.heroPos.z) * posXZAlpha;
-    this.heroPos.y += (this.walker.y - this.heroPos.y) * posYAlpha;
+    if (!this.walker.grounded || this.walker.justLanded) {
+      this.heroPos.y = this.walker.y;
+    } else {
+      this.heroPos.y += (this.walker.y - this.heroPos.y) * posYAlpha;
+    }
 
     const headDiff = wrapAngleRad(this.walker.heading - this.heroHeading);
     const rawHeadStep = headDiff * expDampAlpha(safeDt, HERO_HEADING_TAU);
@@ -1796,7 +2165,15 @@ export class OceanStarController {
       this.robotView.group.position.copy(this.heroPos);
       this.robotView.group.rotation.y = this.heroHeading;
       this.robotView.setHover(false);
-      this.robotView.animate(this.walker.walkPhase, visualSpeed, time, safeDt);
+      const groundYHere = supportHeightAt(this.walker.x, this.walker.z, this.world);
+      const airHeight = Math.max(0, this.heroPos.y - groundYHere);
+      this.robotView.animate(this.walker.walkPhase, visualSpeed, time, safeDt, {
+        grounded: this.walker.grounded,
+        vy: this.walker.vy,
+        airHeight,
+        landCrouch: this.walker.landCrouch,
+        sprintBlend: this.smoothRun,
+      });
     }
 
     const wantNear = 0.12;
@@ -1810,7 +2187,10 @@ export class OceanStarController {
     } else {
       const fp = OCEAN_STAR_CAMERAS.freePlay;
       const portrait = (camera.aspect || 1) < 1;
-      const dist = (portrait ? fp.distPortrait : fp.distLandscape) * (camState.zoom || 1);
+      const dist =
+        (portrait ? fp.distPortrait : fp.distLandscape) *
+        (camState.zoom || 1) *
+        (1 - CAM_DIST_SPRINT_PULL * this.smoothRun);
       const targetPitch = clamp(camState.pitch, -0.22, 0.85);
       if (!this.camInitialized) {
         this.camYawSmooth = camState.yaw;
@@ -1852,6 +2232,9 @@ export class OceanStarController {
       const targetLookY = this.heroPos.y + fp.lookHeightOffset + lookUpExtra;
       const targetLookZ = this.heroPos.z + fwdZ;
 
+      const camXZSmooth = CAM_POS_XZ_SMOOTH * (1 - 0.36 * this.smoothRun);
+      const camLookSmooth = CAM_LOOK_SMOOTH * (1 - 0.30 * this.smoothRun);
+
       if (!this.camInitialized) {
         this.camCurPos.set(targetCamX, targetCamY, targetCamZ);
         this.camCurLook.set(targetLookX, targetLookY, targetLookZ);
@@ -1863,18 +2246,29 @@ export class OceanStarController {
         this.camLookVelZ.v = 0;
         this.camInitialized = true;
       } else {
-        this.camCurPos.x = smoothDampScalar(this.camCurPos.x, targetCamX, this.camPosVelX, CAM_POS_XZ_SMOOTH, safeDt);
+        this.camCurPos.x = smoothDampScalar(this.camCurPos.x, targetCamX, this.camPosVelX, camXZSmooth, safeDt);
         this.camCurPos.y = smoothDampScalar(this.camCurPos.y, targetCamY, this.camPosVelY, CAM_POS_Y_SMOOTH, safeDt);
-        this.camCurPos.z = smoothDampScalar(this.camCurPos.z, targetCamZ, this.camPosVelZ, CAM_POS_XZ_SMOOTH, safeDt);
-        this.camCurLook.x = smoothDampScalar(this.camCurLook.x, targetLookX, this.camLookVelX, CAM_LOOK_SMOOTH, safeDt);
-        this.camCurLook.y = smoothDampScalar(this.camCurLook.y, targetLookY, this.camLookVelY, CAM_LOOK_SMOOTH, safeDt);
-        this.camCurLook.z = smoothDampScalar(this.camCurLook.z, targetLookZ, this.camLookVelZ, CAM_LOOK_SMOOTH, safeDt);
+        this.camCurPos.z = smoothDampScalar(this.camCurPos.z, targetCamZ, this.camPosVelZ, camXZSmooth, safeDt);
+        this.camCurLook.x = smoothDampScalar(this.camCurLook.x, targetLookX, this.camLookVelX, camLookSmooth, safeDt);
+        this.camCurLook.y = smoothDampScalar(this.camCurLook.y, targetLookY, this.camLookVelY, camLookSmooth, safeDt);
+        this.camCurLook.z = smoothDampScalar(this.camCurLook.z, targetLookZ, this.camLookVelZ, camLookSmooth, safeDt);
       }
 
       camera.position.copy(this.camCurPos);
       this.tmpLook.copy(this.camCurLook);
       camera.lookAt(this.tmpLook);
-      wantFov = portrait ? fp.fovPortrait : fp.fovLandscape;
+
+      const baseFov = portrait ? fp.fovPortrait : fp.fovLandscape;
+      const sprintFovDelta = portrait ? CAM_FOV_SPRINT_DELTA_PORTRAIT : CAM_FOV_SPRINT_DELTA_LANDSCAPE;
+      const targetFov = baseFov + sprintFovDelta * this.smoothRun;
+      if (!this.camFovInitialized || Math.abs(this.camCurFov - baseFov) > 10) {
+        this.camCurFov = targetFov;
+        this.camFovVel.v = 0;
+        this.camFovInitialized = true;
+      } else {
+        this.camCurFov = smoothDampScalar(this.camCurFov, targetFov, this.camFovVel, CAM_FOV_SMOOTH, safeDt);
+      }
+      wantFov = this.camCurFov;
     }
 
     if (camera.near !== wantNear || camera.far !== wantFar || Math.abs(camera.fov - wantFov) > 0.01) {
@@ -1889,6 +2283,7 @@ export class OceanStarController {
     this.motes.position.y = Math.sin(time * 0.6) * 0.28;
     this.motes.rotation.y = time * 0.015;
     this.animateUnderwaterLife(time);
+    this.updateFootParticles(safeDt, time);
 
     if (this.assembled) {
       this.updateLod(camera.position);
