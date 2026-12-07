@@ -742,3 +742,34 @@
 | 上浮/下沉姿态倾斜与气泡尾迹 | 仰倾/俯潜 + 气泡尾迹 | 上浮 `-0.25 rad` / 下沉 `+0.37 rad`、上浮/下沉各释放 `≥ 8` 粒菲涅尔气泡 | **PASS** |
 | 相机垂直跟随不抖不穿模（A28） | 净空 `≥ 0.35 m`、无突跳、`maxCamY < 16.5 m` | 全程最小净空 **`1.69 m`**（走图 `0.430 m`）、`maxCamY = 15.75 m`、6 项不变量全过 | **PASS** |
 | 竖屏 `390×844` HUD 布局 | 无跳跃按钮、三键 `≥ 48 px` 且互不重叠、白玻璃态 | `#osJumpBtn = null`，`冲刺 / 上浮 / 下沉` 均 **`56×56 px`**、零重叠零滚动 | **PASS** |
+
+---
+
+## 22. 第三轮双车道合入（`os-climb` + `os-swim`）语义融合与 Mac GPU 重拍总验（Merge Round 3）
+
+在 `origin/ocean-star-round2`（已含 8.13× 扩展世界 + 4 生态带 + 海底生态 + 真实透明气泡 + A28 相机 + A34 无脚步声）基础上，依次合入 `os-climb`（50° 爬坡、16 级无缝可上雕刻砂岩阶梯、≤0.35 m 平滑自动上阶、3D 胶囊沿墙滑动）与 `os-swim`（海底三维上浮 / 悬浮 / 下沉替代跳跃、右下「冲刺 / 上浮 / 下沉」三键白玻璃 HUD），**两边能力全部保留、零冲突标记残留**。
+
+### 22.1 语义冲突裁决与融合修复
+
+1. **高台阶越障语义统一（不恢复跳跃按钮）**：
+   - 保留 `os-swim` 完整海底三维垂直移动（上浮 / 悬浮 / 下沉，彻底移除跳跃按钮、键盘跳跃与弹道跳跃逻辑，保留「冲刺」1.9× 文案与尾迹）；
+   - 保留 `os-climb` 地面移动规则（50° 爬坡沿法线贴地且松手零滑落、>50° 阻挡并沿等高线滑行、单级 `≤ 0.35 m` 连续阶梯平滑自动上阶、3D 胶囊分步沿墙滑动与小石块防死锁偏转）；
+   - 原先「跳上 `> 0.35 m` 高台阶」的能力统一改由 **「上浮越过台阶前沿 → 下沉精准落到高台阶表面并恢复地面行走」** 实现，单测（`0.48 m / 0.58 m` 高台）与实图 e2e（阶梯跨两级 `+0.66 m`）均已验证落地误差 `≤ 2 cm`。
+2. **跨车道适配修复**：
+   - **修复接地帧平滑上阶误吸附**：将 `os-swim` 接地底保护收敛为仅在低于支撑面 `> maxStepHeight + 0.05 m` 时兜底，避免覆盖 `os-climb` 单级 `≤ 0.35 m` 指数平滑登阶过渡（实测单帧视觉位移峰值稳控在 `3.7 cm`）；
+   - **扩展水中游动边界匹配 8.1× 地图**：将 `OCEAN_STAR.swimBounds` 从旧小图 `[-14.5, 14.5] × [-15.5, 11.5]` 扩至 `[-46, 46] × [-34, 46]`，全扩展浅滩与砂岩台地顶层均可自由三维游动；
+   - **北珊瑚林灌丛密度再平衡**：开放 16 级砂岩阶梯扩大可走面积后，补充北珊瑚林林下灌丛散布，保持四生态带密度排序与 `[2.4, 7.5] /m²` 门禁全绿。
+
+### 22.2 Mac Metal GPU 全量重拍（Hero / 横屏 / 竖屏 & 竖屏上浮 / 悬浮 / 下沉落地）
+
+![竖屏 390x844 Mac GPU 四态总览：地面 / 上浮中 / 悬浮 / 下沉落地](./reference/oceanstar/shots/os-swim-portrait-4states.png)
+
+| 视角 / 状态 | Mac Metal GPU 实拍存档 | 实测指标 | 结论 |
+| --- | --- | --- | :---: |
+| **Hero 全景 (`1280×720`)** | [ocean-star-hero-1280x720.png](./reference/oceanstar/shots/ocean-star-hero-1280x720.png) | `medSat = 0.458`（`ratio = 1.044 ≤ 1.250`）；5 区色相 Δ：`10.9° / 24.0° / 9.1° / 11.2° / 8.3°`（全 `≤ 25°`） | **PASS** |
+| **横屏实玩 (`844×390`)** | [ocean-star-landscape-844x390.png](./reference/oceanstar/shots/ocean-star-landscape-844x390.png) | `mean = 128.67`、`p95 = 207.40`、`darkFrac = 0.00`、`calls = 130`、`tris = 1,350,226`、`heroH = 22.4%`、`FOV = 39°` | **PASS** |
+| **竖屏实玩 (`390×844`)** | [ocean-star-portrait-390x844.png](./reference/oceanstar/shots/ocean-star-portrait-390x844.png) | `mean = 145.48`、`calls = 104`、`tris = 1,239,572`、`heroH = 22.8%`、`FOV = 54°`、冲刺/上浮/下沉 `56×56 px` 零重叠 | **PASS** |
+| **竖屏上浮中 (`390×844`)** | [os-swim-ascend-390x844.png](./reference/oceanstar/shots/os-swim-ascend-390x844.png) | 离地 **`+3.525 m`**（`vy = +1.850 m/s`）、`21` 粒菲涅尔气泡尾迹、左上 `上浮中 · +3.7m`、`calls = 103`、`camY = 5.47 m` | **PASS** |
+| **竖屏悬浮 (`390×844`)** | [os-swim-hover-390x844.png](./reference/oceanstar/shots/os-swim-hover-390x844.png) | 离地 **`+3.928 m`**（`vy = 0.000 m/s`、`hoverBobY = +7.1 cm`）、`9` 粒微气泡、左上 `水中悬浮 · +3.9m`、`calls = 102` | **PASS** |
+| **竖屏下沉落地 (`390×844`)** | [os-swim-descend-land-390x844.png](./reference/oceanstar/shots/os-swim-descend-land-390x844.png) | 稳落海床（`y = 0.113 m`，误差 **`0.00 cm`**、`grounded = true`）、`10` 团沙尘 + `27` 粒气泡尾迹、自动恢复地面行走 | **PASS** |
+| **全门禁总验** | — | `tsc --noEmit`、`build-tests.sh`、`52/52` 单测、`npm run build`、`e2e/smoke.mjs`（`SMOKE OK`）、`measure-look.mjs`（`LOOK OK`）全绿 | **PASS** |

@@ -1312,12 +1312,12 @@ try {
     const jdx = swimTarget.x - walker.x;
     const jdz = swimTarget.z - walker.z;
     cam.yaw = Math.atan2(-jdx, -jdz);
-    // Ascend & swim forward over higher step
+    // Ascend & swim forward over higher step (s=0.45 -> s=3.35, distance ~2.9m)
     ctrl.moveY = 1.0;
     ctrl.ascend = true;
-    for (let f = 0; f < 55; f++) {
+    for (let f = 0; f < 110; f++) {
       tick();
-      if (Math.hypot(swimTarget.x - walker.x, swimTarget.z - walker.z) < 0.45 && walker.y > swimStepBaseY + 0.9) break;
+      if (Math.hypot(swimTarget.x - walker.x, swimTarget.z - walker.z) < 0.35 && walker.y > swimStepBaseY + 0.9) break;
     }
     const swamAboveHighStep = !walker.grounded && walker.swimming && walker.y > swimStepBaseY + 0.7;
     // Descend cleanly onto elevated terrace step & restore ground walking
