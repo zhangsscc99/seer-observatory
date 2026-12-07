@@ -21,6 +21,7 @@ import {
   evaluateCameraClearance,
   evaluateFishLoopPos,
   evaluateFishScatterOffset,
+  isSlopeWalkable,
   OCEAN_STAR,
   OCEAN_STAR_CAMERAS,
   OceanStarWalker,
@@ -28,14 +29,19 @@ import {
   REQUIRED_ANCHORS,
   rgbToHueDeg,
   rgbToLuma,
+  SANDSTONE_TERRACE_SPEC,
+  SANDSTONE_TERRACE_TIERS,
+  sandstoneTerraceCenterU,
   SEABED_CURRENT_DIR,
   solveCameraArmOcclusion,
   supportHeightAt,
+  terraceLocalToWorld,
   terrainHeightAt,
   terrainMaterialWeightsAt,
   WATER_DEPTH_BANDS,
   waterDepthBandAt,
   WORLD_EXPANSION_SPEC,
+  type OceanStarWorld,
 } from './ocean-star.ts';
 
 const world = buildOceanStarWorld();
@@ -335,7 +341,9 @@ test('src/ contains zero placeholder/fallback robot or scene swap logic (§0)', 
   assert.deepEqual(offenders, [], `Found forbidden placeholder logic:\n${offenders.join('\n')}`);
 });
 
-test('ocean-star true heightfield has walkable slope <= 12 deg and 4 blended terrain material layers', () => {
+test('ocean-star true heightfield has walkable slope <= 50 deg and 4 blended terrain material layers', () => {
+  assert.equal(OCEAN_STAR.maxWalkableSlopeDeg, 50.0, 'maxWalkableSlopeDeg must be 50° (A36)');
+  assert.equal(OCEAN_STAR.maxStepHeight, 0.35, 'maxStepHeight auto-step must be 0.35m (A31/A35)');
   assert.ok(
     report.maxWalkableSlopeDeg <= OCEAN_STAR.maxWalkableSlopeDeg + 1e-6,
     `maxWalkableSlopeDeg ${report.maxWalkableSlopeDeg.toFixed(2)}° > ${OCEAN_STAR.maxWalkableSlopeDeg}°`,
@@ -799,4 +807,283 @@ test('MAP-PLAN §4: ecology has >=3 fish loops (with approach scatter), >=3 alig
     const curL = rgbToLuma(WATER_DEPTH_BANDS[i].rgb);
     assert.ok(prevL > curL + 20, `water depth band ${WATER_DEPTH_BANDS[i].id} luma ${curL} not darker than ${prevL}`);
   }
+});
+
+function makeSyntheticWorld(opts: {
+  terrainHeight?: (x: number, z: number) => number;
+  steps?: OceanStarWorld['steps'];
+  colliders?: OceanStarWorld['colliders'];
+}): OceanStarWorld {
+  return {
+    placements: [],
+    colliders: opts.colliders ?? [],
+    steps: opts.steps ?? [],
+    anchors: world.anchors,
+    spawn: { x: 0, y: 0, z: 2.0, heading: Math.PI },
+    atmosphere: world.atmosphere,
+    proximityLandmarks: [],
+    ecology: world.ecology,
+    biomes: world.biomes,
+    terrainHeight: opts.terrainHeight ?? (() => 0),
+  };
+}
+
+test('A36 walkable slope: 50° passable (straight, diagonal, zero slip on stop) and 55° blocked', () => {
+  const dt = 1 / 60;
+  assert.equal(isSlopeWalkable(50.0), true, '50° must be walkable');
+  assert.equal(isSlopeWalkable(55.0), false, '55° must NOT be walkable');
+
+  // 1) Exact 50° ramp starting at z = 0 ascending toward -Z
+  const tan50 = Math.tan((50 * Math.PI) / 180);
+  const w50 = makeSyntheticWorld({
+    terrainHeight: (_x, z) => (z < 0 ? -z * tan50 : 0),
+  });
+  const walker50 = new OceanStarWalker({ x: 0, y: 0, z: 1.0, heading: Math.PI });
+  // Walk straight up 50° slope for 2.0s
+  for (let i = 0; i < 120; i++) {
+    walker50.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0 }, w50);
+  }
+  assert.ok(walker50.z < -2.0, `failed to climb 50° slope: z=${walker50.z.toFixed(2)}`);
+  assert.ok(walker50.y > 2.5, `insufficient height gain on 50° slope: y=${walker50.y.toFixed(2)}`);
+  assert.ok(
+    Math.abs(walker50.y - supportHeightAt(walker50.x, walker50.z, w50)) <= 0.02,
+    `walker drifted off 50° surface normal: y=${walker50.y} vs ground=${supportHeightAt(walker50.x, walker50.z, w50)}`,
+  );
+  assert.equal(walker50.grounded, true, 'walker must stay grounded on 50° slope');
+
+  // Walk diagonally up 50° slope for 1.0s
+  const diagStartX = walker50.x;
+  const diagStartY = walker50.y;
+  for (let i = 0; i < 60; i++) {
+    walker50.update(dt, { moveX: 0.707, moveY: 0.707, run: false, camYaw: 0 }, w50);
+  }
+  assert.ok(walker50.x > diagStartX + 1.0, `diagonal 50° climb stalled in X: ${diagStartX} -> ${walker50.x}`);
+  assert.ok(walker50.y > diagStartY + 1.0, `diagonal 50° climb stalled in Y: ${diagStartY} -> ${walker50.y}`);
+
+  // Stand still on 50° slope for 1.5s: MUST NOT slide downhill!
+  const stopX = walker50.x;
+  const stopY = walker50.y;
+  const stopZ = walker50.z;
+  for (let i = 0; i < 90; i++) {
+    walker50.update(dt, { moveX: 0, moveY: 0, run: false, camYaw: 0 }, w50);
+  }
+  assert.equal(walker50.x, stopX, `slid in X on 50° slope: ${stopX} -> ${walker50.x}`);
+  assert.equal(walker50.z, stopZ, `slid in Z on 50° slope: ${stopZ} -> ${walker50.z}`);
+  assert.ok(Math.abs(walker50.y - stopY) < 0.005, `slid in Y on 50° slope: ${stopY} -> ${walker50.y}`);
+
+  // 2) Exact 55° ramp starting at z = 0 ascending toward -Z: MUST BE BLOCKED!
+  const tan55 = Math.tan((55 * Math.PI) / 180);
+  const w55 = makeSyntheticWorld({
+    terrainHeight: (_x, z) => (z < 0 ? -z * tan55 : 0),
+  });
+  const walker55 = new OceanStarWalker({ x: 0, y: 0, z: 1.0, heading: Math.PI });
+  for (let i = 0; i < 120; i++) {
+    walker55.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0 }, w55);
+  }
+  assert.ok(
+    walker55.y < 0.25 && walker55.z > -0.2,
+    `55° slope must be unwalkable, but climbed to z=${walker55.z.toFixed(2)}, y=${walker55.y.toFixed(2)}`,
+  );
+
+  // Diagonal input against 55° slope: slides sideways along base contour without climbing > 50° slope
+  const slideStartX = walker55.x;
+  for (let i = 0; i < 60; i++) {
+    walker55.update(dt, { moveX: 0.707, moveY: 0.707, run: false, camYaw: 0 }, w55);
+  }
+  assert.ok(walker55.x > slideStartX + 1.0, `failed to slide along 55° slope contour: dx=${(walker55.x - slideStartX).toFixed(2)}`);
+  assert.ok(walker55.y < 0.25, `climbed 55° slope during diagonal slide: y=${walker55.y.toFixed(2)}`);
+});
+
+test('A31/A35 stairs bottom-to-top (>=2.5m climb), front-of-stairs 2s forward never stalls, smooth <=0.35m auto-step', () => {
+  const dt = 1 / 60;
+  // Walkable terrace steps in real world must all be <= 0.35m rise and reach >= 2.5m elevation
+  const walkableTiers = SANDSTONE_TERRACE_TIERS.filter((t) => t.walkable);
+  assert.ok(walkableTiers.length >= 10, `expected >= 10 walkable stair tiers, got ${walkableTiers.length}`);
+  assert.ok(
+    report.maxReachableY >= 3.0,
+    `flood-fill maxReachableY ${report.maxReachableY.toFixed(2)}m < 3.0m (stairs summit unreachable!)`,
+  );
+
+  // Place walker directly in front of the bottom of the sandstone stairs and walk straight up to the summit!
+  const startPt = terraceLocalToWorld(sandstoneTerraceCenterU(-0.8), -0.8);
+  const summitPt = terraceLocalToWorld(sandstoneTerraceCenterU(11.4), 11.4);
+  const startY = supportHeightAt(startPt.x, startPt.z, world);
+  const w = new OceanStarWalker({ x: startPt.x, y: startY, z: startPt.z, heading: Math.PI });
+
+  // 1) Hold forward directly in front of stairs for 2.0s (aiming up the staircase diagonal): MUST NOT stall!
+  let maxStallSec = 0;
+  let curStallSec = 0;
+  let maxVisualStepDeltaY = 0;
+  for (let f = 0; f < 120; f++) {
+    const px = w.x;
+    const pz = w.z;
+    const toDx = summitPt.x - w.x;
+    const toDz = summitPt.z - w.z;
+    const aimYaw = Math.atan2(-toDx, -toDz);
+    w.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: aimYaw, baseWalkSpeed: 2.15 }, world);
+    const moved = Math.hypot(w.x - px, w.z - pz);
+    if (moved < 0.004) {
+      curStallSec += dt;
+      if (curStallSec > maxStallSec) maxStallSec = curStallSec;
+    } else {
+      curStallSec = 0;
+    }
+    if (Math.abs(w.lastStepDeltaY) > maxVisualStepDeltaY) maxVisualStepDeltaY = Math.abs(w.lastStepDeltaY);
+  }
+  const dist2s = Math.hypot(w.x - startPt.x, w.z - startPt.z);
+  assert.ok(dist2s >= 2.5, `stalled in front of stairs during 2s forward: dist=${dist2s.toFixed(2)}m`);
+  assert.ok(w.y > startY + 0.5, `did not climb stairs during 2s forward: ${startY.toFixed(2)} -> ${w.y.toFixed(2)}`);
+  assert.ok(maxStallSec <= 0.5, `stalled ${maxStallSec.toFixed(2)}s > 0.5s in front of stairs`);
+
+  // 2) Continue walking all the way to the summit terrace (height gain >= 2.5m, zero >0.5s stall, smooth Y!)
+  for (let f = 0; f < 420; f++) {
+    const px = w.x;
+    const pz = w.z;
+    const toDx = summitPt.x - w.x;
+    const toDz = summitPt.z - w.z;
+    const rem = Math.hypot(toDx, toDz);
+    if (rem < 0.35) break;
+    const aimYaw = Math.atan2(-toDx, -toDz);
+    w.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: aimYaw, baseWalkSpeed: 2.15 }, world);
+    const moved = Math.hypot(w.x - px, w.z - pz);
+    if (moved < 0.004) {
+      curStallSec += dt;
+      if (curStallSec > maxStallSec) maxStallSec = curStallSec;
+    } else {
+      curStallSec = 0;
+    }
+    if (Math.abs(w.lastStepDeltaY) > maxVisualStepDeltaY) maxVisualStepDeltaY = Math.abs(w.lastStepDeltaY);
+  }
+  // Settle a few frames on the summit
+  for (let f = 0; f < 20; f++) {
+    w.update(dt, { moveX: 0, moveY: 0, run: false, camYaw: 0 }, world);
+  }
+  const climbGain = w.y - startY;
+  assert.ok(climbGain >= 2.5, `stair climb elevation gain ${climbGain.toFixed(2)}m < 2.5m (start=${startY.toFixed(2)}, top=${w.y.toFixed(2)})`);
+  assert.ok(maxStallSec <= 0.5, `stalled ${maxStallSec.toFixed(2)}s > 0.5s during stair climb`);
+  assert.ok(
+    maxVisualStepDeltaY <= 0.14,
+    `auto-step visual Y teleported ${maxVisualStepDeltaY.toFixed(3)}m in 1 frame (> 0.14m)`,
+  );
+  assert.ok(
+    Math.abs(w.y - supportHeightAt(w.x, w.z, world)) <= 0.02,
+    `summit standing y error > 2cm: y=${w.y.toFixed(3)} vs ground=${supportHeightAt(w.x, w.z, world).toFixed(3)}`,
+  );
+
+  // 3) Walk back down from summit to stair bottom smoothly (no >0.5s stall)
+  let downStallSec = 0;
+  let curDownStall = 0;
+  for (let f = 0; f < 540; f++) {
+    const px = w.x;
+    const pz = w.z;
+    const toDx = startPt.x - w.x;
+    const toDz = startPt.z - w.z;
+    if (Math.hypot(toDx, toDz) < 0.45) break;
+    const aimYaw = Math.atan2(-toDx, -toDz);
+    w.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: aimYaw, baseWalkSpeed: 2.15 }, world);
+    const moved = Math.hypot(w.x - px, w.z - pz);
+    if (moved < 0.004) {
+      curDownStall += dt;
+      if (curDownStall > downStallSec) downStallSec = curDownStall;
+    } else {
+      curDownStall = 0;
+    }
+  }
+  for (let f = 0; f < 20; f++) {
+    w.update(dt, { moveX: 0, moveY: 0, run: false, camYaw: 0 }, world);
+  }
+  assert.ok(w.y < startY + 0.5, `failed to descend stairs cleanly: y=${w.y.toFixed(2)} vs start=${startY.toFixed(2)}`);
+  assert.ok(downStallSec <= 0.5, `stalled ${downStallSec.toFixed(2)}s > 0.5s descending stairs`);
+});
+
+test('A35 jump lands on 0.3-0.6m elevated steps/ledges, auto-step <=0.35m, no double jump, capsule slides past small rocks', () => {
+  const dt = 1 / 60;
+
+  // 1) Auto-step succeeds on exact 0.35m step (smooth, not instant teleport), blocked on 0.48m without jump
+  const wStep = makeSyntheticWorld({
+    steps: [
+      { id: 's-35', tag: 'terrace-step', cx: 0, cz: -1.5, halfX: 2.0, halfZ: 1.0, rotY: 0, topY: 0.35 },
+      { id: 's-48', tag: 'terrace-step', cx: 6, cz: -1.5, halfX: 2.0, halfZ: 1.0, rotY: 0, topY: 0.48 },
+      { id: 's-58', tag: 'terrace-step', cx: 12, cz: -1.5, halfX: 2.0, halfZ: 1.0, rotY: 0, topY: 0.58 },
+    ],
+  });
+
+  // Auto-step 0.35m
+  const autoW = new OceanStarWalker({ x: 0, y: 0, z: 0.2, heading: Math.PI });
+  let maxAutoJumpY = 0;
+  for (let i = 0; i < 60; i++) {
+    autoW.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0, baseWalkSpeed: 2.15 }, wStep);
+    maxAutoJumpY = Math.max(maxAutoJumpY, Math.abs(autoW.lastStepDeltaY));
+  }
+  assert.ok(autoW.z < -0.6 && Math.abs(autoW.y - 0.35) <= 0.02, `failed 0.35m auto-step: z=${autoW.z.toFixed(2)}, y=${autoW.y.toFixed(3)}`);
+  assert.ok(maxAutoJumpY < 0.14, `0.35m auto-step snapped vertically: maxΔY=${maxAutoJumpY.toFixed(3)}m`);
+
+  // Walk cannot auto-step 0.48m without jumping
+  const walk48 = new OceanStarWalker({ x: 6, y: 0, z: 0.2, heading: Math.PI });
+  for (let i = 0; i < 45; i++) {
+    walk48.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0, baseWalkSpeed: 2.15 }, wStep);
+  }
+  assert.ok(walk48.y < 0.05, `should not auto-step 0.48m ledge without jump: y=${walk48.y.toFixed(3)}`);
+
+  // Jump onto 0.48m AND 0.58m ledges (0.3–0.6m): lands squarely on top, mid-air double jump rejected!
+  for (const [label, x0, expectedY] of [
+    ['0.48m ledge', 6, 0.48],
+    ['0.58m ledge', 12, 0.58],
+  ] as const) {
+    const jw = new OceanStarWalker({ x: x0, y: 0, z: 0.2, heading: Math.PI });
+    let landedOnLedge = false;
+    for (let f = 0; f < 90; f++) {
+      const wantJump = f === 0 || f === 12; // f=12 attempts illegal mid-air double jump
+      jw.update(dt, { moveX: 0, moveY: 1, run: false, jump: wantJump, camYaw: 0, baseWalkSpeed: 2.6 }, wStep);
+      if (f === 12) {
+        assert.equal(jw.jumpCount, 1, `${label}: mid-air double jump was allowed!`);
+      }
+      if (f > 5 && jw.grounded && jw.z < -0.5) {
+        landedOnLedge = true;
+        break;
+      }
+    }
+    assert.equal(landedOnLedge, true, `failed to jump onto ${label}: pos=(${jw.x.toFixed(2)}, ${jw.y.toFixed(2)}, ${jw.z.toFixed(2)})`);
+    assert.ok(
+      Math.abs(jw.y - expectedY) <= 0.02,
+      `${label} landing y=${jw.y.toFixed(3)} !== ${expectedY} (±2cm)`,
+    );
+  }
+
+  // 2) Capsule wall-slide around small standalone rock & diagonal wall (zero >0.5s stall!)
+  const wRock = makeSyntheticWorld({
+    colliders: [
+      { kind: 'cylinder', id: 'small-rock', placementId: 'r1', x: 0, z: -1.5, radius: 0.65, minY: -0.5, maxY: 0.9 },
+      { kind: 'box', id: 'diag-wall', placementId: 'w1', cx: 6, cz: -2.0, halfX: 2.5, halfZ: 0.4, rotY: 0.4, minY: -0.5, maxY: 4.0 },
+    ],
+  });
+  // Walk straight into small rock: capsule slides cleanly around it instead of dead-locking!
+  const rockW = new OceanStarWalker({ x: 0, y: 0, z: 0.5, heading: Math.PI });
+  let maxRockStall = 0;
+  let curRockStall = 0;
+  for (let f = 0; f < 150; f++) {
+    const px = rockW.x;
+    const pz = rockW.z;
+    rockW.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0, baseWalkSpeed: 2.15 }, wRock);
+    if (Math.hypot(rockW.x - px, rockW.z - pz) < 0.004) {
+      curRockStall += dt;
+      maxRockStall = Math.max(maxRockStall, curRockStall);
+    } else {
+      curRockStall = 0;
+    }
+  }
+  assert.ok(rockW.z < -2.4, `stuck on small rock: final pos=(${rockW.x.toFixed(2)}, ${rockW.z.toFixed(2)})`);
+  assert.ok(maxRockStall <= 0.5, `stalled ${maxRockStall.toFixed(2)}s > 0.5s on small rock`);
+
+  // Walk into angled wall (23°): slides smoothly along wall instead of freezing!
+  const wallW = new OceanStarWalker({ x: 6, y: 0, z: 0.0, heading: Math.PI });
+  let wallSlideDist = 0;
+  for (let f = 0; f < 120; f++) {
+    const px = wallW.x;
+    const pz = wallW.z;
+    wallW.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: 0, baseWalkSpeed: 2.15 }, wRock);
+    wallSlideDist += Math.hypot(wallW.x - px, wallW.z - pz);
+  }
+  assert.ok(wallSlideDist >= 2.2, `failed to slide along angled wall: dist=${wallSlideDist.toFixed(2)}m`);
+  assert.ok(Math.abs(wallW.x - 6) >= 0.8, `did not slide laterally along wall: x=${wallW.x.toFixed(2)}`);
 });

@@ -3,7 +3,12 @@
 // Matches REF1 layout & REF5/REF6 smooth-beveled geological strata, rocky sweeping reef arch,
 // progressive layer-by-layer underwater fogging, and unobstructed upper Snell water window.
 import * as THREE from 'three';
-import type { ProximityLandmarkKind } from '../../../game/ocean-star.ts';
+import {
+  SANDSTONE_TERRACE_SPEC,
+  SANDSTONE_TERRACE_TIERS,
+  sandstoneTerraceCenterU,
+  type ProximityLandmarkKind,
+} from '../../../game/ocean-star.ts';
 import type { OceanStarMaterials } from './materials.ts';
 import { bakeRockCurvatureAttributes, paintVerticalGradient, safeMerge } from './props.ts';
 
@@ -469,36 +474,23 @@ function sstep(e0: number, e1: number, x: number): number {
 export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry {
   // Grid dimensions: u across stair width + left/right rock flanks, v ascending along staircase depth
   const cols = 68;
-  const rows = 104;
+  const rows = 156;
 
-  // Step definitions along local ascending axis `s` (from front toe s=0 to high upper-right crest s=17.4)
-  // Lower 3 steps match walkable step-terrace-1/2/3 elevations (0.42, 0.78, 1.14m);
-  // Upper 10 tiers sweep gracefully up toward upper-right matching REF5/REF6's sunlit sandstone silhouette!
-  const tiers: Array<{ sStart: number; sEnd: number; topY: number; halfWidthL: number; halfWidthR: number }> = [
-    { sStart: 0.0, sEnd: 1.55, topY: 0.42, halfWidthL: 2.55, halfWidthR: 3.60 },
-    { sStart: 1.55, sEnd: 3.05, topY: 0.78, halfWidthL: 2.50, halfWidthR: 3.85 },
-    { sStart: 3.05, sEnd: 4.50, topY: 1.14, halfWidthL: 2.45, halfWidthR: 4.10 },
-    { sStart: 4.50, sEnd: 5.75, topY: 1.92, halfWidthL: 2.45, halfWidthR: 4.35 },
-    { sStart: 5.75, sEnd: 6.95, topY: 2.82, halfWidthL: 2.44, halfWidthR: 4.55 },
-    { sStart: 6.95, sEnd: 8.15, topY: 3.80, halfWidthL: 2.42, halfWidthR: 4.75 },
-    { sStart: 8.15, sEnd: 9.35, topY: 4.84, halfWidthL: 2.40, halfWidthR: 4.90 },
-    { sStart: 9.35, sEnd: 10.55, topY: 5.92, halfWidthL: 2.38, halfWidthR: 5.05 },
-    { sStart: 10.55, sEnd: 11.75, topY: 7.04, halfWidthL: 2.36, halfWidthR: 5.20 },
-    { sStart: 11.75, sEnd: 12.95, topY: 8.18, halfWidthL: 2.34, halfWidthR: 5.30 },
-    { sStart: 12.95, sEnd: 14.20, topY: 9.34, halfWidthL: 2.30, halfWidthR: 5.38 },
-    { sStart: 14.20, sEnd: 15.50, topY: 10.48, halfWidthL: 2.25, halfWidthR: 5.42 },
-    { sStart: 15.50, sEnd: 17.20, topY: 11.55, halfWidthL: 2.20, halfWidthR: 5.45 },
-  ];
+  // Single source of truth shared 1:1 with `src/game/ocean-star.ts` (`SANDSTONE_TERRACE_TIERS`):
+  // 16 continuous walkable steps (single rise <= 0.33m <= 0.35m, climbing >5.0m to summit landing)
+  // + 5 upper decorative sandstone crest tiers matching REF5/REF6's sunlit sandstone silhouette!
+  const tiers = SANDSTONE_TERRACE_TIERS;
 
-  const evalStepHeightAndWidth = (s: number): { h: number; wL: number; wR: number; riserMask: number; tierIdx: number } => {
+  const evalStepHeightAndWidth = (s: number): { h: number; wL: number; wR: number; riserMask: number; tierIdx: number; walkable: boolean } => {
     const baseY = -1.35;
-    if (s <= -0.9) return { h: baseY, wL: 2.65, wR: 3.55, riserMask: 0, tierIdx: 0 };
+    if (s <= -0.9) return { h: baseY, wL: 2.65, wR: 3.55, riserMask: 0, tierIdx: 0, walkable: true };
 
     let h = baseY;
     let wL = tiers[0].halfWidthL;
     let wR = tiers[0].halfWidthR;
     let riserMask = 0;
     let tierIdx = 0;
+    let walkable = tiers[0].walkable;
 
     // Smooth entry riser from seabed apron up onto Step 1 (solid sloped rock toe, zero floating lip!)
     const toeBlend = sstep(-0.85, 0.12, s);
@@ -508,13 +500,17 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     for (let i = 1; i < tiers.length; i++) {
       const prev = tiers[i - 1];
       const cur = tiers[i];
-      // Crisp natural bevel riser zone (~0.24m transition -> steep solid vertical riser with chamfered nosing)
-      const t = sstep(cur.sStart - 0.14, cur.sStart + 0.14, s);
+      // Crisp chamfered riser nosing (0.09m half-width on walkable steps for flat clean treads, 0.14m on upper crest)
+      const bevel = cur.walkable ? 0.09 : 0.14;
+      const t = sstep(cur.sStart - bevel, cur.sStart + bevel, s);
       h += (cur.topY - prev.topY) * t;
       wL += (cur.halfWidthL - prev.halfWidthL) * t;
       wR += (cur.halfWidthR - prev.halfWidthR) * t;
       riserMask = Math.max(riserMask, 4 * t * (1 - t));
-      if (t > 0.5) tierIdx = i;
+      if (t > 0.5) {
+        tierIdx = i;
+        walkable = cur.walkable;
+      }
     }
 
     // Back descent behind final crest so the massif is 100% closed and watertight from behind
@@ -523,7 +519,7 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
       h = h * (1 - backT) + baseY * backT;
     }
 
-    return { h, wL, wR, riserMask, tierIdx };
+    return { h, wL, wR, riserMask, tierIdx, walkable };
   };
 
   // Evaluate organic sculpted rock surface height and local coordinates for grid (c, r)
@@ -544,15 +540,17 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     const st = evalStepHeightAndWidth(s);
 
     // Gentle diagonal sweep matching REF5/REF6: lower steps sit further left/front, upper steps curve right-back
-    const centerU = -2.85 + s * 0.44 + Math.sin(s * 0.26) * 0.24;
+    const centerU = sandstoneTerraceCenterU(s);
     // Slight natural curving of step edges (carved geological blocks, NOT ruler-straight concrete!)
     for (let c = 0; c <= cols; c++) {
       const uf = c / cols;
       const u = uMin + (uMax - uMin) * uf;
       const relU = u - centerU;
 
-      // Subtle organic rock-block offset along step front & carved stone joints
-      const blockWiggle = Math.sin(u * 0.95 + st.tierIdx * 1.7) * 0.12 + Math.cos(u * 2.1 - st.tierIdx * 0.9) * 0.05;
+      // Subtle organic rock-block offset along step front (kept compact on walkable treads for 1:1 physics match)
+      const wiggleAmp = st.walkable ? 0.36 : 1.0;
+      const blockWiggle =
+        (Math.sin(u * 0.95 + st.tierIdx * 1.7) * 0.12 + Math.cos(u * 2.1 - st.tierIdx * 0.9) * 0.05) * wiggleAmp;
       const sWarp = s + blockWiggle * (1 - sstep(16.6, 18.6, s));
       const stLocal = evalStepHeightAndWidth(sWarp);
 
@@ -592,8 +590,8 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
         (Math.sin(u * 1.8 + s * 1.4) * 0.028 + Math.cos(u * 3.7 - s * 2.9) * 0.016) *
         (1 - stLocal.riserMask * 0.5) *
         sstep(-0.5, 0.5, y);
-      // Keep lower 3 walkable treads flat enough for smooth walking while giving upper tiers richer geological carving
-      const reliefAmp = stLocal.tierIdx < 3 ? 0.45 : 1.0;
+      // Keep walkable treads flat enough for smooth walking while giving upper crest richer geological carving
+      const reliefAmp = stLocal.walkable ? 0.35 : 1.0;
       y += (treadMicro - jointSeam * 0.045 * (0.4 + 0.6 * stLocal.riserMask)) * reliefAmp * flankFactor;
 
       // Ground skirt blend near seabed level
@@ -605,9 +603,9 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
       }
 
       // Map (u, s) to container local (x, y, z):
-      // s=0 sits near local z=+2.6 (front of walkable step 1), s=14 ascends to local z=-11.4!
+      // s=0 sits near local z=+2.65 (front of walkable step 1), s=14 ascends to local z=-11.35!
       const lx = u;
-      const lz = 2.65 - s;
+      const lz = SANDSTONE_TERRACE_SPEC.localZOrigin - s;
 
       positions.push(lx, y, lz);
       seamBlendPerVert.push(clamp01(seamToSlate));

@@ -1,7 +1,7 @@
 // Playable Ocean Star · Underwater Coral Seabed (海洋星 · 海底珊瑚浅滩) scene builder & controller.
 // Zero placeholders / zero visible fallback (§0): all 20 compressed Tripo GLBs + seer-express.glb
 // + CC0 Poly Haven PBR terrain textures & lambis_shell.glb load completely before reveal.
-// True noise+smoothed heightfield terrain (<=12° walkable slope, 4 height+slope blended CC0 PBR layers,
+// True noise+smoothed heightfield terrain (<=50° walkable slope, 4 height+slope blended CC0 PBR layers,
 // macro variation, detail normals, organic flowing caustics & wet-edge specular), 150+ on-screen
 // layout-driven instanced elements, and REF1 replica + free-play camera modes (FOV 35–40°, hero 18–25%).
 import * as THREE from 'three';
@@ -968,6 +968,11 @@ export interface MovementTelemetry {
   sprintBlend: number;
   grounded: boolean;
   vy: number;
+  groundY: number;
+  slopeDeg: number;
+  surfaceNormal: { x: number; y: number; z: number };
+  maxWalkableSlopeDeg: number;
+  maxAutoStepHeight: number;
   airTime: number;
   lastAirTime: number;
   lastJumpHeight: number;
@@ -3178,6 +3183,11 @@ export class OceanStarController {
       sprintBlend: this.smoothRun,
       grounded: this.walker.grounded,
       vy: this.walker.vy,
+      groundY: this.walker.groundY,
+      slopeDeg: this.walker.slopeDeg,
+      surfaceNormal: { ...this.walker.surfaceNormal },
+      maxWalkableSlopeDeg: OCEAN_STAR.maxWalkableSlopeDeg,
+      maxAutoStepHeight: OCEAN_STAR.maxStepHeight,
       airTime: this.walker.airTime,
       lastAirTime: this.walker.lastAirTime,
       lastJumpHeight: this.walker.lastJumpHeight,
