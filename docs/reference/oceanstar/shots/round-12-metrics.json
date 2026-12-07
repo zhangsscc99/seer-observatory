@@ -1,0 +1,101 @@
+{
+  "round": 12,
+  "ladder": "L4",
+  "title": "Stratified triplanar rocks, curvature AO, edge-wear & 6 archetypes",
+  "timestamp": "2026-12-07T02:21:06.061Z",
+  "cmpImage": "docs/reference/oceanstar/shots/round-12-cmp.png",
+  "heroRender": {
+    "calls": 93,
+    "triangles": 1089904
+  },
+  "landRender": {
+    "calls": 97,
+    "triangles": 1113908
+  },
+  "shadows": {
+    "shadowMapEnabled": true,
+    "shadowLightEnabled": true,
+    "contactShadowCount": 170,
+    "radialContactCount": 158,
+    "linearContactCount": 12,
+    "contactShadowDrawCalls": 2,
+    "heroContactShadow": true
+  },
+  "groundCaustics": {
+    "enabled": true,
+    "hasCausticMap": true,
+    "strength": 0.34,
+    "depthModulated": true,
+    "waterSurfaceY": 16.5
+  },
+  "underwater": {
+    "hasWaterSurfaceDome": true,
+    "hasSkyDome": false,
+    "godRayCount": 7,
+    "bubbleCount": 80,
+    "fishCount": 20,
+    "moteCount": 200,
+    "waterPhysics": {
+      "snellWindow": true,
+      "totalInternalReflection": true,
+      "multiFreqRipples": true,
+      "waveOctaves": 4,
+      "depthModulatedCaustics": true
+    },
+    "heightFog": {
+      "enabled": true,
+      "chunkPatched": true,
+      "nearClearDist": 18.5,
+      "baseY": -0.4,
+      "topY": 5.8,
+      "seabedDensity": 0.36,
+      "upperDensity": 0.06
+    },
+    "distantLayers": 4,
+    "hasAbyssalBasin": true
+  },
+  "metrics": {
+    "meanLuma": 127.3,
+    "medSat": 0.4755,
+    "satRatio": 1.084,
+    "avgHueDeltaDeg": 9.4,
+    "maxHueDeltaDeg": 18.8,
+    "regions": {
+      "left-cliff": {
+        "shotHue": 221.7,
+        "refHue": 228.9,
+        "deltaRef6": 7.2,
+        "deltaRef5": 1.4,
+        "pass": true
+      },
+      "center-coral": {
+        "shotHue": 221.5,
+        "refHue": 240.3,
+        "deltaRef6": 18.8,
+        "deltaRef5": 29.4,
+        "pass": true
+      },
+      "right-terrace": {
+        "shotHue": 218.4,
+        "refHue": 226.2,
+        "deltaRef6": 7.8,
+        "deltaRef5": 1,
+        "pass": true
+      },
+      "foreground-sand": {
+        "shotHue": 358.1,
+        "refHue": 3.2,
+        "deltaRef6": 5.1,
+        "deltaRef5": 23.8,
+        "pass": true
+      },
+      "water-surface": {
+        "shotHue": 190.6,
+        "refHue": 198.7,
+        "deltaRef6": 8.2,
+        "deltaRef5": 13.8,
+        "pass": true
+      }
+    }
+  }
+}

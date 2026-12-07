@@ -111,15 +111,21 @@ function fbm2D(x, z, octaves = 4) {
 function pathCenterXAt(z) {
   return -0.55 + 0.14 * z + Math.sin(z * 0.24 + 0.4) * 0.95;
 }
+var SEABED_CURRENT_DIR = { x: 0.34, z: 0.94 };
 function rawTerrainHeightAt(x, z) {
-  const macroDune = fbm2D(x * 0.085 + 3.1, z * 0.085 - 1.7, 3) * 0.24;
-  const mesoRipple = fbm2D(x * 0.24 - 5.4, z * 0.22 + 2.8, 3) * 0.065;
-  const pathDist = Math.abs(x - pathCenterXAt(z));
+  const pathCenter = pathCenterXAt(z);
+  const pathDist = Math.abs(x - pathCenter);
   const pathMask = 1 - smoothstep(1.2, 5.4, pathDist);
-  const swaleDip = -0.09 * pathMask;
-  const northIncline = (1 - smoothstep(-14.5, -2, z)) * 0.28;
-  const eastIncline = smoothstep(2.6, 12.5, x) * 0.24;
-  const westShelf = (1 - smoothstep(-11.5, -3.8, x)) * 0.26;
+  const macroDune = fbm2D(x * 0.082 + 3.1, z * 0.082 - 1.7, 3) * 0.34;
+  const channelBank = smoothstep(1.6, 5.8, pathDist) * (1 - smoothstep(7.5, 13, pathDist)) * 0.16;
+  const mesoDrift = fbm2D(x * 0.23 - 5.4, z * 0.21 + 2.8, 3) * 0.115;
+  const scourPocket = fbm2D(x * 0.42 + 8.1, z * 0.38 - 4.6, 2) * 0.045;
+  const flowPhase = ((x - pathCenter * 0.32) * SEABED_CURRENT_DIR.x + z * SEABED_CURRENT_DIR.z) * 2.45 + fbm2D(x * 0.26 + 1.5, z * 0.26 - 2.3, 2) * 1.45;
+  const sandRipple = (Math.sin(flowPhase) + 0.28 * Math.sin(flowPhase * 2 - 0.55)) * 0.026 * (0.45 + 0.55 * pathMask);
+  const swaleDip = -0.14 * pathMask;
+  const northIncline = (1 - smoothstep(-14.5, -2, z)) * 0.3;
+  const eastIncline = smoothstep(2.6, 12.5, x) * 0.26;
+  const westShelf = (1 - smoothstep(-11.5, -3.8, x)) * 0.28;
   const nx = (x - 0.5) / 13.8;
   const nz = (z + 1.5) / 12.8;
   const radial = Math.hypot(nx, nz);
@@ -127,7 +133,7 @@ function rawTerrainHeightAt(x, z) {
   const rimFactor = smoothstep(0.92, 1.62, radial) * (1 - southSightlineWindow * 0.88);
   const rimHeight = rimFactor * (2.6 + fbm2D(x * 0.12 + 9.2, z * 0.12 - 4.1, 3) * 0.75);
   const farNorthRise = (1 - smoothstep(-28, -14.5, z)) * (2.8 + Math.max(0, fbm2D(x * 0.09, z * 0.09, 3)) * 1.4);
-  const playableCore = 0.14 + (macroDune + mesoRipple) * (1 - 0.48 * pathMask) + swaleDip + northIncline + eastIncline * 0.78 + westShelf * 0.72;
+  const playableCore = 0.16 + (macroDune + mesoDrift + scourPocket) * (1 - 0.34 * pathMask) + channelBank + sandRipple + swaleDip + northIncline + eastIncline * 0.78 + westShelf * 0.72;
   return Math.max(0.01, playableCore + rimHeight + farNorthRise);
 }
 function terrainHeightAt(x, z) {
@@ -539,7 +545,7 @@ function buildOceanStarWorld() {
     const p = addPlacement({
       name: `perimeter-rock-${i + 1}`,
       kind: r.blue ? "boulder-blue" : "boulder-grey",
-      variant: i % 3,
+      variant: i % 6,
       role: "solid",
       pos: { x: r.x, y, z: r.z },
       rotY: r.rotY,
@@ -565,7 +571,16 @@ function buildOceanStarWorld() {
     { x: -5.2, z: -4.4, sx: 1.35, sy: 0.65, sz: 1.15, rotY: 0.4, solid: false },
     { x: 3.9, z: -5.8, sx: 1.1, sy: 0.48, sz: 0.95, rotY: -0.25, solid: false },
     { x: 6.2, z: -0.4, sx: 1.2, sy: 0.55, sz: 1.05, rotY: 0.72, solid: false },
-    { x: -4.2, z: 1.8, sx: 0.95, sy: 0.45, sz: 0.85, rotY: -0.6, solid: false }
+    { x: -4.2, z: 1.8, sx: 0.95, sy: 0.45, sz: 0.85, rotY: -0.6, solid: false },
+    // Small seabed reef rock chunks & weathered outcrops along sand-to-reef transitions (deco)
+    { x: -2.85, z: 3.15, sx: 0.62, sy: 0.3, sz: 0.54, rotY: 0.9, solid: false },
+    { x: 2.95, z: 3.95, sx: 0.58, sy: 0.28, sz: 0.52, rotY: -0.8, solid: false },
+    { x: 4.55, z: 1.45, sx: 0.68, sy: 0.34, sz: 0.6, rotY: 0.35, solid: false },
+    { x: -3.55, z: -1.15, sx: 0.66, sy: 0.32, sz: 0.56, rotY: 1.25, solid: false },
+    { x: 2.35, z: -4.25, sx: 0.6, sy: 0.28, sz: 0.52, rotY: -1.1, solid: false },
+    { x: -1.95, z: -6.15, sx: 0.72, sy: 0.35, sz: 0.64, rotY: 0.52, solid: false },
+    { x: 5.15, z: -3.45, sx: 0.74, sy: 0.36, sz: 0.62, rotY: -0.42, solid: false },
+    { x: -5.55, z: -1.85, sx: 0.76, sy: 0.38, sz: 0.66, rotY: 1.65, solid: false }
   ];
   for (let i = 0; i < accentRocks.length; i++) {
     const r = accentRocks[i];
@@ -573,7 +588,7 @@ function buildOceanStarWorld() {
     const p = addPlacement({
       name: `accent-rock-${i + 1}`,
       kind: "boulder-grey",
-      variant: (i + 1) % 3,
+      variant: (i + 1) % 6,
       role: r.solid ? "solid" : "deco",
       pos: { x: r.x, y, z: r.z },
       rotY: r.rotY,
@@ -979,7 +994,7 @@ function buildOceanStarWorld() {
       addPlacement({
         name: `pebble-${++pebbleCount}`,
         kind: "pebble",
-        variant: pebbleCount % 3,
+        variant: pebbleCount % 4,
         role: "deco",
         pos: { x: px, y: terrainHeightAt(px, pz) - 0.01, z: pz },
         rotY: rng() * Math.PI * 2,
@@ -988,22 +1003,22 @@ function buildOceanStarWorld() {
       });
     }
   }
-  for (let i = 0; i < 44; i++) {
-    const z = -9.6 + rng() * 17.2;
+  for (let i = 0; i < 66; i++) {
+    const z = -9.6 + rng() * 17.6;
     const side = i % 2 === 0 ? -1 : 1;
     const pathX = pathCenterXAt(z);
-    const offset = side * (1.8 + rng() * 5.2);
+    const offset = side * (1.2 + rng() * 5.6);
     const px = clamp(pathX + offset, -9.2, 9.6);
     if (isNearBlockedHeroFace(px, z)) continue;
-    const sc = 0.38 + rng() * 0.78;
+    const sc = 0.34 + rng() * 0.84;
     addPlacement({
       name: `pebble-${++pebbleCount}`,
       kind: "pebble",
-      variant: pebbleCount % 3,
+      variant: pebbleCount % 4,
       role: "deco",
       pos: { x: px, y: terrainHeightAt(px, z) - 0.01, z },
       rotY: rng() * Math.PI * 2,
-      scale: { x: sc, y: sc * (0.55 + rng() * 0.35), z: sc * (0.75 + rng() * 0.4) },
+      scale: { x: sc, y: sc * (0.52 + rng() * 0.38), z: sc * (0.72 + rng() * 0.42) },
       size: { x: sc * 0.45, y: sc * 0.22, z: sc * 0.4 }
     });
   }
@@ -1031,7 +1046,17 @@ function buildOceanStarWorld() {
     [0.25, 3.85, 0.66],
     [-1.55, 6.45, 0.78],
     [3.55, 6.25, 0.84],
-    [5.85, 3.75, 0.76]
+    [5.85, 3.75, 0.76],
+    [-0.85, 2.65, 0.62],
+    [1.15, 4.35, 0.68],
+    [2.65, 2.05, 0.64],
+    [-2.95, 0.45, 0.72],
+    [0.45, -1.25, 0.65],
+    [-0.65, -3.65, 0.7],
+    [3.85, -2.85, 0.66],
+    [1.45, 0.25, 0.6],
+    [-1.45, 4.05, 0.64],
+    [4.45, 2.55, 0.74]
   ];
   for (let i = 0; i < seashellSpots.length; i++) {
     const [sx, sz, sc] = seashellSpots[i];

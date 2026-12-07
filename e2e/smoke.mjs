@@ -19,12 +19,15 @@ import assert from 'node:assert/strict';
 
 const { chromium } = await import('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const LAUNCH_ARGS = [
-  '--use-gl=angle',
-  '--use-angle=swiftshader',
-  '--enable-unsafe-swiftshader',
-  '--no-sandbox',
-];
+const LAUNCH_ARGS =
+  process.platform === 'darwin' && !process.env.SEER_SWIFTSHADER
+    ? ['--use-gl=angle', '--use-angle=metal', '--no-sandbox']
+    : [
+        '--use-gl=angle',
+        '--use-angle=swiftshader',
+        '--enable-unsafe-swiftshader',
+        '--no-sandbox',
+      ];
 
 let BASE_URL = process.env.SEER_URL;
 let server = null;
@@ -285,6 +288,224 @@ try {
     () => Math.abs(window.__seer.walker.z - window.__seer.oceanStar.world.spawn.z) < 0.05,
     undefined,
     { timeout: 15000 },
+  );
+
+  // 6s continuous walking anti-jitter & smoothness gate (360 frames @ 60fps: straight, sharp 90°/180° turns,
+  // half-speed continuous response, start/stop <= 0.2s transition, eased bob & staggered limbs, damped camera)
+  const walkSmooth = await E(() => {
+    const { oceanStar, robotView, sfx, cam } = window.__seer;
+    const scene = robotView.group.parent;
+    const camera = scene.children.find((c) => c.isPerspectiveCamera);
+    const dt = 1 / 60;
+    const ctrl = {
+      moveX: 0,
+      moveY: 0,
+      run: false,
+      consumeLook() {
+        return { dx: 0, dy: 0 };
+      },
+    };
+    const stepSim = (tSec) => oceanStar.update(tSec, dt, camera, ctrl, cam, sfx);
+
+    // A) Continuous 6s walk (360 frames) with straight segments + sharp 90° and 180° turns inside clearing
+    oceanStar.resetToSpawn(cam);
+    let simT = 100.0;
+    for (let i = 0; i < 6; i++) {
+      simT += dt;
+      stepSim(simT);
+    }
+
+    const samples = [];
+    for (let f = 0; f < 360; f++) {
+      const s = f * dt;
+      if (s < 1.5) {
+        ctrl.moveX = 0;
+        ctrl.moveY = 1; // forward (-Z)
+      } else if (s < 2.6) {
+        ctrl.moveX = 1;
+        ctrl.moveY = 0; // sharp 90° right (+X)
+      } else if (s < 4.1) {
+        ctrl.moveX = 0;
+        ctrl.moveY = -1; // sharp 90° back (+Z)
+      } else if (s < 5.0) {
+        ctrl.moveX = -1;
+        ctrl.moveY = 0; // sharp 90° left (-X)
+      } else {
+        ctrl.moveX = 1;
+        ctrl.moveY = 0; // instant 180° reversal (+X)
+      }
+      ctrl.run = false;
+      simT += dt;
+      stepSim(simT);
+
+      const h = robotView.group;
+      const st = robotView.getAnimState();
+      samples.push({
+        hx: h.position.x,
+        hy: h.position.y,
+        hz: h.position.z,
+        heading: h.rotation.y,
+        phaseRad: st.walkPhaseRad,
+        gait: st.gait,
+        omega: st.strideOmega,
+        bobY: st.bobY,
+        limbs: { ...st.limbs },
+        cx: camera.position.x,
+        cy: camera.position.y,
+        cz: camera.position.z,
+      });
+    }
+
+    let maxDispM = 0;
+    let maxHeadingDeg = 0;
+    let maxPhaseDelta = 0;
+    let minPhaseDelta = Infinity;
+    let maxBobDeltaM = 0;
+    let maxLimbDelta = 0;
+    let leftLegMin = Infinity;
+    let leftLegMax = -Infinity;
+    let leftArmMin = Infinity;
+    let leftArmMax = -Infinity;
+    const camSpeeds = [];
+
+    for (let i = 1; i < samples.length; i++) {
+      const a = samples[i - 1];
+      const b = samples[i];
+      const disp = Math.hypot(b.hx - a.hx, b.hy - a.hy, b.hz - a.hz);
+      if (disp > maxDispM) maxDispM = disp;
+
+      let dHead = b.heading - a.heading;
+      while (dHead > Math.PI) dHead -= Math.PI * 2;
+      while (dHead < -Math.PI) dHead += Math.PI * 2;
+      const dHeadDeg = Math.abs(dHead) * (180 / Math.PI);
+      if (dHeadDeg > maxHeadingDeg) maxHeadingDeg = dHeadDeg;
+
+      const dPhase = b.phaseRad - a.phaseRad;
+      if (Math.abs(dPhase) > maxPhaseDelta) maxPhaseDelta = Math.abs(dPhase);
+      if (dPhase < minPhaseDelta) minPhaseDelta = dPhase;
+
+      const dBob = Math.abs(b.bobY - a.bobY);
+      if (dBob > maxBobDeltaM) maxBobDeltaM = dBob;
+
+      for (const k of ['leftLeg', 'rightLeg', 'leftArm', 'rightArm']) {
+        const dl = Math.abs(b.limbs[k] - a.limbs[k]);
+        if (dl > maxLimbDelta) maxLimbDelta = dl;
+      }
+      if (b.limbs.leftLeg < leftLegMin) leftLegMin = b.limbs.leftLeg;
+      if (b.limbs.leftLeg > leftLegMax) leftLegMax = b.limbs.leftLeg;
+      if (b.limbs.leftArm < leftArmMin) leftArmMin = b.limbs.leftArm;
+      if (b.limbs.leftArm > leftArmMax) leftArmMax = b.limbs.leftArm;
+
+      camSpeeds.push(Math.hypot(b.cx - a.cx, b.cy - a.cy, b.cz - a.cz) / dt);
+    }
+
+    const meanCamSpeed = camSpeeds.reduce((acc, v) => acc + v, 0) / Math.max(1, camSpeeds.length);
+    const maxCamSpeed = Math.max(...camSpeeds);
+    const camSpikeRatio = meanCamSpeed > 1e-6 ? maxCamSpeed / meanCamSpeed : Infinity;
+    const totalPhaseRad = samples[samples.length - 1].phaseRad - samples[0].phaseRad;
+
+    // B) Continuous speed-driven gait/frequency check (half stick vs full stick — not binary!)
+    oceanStar.resetToSpawn(cam);
+    ctrl.moveX = 0;
+    ctrl.moveY = 0.45;
+    for (let i = 0; i < 45; i++) {
+      simT += dt;
+      stepSim(simT);
+    }
+    const halfSt = robotView.getAnimState();
+
+    ctrl.moveY = 1.0;
+    for (let i = 0; i < 45; i++) {
+      simT += dt;
+      stepSim(simT);
+    }
+    const fullSt = robotView.getAnimState();
+
+    // C) Start & stop <= 0.2s smooth transition check (12 frames @ 60fps = 0.20s)
+    oceanStar.resetToSpawn(cam);
+    ctrl.moveX = 0;
+    ctrl.moveY = 0;
+    simT += dt;
+    stepSim(simT);
+    let prevGait = robotView.getAnimState().gait;
+    let maxStartGaitJump = 0;
+    ctrl.moveY = 1.0;
+    for (let i = 0; i < 12; i++) {
+      simT += dt;
+      stepSim(simT);
+      const g = robotView.getAnimState().gait;
+      if (Math.abs(g - prevGait) > maxStartGaitJump) maxStartGaitJump = Math.abs(g - prevGait);
+      prevGait = g;
+    }
+    const gaitAfterStart200ms = prevGait;
+
+    // Settle to full walk then release for 0.20s
+    for (let i = 0; i < 20; i++) {
+      simT += dt;
+      stepSim(simT);
+    }
+    prevGait = robotView.getAnimState().gait;
+    let maxStopGaitJump = 0;
+    ctrl.moveY = 0;
+    for (let i = 0; i < 12; i++) {
+      simT += dt;
+      stepSim(simT);
+      const g = robotView.getAnimState().gait;
+      if (Math.abs(g - prevGait) > maxStopGaitJump) maxStopGaitJump = Math.abs(g - prevGait);
+      prevGait = g;
+    }
+    const gaitAfterStop200ms = prevGait;
+
+    // Restore spawn cleanly after simulation
+    oceanStar.resetToSpawn(cam);
+    simT += dt;
+    stepSim(simT);
+
+    return {
+      maxDispCm: maxDispM * 100,
+      maxHeadingDeg,
+      maxPhaseDelta,
+      minPhaseDelta,
+      totalPhaseRad,
+      maxBobDeltaMm: maxBobDeltaM * 1000,
+      maxLimbDelta,
+      leftLegSpan: leftLegMax - leftLegMin,
+      leftArmSpan: leftArmMax - leftArmMin,
+      meanCamSpeed,
+      maxCamSpeed,
+      camSpikeRatio,
+      halfGait: halfSt.gait,
+      fullGait: fullSt.gait,
+      halfOmega: halfSt.strideOmega,
+      fullOmega: fullSt.strideOmega,
+      maxStartGaitJump,
+      gaitAfterStart200ms,
+      maxStopGaitJump,
+      gaitAfterStop200ms,
+    };
+  });
+
+  assert.ok(walkSmooth.maxDispCm <= 4.0, `adjacent frame displacement ${walkSmooth.maxDispCm.toFixed(2)}cm > 4cm`);
+  assert.ok(walkSmooth.maxHeadingDeg <= 8.0, `adjacent frame heading delta ${walkSmooth.maxHeadingDeg.toFixed(2)}° > 8°`);
+  assert.ok(walkSmooth.maxPhaseDelta <= 0.35, `adjacent frame phase delta ${walkSmooth.maxPhaseDelta.toFixed(3)}rad > 0.35rad`);
+  assert.ok(walkSmooth.minPhaseDelta >= -1e-6, `walk phase jumped backwards: ${walkSmooth.minPhaseDelta}`);
+  assert.ok(walkSmooth.totalPhaseRad > 25, `walk phase barely advanced over 6s: ${walkSmooth.totalPhaseRad.toFixed(2)}rad`);
+  assert.ok(walkSmooth.camSpikeRatio <= 3.0, `camera speed spike ${walkSmooth.camSpikeRatio.toFixed(2)}x > 3x mean`);
+  assert.ok(walkSmooth.maxBobDeltaMm <= 8.0, `vertical bob jumped ${walkSmooth.maxBobDeltaMm.toFixed(2)}mm/frame`);
+  assert.ok(walkSmooth.maxLimbDelta <= 0.18, `limb swing snapped ${walkSmooth.maxLimbDelta.toFixed(3)}/frame`);
+  assert.ok(walkSmooth.leftLegSpan > 0.8 && walkSmooth.leftArmSpan > 0.6, `limbs not animating (leg=${walkSmooth.leftLegSpan.toFixed(2)}, arm=${walkSmooth.leftArmSpan.toFixed(2)})`);
+  assert.ok(
+    walkSmooth.halfGait > 0.15 && walkSmooth.halfGait < walkSmooth.fullGait * 0.85,
+    `gait amplitude appears binary: half=${walkSmooth.halfGait.toFixed(3)} vs full=${walkSmooth.fullGait.toFixed(3)}`,
+  );
+  assert.ok(
+    walkSmooth.halfOmega > walkSmooth.fullOmega * 0.15 && walkSmooth.halfOmega < walkSmooth.fullOmega * 0.85,
+    `step frequency appears binary: half=${walkSmooth.halfOmega.toFixed(2)} vs full=${walkSmooth.fullOmega.toFixed(2)}`,
+  );
+  assert.ok(walkSmooth.maxStartGaitJump < 0.35 && walkSmooth.gaitAfterStart200ms >= 0.72, `start transition invalid: jump=${walkSmooth.maxStartGaitJump.toFixed(3)}, @200ms=${walkSmooth.gaitAfterStart200ms.toFixed(3)}`);
+  assert.ok(walkSmooth.maxStopGaitJump < 0.35 && walkSmooth.gaitAfterStop200ms <= 0.28, `stop transition invalid: jump=${walkSmooth.maxStopGaitJump.toFixed(3)}, @200ms=${walkSmooth.gaitAfterStop200ms.toFixed(3)}`);
+  step(
+    `6s walk smoothness ok (maxDisp=${walkSmooth.maxDispCm.toFixed(2)}cm<=4, maxHead=${walkSmooth.maxHeadingDeg.toFixed(2)}°<=8, maxΔφ=${walkSmooth.maxPhaseDelta.toFixed(3)}<=0.35, camSpike=${walkSmooth.camSpikeRatio.toFixed(2)}x<=3, bobΔ=${walkSmooth.maxBobDeltaMm.toFixed(2)}mm, limbΔ=${walkSmooth.maxLimbDelta.toFixed(3)})`,
   );
 
   // Mute button persists

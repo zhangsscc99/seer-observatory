@@ -26,6 +26,26 @@ export interface HeroAnimationSnapshot {
   method: 'vertex-articulated-shader-rig';
 }
 
+export interface RobotLimbState {
+  leftLeg: number;
+  rightLeg: number;
+  leftArm: number;
+  rightArm: number;
+}
+
+export interface RobotAnimState {
+  smoothSpeed: number;
+  gait: number;
+  run: number;
+  strideOmega: number;
+  walkPhaseRad: number;
+  bobY: number;
+  leanX: number;
+  yawY: number;
+  rollZ: number;
+  limbs: RobotLimbState;
+}
+
 export interface RobotView {
   group: THREE.Group;
   /** 'express' once seer-express.glb is loaded; 'loading' before load; 'error' on failure. Never 'primitive'. */
@@ -36,146 +56,54 @@ export interface RobotView {
   readonly ready: Promise<'express'>;
   /** Starts or retries loading seer-express.glb. Rejects on failure (no visible placeholder fallback). */
   load(onProgress?: (ratio: number) => void): Promise<'express'>;
-  /** phase: metres walked; speed: m/s; t: seconds */
+  /** phase: metres walked (legacy param, stride integrates smoothly from speed); speed: m/s; t: seconds; dt: seconds */
   animate(phase: number, speed: number, t: number, dt: number): void;
   /** tuck and float slightly */
   setHover(on: boolean): void;
   /** Live animation state machine snapshot for runtime telemetry & e2e assertions. */
   getAnimationState(): HeroAnimationSnapshot;
-}
-
-interface HeroAnimUniforms {
-  uHeroTime: { value: number };
-  uHeroPhase: { value: number };
-  uHeroWalkWeight: { value: number };
-  uHeroRunWeight: { value: number };
-  uHeroBoundsMin: { value: THREE.Vector3 };
-  uHeroBoundsSize: { value: THREE.Vector3 };
+  /** Reset damped locomotion state cleanly (e.g. on teleport to spawn). */
+  resetAnim(): void;
+  /** Read-only snapshot of smoothed animation channels for testing & telemetry. */
+  getAnimState(): RobotAnimState;
 }
 
 interface ExpressRig {
   root: THREE.Object3D;
   body: THREE.Object3D;
-  animUniforms: HeroAnimUniforms;
+  /** vec4(leftLeg, rightLeg, leftArm, rightArm) in [-1, 1] for smooth vertex limb articulation */
+  limbUniform: { value: THREE.Vector4 };
+  timeUniform: { value: number };
+  gaitUniform: { value: number };
   articulatedMaterials: number;
 }
 
-function attachHeroVertexArticulation(
-  mat: THREE.MeshStandardMaterial,
-  uniforms: HeroAnimUniforms,
-): void {
-  mat.customProgramCacheKey = () => 'seer-express-articulated-v1';
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uHeroTime = uniforms.uHeroTime;
-    shader.uniforms.uHeroPhase = uniforms.uHeroPhase;
-    shader.uniforms.uHeroWalkWeight = uniforms.uHeroWalkWeight;
-    shader.uniforms.uHeroRunWeight = uniforms.uHeroRunWeight;
-    shader.uniforms.uHeroBoundsMin = uniforms.uHeroBoundsMin;
-    shader.uniforms.uHeroBoundsSize = uniforms.uHeroBoundsSize;
+function clamp01(x: number): number {
+  return x < 0 ? 0 : x > 1 ? 1 : x;
+}
 
-    shader.vertexShader =
-      `uniform float uHeroTime;
-       uniform float uHeroPhase;
-       uniform float uHeroWalkWeight;
-       uniform float uHeroRunWeight;
-       uniform vec3 uHeroBoundsMin;
-       uniform vec3 uHeroBoundsSize;\n` +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-         {
-           // Map raw mesh vertex coordinates into normalized [0..1] height & [-0.5..0.5] lateral coordinates
-           vec3 hSize = max(uHeroBoundsSize, vec3(0.0001));
-           float ny = clamp((position.y - uHeroBoundsMin.y) / hSize.y, 0.0, 1.0);
-           float nx = (position.x - (uHeroBoundsMin.x + hSize.x * 0.5)) / hSize.x;
-           float idleW = clamp(1.0 - uHeroWalkWeight, 0.0, 1.0);
-           float strideAmp = (0.048 + 0.032 * uHeroRunWeight) * uHeroWalkWeight;
-           float liftAmp = (0.028 + 0.022 * uHeroRunWeight) * uHeroWalkWeight;
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / Math.max(1e-6, edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
 
-           // 1) Alternating Left/Right Leg & Foot Stride (ny < 0.30, cleanly split along nx)
-           float legMask = smoothstep(0.32, 0.14, ny);
-           float footMask = smoothstep(0.20, 0.04, ny);
-           float sideSign = smoothstep(-0.045, 0.045, nx) * 2.0 - 1.0;
-           float legSwing = sin(uHeroPhase) * sideSign;
-           float legLift = max(0.0, sin(uHeroPhase * sideSign + 1.5707963));
-           transformed.z += legSwing * strideAmp * legMask * hSize.y;
-           transformed.y += legLift * liftAmp * footMask * hSize.y;
+/** Frame-rate independent exponential damping factor. */
+function expAlpha(dt: number, tau: number): number {
+  if (dt <= 0) return 0;
+  return 1 - Math.exp(-dt / Math.max(1e-4, tau));
+}
 
-           // 2) Counter-Swinging Side Arms (|nx| > 0.22, mid-torso band)
-           float armMask = smoothstep(0.19, 0.33, abs(nx)) * smoothstep(0.24, 0.36, ny) * smoothstep(0.68, 0.52, ny);
-           float armSwing = -sin(uHeroPhase) * sideSign * (0.044 + 0.030 * uHeroRunWeight) * uHeroWalkWeight;
-           float armIdleFloat = sin(uHeroTime * 2.1 + sideSign * 0.7) * 0.010 * idleW;
-           transformed.z += armSwing * armMask * hSize.y;
-           transformed.y += armIdleFloat * armMask * hSize.y;
-
-           // 3) Torso Idle Breathing & Underwater Buoyancy + Walk Counter-Twist
-           float torsoMask = smoothstep(0.24, 0.40, ny) * smoothstep(0.74, 0.56, ny);
-           float breath = sin(uHeroTime * 2.6) * 0.012 * idleW;
-           transformed.x *= (1.0 + breath * torsoMask);
-           transformed.z *= (1.0 + breath * torsoMask);
-           float twist = -sin(uHeroPhase) * (0.065 + 0.035 * uHeroRunWeight) * uHeroWalkWeight * torsoMask;
-           float tc = cos(twist);
-           float ts = sin(twist);
-           float rx = transformed.x * tc - transformed.z * ts;
-           float rz = transformed.x * ts + transformed.z * tc;
-           transformed.x = rx;
-           transformed.z = rz;
-
-           // 4) Head & Antenna Gentle Idle Look/Bob + Walk Stabilization
-           float headMask = smoothstep(0.56, 0.74, ny);
-           float antennaMask = smoothstep(0.84, 0.98, ny);
-           float headNod = sin(uHeroTime * 1.9) * 0.008 * idleW + sin(uHeroPhase * 2.0) * 0.009 * uHeroWalkWeight;
-           transformed.y += headNod * headMask * hSize.y;
-           transformed.x += sin(uHeroTime * 3.1 + uHeroPhase * 0.5) * (0.012 * idleW + 0.022 * uHeroWalkWeight) * antennaMask * hSize.y;
-         }`,
-      );
-  };
+/** Soft S-curve easing for limb swings (gentle turnaround dwell at stride extremes). */
+function easeLimbSwing(s: number): number {
+  const a = Math.abs(s);
+  const eased = a * a * (3 - 2 * a);
+  return Math.sign(s) * (0.65 * a + 0.35 * eased);
 }
 
 function buildExpressRig(model: THREE.Object3D): ExpressRig | null {
-  // Compute exact raw mesh bounds before normalizing so the articulation shader maps [0..1] accurately
-  const rawBounds = new THREE.Box3();
-  let meshes = 0;
-  let articulatedMaterials = 0;
-
-  const animUniforms: HeroAnimUniforms = {
-    uHeroTime: { value: 0 },
-    uHeroPhase: { value: 0 },
-    uHeroWalkWeight: { value: 0 },
-    uHeroRunWeight: { value: 0 },
-    uHeroBoundsMin: { value: new THREE.Vector3(0, 0, 0) },
-    uHeroBoundsSize: { value: new THREE.Vector3(1, 1, 1) },
-  };
-
-  model.traverse((n) => {
-    const m = n as THREE.Mesh;
-    if (!m.isMesh) return;
-    meshes++;
-    m.geometry.computeBoundingBox();
-    if (m.geometry.boundingBox) {
-      rawBounds.union(m.geometry.boundingBox);
-    }
-    m.castShadow = true;
-    m.receiveShadow = true;
-    const mats = Array.isArray(m.material) ? m.material : [m.material];
-    for (const mat of mats) {
-      const std = mat as THREE.MeshStandardMaterial;
-      if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
-      if (std.isMeshStandardMaterial) {
-        std.envMapIntensity = 0.95;
-        std.roughness = Math.max(std.roughness ?? 0.55, 0.42);
-        attachHeroVertexArticulation(std, animUniforms);
-        articulatedMaterials++;
-      }
-      std.needsUpdate = true;
-    }
-  });
-  if (!meshes) return null;
-
-  if (!rawBounds.isEmpty()) {
-    animUniforms.uHeroBoundsMin.value.copy(rawBounds.min);
-    rawBounds.getSize(animUniforms.uHeroBoundsSize.value);
-  }
+  const limbUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
+  const timeUniform = { value: 0 };
+  const gaitUniform = { value: 0 };
 
   const norm = new THREE.Group();
   norm.name = 'seer-express-norm';
@@ -194,7 +122,86 @@ function buildExpressRig(model: THREE.Object3D): ExpressRig | null {
   const root = new THREE.Group();
   root.name = 'seer-express-root';
   root.add(body);
-  return { root, body, animUniforms, articulatedMaterials };
+
+  // Compute exact mesh-local <-> rig-normalized space matrices so vertex-level limb swing,
+  // torso breathing, and head/antenna bob work identically regardless of GLB node rotations.
+  root.updateMatrixWorld(true);
+  const bodyInv = body.matrixWorld.clone().invert();
+
+  let meshes = 0;
+  let articulatedMaterials = 0;
+  model.traverse((n) => {
+    const m = n as THREE.Mesh;
+    if (!m.isMesh) return;
+    meshes++;
+    m.castShadow = true;
+    m.receiveShadow = true;
+
+    const toRig = bodyInv.clone().multiply(m.matrixWorld);
+    const fromRig = toRig.clone().invert();
+
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    for (const mat of mats) {
+      const std = mat as THREE.MeshStandardMaterial;
+      if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
+      if (std.isMeshStandardMaterial) {
+        std.envMapIntensity = 0.95;
+        std.roughness = Math.max(std.roughness ?? 0.55, 0.42);
+      }
+      if (!std.userData.__seerLimbHook) {
+        std.userData.__seerLimbHook = true;
+        std.onBeforeCompile = (shader) => {
+          shader.uniforms.uHeroLimbs = limbUniform;
+          shader.uniforms.uHeroTime = timeUniform;
+          shader.uniforms.uHeroGait = gaitUniform;
+          shader.uniforms.uHeroToRig = { value: toRig };
+          shader.uniforms.uHeroFromRig = { value: fromRig };
+          shader.vertexShader = shader.vertexShader
+            .replace(
+              '#include <common>',
+              `#include <common>
+              uniform vec4 uHeroLimbs;
+              uniform float uHeroTime;
+              uniform float uHeroGait;
+              uniform mat4 uHeroToRig;
+              uniform mat4 uHeroFromRig;`,
+            )
+            .replace(
+              '#include <begin_vertex>',
+              `#include <begin_vertex>
+              vec3 pRig = (uHeroToRig * vec4(transformed, 1.0)).xyz;
+              float idleW = clamp(1.0 - uHeroGait, 0.0, 1.0);
+              // 1) Alternating staggered left/right foot stride & lift
+              float footBand = 1.0 - smoothstep(0.05, 0.22, pRig.y);
+              float leftFootM = footBand * smoothstep(-0.02, -0.11, pRig.x);
+              float rightFootM = footBand * smoothstep(0.02, 0.11, pRig.x);
+              pRig.z += (leftFootM * uHeroLimbs.x + rightFootM * uHeroLimbs.y) * 0.062;
+              pRig.y += (leftFootM * max(0.0, uHeroLimbs.x) + rightFootM * max(0.0, uHeroLimbs.y)) * 0.024;
+              // 2) Counter-swinging side arms with staggered follow-through
+              float armBand = smoothstep(0.24, 0.34, pRig.y) * (1.0 - smoothstep(0.46, 0.58, pRig.y));
+              float leftArmM = armBand * smoothstep(-0.20, -0.30, pRig.x);
+              float rightArmM = armBand * smoothstep(0.20, 0.30, pRig.x);
+              pRig.z += (leftArmM * uHeroLimbs.z + rightArmM * uHeroLimbs.w) * 0.052;
+              pRig.y += (leftArmM * abs(uHeroLimbs.z) + rightArmM * abs(uHeroLimbs.w)) * 0.010;
+              // 3) Subtle idle chest breathing & antenna sway
+              float torsoMask = smoothstep(0.24, 0.40, pRig.y) * smoothstep(0.74, 0.56, pRig.y);
+              float breath = sin(uHeroTime * 2.4) * 0.008 * idleW;
+              pRig.x *= (1.0 + breath * torsoMask);
+              pRig.z *= (1.0 + breath * torsoMask);
+              float antennaMask = smoothstep(0.84, 0.98, pRig.y);
+              pRig.x += sin(uHeroTime * 2.8) * (0.009 * idleW + 0.014 * uHeroGait) * antennaMask;
+              transformed = (uHeroFromRig * vec4(pRig, 1.0)).xyz;`,
+            );
+        };
+        std.customProgramCacheKey = () => 'seer-express-limb-anim-v2';
+        articulatedMaterials++;
+      }
+      std.needsUpdate = true;
+    }
+  });
+  if (!meshes) return null;
+
+  return { root, body, limbUniform, timeUniform, gaitUniform, articulatedMaterials };
 }
 
 export function buildRobot(): RobotView {
@@ -244,7 +251,21 @@ export function buildRobot(): RobotView {
   let lastError: string | null = null;
   let inFlight: Promise<'express'> | null = null;
 
-  let lean = 0;
+  // Continuous damped locomotion & idle channels (no binary switches, no phase jumps)
+  let smoothSpeed = 0;
+  let gait = 0;
+  let run = 0;
+  let strideOmega = 0;
+  let stridePhase = 0;
+  let bobY = 0;
+  let leanX = 0;
+  let yawY = 0;
+  let rollZ = 0;
+  let leftLeg = 0;
+  let rightLeg = 0;
+  let leftArm = 0;
+  let rightArm = 0;
+
   let hover = false;
   let hoverK = 0;
   let walkWeight = 0;
@@ -309,10 +330,38 @@ export function buildRobot(): RobotView {
     return inFlight;
   };
 
+  const resetAnim = (): void => {
+    smoothSpeed = 0;
+    gait = 0;
+    run = 0;
+    strideOmega = 0;
+    stridePhase = 0;
+    bobY = 0;
+    leanX = 0;
+    yawY = 0;
+    rollZ = 0;
+    leftLeg = 0;
+    rightLeg = 0;
+    leftArm = 0;
+    rightArm = 0;
+    walkWeight = 0;
+    runWeight = 0;
+    animState = 'idle';
+    lastStridePhase = 0;
+    hoverK = hover ? 1 : 0;
+    if (rig) {
+      rig.body.position.set(0, 0, 0);
+      rig.body.rotation.set(0, 0, 0);
+      rig.limbUniform.value.set(0, 0, 0, 0);
+      rig.gaitUniform.value = 0;
+    }
+  };
+
   return {
     group,
     ready,
     load,
+    resetAnim,
     get source() {
       return src;
     },
@@ -333,45 +382,105 @@ export function buildRobot(): RobotView {
         method: 'vertex-articulated-shader-rig',
       };
     },
-    animate(phase, speed, t, dt) {
-      const targetWalk = Math.min(1, speed / 1.85);
-      const targetRun = Math.max(0, Math.min(1, (speed - 2.35) / 1.8));
-      const blendRate = Math.min(1, Math.max(dt, 1 / 60) * 10);
-      walkWeight += (targetWalk - walkWeight) * blendRate;
-      runWeight += (targetRun - runWeight) * blendRate;
+    getAnimState(): RobotAnimState {
+      return {
+        smoothSpeed,
+        gait,
+        run,
+        strideOmega,
+        walkPhaseRad: stridePhase,
+        bobY,
+        leanX,
+        yawY,
+        rollZ,
+        limbs: { leftLeg, rightLeg, leftArm, rightArm },
+      };
+    },
+    animate(_phase, speed, t, dt) {
+      const safeDt = Math.min(0.05, Math.max(0, Number.isFinite(dt) ? dt : 0));
+      const rawSpeed = Number.isFinite(speed) ? Math.max(0, speed) : 0;
 
-      if (speed > 2.8) animState = 'run';
-      else if (speed > 0.18) animState = 'walk';
+      // 1) Continuous speed-driven gait & run weights (settle <= 0.2s, never binary)
+      smoothSpeed += (rawSpeed - smoothSpeed) * expAlpha(safeDt, 0.032);
+      const speedNorm = clamp01(smoothSpeed / 2.15);
+      const targetGait = smoothstep(0.02, 1.0, speedNorm);
+      gait += (targetGait - gait) * expAlpha(safeDt, 0.028);
+
+      const targetRun = smoothstep(0.0, 1.0, (smoothSpeed - 2.3) / 1.35);
+      run += (targetRun - run) * expAlpha(safeDt, 0.045);
+
+      hoverK += ((hover ? 1 : 0) - hoverK) * expAlpha(safeDt, 0.16);
+
+      // Sync explicit idle / walk / run state machine telemetry with continuous damped weights
+      walkWeight = gait;
+      runWeight = run;
+      if (run > 0.35 || smoothSpeed > 2.6) animState = 'run';
+      else if (gait > 0.12 || smoothSpeed > 0.18) animState = 'walk';
       else animState = 'idle';
 
-      const strideRad = (phase / 0.55) * Math.PI;
-      lastStridePhase = strideRad;
-      hoverK += ((hover ? 1 : 0) - hoverK) * Math.min(1, dt * 4);
+      // 2) Continuous stride frequency driven by speed; monotonic phase with zero stride-wrap jumps.
+      // At walk ~2.15 m/s -> ~6.95 rad/s (~2.2 steps/s, ~0.116 rad/frame @ 60fps, <= 0.23 rad @ 30fps).
+      const targetOmega = smoothSpeed > 0.015 ? 1.55 * gait + 2.5 * smoothSpeed : 0;
+      strideOmega += (targetOmega - strideOmega) * expAlpha(safeDt, 0.04);
+      const dPhase = Math.min(0.32, Math.max(0, strideOmega * safeDt));
+      stridePhase += dPhase;
+      lastStridePhase = stridePhase;
 
-      const gait = walkWeight;
-      const strideLift = Math.abs(Math.sin(strideRad)) * gait * (1 - hoverK);
-      // Dynamic dual-layer contact shadow responds to foot-lift & underwater hover
-      shadowCore.scale.setScalar(1 + hoverK * 0.24 + strideLift * 0.08);
-      shadowCoreMat.opacity = 0.62 * (1 - hoverK * 0.45) * (1 - strideLift * 0.16);
-      shadowPenumbra.scale.setScalar(1 + hoverK * 0.36 + strideLift * 0.14);
+      // Ground contact shadow responds smoothly to hover & subtle step lift
+      const activeWalk = gait * (1 - hoverK);
+      const idleK = (1 - gait) * (1 - hoverK);
+
+      // 3) Smooth C-infinity vertical bob (no sharp |sin| cusp) + gentle idle breathing
+      const stepWave = 0.5 - 0.5 * Math.cos(2 * stridePhase);
+      const easedLift = stepWave * stepWave * (3 - 2 * stepWave);
+      const walkBobAmp = (0.024 + 0.01 * run) * activeWalk;
+      const idleBreath = (0.5 + 0.5 * Math.sin(t * 2.1)) * 0.008 * idleK;
+      const wantBobY = easedLift * walkBobAmp + idleBreath + hoverK * 0.15;
+      bobY += (wantBobY - bobY) * expAlpha(safeDt, 0.038);
+
+      // Dynamic dual-layer underwater indigo contact shadow (tight core + ambient penumbra)
+      shadowCore.scale.setScalar(1 + hoverK * 0.24 + bobY * 0.72);
+      shadowCoreMat.opacity = 0.62 * (1 - hoverK * 0.45) * (1 - Math.min(0.18, bobY * 2.2));
+      shadowPenumbra.scale.setScalar(1 + hoverK * 0.36 + bobY * 0.95);
       shadowPenumbraMat.opacity = 0.34 * (1 - hoverK * 0.35);
 
-      if (!rig) return;
-      rig.animUniforms.uHeroTime.value = t;
-      rig.animUniforms.uHeroPhase.value = strideRad;
-      rig.animUniforms.uHeroWalkWeight.value = walkWeight * (1 - hoverK);
-      rig.animUniforms.uHeroRunWeight.value = runWeight * (1 - hoverK);
+      // 4) Eased body pitch, lateral hip roll & counter-yaw with staggered lag
+      const walkPitchNod = Math.cos(2 * stridePhase - 0.25) * 0.012 * activeWalk;
+      const wantLeanX = (((2.8 + run * 2.6) * Math.PI) / 180) * activeWalk + walkPitchNod;
+      leanX += (wantLeanX - leanX) * expAlpha(safeDt, 0.065);
 
-      const idleK = (1 - gait) * (1 - hoverK);
-      rig.body.position.y =
-        strideLift * (0.044 + 0.022 * runWeight) +
-        Math.sin((t * Math.PI * 2) / 1.8) * 0.012 * idleK +
-        hoverK * 0.15;
-      const wantLean = (((3.5 + runWeight * 3.5) * Math.PI) / 180) * gait * (1 - hoverK);
-      lean += (wantLean - lean) * Math.min(1, dt * 8);
-      rig.body.rotation.x = lean;
-      rig.body.rotation.z = Math.sin(strideRad) * (0.048 + 0.022 * runWeight) * gait * (1 - hoverK);
-      rig.body.rotation.y = Math.sin(t * 0.48) * 0.11 * idleK;
+      const wantRollZ = easeLimbSwing(Math.sin(stridePhase)) * (0.036 + 0.012 * run) * activeWalk;
+      rollZ += (wantRollZ - rollZ) * expAlpha(safeDt, 0.052);
+
+      const walkCounterYaw = easeLimbSwing(Math.sin(stridePhase - 0.32)) * (0.052 + 0.018 * run) * activeWalk;
+      const idleLookYaw = Math.sin(t * 0.52) * 0.055 * idleK;
+      const wantYawY = walkCounterYaw + idleLookYaw;
+      yawY += (wantYawY - yawY) * expAlpha(safeDt, 0.072);
+
+      // 5) Staggered & individually damped limb swings (prevents all 4 limbs mutating in lockstep)
+      const legAmp = (0.78 + 0.22 * run) * activeWalk;
+      const armAmp = (0.68 + 0.28 * run) * activeWalk;
+      const idleArmSway = Math.sin(t * 1.45) * 0.04 * idleK;
+
+      const wantLeftLeg = easeLimbSwing(Math.sin(stridePhase)) * legAmp;
+      const wantRightLeg = easeLimbSwing(Math.sin(stridePhase + Math.PI)) * legAmp;
+      const wantLeftArm = easeLimbSwing(Math.sin(stridePhase + Math.PI - 0.24)) * armAmp + idleArmSway;
+      const wantRightArm = easeLimbSwing(Math.sin(stridePhase - 0.24)) * armAmp - idleArmSway;
+
+      // Slightly staggered damping constants between legs & arms for organic follow-through
+      leftLeg += (wantLeftLeg - leftLeg) * expAlpha(safeDt, 0.042);
+      rightLeg += (wantRightLeg - rightLeg) * expAlpha(safeDt, 0.046);
+      leftArm += (wantLeftArm - leftArm) * expAlpha(safeDt, 0.058);
+      rightArm += (wantRightArm - rightArm) * expAlpha(safeDt, 0.062);
+
+      if (!rig) return;
+      rig.body.position.y = bobY;
+      rig.body.rotation.x = leanX;
+      rig.body.rotation.z = rollZ;
+      rig.body.rotation.y = yawY;
+      rig.limbUniform.value.set(leftLeg, rightLeg, leftArm, rightArm);
+      rig.timeUniform.value = t;
+      rig.gaitUniform.value = activeWalk;
     },
   };
 }

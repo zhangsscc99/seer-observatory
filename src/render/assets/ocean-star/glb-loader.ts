@@ -65,6 +65,8 @@ export interface GlbCalibration {
   causticStrength?: number;
   /** Normal map scale (softened for clean anime cel planes) */
   normalScale?: number;
+  /** Triplanar rock strata normal, crevice AO, edge-wear & roughness detail strength (0 = non-rock) */
+  rockDetail?: number;
   /** Subtle underwater current sway amplitude for flora/corals */
   sway?: number;
   doubleSided?: boolean;
@@ -96,7 +98,8 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       coolShadowStrength: 0.56,
       specStrength: 0.08,
       causticStrength: 0.14,
-      normalScale: 0.46,
+      normalScale: 0.62,
+      rockDetail: 0.86,
     },
   },
   {
@@ -117,7 +120,8 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       coolShadowStrength: 0.54,
       specStrength: 0.05,
       causticStrength: 0.0,
-      normalScale: 0.44,
+      normalScale: 0.54,
+      rockDetail: 0.55,
     },
   },
   {
@@ -156,7 +160,8 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       coolShadowStrength: 0.48,
       specStrength: 0.06,
       causticStrength: 0.07,
-      normalScale: 0.34,
+      normalScale: 0.48,
+      rockDetail: 0.65,
     },
   },
   {
@@ -175,7 +180,8 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       coolShadowStrength: 0.48,
       specStrength: 0.06,
       causticStrength: 0.07,
-      normalScale: 0.34,
+      normalScale: 0.48,
+      rockDetail: 0.65,
     },
   },
   {
@@ -196,7 +202,8 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       coolShadowStrength: 0.54,
       specStrength: 0.07,
       causticStrength: 0.08,
-      normalScale: 0.44,
+      normalScale: 0.56,
+      rockDetail: 0.72,
     },
   },
   {
@@ -338,8 +345,9 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       rimStrength: 0.28,
       coolShadowStrength: 0.62,
       specStrength: 0.1,
-      causticStrength: 0.2,
-      normalScale: 0.42,
+      causticStrength: 0.16,
+      normalScale: 0.54,
+      rockDetail: 0.72,
     },
   },
   {
@@ -550,9 +558,10 @@ function createCalibratedToonMaterial(
   const coolStr = cal.coolShadowStrength ?? 0.5;
   const specStr = cal.specStrength ?? 0.1;
   const causticStr = cal.causticStrength ?? 0;
+  const rockDetail = cal.rockDetail ?? 0;
 
   mat.customProgramCacheKey = () =>
-    `os-glb-uw-v7-${recolorStr > 0 ? 1 : 0}-${colorModeNum}-${glowMode}-${sway > 0 ? 1 : 0}-${causticStr > 0 ? 1 : 0}`;
+    `os-glb-uw-v8-${recolorStr > 0 ? 1 : 0}-${colorModeNum}-${glowMode}-${sway > 0 ? 1 : 0}-${causticStr > 0 ? 1 : 0}-${rockDetail > 0 ? 1 : 0}`;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = mats.shared.uTime;
@@ -560,6 +569,9 @@ function createCalibratedToonMaterial(
     shader.uniforms.uWaterSurfaceY = mats.shared.uWaterSurfaceY;
     bindUnderwaterHeightFogUniforms(shader.uniforms, mats.shared);
     shader.uniforms.uCausticMap = mats.shared.uCausticMap;
+    shader.uniforms.uRockNor = mats.shared.uRockNor;
+    shader.uniforms.uRockArm = mats.shared.uRockArm;
+    shader.uniforms.uStoneNor = mats.shared.uStoneNor;
 
     shader.uniforms.uOsTint = { value: tintCol };
     shader.uniforms.uOsSat = { value: cal.satBoost };
@@ -574,6 +586,7 @@ function createCalibratedToonMaterial(
     shader.uniforms.uOsGlowStr = { value: glowStr };
     shader.uniforms.uOsSway = { value: sway };
     shader.uniforms.uOsCausticStr = { value: causticStr };
+    shader.uniforms.uOsRockDetail = { value: rockDetail };
 
     shader.vertexShader =
       `uniform float uTime;
@@ -672,6 +685,9 @@ function createCalibratedToonMaterial(
        uniform float uWaterSurfaceY;
        ${UNDERWATER_HEIGHT_FOG_UNIFORM_DECL}
        uniform sampler2D uCausticMap;
+       uniform sampler2D uRockNor;
+       uniform sampler2D uRockArm;
+       uniform sampler2D uStoneNor;
        uniform vec3 uOsTint;
        uniform float uOsSat;
        uniform float uOsBright;
@@ -684,6 +700,7 @@ function createCalibratedToonMaterial(
        uniform float uOsSpecStr;
        uniform float uOsGlowStr;
        uniform float uOsCausticStr;
+       uniform float uOsRockDetail;
        varying vec3 vOsWorldPos;
        varying vec3 vOsWorldNormal;
        vec3 osRawTexCol = vec3(1.0);
@@ -691,6 +708,21 @@ function createCalibratedToonMaterial(
          p = fract(p * vec2(123.34, 456.21));
          p += dot(p, p + 45.32);
          return fract(p.x * p.y);
+       }
+       vec3 glbTriColor(sampler2D tex, vec3 p, vec3 bw, float sc) {
+         return texture2D(tex, p.zy * sc).rgb * bw.x
+              + texture2D(tex, p.xz * sc).rgb * bw.y
+              + texture2D(tex, p.xy * sc).rgb * bw.z;
+       }
+       vec3 glbTriNormal(sampler2D norTex, vec3 p, vec3 nW, vec3 bw, float sc, float str) {
+         vec3 tx = texture2D(norTex, p.zy * sc).xyz * 2.0 - 1.0;
+         vec3 ty = texture2D(norTex, p.xz * sc).xyz * 2.0 - 1.0;
+         vec3 tz = texture2D(norTex, p.xy * sc).xyz * 2.0 - 1.0;
+         tx.xy *= str; ty.xy *= str; tz.xy *= str;
+         vec3 nx = vec3(nW.x, tx.y + nW.y, tx.x * sign(nW.x) + nW.z);
+         vec3 ny = vec3(ty.x + nW.x, nW.y, ty.y * sign(nW.y) + nW.z);
+         vec3 nz = vec3(tz.x * sign(nW.z) + nW.x, tz.y + nW.y, nW.z);
+         return normalize(nx * bw.x + ny * bw.y + nz * bw.z);
        }\n` +
       shader.fragmentShader
         .replace(
@@ -718,9 +750,47 @@ function createCalibratedToonMaterial(
         )
         .replace(
           '#include <dithering_fragment>',
-          `vec3 osN = normalize(vOsWorldNormal);
+          `vec3 osGeomN = normalize(vOsWorldNormal);
+          vec3 osN = osGeomN;
           vec3 osViewDirW = normalize(cameraPosition - vOsWorldPos);
-          float osNdl = dot(osN, normalize(uSunDirWorld));
+          vec3 osSunDir = normalize(uSunDirWorld);
+          float osMicroRough = 0.65;
+
+          // Triplanar geological rock strata, multi-scale detail normals, curvature crevice AO & weathered edge wear
+          if (uOsRockDetail > 0.001) {
+            // Protect glowing cyan rune / pink cave crystal pixels from rock grain over-darkening
+            float isEmissivePixel =
+              smoothstep(0.18, 0.34, osRawTexCol.g - osRawTexCol.r) * smoothstep(0.20, 0.36, osRawTexCol.b - osRawTexCol.r) +
+              smoothstep(0.22, 0.40, osRawTexCol.r - osRawTexCol.g * 0.95) * smoothstep(0.18, 0.36, osRawTexCol.b - osRawTexCol.g * 0.85);
+            float rdMask = uOsRockDetail * (1.0 - clamp(isEmissivePixel, 0.0, 1.0));
+            vec3 triW = pow(abs(osGeomN), vec3(4.0));
+            triW /= max(triW.x + triW.y + triW.z, 0.0001);
+
+            vec3 nMacro = glbTriNormal(uRockNor, vOsWorldPos, osGeomN, triW, 0.42, 0.72 * rdMask);
+            vec3 nFine  = glbTriNormal(uStoneNor, vOsWorldPos * 1.95 + vec3(2.1), nMacro, triW, 0.42, 0.32 * rdMask);
+            float strataW = sin(vOsWorldPos.y * 2.6 + vOsWorldPos.x * 0.35 - vOsWorldPos.z * 0.28 + sin(vOsWorldPos.x * 0.75 + vOsWorldPos.z * 0.65) * 1.1);
+            float strataGroove = pow(max(0.0, 1.0 - abs(strataW)), 5.0);
+            osN = normalize(nFine + vec3(0.0, cos(vOsWorldPos.y * 2.6) * 0.14 * rdMask * (1.0 - abs(osGeomN.y) * 0.65), 0.0));
+
+            vec3 arm = glbTriColor(uRockArm, vOsWorldPos, triW, 0.42);
+            osMicroRough = clamp(mix(0.65, arm.g, rdMask), 0.25, 0.95);
+
+            // Multi-scale normal lighting relief
+            float relMod = clamp((dot(osN, osSunDir) - dot(osGeomN, osSunDir)) * 1.35 * rdMask, -0.20, 0.22);
+            gl_FragColor.rgb *= (1.0 + relMod);
+
+            // Strata band variation & ARM crevice AO darkening
+            float aoFactor = mix(1.0, clamp(arm.r * (1.0 - strataGroove * 0.22), 0.48, 1.0), rdMask * 0.78);
+            float bandTint = 1.0 + strataW * 0.075 * rdMask;
+            gl_FragColor.rgb *= aoFactor * bandTint;
+
+            // Screen-space curvature edge-wear highlight on sculpted rock ridges/bevels
+            float ssCurv = length(fwidth(osGeomN)) / max(length(fwidth(vOsWorldPos)), 0.008);
+            float wearEdge = smoothstep(0.55, 2.35, ssCurv) * smoothstep(-0.1, 0.55, dot(osN, osSunDir));
+            gl_FragColor.rgb += gl_FragColor.rgb * (0.22 * wearEdge * rdMask) + vec3(0.04, 0.06, 0.09) * wearEdge * rdMask;
+          }
+
+          float osNdl = dot(osN, osSunDir);
           float sunLit = smoothstep(-0.14, 0.34, osNdl);
           float shadowMask = 1.0 - sunLit;
 
@@ -730,11 +800,13 @@ function createCalibratedToonMaterial(
 
           // Hand-painted micro-brush variation
           float brush = (osHash21(floor(vOsWorldPos.xz * 8.0 + vOsWorldPos.y * 5.0)) - 0.5) * 2.0;
-          gl_FragColor.rgb *= (1.0 + brush * 0.03);
+          gl_FragColor.rgb *= (1.0 + brush * 0.025);
 
-          // Soft underwater specular sheen from water surface above
-          vec3 osHalf = normalize(normalize(uSunDirWorld) + osViewDirW);
-          float osSpec = smoothstep(0.66, 0.90, pow(max(dot(osN, osHalf), 0.0), 14.0)) * uOsSpecStr * sunLit;
+          // Roughness-modulated underwater specular sheen from water surface above
+          vec3 osHalf = normalize(osSunDir + osViewDirW);
+          float specPow = mix(24.0, 9.0, osMicroRough);
+          float specScale = mix(1.35, 0.42, osMicroRough);
+          float osSpec = smoothstep(0.54, 0.90, pow(max(dot(osN, osHalf), 0.0), specPow)) * uOsSpecStr * specScale * sunLit;
           gl_FragColor.rgb += vec3(0.82, 0.97, 1.0) * osSpec;
 
           // Directional aqua Fresnel rim light
@@ -742,19 +814,21 @@ function createCalibratedToonMaterial(
           float osRim = smoothstep(0.54, 0.93, 1.0 - osNdv) * (0.38 + 0.62 * sunLit) * uOsRimStr;
           gl_FragColor.rgb += uOsRimCol * osRim;
 
-          // Delicate fine animated underwater caustics projected onto upward-facing rock/cliff/terrace planes (REF5!)
+          // Organic flowing underwater caustic blotches projected onto upward-facing rock/cliff/terrace planes (REF5!)
           // Modulated physically by water-column depth (sharper & brighter near upper cliff/terrace shelves, softer near floor)
           if (uOsCausticStr > 0.001) {
             vec3 sDirG = normalize(uSunDirWorld);
             float wDepth = max(0.6, uWaterSurfaceY - vOsWorldPos.y);
-            float depthAtten = clamp(exp(-max(0.0, wDepth - 6.5) * 0.068), 0.36, 1.42);
+            float depthAtten = clamp(exp(-max(0.0, wDepth - 6.5) * 0.082), 0.32, 1.42);
             float shallowK = clamp(1.0 - (wDepth - 5.5) / 14.0, 0.0, 1.0);
             vec2 projXZ = vOsWorldPos.xz - (sDirG.xz / max(sDirG.y, 0.35)) * vOsWorldPos.y;
-            vec2 cUv1 = projXZ * 0.25 + vec2(uTime * 0.022, uTime * 0.014);
-            vec2 cUv2 = projXZ * 0.33 - vec2(uTime * 0.017, -uTime * 0.018) + vec2(0.31, 0.67);
-            vec2 cs1 = texture2D(uCausticMap, cUv1).rg;
-            vec2 cs2 = texture2D(uCausticMap, cUv2).rg;
-            float cWeb = smoothstep(0.18, 0.86, max(cs1.r, cs2.r * 0.86)) * mix(0.68, 1.05, shallowK) + (cs1.g * cs2.g) * mix(0.45, 0.22, shallowK);
+            vec2 gWarp = vec2(sin(projXZ.y * 0.34 + uTime * 0.55) * 0.06, cos(projXZ.x * 0.32 - uTime * 0.48) * 0.06);
+            vec2 cUv1 = projXZ * 0.13 + gWarp + vec2(uTime * 0.020, uTime * 0.014);
+            vec2 cUv2 = mat2(0.75, -0.66, 0.66, 0.75) * projXZ * 0.17 - gWarp * 0.8 + vec2(-uTime * 0.016, uTime * 0.018) + vec2(0.31, 0.67);
+            vec3 cs1 = texture2D(uCausticMap, cUv1).rgb;
+            vec3 cs2 = texture2D(uCausticMap, cUv2).rgb;
+            float pEnv = smoothstep(0.20, 0.82, cs1.g * 0.55 + cs2.g * 0.45);
+            float cWeb = (smoothstep(0.16, 0.84, cs1.r * 0.54 + cs2.r * 0.50 + cs1.r * cs2.r * 0.82) * mix(0.65, 1.05, shallowK) + cs1.b * cs2.b * 0.38 * shallowK) * (0.28 + 0.72 * pEnv);
             float upMask = smoothstep(0.18, 0.74, osN.y);
             float cFade = 1.0 - smoothstep(14.0, 32.0, length(cameraPosition - vOsWorldPos));
             vec3 cTint = mix(vec3(0.44, 0.88, 1.0), vec3(0.68, 0.98, 1.0), shallowK);

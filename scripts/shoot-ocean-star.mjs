@@ -39,7 +39,10 @@ for (let i = 0; i < 40; i++) {
 }
 
 const URL = `http://127.0.0.1:${port}/seer/?scene=ocean-star`;
-const LAUNCH_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'];
+const LAUNCH_ARGS =
+  process.platform === 'darwin' && !process.env.SEER_SWIFTSHADER
+    ? ['--use-gl=angle', '--use-angle=metal', '--no-sandbox']
+    : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'];
 const roundTag = process.env.ROUND ? String(process.env.ROUND) : '';
 
 const waitFrames = async (page, n) => {
@@ -129,7 +132,7 @@ try {
 
   // Optional debug angles
   if (process.env.SEER_DEBUG_ANGLES) {
-    for (const preset of ['emblem-closeup', 'terrace-cave', 'overview']) {
+    for (const preset of ['emblem-closeup', 'terrace-cave', 'water-lookup', 'overview']) {
       await page.evaluate((p) => window.__seer.oceanStar.applyPreset(p), preset);
       await waitFrames(page, 2);
       const png = await page.screenshot({ timeout: 120000 });
