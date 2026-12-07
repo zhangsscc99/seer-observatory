@@ -46,6 +46,9 @@ export interface GenshinSharedUniforms extends UnderwaterHeightFogUniforms {
   uBiomeLightMul: { value: number };
   uBiomeWaterTint: { value: THREE.Color };
   uBiomeGodRayMul: { value: number };
+  uSceneReflectionMap: { value: THREE.Texture };
+  uReflectionStrength: { value: number };
+  uReflectionPass: { value: number };
 }
 
 export interface TerrainPbrTextures {
@@ -76,6 +79,9 @@ export interface OceanStarMaterials {
   pebble: THREE.MeshToonMaterial;
   grass: THREE.MeshToonMaterial;
   seagrass: THREE.MeshToonMaterial;
+  seagrassShallow: THREE.MeshToonMaterial;
+  seagrassMid: THREE.MeshToonMaterial;
+  seagrassDeep: THREE.MeshToonMaterial;
   smallCoralPink: THREE.MeshToonMaterial;
   smallCoralPurple: THREE.MeshToonMaterial;
   smallCoralOrange: THREE.MeshToonMaterial;
@@ -94,10 +100,17 @@ export interface OceanStarMaterials {
   contactShadow: THREE.MeshBasicMaterial;
   godRay: THREE.ShaderMaterial;
   waterSurfaceDome: THREE.ShaderMaterial;
+  fallbackReflectionTex: THREE.DataTexture;
   bubble: THREE.ShaderMaterial;
   bubbleRipple: THREE.ShaderMaterial;
   bubbleSandDust: THREE.ShaderMaterial;
   fishSilhouette: THREE.MeshBasicMaterial;
+  fishShallow: THREE.ShaderMaterial;
+  fishMid: THREE.ShaderMaterial;
+  fishDeep: THREE.ShaderMaterial;
+  smallFish: THREE.ShaderMaterial;
+  jellyfish: THREE.ShaderMaterial;
+  algaeRibbon: THREE.ShaderMaterial;
   timeUniform: { value: number };
 }
 
@@ -283,6 +296,8 @@ export interface GenshinStylizeOptions {
   painterlyGrain?: number;
   fogScale?: number;
   sway?: number;
+  swayPhase?: number;
+  swayFreq?: number;
   causticMap?: THREE.Texture;
   causticStrength?: number;
   causticTint?: number;
@@ -513,6 +528,8 @@ export function stylizeGenshinToon(
   const grainStr = opts.painterlyGrain ?? 0.028;
   const fogScale = opts.fogScale ?? 1.0;
   const sway = opts.sway ?? 0;
+  const swayPhase = opts.swayPhase ?? 0;
+  const swayFreq = opts.swayFreq ?? 1.0;
   const hasCaustics = Boolean(opts.causticMap);
   const causticStr = opts.causticStrength ?? 0;
   const causticTint = new THREE.Color(clampRgbHexSaturation(opts.causticTint ?? 0xb8d4dc, 0.24));
@@ -556,6 +573,8 @@ export function stylizeGenshinToon(
     shader.uniforms.uGrainStrength = { value: grainStr };
     shader.uniforms.uFogScale = { value: fogScale };
     shader.uniforms.uSway = { value: sway };
+    shader.uniforms.uSwayPhase = { value: swayPhase };
+    shader.uniforms.uSwayFreq = { value: swayFreq };
     shader.uniforms.uCurrentAligned = { value: currentAligned ? 1.0 : 0.0 };
     shader.uniforms.uCoralBreathAmp = { value: coralBreath ? (CORAL_PULSE_SPEC.maxIntensity - CORAL_PULSE_SPEC.minIntensity) * 0.5 : 0.0 };
     shader.uniforms.uCoralBreathOmega = { value: (Math.PI * 2) / CORAL_PULSE_SPEC.periodSec };
@@ -573,6 +592,8 @@ export function stylizeGenshinToon(
     shader.vertexShader =
       `uniform float uTime;
        uniform float uSway;
+       uniform float uSwayPhase;
+       uniform float uSwayFreq;
        uniform float uCurrentAligned;
        uniform vec2 uCurrentDir;
        varying vec3 vOsWorldPos;
@@ -587,21 +608,21 @@ export function stylizeGenshinToon(
             #ifdef USE_INSTANCING
               instXZ += vec2(instanceMatrix[3].x, instanceMatrix[3].z);
             #endif
-            float phase = position.x * 0.75 + position.z * 0.95 + instXZ.x * 0.45 + instXZ.y * 0.55;
+            float phase = position.x * 0.75 + position.z * 0.95 + instXZ.x * 0.45 + instXZ.y * 0.55 + uSwayPhase;
             if (uCurrentAligned > 0.5) {
-              // Consistent downstream traveling current wave aligned to SEABED_CURRENT_DIR (MAP-PLAN §4)
+              // Consistent downstream traveling current wave aligned to SEABED_CURRENT_DIR (MAP-PLAN §4 + A38 ④)
               vec2 cDir = normalize(uCurrentDir);
               vec2 cPerp = vec2(-cDir.y, cDir.x);
               float along = dot(instXZ, cDir);
-              float wave1 = sin(uTime * 1.45 - along * 0.48 + position.y * 1.2);
-              float wave2 = sin(uTime * 2.40 - along * 0.85 + phase * 0.25) * 0.32;
+              float wave1 = sin(uTime * 1.45 * uSwayFreq - along * 0.48 + position.y * 1.2 + uSwayPhase);
+              float wave2 = sin(uTime * 2.40 * uSwayFreq - along * 0.85 + phase * 0.35) * 0.34;
               float push = (0.58 + 0.55 * wave1 + wave2) * uSway * hFactor;
-              float flutter = cos(uTime * 1.10 - along * 0.40 + phase * 0.4) * uSway * 0.22 * hFactor;
+              float flutter = cos(uTime * 1.12 * uSwayFreq - along * 0.42 + phase * 0.48) * uSway * 0.24 * hFactor;
               transformed.x += cDir.x * push + cPerp.x * flutter;
               transformed.z += cDir.y * push + cPerp.y * flutter;
             } else {
-              transformed.x += (sin(uTime * 1.15 + phase) + 0.4 * sin(uTime * 0.68 + phase * 1.6)) * uSway * hFactor;
-              transformed.z += (cos(uTime * 0.92 + phase * 1.2) + 0.35 * cos(uTime * 0.55 + phase * 0.8)) * uSway * 0.78 * hFactor;
+              transformed.x += (sin(uTime * 1.15 * uSwayFreq + phase) + 0.4 * sin(uTime * 0.68 * uSwayFreq + phase * 1.6)) * uSway * hFactor;
+              transformed.z += (cos(uTime * 0.92 * uSwayFreq + phase * 1.2) + 0.35 * cos(uTime * 0.55 * uSwayFreq + phase * 0.8)) * uSway * 0.78 * hFactor;
             }
           }`,
         )
@@ -1302,6 +1323,12 @@ function createSeabedTerrainMaterial(
   mat.userData.uCausticStrength = uCausticStrength;
   mat.userData.depthModulatedCaustics = true;
   mat.userData.terrainLayers = 4;
+  mat.userData.waterTransition = {
+    stages: ['wet-sand', 'shallow-water', 'deep-water'],
+    stageCount: 3,
+    hasShorelineFoam: true,
+    hasWetReflection: true,
+  };
   mat.userData.terrainUniforms = {
     uSandDiff,
     uSandNor,
@@ -1313,7 +1340,7 @@ function createSeabedTerrainMaterial(
     uRockNor,
   };
 
-  mat.customProgramCacheKey = () => 'os-seabed-4layer-terrain-v7-satclamp';
+  mat.customProgramCacheKey = () => 'os-seabed-4layer-terrain-v8-gold-satclamp-water-foam';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
     shader.uniforms.uSunDirWorld = shared.uSunDirWorld;
@@ -1323,6 +1350,9 @@ function createSeabedTerrainMaterial(
     shader.uniforms.uSnellCenterXZ = shared.uSnellCenterXZ;
     shader.uniforms.uCurrentDir = shared.uCurrentDir;
     shader.uniforms.uBiomeLightMul = shared.uBiomeLightMul;
+    shader.uniforms.uSceneReflectionMap = shared.uSceneReflectionMap;
+    shader.uniforms.uReflectionStrength = shared.uReflectionStrength;
+    shader.uniforms.uReflectionPass = shared.uReflectionPass;
     bindUnderwaterHeightFogUniforms(shader.uniforms, shared);
     shader.uniforms.uSandMaxSat = { value: MATERIAL_SATURATION_CAPS.sand };
     shader.uniforms.uRockMaxSat = { value: MATERIAL_SATURATION_CAPS.rock };
@@ -1348,16 +1378,23 @@ function createSeabedTerrainMaterial(
        varying vec3 vOsWorldNormal;
        varying vec4 vMatWeights;
        varying vec4 vBiomeWeights;
+       varying vec4 vOsClipPos;
        ${OS_SAT_CLAMP_GLSL}\n` +
-      shader.vertexShader.replace(
-        '#include <worldpos_vertex>',
-        `#include <worldpos_vertex>
-         vec4 osWp = modelMatrix * vec4(transformed, 1.0);
-         vOsWorldPos = osWp.xyz;
-         vOsWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
-         vMatWeights = aMatWeights;
-         vBiomeWeights = aBiomeWeights;`,
-      );
+      shader.vertexShader
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+           vec4 osWp = modelMatrix * vec4(transformed, 1.0);
+           vOsWorldPos = osWp.xyz;
+           vOsWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+           vMatWeights = aMatWeights;
+           vBiomeWeights = aBiomeWeights;`,
+        )
+        .replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
+           vOsClipPos = gl_Position;`,
+        );
 
     shader.fragmentShader =
       `uniform float uTime;
@@ -1365,6 +1402,10 @@ function createSeabedTerrainMaterial(
        uniform float uWaterSurfaceY;
        uniform float uDepthAtten;
        uniform float uQualityLevel;
+       uniform sampler2D uSceneReflectionMap;
+       uniform float uReflectionStrength;
+       uniform float uReflectionPass;
+       varying vec4 vOsClipPos;
        uniform vec2 uSnellCenterXZ;
        uniform vec2 uCurrentDir;
        uniform float uBiomeLightMul;
@@ -1657,6 +1698,65 @@ function createSeabedTerrainMaterial(
              vec3(1.02, 0.90, 0.66) * bwN.w;
            gl_FragColor.rgb += wetSpecCol * (wetSpecHighlight + wetFresnel * glintMod * upFacing) * (0.35 + 0.65 * distFade);
 
+           // ── A38 ⑤: Wet Sand -> Shallow Water -> Deep Water 3-Stage Transition + Shoreline Foam Band + Wet Reflection ──
+           float shoreNoise = tFbm(vOsWorldPos.xz * 0.42 + vec2(uTime * 0.04, -uTime * 0.03));
+           float basinDist = length((vOsWorldPos.xz - vec2(-0.2, 3.8)) * vec2(0.068, 0.056));
+           // 3-Stage Seabed Water Transition:
+           //   Stage 1 (Wet Sand, waterStageT < 0.36): raised sunlit golden shoal sand with moist sheen & warm wet reflection
+           //   Stage 2 (Shallow Water, 0.36..0.68): translucent shallow tidal channel & rock-border shoal water
+           //   Stage 3 (Deep Water, > 0.68): deeper reef basins & outer drop-offs with calm Beer-Lambert deep absorption
+           float waterStageT = clamp(
+             smoothstep(0.46, 1.38, basinDist + shoreNoise * 0.14) * 0.78 +
+             clamp(wN.z * 0.28 + wN.w * 0.62, 0.0, 0.62) +
+             (1.0 - smoothstep(-0.02, 0.20, vOsWorldPos.y)) * 0.18 -
+             wN.x * 0.22,
+             0.0,
+             1.0
+           );
+           float stageWetSand = 1.0 - smoothstep(0.22, 0.44, waterStageT);
+           float stageShallow = smoothstep(0.22, 0.44, waterStageT) * (1.0 - smoothstep(0.60, 0.84, waterStageT));
+           float stageDeep    = smoothstep(0.60, 0.88, waterStageT);
+
+           // Stage 1 (Wet Sand): subtle warm sunlit wet-sand chroma (respects sand <= 0.25 cap)
+           gl_FragColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.97, 0.86), stageWetSand * sandMaskN * 0.40);
+           // Stage 2 (Shallow Water): calm translucent shallow-water aqua glaze along channels & shoal margins
+           vec3 shallowAquaGlaze = vec3(0.36, 0.58, 0.64);
+           float shallowMask = stageShallow * smoothstep(0.42, 0.82, basinDist + wN.z * 0.4 + wN.w * 0.5);
+           gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.88 + shallowAquaGlaze * 0.14, shallowMask * 0.42 * (0.35 + 0.65 * distFade));
+           // Stage 3 (Deep Water): calm Beer-Lambert deep ocean slate-cobalt absorption in deep troughs & outer reef basins
+           vec3 deepWaterAbsorb = gl_FragColor.rgb * vec3(0.74, 0.86, 1.04) + vec3(0.008, 0.022, 0.056);
+           gl_FragColor.rgb = mix(gl_FragColor.rgb, deepWaterAbsorb, stageDeep * 0.46 * smoothstep(7.5, 22.0, camDist));
+
+           // Subtle live scene reflection sheen on wet sand & shallow water pools (preserves golden sand warmth!)
+           if (uReflectionPass < 0.5 && uReflectionStrength > 0.01) {
+             vec2 bedScreenUv = (vOsClipPos.xy / max(vOsClipPos.w, 0.0001)) * 0.5 + 0.5;
+             vec2 bedReflUv = clamp(
+               vec2(bedScreenUv.x, 1.0 - bedScreenUv.y) + osN.xz * vec2(0.035, 0.048) + vec2(sin(vOsWorldPos.z * 1.4 + uTime * 1.2) * 0.007, 0.0),
+               vec2(0.008),
+               vec2(0.992)
+             );
+             vec4 bedRefl = texture2D(uSceneReflectionMap, bedReflUv);
+             float bedFresnel = pow(1.0 - clamp(dot(osN, osViewDirW), 0.0, 1.0), 3.2);
+             float wetReflWeight = clamp((stageShallow * 0.78 + stageWetSand * wetEdgeMask * 0.34) * sandMaskN * upFacing, 0.0, 1.0);
+             float reflLuma = dot(bedRefl.rgb, vec3(0.299, 0.587, 0.114));
+             vec3 warmWetRefl = mix(vec3(reflLuma) * vec3(1.08, 0.96, 0.78), bedRefl.rgb * vec3(1.02, 0.98, 0.88), 0.38);
+             gl_FragColor.rgb += warmWetRefl * wetReflWeight * bedRefl.a * (0.04 + 0.16 * bedFresnel) * uReflectionStrength * distFade;
+           }
+
+           // Animated lacy Shoreline Foam Band hugging rock/cliff/terrace shorelines & wet-sand<->shallow-water rim
+           float tidePulse = sin(uTime * 1.05 + flowP * 0.55 + shoreNoise * 3.2) * 0.024;
+           float waterlineBand = exp(-pow((waterStageT - (0.38 + tidePulse)) / 0.068, 2.0)) * sandMaskN * smoothstep(0.45, 0.75, basinDist);
+           float rockShoreBand = smoothstep(0.08, 0.30, (wN.x + wN.y) * (wN.z + wN.w) * 4.4) * upFacing;
+           float foamBandMask = clamp(max(waterlineBand * 0.90, rockShoreBand * 1.08), 0.0, 1.0) * (0.28 + 0.72 * distFade);
+           vec2 foamUv = vOsWorldPos.xz * 1.50 + flowDir * (uTime * 0.18);
+           float foamCellA = tNoise(foamUv * 2.3 + vec2(shoreNoise * 2.1, -shoreNoise * 1.7));
+           float foamCellB = tNoise(foamUv * 5.0 - vec2(uTime * 0.20, uTime * 0.13));
+           float foamLace = smoothstep(0.42, 0.78, foamCellA * 0.60 + foamCellB * 0.50);
+           float foamEdgeFiligree = smoothstep(0.30, 0.68, foamCellB) * smoothstep(0.48, 0.88, foamBandMask);
+           float foamAlpha = clamp((foamLace * 0.78 + foamEdgeFiligree * 0.40) * foamBandMask * 0.64, 0.0, 0.66);
+           vec3 foamColor = mix(vec3(0.92, 0.95, 0.90), vec3(0.99, 0.99, 0.96), foamCellB);
+           gl_FragColor.rgb = mix(gl_FragColor.rgb, foamColor, foamAlpha);
+
            // Enforce terrain per-layer saturation cap (sand <= 0.25, rock <= 0.30) before distance desaturation & fog (A40)
            float postLayerCap = clamp(uSandMaxSat * (wN.x + wN.y) + mix(uSandMaxSat, uRockMaxSat, 0.5) * wN.z + uRockMaxSat * wN.w, uSandMaxSat, uRockMaxSat);
            gl_FragColor.rgb = osClampSrgbSaturation(gl_FragColor.rgb, postLayerCap);
@@ -1698,13 +1798,17 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
       uBiomeLightMul: shared.uBiomeLightMul,
       uBiomeWaterTint: shared.uBiomeWaterTint,
       uWaterIor: { value: 1.333 },
+      uSceneReflectionMap: shared.uSceneReflectionMap,
+      uReflectionStrength: shared.uReflectionStrength,
     },
     vertexShader: `
       varying vec3 vWorldDir;
+      varying vec4 vClipPos;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldDir = normalize(position);
         gl_Position = projectionMatrix * viewMatrix * wp;
+        vClipPos = gl_Position;
       }
     `,
     fragmentShader: `
@@ -1714,7 +1818,10 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
       uniform float uBiomeLightMul;
       uniform vec3 uBiomeWaterTint;
       uniform float uWaterIor;
+      uniform sampler2D uSceneReflectionMap;
+      uniform float uReflectionStrength;
       varying vec3 vWorldDir;
+      varying vec4 vClipPos;
       ${OS_SAT_CLAMP_GLSL}
 
       // 6-directional non-harmonic liquid wave field on the water underside.
@@ -1880,9 +1987,27 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
         float tirEdgeDarken = mix(0.56, 1.0, smoothstep(0.06, 0.58, upY));
         tirCol *= tirEdgeDarken;
 
+        // 5b) A38 ⑤ Real Planar Scene Reflection Layer on the Water Underside (TIR Mirror reflects actual 3D landmarks!)
+        // Exact mirrored reflection camera projects screenUv (x, y) -> reflUv (x, 1 - y), perturbed by live 6-wave normals.
+        vec2 domeScreenUv = (vClipPos.xy / max(vClipPos.w, 0.0001)) * 0.5 + 0.5;
+        vec2 waveDistort = surfNormal.xz * vec2(0.028, 0.040) * mix(0.55, 1.10, smoothstep(0.08, 0.45, upY));
+        vec2 reflUv = clamp(vec2(domeScreenUv.x, 1.0 - domeScreenUv.y) + waveDistort, vec2(0.006), vec2(0.994));
+        vec4 sceneReflSample = texture2D(uSceneReflectionMap, reflUv);
+        // Subtle 2-tap ripple softening so reflected coral/cliff silhouettes look organically liquid
+        vec4 sceneReflBlur = texture2D(uSceneReflectionMap, clamp(reflUv + vec2(0.006, -0.005), vec2(0.006), vec2(0.994)));
+        vec4 sceneRefl = mix(sceneReflSample, sceneReflBlur, 0.30);
+        // Ocean Beer-Lambert cyan-sapphire tint preserves rich underwater palette while revealing real reflected corals/cliffs!
+        vec3 liquidSceneRefl = sceneRefl.rgb * vec3(0.66, 0.92, 1.12) + vec3(0.002, 0.042, 0.130) * (1.0 - sceneRefl.a * 0.5);
+        // Stronger reflection in TIR underside & oblique viewing angles, slightly attenuated inside direct overhead Snell core
+        float tirMirrorMask = clamp(ceilingMask * sceneRefl.a * (0.54 + 0.46 * (1.0 - snellOverhead)), 0.0, 1.0);
+        float reflMix = clamp(tirMirrorMask * uReflectionStrength * (0.68 + 0.32 * (1.0 - waveHeight * 0.35)), 0.0, 0.74);
+        tirCol = mix(tirCol, liquidSceneRefl, reflMix);
+
         // Fresnel blend between bright circular Snell window and dark glassy TIR underside
         float fresnel = mix(0.03 + 0.97 * pow(1.0 - cosThetaI, 4.2), 1.0, 1.0 - snellOverhead);
         vec3 surfaceCol = mix(snellInnerCol, tirCol, clamp(fresnel * 0.96, 0.0, 0.98));
+        // Subtle scene reflection bleed across Snell rim wave troughs so water ceiling reads as a live mirror of the reef
+        surfaceCol = mix(surfaceCol, mix(surfaceCol, liquidSceneRefl, 0.48), ceilingMask * sceneRefl.a * snellOverhead * uReflectionStrength * 0.36);
 
         // Sparkling wave-broken critical-angle rim right along the circular Snell window boundary
         surfaceCol += vec3(0.18, 0.42, 0.52) * snellCritRing * (0.35 + 0.65 * causticWeb) * 0.54;
@@ -1939,6 +2064,12 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
     waveOctaves: 6,
     ior: 1.333,
     waterDepthBands: 4,
+    sceneReflection: true,
+  };
+  mat.userData.waterReflection = {
+    enabled: true,
+    type: 'planar-mirrored-rt',
+    reflectsSceneContent: true,
   };
   return mat;
 }
@@ -2423,6 +2554,339 @@ function createBubbleSandDustMaterial(shared: GenshinSharedUniforms): THREE.Shad
 
 let cached: OceanStarMaterials | null = null;
 
+/**
+ * Animated depth-layered underwater school fish shader (A38 ④).
+ * Uses InstancedBufferAttribute `aFishParams` (x=phase, y=swimFreq, z=tintMix, w=depthLayer 0/1/2)
+ * for phase-staggered sinusoidal body-tail undulation & depth-specific pelagic shading.
+ */
+function createUnderwaterFishMaterial(
+  shared: GenshinSharedUniforms,
+  opts: { baseHex: number; dorsalHex: number; rimHex: number; opacity: number },
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: shared.uTime,
+      uSunDirWorld: shared.uSunDirWorld,
+      uBaseColor: { value: new THREE.Color(opts.baseHex) },
+      uDorsalColor: { value: new THREE.Color(opts.dorsalHex) },
+      uRimColor: { value: new THREE.Color(opts.rimHex) },
+      uOpacity: { value: opts.opacity },
+      uFogColor: shared.uHeightFogColor,
+    },
+    vertexShader: `
+      attribute vec4 aFishParams;
+      uniform float uTime;
+      varying float vBodyX;
+      varying float vBodyY;
+      varying float vTint;
+      varying float vCamDist;
+      varying vec3 vWorldPos;
+
+      void main() {
+        vec3 p = position;
+        // Sinusoidal fish spine swim wave increasing smoothly from nose (+0.55) toward tail (-0.58)
+        float tailMask = clamp((0.35 - p.x) / 0.92, 0.0, 1.0);
+        float phase = aFishParams.x;
+        float freq = max(2.2, aFishParams.y);
+        float swimWave = sin(uTime * freq + phase - p.x * 4.8) * (0.045 + 0.14 * tailMask * tailMask);
+        p.z += swimWave;
+        p.y += cos(uTime * (freq * 0.5) + phase) * 0.015 * tailMask;
+
+        vBodyX = clamp((p.x + 0.58) / 1.13, 0.0, 1.0);
+        vBodyY = clamp((p.y + 0.22) / 0.44, 0.0, 1.0);
+        vTint = aFishParams.z;
+
+        vec4 wp = vec4(p, 1.0);
+        #ifdef USE_INSTANCING
+          wp = instanceMatrix * wp;
+        #endif
+        wp = modelMatrix * wp;
+        vWorldPos = wp.xyz;
+        vCamDist = length(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uBaseColor;
+      uniform vec3 uDorsalColor;
+      uniform vec3 uRimColor;
+      uniform float uOpacity;
+      uniform vec3 uFogColor;
+      varying float vBodyX;
+      varying float vBodyY;
+      varying float vTint;
+      varying float vCamDist;
+      varying vec3 vWorldPos;
+
+      void main() {
+        vec3 baseCol = mix(uBaseColor, uDorsalColor, smoothstep(0.32, 0.85, vBodyY));
+        // Subtle per-fish iridescent turquoise/silver variation
+        baseCol = mix(baseCol, uRimColor, vTint * 0.22);
+        // Sunlit dorsal glint near upper body & nose
+        float dorsalGlint = smoothstep(0.55, 0.92, vBodyY) * smoothstep(0.20, 0.88, vBodyX);
+        baseCol += uRimColor * dorsalGlint * 0.34;
+        // Soft underwater distance fog
+        float fogT = clamp(smoothstep(18.0, 58.0, vCamDist) * 0.68, 0.0, 0.72);
+        vec3 col = mix(baseCol, uFogColor * 0.78, fogT);
+        float alpha = uOpacity * (1.0 - fogT * 0.45);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+/**
+ * Shimmering tight-shoal small fish / reef fry shader (100+ fish in 1 InstancedMesh, A38 ④).
+ */
+function createSmallFishMaterial(shared: GenshinSharedUniforms): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: shared.uTime,
+      uFogColor: shared.uHeightFogColor,
+    },
+    vertexShader: `
+      attribute vec4 aFryParams;
+      uniform float uTime;
+      varying float vBodyY;
+      varying float vShimmer;
+      varying float vTint;
+      varying float vCamDist;
+
+      void main() {
+        vec3 p = position;
+        float tailMask = clamp((0.20 - p.x) / 0.76, 0.0, 1.0);
+        float ph = aFryParams.x;
+        float freq = aFryParams.y;
+        p.z += sin(uTime * freq + ph - p.x * 6.5) * 0.095 * tailMask * tailMask;
+        vBodyY = clamp((p.y + 0.14) / 0.28, 0.0, 1.0);
+        vShimmer = 0.5 + 0.5 * sin(uTime * 4.2 + ph * 2.3);
+        vTint = aFryParams.z;
+
+        vec4 wp = vec4(p, 1.0);
+        #ifdef USE_INSTANCING
+          wp = instanceMatrix * wp;
+        #endif
+        wp = modelMatrix * wp;
+        vCamDist = length(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uFogColor;
+      varying float vBodyY;
+      varying float vShimmer;
+      varying float vTint;
+      varying float vCamDist;
+
+      void main() {
+        vec3 belly = vec3(0.42, 0.86, 0.96);
+        vec3 backA = vec3(0.06, 0.34, 0.66);
+        vec3 backB = vec3(0.14, 0.54, 0.72);
+        vec3 back = mix(backA, backB, vTint);
+        vec3 col = mix(belly, back, smoothstep(0.35, 0.85, vBodyY));
+        // Sunlit silvery bank flash as tiny shoals dart & turn
+        col += vec3(0.35, 0.62, 0.74) * pow(vShimmer, 3.0) * 0.42;
+        float fogT = clamp(smoothstep(16.0, 44.0, vCamDist) * 0.72, 0.0, 0.78);
+        col = mix(col, uFogColor * 0.85, fogT);
+        gl_FragColor = vec4(col, 0.90 * (1.0 - fogT * 0.55));
+      }
+    `,
+  });
+}
+
+/**
+ * Translucent bioluminescent drifting underwater jellyfish shader (1 InstancedMesh, A38 ④).
+ * Vertex shader animates rhythmic bell contraction/expansion & phase-lagged trailing tentacle sway.
+ */
+function createJellyfishMaterial(shared: GenshinSharedUniforms): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.NormalBlending,
+    vertexColors: true,
+    uniforms: {
+      uTime: shared.uTime,
+      uFogColor: shared.uHeightFogColor,
+    },
+    vertexShader: `
+      attribute vec4 aJellyParams; // x=phase, y=pulseFreq, z=tintMix, w=scale
+      uniform float uTime;
+      varying vec3 vColorMask;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      varying float vTintMix;
+      varying float vPulse;
+
+      void main() {
+        vec3 p = position;
+        vec3 n = normal;
+        float phase = aJellyParams.x;
+        float freq = aJellyParams.y;
+        float pulse = sin(uTime * freq + phase);
+        vPulse = pulse * 0.5 + 0.5;
+        vTintMix = aJellyParams.z;
+        vColorMask = color;
+
+        if (color.r > 0.5) {
+          // Bell umbrella rhythmic radial flare & vertical compression
+          float rimT = color.g;
+          float radMul = 1.0 + pulse * 0.16 * rimT;
+          p.x *= radMul;
+          p.z *= radMul;
+          p.y *= 1.0 - pulse * 0.11 * (1.0 - rimT * 0.4);
+        } else {
+          // Trailing tentacles: traveling sinusoidal current wave with phase lag down length
+          float f = color.g;
+          float lag = f * 3.8;
+          float amp = (0.04 + 0.19 * f * f);
+          p.x += sin(uTime * (freq * 1.15) + phase - lag) * amp;
+          p.z += cos(uTime * (freq * 0.92) + phase * 1.3 - lag) * amp * 0.85;
+          p.y += sin(uTime * freq + phase - lag * 0.5) * 0.045 * f;
+        }
+
+        vec4 wp = vec4(p, 1.0);
+        mat3 nMat = mat3(modelMatrix);
+        #ifdef USE_INSTANCING
+          wp = instanceMatrix * wp;
+          nMat = mat3(modelMatrix) * mat3(instanceMatrix);
+        #endif
+        wp = modelMatrix * wp;
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(nMat * n);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uFogColor;
+      varying vec3 vColorMask;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      varying float vTintMix;
+      varying float vPulse;
+
+      void main() {
+        vec3 N = normalize(vWorldNormal);
+        if (!gl_FrontFacing) N = -N;
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndv = clamp(dot(N, V), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndv, 2.2);
+
+        // Two delicate low-saturation translucent jellyfish palettes (soft sea-aqua vs dusty rose-lavender, A40)
+        vec3 aquaCore = vec3(0.46, 0.72, 0.80);
+        vec3 aquaRim  = vec3(0.76, 0.88, 0.92);
+        vec3 roseCore = vec3(0.72, 0.56, 0.78);
+        vec3 roseRim  = vec3(0.90, 0.80, 0.88);
+        vec3 coreCol = mix(aquaCore, roseCore, vTintMix);
+        vec3 rimCol  = mix(aquaRim,  roseRim,  vTintMix);
+
+        float isBell = vColorMask.r;
+        float progress = vColorMask.g;
+        float rib = vColorMask.b;
+
+        vec3 col;
+        float alpha;
+        if (isBell > 0.5) {
+          float apexGlow = pow(1.0 - progress, 2.0) * 0.42;
+          float rimBand = smoothstep(0.68, 0.98, progress) * 0.48;
+          col = mix(coreCol, rimCol, clamp(fresnel * 0.78 + rimBand + rib * 0.16, 0.0, 1.0));
+          col += rimCol * (apexGlow + 0.18 * vPulse);
+          alpha = clamp(0.18 + fresnel * 0.46 + rimBand * 0.30 + apexGlow * 0.22, 0.14, 0.76);
+        } else {
+          // Graceful fading translucent tentacles
+          col = mix(coreCol * 0.95, rimCol, 0.35 + 0.35 * (1.0 - progress));
+          alpha = clamp((1.0 - progress * 0.78) * 0.48, 0.06, 0.52);
+        }
+
+        float camDist = length(cameraPosition - vWorldPos);
+        float fogT = clamp(smoothstep(16.0, 48.0, camDist) * 0.65, 0.0, 0.70);
+        col = mix(col, uFogColor * 0.90, fogT);
+        alpha *= (1.0 - fogT * 0.55);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+/**
+ * Backlit translucent suspended drifting algae/kelp ribbon shader (1 InstancedMesh, A38 ④).
+ * Per-instance `aRibbonParams` (x=phase, y=waveFreq, z=tintMix, w=length) drives asynchronous traveling S-waves.
+ */
+function createAlgaeRibbonMaterial(shared: GenshinSharedUniforms): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.NormalBlending,
+    uniforms: {
+      uTime: shared.uTime,
+      uSunDirWorld: shared.uSunDirWorld,
+      uFogColor: shared.uHeightFogColor,
+    },
+    vertexShader: `
+      attribute vec4 aRibbonParams; // x=phase, y=waveFreq, z=tintMix, w=length
+      uniform float uTime;
+      varying vec2 vUv;
+      varying float vTint;
+      varying float vCamDist;
+      varying float vCrest;
+
+      void main() {
+        vec3 p = position;
+        float ph = aRibbonParams.x;
+        float freq = aRibbonParams.y;
+        float t = uv.y; // 0..1 along ribbon length
+        float w1 = sin(uTime * freq + ph + t * 5.2);
+        float w2 = cos(uTime * (freq * 0.68) + ph * 1.4 - t * 3.4);
+        p.y += w1 * 0.14 + w2 * 0.07;
+        p.z += cos(uTime * (freq * 0.85) + ph + t * 4.4) * 0.12;
+        vUv = uv;
+        vTint = aRibbonParams.z;
+        vCrest = w1 * 0.5 + 0.5;
+
+        vec4 wp = vec4(p, 1.0);
+        #ifdef USE_INSTANCING
+          wp = instanceMatrix * wp;
+        #endif
+        wp = modelMatrix * wp;
+        vCamDist = length(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uFogColor;
+      varying vec2 vUv;
+      varying float vTint;
+      varying float vCamDist;
+      varying float vCrest;
+
+      void main() {
+        // Calm olive-sage to sea-teal translucent algae filament colors (A40)
+        vec3 olive = vec3(0.36, 0.54, 0.38);
+        vec3 teal  = vec3(0.32, 0.56, 0.54);
+        vec3 litTip = vec3(0.62, 0.76, 0.64);
+        vec3 col = mix(olive, teal, vTint);
+        col = mix(col, litTip, vCrest * 0.38);
+
+        float edgeSoft = sin(vUv.x * 3.14159265);
+        float tipSoft = sin(vUv.y * 3.14159265);
+        float alpha = clamp(edgeSoft * tipSoft * 0.64, 0.0, 0.68);
+        float fogT = clamp(smoothstep(14.0, 42.0, vCamDist) * 0.72, 0.0, 0.78);
+        col = mix(col, uFogColor * 0.85, fogT);
+        alpha *= (1.0 - fogT * 0.65);
+        if (alpha < 0.02) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
 export function getOceanStarMaterials(): OceanStarMaterials {
   if (cached) return cached;
 
@@ -2449,6 +2913,9 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     loaded: false,
   };
 
+  const fallbackReflectionTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat);
+  fallbackReflectionTex.needsUpdate = true;
+
   const fogUniforms = createUnderwaterHeightFogUniforms();
   const shared: GenshinSharedUniforms = {
     uTime: timeUniform,
@@ -2472,6 +2939,9 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     uBiomeLightMul: { value: 1.0 },
     uBiomeWaterTint: { value: new THREE.Color(0xffffff) },
     uBiomeGodRayMul: { value: 1.0 },
+    uSceneReflectionMap: { value: fallbackReflectionTex },
+    uReflectionStrength: { value: 0.78 },
+    uReflectionPass: { value: 0.0 },
     ...fogUniforms,
   };
 
@@ -2697,11 +3167,91 @@ export function getOceanStarMaterials(): OceanStarMaterials {
         specStrength: 0.05,
         painterlyGrain: 0.016,
         sway: 0.16,
+        swayPhase: 1.1,
+        swayFreq: 1.0,
         currentAligned: true,
         topBoost: 0.15,
         underDarken: 0.32,
         depthAttenScale: 0.70,
         depthCyanShift: 0.03,
+      },
+    ),
+    // Zone 1: Shallow shoal sunlit warm olive-gold seagrass (shorter, crisp fast ripple)
+    seagrassShallow: stylizeGenshinToon(
+      new THREE.MeshToonMaterial({
+        color: 0x8ea868,
+        gradientMap: grad,
+        vertexColors: true,
+        side: THREE.DoubleSide,
+      }),
+      shared,
+      {
+        colorCategory: 'seagrass',
+        rimColor: 0xcbd4a8,
+        rimStrength: 0.12,
+        coolShadowStrength: 0.22,
+        specStrength: 0.06,
+        painterlyGrain: 0.018,
+        sway: 0.13,
+        swayPhase: 4.05,
+        swayFreq: 1.18,
+        currentAligned: true,
+        topBoost: 0.16,
+        underDarken: 0.30,
+        depthAttenScale: 0.64,
+        depthCyanShift: 0.02,
+      },
+    ),
+    // Zone 2: Mid-meadow lush sage-emerald flowing seagrass ribbons
+    seagrassMid: stylizeGenshinToon(
+      new THREE.MeshToonMaterial({
+        color: 0x6ea074,
+        gradientMap: grad,
+        vertexColors: true,
+        side: THREE.DoubleSide,
+      }),
+      shared,
+      {
+        colorCategory: 'seagrass',
+        rimColor: 0xb2cab4,
+        rimStrength: 0.11,
+        coolShadowStrength: 0.26,
+        specStrength: 0.05,
+        painterlyGrain: 0.018,
+        sway: 0.18,
+        swayPhase: 0.45,
+        swayFreq: 0.98,
+        currentAligned: true,
+        topBoost: 0.14,
+        underDarken: 0.34,
+        depthAttenScale: 0.72,
+        depthCyanShift: 0.04,
+      },
+    ),
+    // Zone 3: Deep-reef tall cool sea-teal swaying kelp bands (slower, wider phase-lagged sweep)
+    seagrassDeep: stylizeGenshinToon(
+      new THREE.MeshToonMaterial({
+        color: 0x588a82,
+        gradientMap: grad,
+        vertexColors: true,
+        side: THREE.DoubleSide,
+      }),
+      shared,
+      {
+        colorCategory: 'seagrass',
+        rimColor: 0xa4c6c0,
+        rimStrength: 0.12,
+        coolShadowStrength: 0.34,
+        specStrength: 0.06,
+        painterlyGrain: 0.018,
+        sway: 0.24,
+        swayPhase: 2.15,
+        swayFreq: 0.82,
+        currentAligned: true,
+        topBoost: 0.15,
+        underDarken: 0.40,
+        depthAttenScale: 0.82,
+        depthCyanShift: 0.10,
       },
     ),
     smallCoralPink: stylizeGenshinToon(
@@ -3049,6 +3599,7 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     }),
     godRay: createGodRayMaterial(shared),
     waterSurfaceDome: createWaterSurfaceDomeShader(shared),
+    fallbackReflectionTex,
     bubble: createBubbleMaterial(shared),
     bubbleRipple: createBubbleRippleMaterial(shared),
     bubbleSandDust: createBubbleSandDustMaterial(shared),
@@ -3059,6 +3610,27 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       side: THREE.DoubleSide,
       depthWrite: false,
     }),
+    fishShallow: createUnderwaterFishMaterial(shared, {
+      baseHex: 0x165e9e,
+      dorsalHex: 0x38a4d8,
+      rimHex: 0x9cf4ff,
+      opacity: 0.86,
+    }),
+    fishMid: createUnderwaterFishMaterial(shared, {
+      baseHex: 0x0d3d7e,
+      dorsalHex: 0x1e6eb4,
+      rimHex: 0x72dcf8,
+      opacity: 0.90,
+    }),
+    fishDeep: createUnderwaterFishMaterial(shared, {
+      baseHex: 0x0b2a62,
+      dorsalHex: 0x1c4c96,
+      rimHex: 0x62c4f0,
+      opacity: 0.92,
+    }),
+    smallFish: createSmallFishMaterial(shared),
+    jellyfish: createJellyfishMaterial(shared),
+    algaeRibbon: createAlgaeRibbonMaterial(shared),
     timeUniform,
   };
 

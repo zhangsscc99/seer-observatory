@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import {
   analyzeBiomeMetrics,
   analyzeOceanStarWalkability,
+  BASELINE_FISH_COUNT,
   BIOME_IDS,
   BIOME_SPECS,
   biomeAt,
@@ -20,34 +21,47 @@ import {
   countPlacementsInFrustum,
   enforceCameraClearance,
   estimateHeroScreenHeightFraction,
+  evaluateAlgaeRibbonPos,
   evaluateCameraClearance,
   evaluateDistanceDesatFactor,
   evaluateFishLoopPos,
   evaluateFishScatterOffset,
+  evaluateForegroundFraming,
+  evaluateJellyfishPos,
+  evaluateSmallFishPos,
+  FISH_DEPTH_LAYERS,
+  FOREGROUND_FRAME_SPECS,
   MATERIAL_SATURATION_CAPS,
   OCEAN_STAR,
+  OCEAN_STAR_CAMERA_BASELINE,
   OCEAN_STAR_CAMERAS,
   OCEAN_STAR_COLOR_SPEC,
   OceanStarWalker,
   REQUIRED_ANCHORS,
   rgbHexToHsv,
   SEABED_CURRENT_DIR,
+  SEAGRASS_ZONE_IDS,
   solveCameraArmOcclusion,
   supportHeightAt,
   terrainHeightAt,
   WATER_DEPTH_BANDS,
   WORLD_EXPANSION_SPEC,
+  type AlgaeRibbonSpec,
   type AnchorName,
   type BiomeId,
   type BiomeMetricsReport,
   type BiomeWeights,
   type CameraMode,
   type CameraObstacleVolume,
+  type FishDepthLayer,
   type FishSchoolSpec,
+  type ForegroundFramingReport,
+  type JellyfishSpec,
   type MaterialColorCategory,
   type OceanStarWorld,
   type Placement,
   type ProximityLandmarkSpec,
+  type SmallFishShoalSpec,
   type SwimState,
   type WalkabilityReport,
   type ZoneId,
@@ -65,14 +79,17 @@ import {
   buildLandmarkSilhouetteGeometry,
   buildMonolithicSandstoneTerraceGeometry,
   buildRidgeBackdrop,
+  createAlgaeRibbonGeometry,
   createBoulderGeometry,
   createFishSilhouetteGeometry,
   createGrassTuftGeometry,
+  createJellyfishGeometry,
   createOceanStarContactShadows,
   createPebbleGeometry,
   createSeagrassBladeGeometry,
   createSeashellFallbackGeometry,
   createSmallCoralGeometry,
+  createSmallFishGeometry,
   getHeightFogSnapshot,
   getOceanStarMaterials,
   initGlbLoaders,
@@ -666,6 +683,9 @@ function buildBubbleStreams(
 interface FishInstanceRuntime {
   indexInSchool: number;
   scale: number;
+  phase: number;
+  swimFreq: number;
+  tintMix: number;
   scatterX: number;
   scatterY: number;
   scatterZ: number;
@@ -680,29 +700,57 @@ interface FishSchoolRuntime {
   fish: FishInstanceRuntime[];
 }
 
+interface SmallFishInstanceRuntime {
+  shoal: SmallFishShoalSpec;
+  indexInShoal: number;
+  scale: number;
+  lastX: number;
+  lastZ: number;
+}
+
 /**
- * Closed-Loop Fish Schools (4 distinct InstancedMesh groups covering Core, North, East & South Lagoon, MAP-PLAN §4 + OS-WORLD)
- * that glide along deterministic seabed routes and scatter smoothly when the player approaches.
+ * Depth-Layered Closed-Loop Fish Schools (6 InstancedMesh groups across 3 depth layers: shallow / mid / deep,
+ * total >= 2x baseline fish count, MAP-PLAN §4 + A38 ④) with vertex-shader swim undulation & player-approach scatter.
  */
 function buildFishSchools(
   mats: OceanStarMaterials,
   world: OceanStarWorld,
-): { group: THREE.Group; schools: FishSchoolRuntime[]; totalFish: number } {
+): {
+  group: THREE.Group;
+  schools: FishSchoolRuntime[];
+  totalFish: number;
+  countByLayer: Record<FishDepthLayer, number>;
+} {
   const rng = mulberry32(7331);
   const group = new THREE.Group();
   group.name = 'underwater-fish-schools';
-  const geo = createFishSilhouetteGeometry();
+  const baseGeo = createFishSilhouetteGeometry();
   const schools: FishSchoolRuntime[] = [];
   let totalFish = 0;
+  const countByLayer: Record<FishDepthLayer, number> = { shallow: 0, mid: 0, deep: 0 };
+
+  const matByLayer: Record<FishDepthLayer, THREE.ShaderMaterial> = {
+    shallow: mats.fishShallow,
+    mid: mats.fishMid,
+    deep: mats.fishDeep,
+  };
+  const layerIdMap: Record<FishDepthLayer, number> = { shallow: 0, mid: 1, deep: 2 };
 
   for (const spec of world.ecology.fishSchools) {
     const fish: FishInstanceRuntime[] = [];
+    const params = new Float32Array(spec.count * 4);
     for (let i = 0; i < spec.count; i++) {
       const p0 = evaluateFishLoopPos(spec, i, 0);
       const sc = spec.scaleRange[0] + rng() * (spec.scaleRange[1] - spec.scaleRange[0]);
+      const phase = spec.phaseOffset + i * 1.17 + rng() * 0.45;
+      const swimFreq = 3.6 + rng() * 1.6;
+      const tintMix = rng();
       fish.push({
         indexInSchool: i,
         scale: sc,
+        phase,
+        swimFreq,
+        tintMix,
         scatterX: 0,
         scatterY: 0,
         scatterZ: 0,
@@ -710,17 +758,101 @@ function buildFishSchools(
         lastZ: p0.z,
         scattered: false,
       });
+      params[i * 4] = phase;
+      params[i * 4 + 1] = swimFreq;
+      params[i * 4 + 2] = tintMix;
+      params[i * 4 + 3] = layerIdMap[spec.depthLayer];
     }
-    const mesh = new THREE.InstancedMesh(geo, mats.fishSilhouette, fish.length);
+    const geo = baseGeo.clone();
+    geo.setAttribute('aFishParams', new THREE.InstancedBufferAttribute(params, 4));
+    const mesh = new THREE.InstancedMesh(geo, matByLayer[spec.depthLayer], fish.length);
     mesh.name = `underwater-fish-school-${spec.id}`;
     mesh.renderOrder = 2;
     mesh.frustumCulled = false;
     group.add(mesh);
     schools.push({ spec, mesh, fish });
     totalFish += fish.length;
+    countByLayer[spec.depthLayer] += fish.length;
   }
+  baseGeo.dispose();
 
-  return { group, schools, totalFish };
+  return { group, schools, totalFish, countByLayer };
+}
+
+/** Single InstancedMesh for all 100 schooling small fish / reef fry (A38 ④). */
+function buildSmallFishShoals(
+  mats: OceanStarMaterials,
+  world: OceanStarWorld,
+): { mesh: THREE.InstancedMesh; items: SmallFishInstanceRuntime[]; totalCount: number } {
+  const rng = mulberry32(8191);
+  const items: SmallFishInstanceRuntime[] = [];
+  for (const shoal of world.ecology.smallFishShoals) {
+    for (let i = 0; i < shoal.count; i++) {
+      const p0 = evaluateSmallFishPos(shoal, i, 0);
+      const sc = shoal.scaleRange[0] + rng() * (shoal.scaleRange[1] - shoal.scaleRange[0]);
+      items.push({ shoal, indexInShoal: i, scale: sc, lastX: p0.x, lastZ: p0.z });
+    }
+  }
+  const geo = createSmallFishGeometry();
+  const params = new Float32Array(items.length * 4);
+  for (let i = 0; i < items.length; i++) {
+    params[i * 4] = items[i].shoal.phaseOffset + i * 0.73 + rng() * 0.5;
+    params[i * 4 + 1] = 8.5 + rng() * 4.0;
+    params[i * 4 + 2] = rng();
+    params[i * 4 + 3] = items[i].scale;
+  }
+  geo.setAttribute('aFryParams', new THREE.InstancedBufferAttribute(params, 4));
+  const mesh = new THREE.InstancedMesh(geo, mats.smallFish, items.length);
+  mesh.name = 'underwater-small-fish-shoals';
+  mesh.renderOrder = 2;
+  mesh.frustumCulled = false;
+  return { mesh, items, totalCount: items.length };
+}
+
+/** Single InstancedMesh for 18 translucent pulsing drifting jellyfish (A38 ④). */
+function buildJellyfishGroup(
+  mats: OceanStarMaterials,
+  world: OceanStarWorld,
+): { mesh: THREE.InstancedMesh; specs: JellyfishSpec[] } {
+  const specs = world.ecology.jellyfish;
+  const geo = createJellyfishGeometry();
+  const params = new Float32Array(specs.length * 4);
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    params[i * 4] = s.phase;
+    params[i * 4 + 1] = s.pulseFreq;
+    params[i * 4 + 2] = s.tintMix;
+    params[i * 4 + 3] = s.scale;
+  }
+  geo.setAttribute('aJellyParams', new THREE.InstancedBufferAttribute(params, 4));
+  const mesh = new THREE.InstancedMesh(geo, mats.jellyfish, specs.length);
+  mesh.name = 'underwater-jellyfish-instanced';
+  mesh.renderOrder = 4;
+  mesh.frustumCulled = false;
+  return { mesh, specs };
+}
+
+/** Single InstancedMesh for 44 suspended undulating algae ribbons (A38 ④). */
+function buildAlgaeRibbonsGroup(
+  mats: OceanStarMaterials,
+  world: OceanStarWorld,
+): { mesh: THREE.InstancedMesh; specs: AlgaeRibbonSpec[] } {
+  const specs = world.ecology.algaeRibbons;
+  const geo = createAlgaeRibbonGeometry();
+  const params = new Float32Array(specs.length * 4);
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    params[i * 4] = s.phase;
+    params[i * 4 + 1] = s.waveFreq;
+    params[i * 4 + 2] = s.tintMix;
+    params[i * 4 + 3] = s.length;
+  }
+  geo.setAttribute('aRibbonParams', new THREE.InstancedBufferAttribute(params, 4));
+  const mesh = new THREE.InstancedMesh(geo, mats.algaeRibbon, specs.length);
+  mesh.name = 'underwater-algae-ribbons-instanced';
+  mesh.renderOrder = 3;
+  mesh.frustumCulled = false;
+  return { mesh, specs };
 }
 
 interface GodRaySpec {
@@ -1052,6 +1184,19 @@ export interface OceanStarCameraState {
   zoom: number;
 }
 
+export interface WaterReflectionPixelMetrics {
+  rtWidth: number;
+  rtHeight: number;
+  rtCoverage: number;
+  rtMeanLuma: number;
+  rtColorStd: number;
+  domeMeanDelta: number;
+  domeMaxDelta: number;
+  domeChangedFraction: number;
+  reflectionVisibilityPct: number;
+  pixelDetectable: boolean;
+}
+
 export interface OceanStarRuntimeReport {
   anchors: Record<string, number>;
   walkability: WalkabilityReport;
@@ -1106,6 +1251,20 @@ export interface OceanStarRuntimeReport {
       multiFreqRipples: boolean;
       waveOctaves: number;
       depthModulatedCaustics: boolean;
+      sceneReflection: boolean;
+    };
+    waterReflection: {
+      enabled: boolean;
+      layerName: string;
+      type: 'planar-mirrored-rt';
+      rtWidth: number;
+      rtHeight: number;
+      planeY: number;
+      strength: number;
+      renderedFrames: number;
+      reflectsSceneContent: boolean;
+      threeStageTransition: boolean;
+      shorelineFoam: boolean;
     };
     heightFog: HeightFogConfigSnapshot;
     distantLayers: number;
@@ -1129,6 +1288,9 @@ export interface OceanStarRuntimeReport {
     heroScreenHeightFraction: number;
     ref1Fov: number;
     freePlayFov: number;
+    freePlayEyeHeightOffset: number;
+    baselineEyeHeightOffset: number;
+    foregroundFraming: ForegroundFramingReport;
   };
   worldExpansion: {
     walkableAreaM2: number;
@@ -1161,8 +1323,16 @@ export interface OceanStarRuntimeReport {
   ecology: {
     fishSchoolGroups: number;
     fishCount: number;
+    baselineFishCount: number;
+    fishDepthLayers: number;
+    fishCountByLayer: Record<FishDepthLayer, number>;
     fishScatteringCount: number;
+    smallFishCount: number;
+    smallFishShoals: number;
+    jellyfishCount: number;
+    algaeRibbonCount: number;
     seagrassBandGroups: number;
+    seagrassZones: number;
     seagrassCurrentDir: { x: number; z: number };
     bubbleSourceGroups: number;
     bubbleSourceCount: number;
@@ -1219,6 +1389,12 @@ export class OceanStarController {
   private readonly sunLight: THREE.DirectionalLight;
   private readonly scatterFill: THREE.DirectionalLight;
   private readonly waterSurfaceDome: THREE.Mesh;
+  private readonly waterReflectionRT: THREE.WebGLRenderTarget;
+  private readonly waterReflectionCamera = new THREE.PerspectiveCamera(40, 16 / 9, 0.12, 320);
+  private readonly reflDirTmp = new THREE.Vector3();
+  private readonly reflLookTmp = new THREE.Vector3();
+  private waterReflectionPlaneY = 7.8;
+  private waterReflectionFrames = 0;
   private readonly terrainSystem: ChunkedTerrainSystem;
   private readonly groundMesh: THREE.Mesh;
   private readonly motes: THREE.Points;
@@ -1241,6 +1417,14 @@ export class OceanStarController {
   private readonly fishGroupRoot: THREE.Group;
   private readonly fishSchools: FishSchoolRuntime[];
   private readonly fishTotalCount: number;
+  private readonly fishCountByLayer: Record<FishDepthLayer, number>;
+  private readonly smallFishMesh: THREE.InstancedMesh;
+  private readonly smallFishItems: SmallFishInstanceRuntime[];
+  private readonly smallFishCount: number;
+  private readonly jellyfishMesh: THREE.InstancedMesh;
+  private readonly jellyfishSpecs: JellyfishSpec[];
+  private readonly algaeRibbonMesh: THREE.InstancedMesh;
+  private readonly algaeRibbonSpecs: AlgaeRibbonSpec[];
   private readonly footDustMesh: THREE.InstancedMesh;
   private readonly footDustPool: FootParticle[] = [];
   private readonly footBubbleMesh: THREE.InstancedMesh;
@@ -1395,6 +1579,18 @@ export class OceanStarController {
     this.waterSurfaceDome.name = 'underwater-surface-dome';
     this.group.add(this.waterSurfaceDome);
 
+    // Live planar reflection target (384x216 RGBA) reflecting real 3D landmarks into water dome & wet sand (A38 ⑤)
+    this.waterReflectionRT = new THREE.WebGLRenderTarget(384, 216, {
+      type: THREE.UnsignedByteType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: true,
+    });
+    this.waterReflectionRT.texture.name = 'water-reflection-layer';
+    this.waterReflectionRT.texture.generateMipmaps = false;
+    this.mats.shared.uSceneReflectionMap.value = this.waterReflectionRT.texture;
+
     this.terrainSystem = buildChunkedTerrainSystem(this.mats, this.world);
     this.groundMesh = this.terrainSystem.primaryMesh;
     this.group.add(this.terrainSystem.group);
@@ -1421,7 +1617,65 @@ export class OceanStarController {
     this.fishGroupRoot = fish.group;
     this.fishSchools = fish.schools;
     this.fishTotalCount = fish.totalFish;
+    this.fishCountByLayer = fish.countByLayer;
     this.group.add(this.fishGroupRoot);
+
+    const smallFish = buildSmallFishShoals(this.mats, this.world);
+    this.smallFishMesh = smallFish.mesh;
+    this.smallFishItems = smallFish.items;
+    this.smallFishCount = smallFish.totalCount;
+    this.group.add(this.smallFishMesh);
+
+    const jellies = buildJellyfishGroup(this.mats, this.world);
+    this.jellyfishMesh = jellies.mesh;
+    this.jellyfishSpecs = jellies.specs;
+    this.group.add(this.jellyfishMesh);
+
+    const algae = buildAlgaeRibbonsGroup(this.mats, this.world);
+    this.algaeRibbonMesh = algae.mesh;
+    this.algaeRibbonSpecs = algae.specs;
+    this.group.add(this.algaeRibbonMesh);
+
+    // Foreground sculpted rock + coral framing elements (A38 ⑥) framing lower-left & lower-right viewport corners
+    const fgFrameGroup = new THREE.Group();
+    fgFrameGroup.name = 'foreground-frame-rock-coral';
+    for (const fg of FOREGROUND_FRAME_SPECS) {
+      const cluster = new THREE.Group();
+      cluster.name = fg.id;
+      const gy = terrainHeightAt(fg.x, fg.z);
+      cluster.position.set(fg.x, gy - 0.06, fg.z);
+      cluster.rotation.y = fg.rotY;
+
+      const rockGeo = createBoulderGeometry(fg.side === 'left' ? 1 : 4);
+      const rockMesh = new THREE.Mesh(rockGeo, this.mats.boulderBlue);
+      rockMesh.name = `${fg.id}-rock`;
+      rockMesh.scale.set(fg.rockScale.x, fg.rockScale.y, fg.rockScale.z);
+      rockMesh.position.set(0, fg.rockScale.y * 0.44, 0);
+      rockMesh.castShadow = true;
+      rockMesh.receiveShadow = true;
+      cluster.add(rockMesh);
+
+      const primaryCoralGeo = createSmallCoralGeometry(fg.side === 'left' ? 0 : 2);
+      const primaryCoralMat = fg.side === 'left' ? this.mats.smallCoralPink : this.mats.smallCoralOrange;
+      const primaryCoral = new THREE.Mesh(primaryCoralGeo, primaryCoralMat);
+      primaryCoral.name = `${fg.id}-coral`;
+      primaryCoral.position.set(fg.side === 'left' ? 0.16 : -0.14, fg.rockScale.y * 0.80, -0.06);
+      primaryCoral.scale.setScalar(fg.coralHeight / 0.56);
+      primaryCoral.rotation.set(0.08, fg.side === 'left' ? 0.45 : -0.45, fg.side === 'left' ? -0.14 : 0.14);
+      cluster.add(primaryCoral);
+
+      const accentCoralGeo = createSmallCoralGeometry(fg.side === 'left' ? 1 : 3);
+      const accentCoralMat = fg.side === 'left' ? this.mats.smallCoralPurple : this.mats.smallCoralCyan;
+      const accentCoral = new THREE.Mesh(accentCoralGeo, accentCoralMat);
+      accentCoral.name = `${fg.id}-coral-accent`;
+      accentCoral.position.set(fg.side === 'left' ? -0.26 : 0.24, fg.rockScale.y * 0.62, 0.16);
+      accentCoral.scale.setScalar((fg.coralHeight * 0.72) / 0.56);
+      accentCoral.rotation.set(-0.08, fg.side === 'left' ? -0.5 : 0.5, fg.side === 'left' ? 0.18 : -0.18);
+      cluster.add(accentCoral);
+
+      fgFrameGroup.add(cluster);
+    }
+    this.group.add(fgFrameGroup);
 
     // Converging diagonal underwater volumetric god rays (8 core shafts + 3 towering East Cliff shafts)
     const rays = buildVolumetricGodRays(this.mats);
@@ -2301,7 +2555,13 @@ export class OceanStarController {
           sy: p.scale.y,
           sz: p.scale.z,
         }));
-        addInstancedBatch(`seagrass-band-${bIdx}-${band.id}`, bladeGeo, this.mats.seagrass, transforms, {
+        const zoneMat =
+          band.zone === 'shallow-shoal'
+            ? this.mats.seagrassShallow
+            : band.zone === 'deep-reef'
+              ? this.mats.seagrassDeep
+              : this.mats.seagrassMid;
+        addInstancedBatch(`seagrass-band-${bIdx}-${band.id}`, bladeGeo, zoneMat, transforms, {
           castShadow: false,
           receiveShadow: true,
           lodDist: 46,
@@ -2852,13 +3112,65 @@ export class OceanStarController {
         const yaw = Math.atan2(-vz, vx);
         const tailFreq = f.scattered ? 9.5 : 3.8;
         d.position.set(x, y, z);
-        d.rotation.set(0, yaw, Math.sin(time * tailFreq + f.indexInSchool * 0.9) * (f.scattered ? 0.16 : 0.08));
+        d.rotation.set(0, yaw, Math.sin(time * tailFreq + f.phase) * (f.scattered ? 0.16 : 0.08));
         d.scale.set(f.scale, f.scale * 0.92, f.scale);
         d.updateMatrix();
         school.mesh.setMatrixAt(i, d.matrix);
       }
       school.mesh.instanceMatrix.needsUpdate = true;
     }
+
+    // 3) Update schooling small fish / reef fry (100 fish in 1 InstancedMesh, A38 ④)
+    for (let i = 0; i < this.smallFishItems.length; i++) {
+      const sf = this.smallFishItems[i];
+      const p = evaluateSmallFishPos(sf.shoal, sf.indexInShoal, time);
+      let vx = p.x - sf.lastX;
+      let vz = p.z - sf.lastZ;
+      if (Math.hypot(vx, vz) < 1e-4) {
+        const nextP = evaluateSmallFishPos(sf.shoal, sf.indexInShoal, time + 0.04);
+        vx = nextP.x - p.x;
+        vz = nextP.z - p.z;
+      }
+      sf.lastX = p.x;
+      sf.lastZ = p.z;
+      const yaw = Math.atan2(-vz, vx);
+      const bank = Math.sin(time * 5.2 + sf.indexInShoal * 0.8 + sf.shoal.phaseOffset) * 0.14;
+      d.position.set(p.x, p.y, p.z);
+      d.rotation.set(0, yaw, bank);
+      d.scale.set(sf.scale, sf.scale, sf.scale);
+      d.updateMatrix();
+      this.smallFishMesh.setMatrixAt(i, d.matrix);
+    }
+    this.smallFishMesh.instanceMatrix.needsUpdate = true;
+
+    // 4) Update translucent pulsing drifting jellyfish (18 in 1 InstancedMesh, A38 ④)
+    for (let i = 0; i < this.jellyfishSpecs.length; i++) {
+      const jf = this.jellyfishSpecs[i];
+      const p = evaluateJellyfishPos(jf, time);
+      const tiltX = Math.sin(time * 0.65 + jf.phase) * 0.14;
+      const tiltZ = Math.cos(time * 0.52 + jf.phase * 1.2) * 0.14;
+      d.position.set(p.x, p.y, p.z);
+      d.rotation.set(tiltX, time * 0.16 + jf.phase, tiltZ);
+      d.scale.setScalar(jf.scale);
+      d.updateMatrix();
+      this.jellyfishMesh.setMatrixAt(i, d.matrix);
+    }
+    this.jellyfishMesh.instanceMatrix.needsUpdate = true;
+
+    // 5) Update suspended undulating algae ribbons (44 in 1 InstancedMesh, A38 ④)
+    const flowYaw = Math.atan2(-SEABED_CURRENT_DIR.z, SEABED_CURRENT_DIR.x);
+    for (let i = 0; i < this.algaeRibbonSpecs.length; i++) {
+      const ar = this.algaeRibbonSpecs[i];
+      const p = evaluateAlgaeRibbonPos(ar, time);
+      const roll = Math.sin(time * 0.9 + ar.phase) * 0.35;
+      const pitch = Math.cos(time * 0.7 + ar.phase * 1.3) * 0.24;
+      d.position.set(p.x, p.y, p.z);
+      d.rotation.set(pitch, flowYaw + Math.sin(time * 0.4 + ar.phase) * 0.32, roll);
+      d.scale.set(ar.length, ar.width * 2.2, 1.0);
+      d.updateMatrix();
+      this.algaeRibbonMesh.setMatrixAt(i, d.matrix);
+    }
+    this.algaeRibbonMesh.instanceMatrix.needsUpdate = true;
   }
 
   /**
@@ -3468,6 +3780,31 @@ export class OceanStarController {
       .project(camera);
     if (this.tmpFoot.z > 1 || this.tmpHead.z > 1) return 0;
     return Math.abs(this.tmpHead.y - this.tmpFoot.y) * 0.5;
+  }
+
+  /** Live A38 ⑥ foreground framing & sightline measurement from the active camera. */
+  measureForegroundFraming(camera: THREE.PerspectiveCamera | null = this.lastCameraRef): ForegroundFramingReport {
+    const fp = OCEAN_STAR_CAMERAS.freePlay;
+    if (!camera) {
+      const sp = this.world.spawn;
+      const camPos = {
+        x: sp.x,
+        y: sp.y + fp.eyeHeightOffset + Math.sin(fp.defaultPitch) * fp.distLandscape,
+        z: sp.z + Math.cos(fp.defaultPitch) * fp.distLandscape,
+      };
+      const lookAt = { x: sp.x, y: sp.y + fp.lookHeightOffset, z: sp.z - fp.lookAheadDist };
+      return evaluateForegroundFraming(camPos, lookAt, fp.fovLandscape, 16 / 9, sp, this.world);
+    }
+    camera.getWorldDirection(this.tmpLook);
+    this.tmpLook.multiplyScalar(18).add(camera.position);
+    return evaluateForegroundFraming(
+      camera.position,
+      this.tmpLook,
+      camera.fov,
+      camera.aspect || 16 / 9,
+      this.heroPos,
+      this.world,
+    );
   }
 
   update(
@@ -4252,6 +4589,200 @@ export class OceanStarController {
     };
   }
 
+  /**
+   * Renders the live mirrored 3D scene into `waterReflectionRT` so the overhead water surface dome
+   * and shallow-water seabed pools reflect actual scene landmarks (corals, cliffs, stairs, ridges)
+   * rather than purely procedural waves (A38 ⑤).
+   */
+  renderWaterReflection(camera: THREE.PerspectiveCamera): void {
+    const renderer = this.rendererRef;
+    const scene = this.sceneRef;
+    if (!renderer || !scene || !this.revealed) return;
+
+    this.lastCameraRef = camera;
+    const planeY = clamp(Math.max(camera.position.y + 2.8, 7.2), 4.5, OCEAN_STAR.waterSurfaceY - 0.5);
+    this.waterReflectionPlaneY = planeY;
+
+    camera.updateMatrixWorld();
+    camera.getWorldDirection(this.reflDirTmp);
+    this.reflLookTmp.copy(camera.position).addScaledVector(this.reflDirTmp, 22.0);
+
+    const rc = this.waterReflectionCamera;
+    rc.fov = camera.fov;
+    rc.aspect = camera.aspect || 16 / 9;
+    rc.near = camera.near;
+    rc.far = Math.min(camera.far, 280);
+    rc.position.set(camera.position.x, 2 * planeY - camera.position.y, camera.position.z);
+    rc.up.set(0, 1, 0);
+    rc.lookAt(this.reflLookTmp.x, 2 * planeY - this.reflLookTmp.y, this.reflLookTmp.z);
+    rc.updateProjectionMatrix();
+    rc.updateMatrixWorld();
+
+    // Hide dome & tiny atmospheric overlays during reflection pass for speed and crisp landmark silhouettes
+    const prevDomeVis = this.waterSurfaceDome.visible;
+    const prevGodVis = this.godRayMesh.visible;
+    const prevEastGodVis = this.eastGodRayMesh.visible;
+    const prevMotesVis = this.motes.visible;
+    const prevBubVis = this.bubbleGroupRoot.visible;
+    const prevDustVis = this.footDustMesh.visible;
+    const prevFootBubVis = this.footBubbleMesh.visible;
+    const prevShadow = renderer.shadowMap.enabled;
+    const prevTarget = renderer.getRenderTarget();
+    const prevClearCol = new THREE.Color();
+    renderer.getClearColor(prevClearCol);
+    const prevClearAlpha = renderer.getClearAlpha();
+    const prevToneMapping = renderer.toneMapping;
+
+    this.waterSurfaceDome.visible = false;
+    this.godRayMesh.visible = false;
+    this.eastGodRayMesh.visible = false;
+    this.motes.visible = false;
+    this.bubbleGroupRoot.visible = false;
+    this.footDustMesh.visible = false;
+    this.footBubbleMesh.visible = false;
+    // Swap out RT texture before binding RT as framebuffer to guarantee zero WebGL2 feedback loops!
+    this.mats.shared.uSceneReflectionMap.value = this.mats.fallbackReflectionTex;
+    this.mats.shared.uReflectionPass.value = 1.0;
+
+    try {
+      renderer.shadowMap.enabled = false;
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.setRenderTarget(this.waterReflectionRT);
+      renderer.setClearColor(0x041a42, 0.0);
+      renderer.clear(true, true, true);
+      renderer.render(scene, rc);
+      this.waterReflectionFrames++;
+    } finally {
+      renderer.setRenderTarget(prevTarget);
+      renderer.setClearColor(prevClearCol, prevClearAlpha);
+      renderer.toneMapping = prevToneMapping;
+      renderer.shadowMap.enabled = prevShadow;
+      this.waterSurfaceDome.visible = prevDomeVis;
+      this.godRayMesh.visible = prevGodVis;
+      this.eastGodRayMesh.visible = prevEastGodVis;
+      this.motes.visible = prevMotesVis;
+      this.bubbleGroupRoot.visible = prevBubVis;
+      this.footDustMesh.visible = prevDustVis;
+      this.footBubbleMesh.visible = prevFootBubVis;
+      this.mats.shared.uReflectionPass.value = 0.0;
+      this.mats.shared.uSceneReflectionMap.value = this.waterReflectionRT.texture;
+    }
+  }
+
+  /**
+   * GPU readback verification for A38 ⑤ water reflection layer:
+   * 1) Reads live `waterReflectionRT` pixels to confirm real 3D scene geometry & color variance are captured.
+   * 2) Renders the live `waterSurfaceDome` with reflection ON vs OFF into a 160x90 probe RT and measures
+   *    exact pixel deltas across the upper water surface band.
+   */
+  measureWaterReflectionPixels(): WaterReflectionPixelMetrics | null {
+    const renderer = this.rendererRef;
+    const cam = this.lastCameraRef;
+    if (!renderer || !cam) return null;
+
+    this.renderWaterReflection(cam);
+
+    const rtW = this.waterReflectionRT.width;
+    const rtH = this.waterReflectionRT.height;
+    const rtBuf = new Uint8Array(rtW * rtH * 4);
+    renderer.readRenderTargetPixels(this.waterReflectionRT, 0, 0, rtW, rtH, rtBuf);
+
+    let covered = 0;
+    let lumaSum = 0;
+    let lumaSqSum = 0;
+    const totalRt = rtW * rtH;
+    for (let i = 0; i < totalRt; i++) {
+      const idx = i * 4;
+      if (rtBuf[idx + 3] > 12) {
+        covered++;
+        const l = 0.299 * rtBuf[idx] + 0.587 * rtBuf[idx + 1] + 0.114 * rtBuf[idx + 2];
+        lumaSum += l;
+        lumaSqSum += l * l;
+      }
+    }
+    const rtCoverage = covered / Math.max(1, totalRt);
+    const rtMeanLuma = covered > 0 ? lumaSum / covered : 0;
+    const rtColorStd = covered > 0 ? Math.sqrt(Math.max(0, lumaSqSum / covered - rtMeanLuma * rtMeanLuma)) : 0;
+
+    // Render waterSurfaceDome alone into a 160x90 probe RT with reflection ON vs OFF
+    const pW = 160;
+    const pH = 90;
+    const probeRT = new THREE.WebGLRenderTarget(pW, pH, {
+      type: THREE.UnsignedByteType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: false,
+    });
+    const probeScene = new THREE.Scene();
+    const probeDome = new THREE.Mesh(this.waterSurfaceDome.geometry, this.mats.waterSurfaceDome);
+    probeDome.position.copy(cam.position);
+    probeScene.add(probeDome);
+
+    const prevTarget = renderer.getRenderTarget();
+    const prevTone = renderer.toneMapping;
+    const prevStr = this.mats.shared.uReflectionStrength.value;
+    const bufOn = new Uint8Array(pW * pH * 4);
+    const bufOff = new Uint8Array(pW * pH * 4);
+
+    try {
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.setRenderTarget(probeRT);
+
+      this.mats.shared.uReflectionStrength.value = prevStr;
+      renderer.clear(true, false, false);
+      renderer.render(probeScene, cam);
+      renderer.readRenderTargetPixels(probeRT, 0, 0, pW, pH, bufOn);
+
+      this.mats.shared.uReflectionStrength.value = 0.0;
+      renderer.clear(true, false, false);
+      renderer.render(probeScene, cam);
+      renderer.readRenderTargetPixels(probeRT, 0, 0, pW, pH, bufOff);
+    } finally {
+      this.mats.shared.uReflectionStrength.value = prevStr;
+      renderer.setRenderTarget(prevTarget);
+      renderer.toneMapping = prevTone;
+      probeRT.dispose();
+    }
+
+    // Measure upper water surface band (y in [0.58*pH, pH)) where water dome is visible above reef horizon
+    const yStart = Math.floor(pH * 0.58);
+    let bandCount = 0;
+    let deltaSum = 0;
+    let maxDelta = 0;
+    let changed = 0;
+    for (let y = yStart; y < pH; y++) {
+      for (let x = 0; x < pW; x++) {
+        const idx = (y * pW + x) * 4;
+        const dr = Math.abs(bufOn[idx] - bufOff[idx]);
+        const dg = Math.abs(bufOn[idx + 1] - bufOff[idx + 1]);
+        const db = Math.abs(bufOn[idx + 2] - bufOff[idx + 2]);
+        const dMean = (dr + dg + db) / 3;
+        const dMax = Math.max(dr, dg, db);
+        deltaSum += dMean;
+        if (dMax > maxDelta) maxDelta = dMax;
+        if (dMax >= 2) changed++;
+        bandCount++;
+      }
+    }
+    const domeMeanDelta = bandCount > 0 ? deltaSum / bandCount : 0;
+    const domeChangedFraction = bandCount > 0 ? changed / bandCount : 0;
+    const pixelDetectable = rtCoverage >= 0.15 && rtColorStd >= 4.0 && maxDelta >= 4 && domeChangedFraction >= 0.08;
+
+    return {
+      rtWidth: rtW,
+      rtHeight: rtH,
+      rtCoverage: Number(rtCoverage.toFixed(4)),
+      rtMeanLuma: Number(rtMeanLuma.toFixed(2)),
+      rtColorStd: Number(rtColorStd.toFixed(2)),
+      domeMeanDelta: Number(domeMeanDelta.toFixed(2)),
+      domeMaxDelta: Math.round(maxDelta),
+      domeChangedFraction: Number(domeChangedFraction.toFixed(4)),
+      reflectionVisibilityPct: Number((domeChangedFraction * 100).toFixed(1)),
+      pixelDetectable,
+    };
+  }
+
   /** Detect any leftover primitive procedural robot nodes/materials anywhere in the scene. */
   detectPrimitiveRobotNodes(): boolean {
     if (!this.sceneRef) return false;
@@ -4406,6 +4937,20 @@ export class OceanStarController {
           multiFreqRipples: Boolean(this.mats.waterSurfaceDome.userData?.waterPhysics?.multiFreqRipples),
           waveOctaves: Number(this.mats.waterSurfaceDome.userData?.waterPhysics?.waveOctaves ?? 0),
           depthModulatedCaustics: Boolean(gMat.userData?.depthModulatedCaustics),
+          sceneReflection: Boolean(this.mats.waterSurfaceDome.userData?.waterPhysics?.sceneReflection),
+        },
+        waterReflection: {
+          enabled: Boolean(this.mats.waterSurfaceDome.userData?.waterReflection?.enabled),
+          layerName: this.waterReflectionRT.texture.name || 'water-reflection-layer',
+          type: 'planar-mirrored-rt',
+          rtWidth: this.waterReflectionRT.width,
+          rtHeight: this.waterReflectionRT.height,
+          planeY: Number(this.waterReflectionPlaneY.toFixed(2)),
+          strength: Number(this.mats.shared.uReflectionStrength.value.toFixed(2)),
+          renderedFrames: this.waterReflectionFrames,
+          reflectsSceneContent: Boolean(this.mats.waterSurfaceDome.userData?.waterReflection?.reflectsSceneContent),
+          threeStageTransition: Number(gMat.userData?.waterTransition?.stageCount ?? 0) === 3,
+          shorelineFoam: Boolean(gMat.userData?.waterTransition?.hasShorelineFoam),
         },
         heightFog: getHeightFogSnapshot(this.mats.shared),
         distantLayers: this.distantBackdropMeta.layerCount,
@@ -4429,6 +4974,9 @@ export class OceanStarController {
         heroScreenHeightFraction: Number(this.measureHeroScreenHeightFraction().toFixed(4)),
         ref1Fov: REF1_CAM.fov,
         freePlayFov: OCEAN_STAR_CAMERAS.freePlay.fovLandscape,
+        freePlayEyeHeightOffset: OCEAN_STAR_CAMERAS.freePlay.eyeHeightOffset,
+        baselineEyeHeightOffset: OCEAN_STAR_CAMERA_BASELINE.eyeHeightOffset,
+        foregroundFraming: this.measureForegroundFraming(),
       },
       worldExpansion: {
         walkableAreaM2: Number(walkability.walkableAreaM2.toFixed(2)),
@@ -4456,11 +5004,19 @@ export class OceanStarController {
       ecology: {
         fishSchoolGroups: this.fishSchools.length,
         fishCount: this.fishTotalCount,
+        baselineFishCount: BASELINE_FISH_COUNT,
+        fishDepthLayers: FISH_DEPTH_LAYERS.filter((layer) => (this.fishCountByLayer[layer] ?? 0) > 0).length,
+        fishCountByLayer: { ...this.fishCountByLayer },
         fishScatteringCount: this.fishSchools.reduce(
           (acc, s) => acc + s.fish.filter((f) => f.scattered).length,
           0,
         ),
+        smallFishCount: this.smallFishCount,
+        smallFishShoals: this.world.ecology.smallFishShoals.length,
+        jellyfishCount: this.jellyfishSpecs.length,
+        algaeRibbonCount: this.algaeRibbonSpecs.length,
         seagrassBandGroups: this.seagrassBandGroups,
+        seagrassZones: new Set(this.world.ecology.seagrassBands.map((b) => b.zone)).size || SEAGRASS_ZONE_IDS.length,
         seagrassCurrentDir: { ...SEABED_CURRENT_DIR },
         bubbleSourceGroups: this.bubbleGroups.length,
         bubbleSourceCount: this.world.ecology.bubbleSources.length,

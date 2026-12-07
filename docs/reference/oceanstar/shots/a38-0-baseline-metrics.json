@@ -1,0 +1,91 @@
+{
+  "stage": "0-baseline",
+  "landscape": {
+    "file": "a38-0-baseline-1280x720.png",
+    "metrics": {
+      "viewport": {
+        "width": 1280,
+        "height": 720
+      },
+      "calls": 127,
+      "tris": 1332724,
+      "fishCount": 44,
+      "fishSchoolGroups": 4,
+      "fishDepthLayers": 1,
+      "smallFishCount": 0,
+      "jellyfishCount": 0,
+      "algaeRibbonCount": 0,
+      "seagrassBandGroups": 3,
+      "seagrassZones": 0,
+      "bubbleCount": 190,
+      "moteCount": 320,
+      "particleTotal": 510,
+      "camPos": {
+        "x": 0.25,
+        "y": 2.366,
+        "z": 14.117
+      },
+      "camFov": 39,
+      "heroScreenHeightFrac": 0.2237,
+      "camDiag": {
+        "mode": "free-play",
+        "overridden": false,
+        "fov": 39,
+        "occluded": false,
+        "hitId": "",
+        "nominalDist": 8.15,
+        "armDist": 8.15,
+        "extraLift": 0,
+        "minClearance": 2.23222538404828,
+        "minClearanceSource": "terrain"
+      },
+      "waterReflection": null,
+      "reflectionPixels": null,
+      "foregroundFraming": null
+    }
+  },
+  "portrait": {
+    "file": "a38-0-baseline-390x844.png",
+    "metrics": {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "calls": 104,
+      "tris": 1239572,
+      "fishCount": 44,
+      "fishSchoolGroups": 4,
+      "fishDepthLayers": 1,
+      "smallFishCount": 0,
+      "jellyfishCount": 0,
+      "algaeRibbonCount": 0,
+      "seagrassBandGroups": 3,
+      "seagrassZones": 0,
+      "bubbleCount": 190,
+      "moteCount": 320,
+      "particleTotal": 510,
+      "camPos": {
+        "x": 0.25,
+        "y": 2.137,
+        "z": 11.577
+      },
+      "camFov": 54,
+      "heroScreenHeightFrac": 0.2284,
+      "camDiag": {
+        "mode": "free-play",
+        "overridden": false,
+        "fov": 54,
+        "occluded": false,
+        "hitId": "",
+        "nominalDist": 5.6,
+        "armDist": 5.6,
+        "extraLift": 0,
+        "minClearance": 1.9283721091393702,
+        "minClearanceSource": "terrain"
+      },
+      "waterReflection": null,
+      "reflectionPixels": null,
+      "foregroundFraming": null
+    }
+  }
+}
