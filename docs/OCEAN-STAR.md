@@ -491,3 +491,30 @@
 | **④ 停止后 `0.40 s` 收敛（20 s 实跑 / 60fps 登台）** | 登台停步 `v = 0.394 m/s`（**FAIL**） | 20 s 收敛 **`0.121–0.132 s`**；登台 `0.40 s` 误差 **`0.0114 m`**, `v = 0.158 m/s` | `≤ 0.40 s`（`err ≤ 0.06 m`, `v ≤ 0.18 m/s`） | **PASS** |
 | **⑤ `setCamera` / REF1 / 预设 / `?scene` 恢复跟随** | `setCamera→toggle` **锁死**（位移 `0 m`）；`?scene` 净空 `0.203 m` | 全部恢复 `free-play` 且主角可见，位移 **`1.91–2.13 m`**，`?scene` 净空 **`1.596 m`** | 不得锁死 override、位移 `≥ 1.5 m` | **PASS** |
 | **⑥ 横竖屏构图与动态切换连续性** | 单帧 FOV 硬跳 **`15.00°`**（**FAIL**） | 横 `39.0° / 22.4%`、竖 `54.0° / 22.8%`；切换峰值 **`1.31°/帧`**、位移 `0.270 m` | 切换 `ΔFOV ≤ 4.5°/帧`，`aspectErr < 0.01` | **PASS** |
+
+---
+
+## 16. 音频精简与四车道合入 Mac GPU 总验（A34，`os-audio` + Merge Round 1）
+
+### 16.1 移除主角行走 / 奔跑脚步声（A34，`os-audio`）
+
+- **用户反馈与目标**：移除主角行走与奔跑时的程序化脚步声，避免重复踩沙噪声干扰水下探索体验，同时完整保留 `os-move` 的起跳/落地音效（`jump` / `land`）与 HUD 交互确认音（`prompt` / `confirm`）及持久化静音开关（`oceanstar.muted`）。
+- **核心改动**：
+  - [src/audio/sfx.ts](../src/audio/sfx.ts)：从 `SfxName` 与 `Sfx.play()` 中彻底删除 `'footstep'` 分支，保留 `'prompt' | 'confirm' | 'jump' | 'land'` 与噪声缓冲 `burst()`（供起跳/落地水下气泡及沙尘反馈使用）。
+  - [src/render/ocean-star.ts](../src/render/ocean-star.ts)：移除 `this.walker.steps !== this.lastSteps` 时的 `sfx.play('footstep')` 调用，保留起跳/落地音效与脚底沙尘/真实菲涅尔气泡尾迹。
+  - [e2e/smoke.mjs](../e2e/smoke.mjs)：在普通行走与 6 秒连续折返走图门禁中强制断言 `footstepSfx === 0`（`footstepSpyCalls === 0`、`walkRunSfxCalls === 0`、`footstepCountDelta === 0`、`footstepCountTotal === 0`），并校验静音开关与 UI `confirm` 音效持续可用。
+
+### 16.2 四车道依次合入（`os-move → os-bubble → os-cam → os-audio`）Mac GPU 实拍与全门禁验收
+
+四条车道依次合入基线 `origin/ocean-star`，全部冲突已清除且两边能力 100% 保留（并补全 `hero-foot-bubbles` 对 A29 菲涅尔着色器 `aBubbleParams` 实例化属性的绑定，使奔跑/跳跃脚底气泡同步呈现真实折射/透明质感）。在 Mac Metal GPU 上重拍 3 张标准基线图及 2 张竖屏动态交互图：
+
+| 视角 / 状态 | Mac GPU 实拍存档 | 实测关键指标 |
+| --- | --- | --- |
+| **Hero 全景 (`1280×720`)** | [ocean-star-hero-1280x720.png](./reference/oceanstar/shots/ocean-star-hero-1280x720.png) | `medSat = 0.482`（`ratio = 1.099 ≤ 1.25`），5 区色相 Δ 全部 `≤ 25°`（`LOOK OK`） |
+| **横屏实玩 (`844×390`)** | [ocean-star-landscape-844x390.png](./reference/oceanstar/shots/ocean-star-landscape-844x390.png) | `mean = 123.56`、`p95 = 202.14`、`darkFrac = 0.00`、`calls = 93`、`tris = 1,255,234`、`heroH = 22.4%`、`FOV = 39°` |
+| **竖屏实玩 (`390×844`)** | [ocean-star-portrait-390x844.png](./reference/oceanstar/shots/ocean-star-portrait-390x844.png) | `mean = 141.70`、`calls = 80`、`tris = 1,208,524`、`heroH = 22.8%`、`FOV = 54°`、全按钮零遮挡 |
+| **竖屏奔跑中 (`390×844`)** | [ocean-star-portrait-sprint-390x844.png](./reference/oceanstar/shots/ocean-star-portrait-sprint-390x844.png) | `speed = 4.08 m/s (1.90×)`、`FOV = 50.0°`、脚后 11 团沙尘 + 14 粒菲涅尔气泡尾迹、`奔跑中 · 1.9×` |
+| **竖屏跳跃中 (`390×844`)** | [ocean-star-portrait-jump-390x844.png](./reference/oceanstar/shots/ocean-star-portrait-jump-390x844.png) | 离地 **`+1.222 m`**（`airTime = 0.333 s`）、接地接触影稳固投影海床、起跳尘泡上浮、`跳跃中` |
+
+![竖屏 390x844 Mac GPU 奔跑中](./reference/oceanstar/shots/ocean-star-portrait-sprint-390x844.png)
+![竖屏 390x844 Mac GPU 跳跃中](./reference/oceanstar/shots/ocean-star-portrait-jump-390x844.png)
