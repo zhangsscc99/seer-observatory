@@ -225,7 +225,7 @@ function createUnderwaterAbyssalBasin(mats: OceanStarMaterials): THREE.Mesh {
     `,
     uniforms: {
       uHorizonColor: { value: mats.shared.uFogFarColor.value.clone() },
-      uBasinColor: { value: new THREE.Color(0x134796) },
+      uBasinColor: { value: new THREE.Color(0x6e849c) },
       uNearClear: mats.shared.uHeightFogNearClear,
     },
     fog: false,
@@ -291,7 +291,7 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
       ),
     );
 
-    const nearMerged = paintVerticalGradient(safeMerge(nearParts, true), 0x162b78, 0x3a5cc2, -1.5, 19.5);
+    const nearMerged = paintVerticalGradient(safeMerge(nearParts, true), 0x5e7090, 0x8ea4c4, -1.5, 19.5);
     for (const g of nearParts) g.dispose();
     const nearMesh = new THREE.Mesh(nearMerged, mats.ridgeNear);
     nearMesh.name = 'ridge-layer-1-near';
@@ -367,7 +367,7 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
       ),
     );
 
-    const midMerged = paintVerticalGradient(safeMerge(midParts, true), 0x1e388c, 0x466fd0, 1.0, 17.5);
+    const midMerged = paintVerticalGradient(safeMerge(midParts, true), 0x667a9a, 0x94aac8, 1.0, 17.5);
     for (const g of midParts) g.dispose();
     const midMesh = new THREE.Mesh(midMerged, mats.ridgeMid);
     midMesh.name = 'ridge-layer-2-mid';
@@ -399,7 +399,7 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
       ),
     );
 
-    const farMerged = paintVerticalGradient(safeMerge(farParts, true), 0x1e4a9e, 0x4282d6, -1.0, 20.5);
+    const farMerged = paintVerticalGradient(safeMerge(farParts, true), 0x6e84a2, 0x9cb4ce, -1.0, 20.5);
     for (const g of farParts) g.dispose();
     const farMesh = new THREE.Mesh(farMerged, mats.ridgeFar);
     farMesh.name = 'ridge-layer-3-far';
@@ -431,7 +431,7 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
       ),
     );
 
-    const abyssMerged = paintVerticalGradient(safeMerge(abyssParts, true), 0x164ea4, 0x2f7dd4, -2.0, 24.0);
+    const abyssMerged = paintVerticalGradient(safeMerge(abyssParts, true), 0x748aa4, 0x9ab2ca, -2.0, 24.0);
     for (const g of abyssParts) g.dispose();
     const abyssMesh = new THREE.Mesh(abyssMerged, mats.ridgeAbyss);
     abyssMesh.name = 'ridge-layer-4-abyss';
@@ -641,8 +641,8 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
   // into cool slate-periwinkle reef rock so the staircase fuses seamlessly into the cave massif & seabed!
   const posAttr = baked.attributes.position;
   const colAttr = baked.attributes.color;
-  const warmSandstone = new THREE.Color(0xf6ead2);
-  const coolSeamRock = new THREE.Color(0x889ec4);
+  const warmSandstone = new THREE.Color(0xf0e7d8);
+  const coolSeamRock = new THREE.Color(0x94a2b8);
   const tmpC = new THREE.Color();
 
   for (let i = 0; i < posAttr.count; i++) {
@@ -893,7 +893,7 @@ export function buildLandmarkSilhouetteGeometry(kind: ProximityLandmarkKind): TH
         cragSeed: 2.2,
       },
     );
-    return paintVerticalGradient(geo, 0x224ea0, 0x62a8ec, -0.5, 6.5);
+    return paintVerticalGradient(geo, 0x546882, 0x8aa2bc, -0.5, 6.5);
   }
 
   if (kind === 'coral-forest') {
@@ -902,7 +902,7 @@ export function buildLandmarkSilhouetteGeometry(kind: ProximityLandmarkKind): TH
       buildBranchingCoralSilhouetteGeo(0.76, 2.1).translate(-1.8, -0.1, 0.9),
       buildBranchingCoralSilhouetteGeo(0.82, 4.2).translate(1.7, -0.1, -0.8),
     ];
-    const merged = paintVerticalGradient(safeMerge(parts, false), 0x2456a8, 0x72b6f0, 0, 5.2);
+    const merged = paintVerticalGradient(safeMerge(parts, false), 0x566c86, 0x8ea6be, 0, 5.2);
     for (const p of parts) p.dispose();
     return merged;
   }
@@ -913,7 +913,7 @@ export function buildLandmarkSilhouetteGeometry(kind: ProximityLandmarkKind): TH
       buildKelpForestSilhouetteGeo(0.90, 2.7).translate(-1.7, 0, 1.0),
       buildKelpForestSilhouetteGeo(0.95, 4.8).translate(1.6, 0, -0.9),
     ];
-    const merged = paintVerticalGradient(safeMerge(parts, false), 0x1a5c94, 0x4ec4da, 0, 5.0);
+    const merged = paintVerticalGradient(safeMerge(parts, false), 0x506e7e, 0x82a8b2, 0, 5.0);
     for (const p of parts) p.dispose();
     return merged;
   }
@@ -939,7 +939,7 @@ export function buildLandmarkSilhouetteGeometry(kind: ProximityLandmarkKind): TH
     );
     const baseL = buildSculptedSpireSilhouetteGeo(1.3, 1.9, 1.2, 1.2).translate(-2.5, 0, 0);
     const baseR = buildSculptedSpireSilhouetteGeo(1.25, 1.8, 1.2, 3.4).translate(2.5, 0, 0);
-    const merged = paintVerticalGradient(safeMerge([arch, baseL, baseR], false), 0x2450a0, 0x6cb4ee, -0.3, 5.6);
+    const merged = paintVerticalGradient(safeMerge([arch, baseL, baseR], false), 0x566a82, 0x8ea6be, -0.3, 5.6);
     arch.dispose();
     baseL.dispose();
     baseR.dispose();
@@ -965,7 +965,7 @@ export function buildLandmarkSilhouetteGeometry(kind: ProximityLandmarkKind): TH
       c.translate(x, y, z);
       parts.push(c);
     }
-    const merged = paintVerticalGradient(safeMerge(parts, false), 0x1e56a4, 0x72dcf8, 0, 4.6);
+    const merged = paintVerticalGradient(safeMerge(parts, false), 0x526c84, 0x90b4c4, 0, 4.6);
     for (const p of parts) p.dispose();
     return merged;
   }
@@ -974,7 +974,7 @@ export function buildLandmarkSilhouetteGeometry(kind: ProximityLandmarkKind): TH
   const spireA = buildSculptedSpireSilhouetteGeo(2.5, 5.4, 2.2, 1.9);
   const spireB = buildSculptedSpireSilhouetteGeo(1.8, 3.6, 1.7, 4.6).translate(1.9, -0.15, 0.6);
   const spireC = buildSculptedSpireSilhouetteGeo(1.5, 2.8, 1.5, 7.3).translate(-1.7, -0.15, -0.5);
-  const merged = paintVerticalGradient(safeMerge([spireA, spireB, spireC], false), 0x224c9e, 0x62a2ea, 0, 5.6);
+  const merged = paintVerticalGradient(safeMerge([spireA, spireB, spireC], false), 0x546882, 0x8aa0ba, 0, 5.6);
   spireA.dispose();
   spireB.dispose();
   spireC.dispose();
@@ -1023,7 +1023,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       baseY: -2.0,
       seed: 1.7,
     });
-    const colored = paintVerticalGradient(arc, 0x2654a8, 0x62a4e8, -1.0, 22.5);
+    const colored = paintVerticalGradient(arc, 0x546a84, 0x869eb6, -1.0, 22.5);
     const mesh = new THREE.Mesh(colored, mats.horizonNear);
     mesh.name = 'horizon-ring-1-near';
     group.add(mesh);
@@ -1114,7 +1114,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       silhouetteFeatureCount++;
     }
 
-    const merged = paintVerticalGradient(safeMerge(parts, false), 0x2c68bc, 0x6cb8f0, -1.0, 29.0);
+    const merged = paintVerticalGradient(safeMerge(parts, false), 0x58708a, 0x8aa2ba, -1.0, 29.0);
     for (const p of parts) p.dispose();
     const mesh = new THREE.Mesh(merged, mats.horizonMid);
     mesh.name = 'horizon-ring-2-mid';
@@ -1154,7 +1154,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       silhouetteFeatureCount++;
     }
 
-    const merged = paintVerticalGradient(safeMerge(parts, false), 0x2c7ac8, 0x6ec8f2, -2.0, 38.0);
+    const merged = paintVerticalGradient(safeMerge(parts, false), 0x5c748c, 0x8ca4ba, -2.0, 38.0);
     for (const p of parts) p.dispose();
     const mesh = new THREE.Mesh(merged, mats.horizonFar);
     mesh.name = 'horizon-ring-3-far';
@@ -1179,7 +1179,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       baseY: -5.0,
       seed: 11.4,
     });
-    const colored = paintVerticalGradient(arc, 0x2e88d4, 0x74d8f8, -3.0, 48.0);
+    const colored = paintVerticalGradient(arc, 0x5e768e, 0x8ca4b8, -3.0, 48.0);
     const mesh = new THREE.Mesh(colored, mats.horizonAbyss);
     mesh.name = 'horizon-ring-4-abyss';
     group.add(mesh);

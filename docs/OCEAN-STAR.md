@@ -773,3 +773,56 @@
 | **竖屏悬浮 (`390×844`)** | [os-swim-hover-390x844.png](./reference/oceanstar/shots/os-swim-hover-390x844.png) | 离地 **`+3.928 m`**（`vy = 0.000 m/s`、`hoverBobY = +7.1 cm`）、`9` 粒微气泡、左上 `水中悬浮 · +3.9m`、`calls = 102` | **PASS** |
 | **竖屏下沉落地 (`390×844`)** | [os-swim-descend-land-390x844.png](./reference/oceanstar/shots/os-swim-descend-land-390x844.png) | 稳落海床（`y = 0.113 m`，误差 **`0.00 cm`**、`grounded = true`）、`10` 团沙尘 + `27` 粒气泡尾迹、自动恢复地面行走 | **PASS** |
 | **全门禁总验** | — | `tsc --noEmit`、`build-tests.sh`、`52/52` 单测、`npm run build`、`e2e/smoke.mjs`（`SMOKE OK`）、`measure-look.mjs`（`LOOK OK`）全绿 | **PASS** |
+
+---
+
+## 23. 色彩与饱和度收口（A39 / A40，`os-color` 车道）
+
+针对用户原话 **「还有就是目前感觉画面整体过饱和 甚至有种毒蘑菇软件（手机性能测试软件的毒蘑菇）的既视感」**，严格仅调整**色彩与饱和度**（材质色板、着色器逐类钳位、距离去饱和、色彩分级、自发光与 Bloom、低饱和冷暖光照；零改动地形几何、相机参数与生态数量）。
+
+### 23.1 六项核心落地要点
+
+1. **全局降饱和（中位饱和度 ≤ REF6 × 0.95）**：
+   - 在 [src/game/ocean-star.ts](../src/game/ocean-star.ts) 定义唯一真实源 `OCEAN_STAR_COLOR_SPEC` 与 `MATERIAL_SATURATION_CAPS`；
+   - 将 [src/render/assets/ocean-star/materials.ts](../src/render/assets/ocean-star/materials.ts)、[src/render/assets/ocean-star/glb-loader.ts](../src/render/assets/ocean-star/glb-loader.ts)、[src/render/assets/ocean-star/props.ts](../src/render/assets/ocean-star/props.ts)、[src/render/assets/ocean-star/landmarks.ts](../src/render/assets/ocean-star/landmarks.ts) 中高饱和粉紫/荧光青/电光蓝全面收敛为低饱和自然水下色板，消除“毒蘑菇”荧光紫与电光蓝观感；
+   - `1280×720` 主视角中位饱和度由 `0.4576`（`ratio = 1.044`）降至 **`0.2488`（`ratio = 0.567 ≤ 0.950`）**，均值亮度基本持平（`134.00 → 133.13`）。
+2. **逐类材质层饱和度钳位（珊瑚 ≤0.45、岩体 ≤0.30、沙地 ≤0.25、海草 ≤0.40）**：
+   - 在 CPU 侧通过 `clampRgbHexSaturation()`（保色相、保亮度并含 8-bit 量化保护）对所有材质基底色与 GLB `tint / recolor / rim` 强制钳位，并在每个材质 `userData` 记录 `colorCategory` 与 `maxSaturation`；
+   - 在 GPU 侧通过共享 GLSL 函数 `osClampSrgbSaturation()`（[src/render/assets/ocean-star/fogRig.ts](../src/render/assets/ocean-star/fogRig.ts)）在地形 4 层材质、三平面岩体材质、通用卡通材质、20 件 GLB 着色器及水下光照叠加层同步强制钳位；
+   - 运行时审计 `42` 套材质 100% 达标（实测最大值：`coral = 0.449 ≤ 0.45`、`rock = 0.298 ≤ 0.30`、`sand = 0.200 ≤ 0.25`、`seagrass = 0.364 ≤ 0.40`）。
+3. **距离去饱和（每 20m 向雾色方向去饱和 8%，远景接近雾色）**：
+   - 在 [src/render/assets/ocean-star/fogRig.ts](../src/render/assets/ocean-star/fogRig.ts)（含全局 `ShaderChunk.fog_fragment` 补丁与自定义着色器 `buildUnderwaterHeightFogGlsl`）统一实现 `1 - 0.92^(d/20)` 距离去饱和并向低饱和海雾色（`uFogMidColor = 0x7c8fa2`、`uFogFarColor = 0x82909e`）平滑过渡；
+   - 同目标长焦实测（`orange-coral` 固定核心生态带）：`10m = 0.416 > 30m = 0.240 > 52m = 0.221`，严格单调递减。
+4. **自发光 ×0.7、Bloom 阈值上调/强度下调、禁大块荧光边缘**：
+   - 全部 GLB 自发光（`stone-emblem`、`cave-glow`、`gate-ruin`、`plateau-round`、`cave-crystal`、`coral-blue`、`crystal`）及洞窟/符文点光源均乘 `OCEAN_STAR_COLOR_SPEC.emissiveScale = 0.7` 并柔和自发光色相；
+   - [src/render/postprocess.ts](../src/render/postprocess.ts) 将 `UnrealBloomPass` 由 `(threshold=1.05, strength=0.14/0.11, radius=0.36)` 调整为 **`(threshold=1.28, strength=0.08/0.06, radius=0.24)`**，同时收紧全部菲涅尔边缘光曲线（`smoothstep(0.62, 0.95, 1 - ndv)`）并减半强度、去饱和边缘色，彻底杜绝大块荧光边缘。
+5. **低饱和冷暖对比（暖金主光 + 冷蓝阴影）与色彩分级**：
+   - 主方向光设为低饱和暖金（`0xf6e8ca`，色相 `41°`、饱和度 `0.180`），半球光/散射补光设为低饱和冷蓝（`0xb2cce0` / `0x6c8094` / `0x9eb6cc`，饱和度 `0.20–0.27`）；
+   - 着色器冷阴影由高饱和钴蓝（`vec3(0.50, 0.72, 1.12) + vec3(0.008, 0.032, 0.098)`）改为先微降饱和再叠加低饱和冷灰蓝（`vec3(0.76, 0.84, 0.96) + vec3(0.012, 0.020, 0.034)`）；
+   - 后处理管线新增 `OceanStarColorGradeShader`（暖金高光 / 冷蓝阴影微分离 + 柔和高饱和肩部压缩 `0.68 → 0.80`）。
+6. **自动化门禁断言全覆盖**：
+   - 单测（[src/game/ocean-star.test.ts](../src/game/ocean-star.test.ts)）与画面门禁（[scripts/measure-look.mjs](../scripts/measure-look.mjs) + [scripts/ref1-metrics.mjs](../scripts/ref1-metrics.mjs)）强制断言：中位饱和度比 `≤ 0.95`、逐类材质上限、远景去饱和单调、高饱和（`> 0.85`）像素面积 `≤ 2.0%`。
+
+### 23.2 前后对照截图（左旧 · 右新）
+
+#### 横屏 `1280×720`（`ref4-hero` 主视角，左旧右新）
+
+![横屏 1280x720 色彩与饱和度前后对照（左旧右新）](./reference/oceanstar/shots/color-cmp-hero-1280x720.png)
+
+#### 竖屏 `390×844`（移动端实玩视角，左旧右新）
+
+![竖屏 390x844 色彩与饱和度前后对照（左旧右新）](./reference/oceanstar/shots/color-cmp-portrait-390x844.png)
+
+### 23.3 前后实测指标与门禁汇总
+
+| 指标 / 门禁项 | 目标要求 | 改前基线（旧） | 改后实测（新） | 结论 |
+| --- | --- | ---: | ---: | :---: |
+| 横屏 `1280×720` 中位饱和度比（vs REF6 `0.439`） | `≤ 0.950` | `0.4576`（`ratio 1.044`） | **`0.2488`（`ratio 0.567`）** | **PASS** |
+| 横屏 `1280×720` 高饱和（`>0.85`）像素面积 | `≤ 2.00%` | `11.74%`（`p90 = 0.903`） | **`0.00%`（`p90 = 0.431`）** | **PASS** |
+| 横屏 `844×390` 实玩亮度与高饱和像素 | `mean 110..215` / `>0.85 ≤ 2%` | `mean 128.67` / `>0.85: 10.38%` | **`mean 126.83` / `>0.85: 0.00%`** | **PASS** |
+| 竖屏 `390×844` 实玩中位饱和度与高饱和像素 | `>0.85 ≤ 2.00%` | `medSat 0.390` / `>0.85: 7.21%` | **`medSat 0.202` / `>0.85: 0.00%`** | **PASS** |
+| 逐类材质层饱和度上限（42 套材质审计） | 珊瑚 `≤0.45` / 岩体 `≤0.30` / 沙地 `≤0.25` / 海草 `≤0.40` | 无强制钳位 | **`0.449 / 0.298 / 0.200 / 0.364`** | **PASS** |
+| 远景距离去饱和单调性（每 20m -8% 向雾色） | `sat(10m) > sat(30m) > sat(52m)` | 无距离去饱和 | **`0.416 > 0.240 > 0.221`** | **PASS** |
+| 自发光缩放 & Bloom 参数 | `×0.7` / 阈值上调 / 强度下调 | `×1.0` / `thr=1.05, str=0.14` | **`×0.7` / `thr=1.28, str=0.08, rad=0.24`** | **PASS** |
+| REF6 五区环形色相偏差 | 全部 `≤ 25°` | `10.9° / 24.0° / 9.1° / 11.9° / 8.4°` | **`7.1° / 22.2° / 10.1° / 0.4° / 1.2°`**（均值 **`8.2°`**） | **PASS** |
+| 全量工程门禁 | `tsc` / `build-tests` / 单测 / `build` / `smoke` / `measure-look` | — | `54/54` 单测、`SMOKE OK`、`LOOK OK` 全绿 | **PASS** |

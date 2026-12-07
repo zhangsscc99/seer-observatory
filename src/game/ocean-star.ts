@@ -412,6 +412,162 @@ export function circularHueDiffDeg(a: number, b: number): number {
   return d > 180 ? 360 - d : d;
 }
 
+// ── A39 / A40 COLORIMETRY, PER-CATEGORY SATURATION CLAMP & DISTANCE DESATURATION ─────
+
+export type MaterialColorCategory = 'coral' | 'rock' | 'sand' | 'seagrass';
+
+/** Hard per-category HSV saturation ceilings enforced at the material layer (A40). */
+export const MATERIAL_SATURATION_CAPS: Readonly<Record<MaterialColorCategory, number>> = {
+  coral: 0.45,
+  rock: 0.30,
+  sand: 0.25,
+  seagrass: 0.40,
+} as const;
+
+export const OCEAN_STAR_COLOR_SPEC = {
+  /** Global rendered median HSV saturation must stay <= REF6 * 0.95 */
+  globalMedianSatRatioMax: 0.95,
+  /** Pixel area with HSV saturation > 0.85 must stay <= 2% */
+  highSatThreshold: 0.85,
+  highSatMaxAreaFrac: 0.02,
+  /** Per-category material-layer saturation caps */
+  categoryCaps: MATERIAL_SATURATION_CAPS,
+  /** Distance desaturation: 8% toward fog color per 20m, monotonic into distant mist */
+  distanceDesat: {
+    stepMeters: 20.0,
+    ratePerStep: 0.08,
+    maxDesat: 0.90,
+  },
+  /** Global self-emissive multiplier (x0.7) to eliminate neon/fluorescent blowouts */
+  emissiveScale: 0.7,
+  /** Raised bloom threshold & lowered strength (no big fluorescent halos) */
+  bloom: {
+    threshold: 1.28,
+    strengthHigh: 0.08,
+    strengthMedium: 0.06,
+    radius: 0.24,
+  },
+  /** Low-saturation warm-gold key light + low-saturation cool-blue fill/shadow */
+  lighting: {
+    sunColorHex: 0xf6e8ca,
+    hemiSkyHex: 0xb2cce0,
+    hemiGroundHex: 0x6c8094,
+    scatterFillHex: 0x9eb6cc,
+    maxKeySat: 0.22,
+    maxCoolLightSat: 0.32,
+  },
+} as const;
+
+export function rgb01ToHsv(r: number, g: number, b: number): { h: number; s: number; v: number } {
+  const rf = Math.max(0, Math.min(1, r));
+  const gf = Math.max(0, Math.min(1, g));
+  const bf = Math.max(0, Math.min(1, b));
+  const max = Math.max(rf, gf, bf);
+  const min = Math.min(rf, gf, bf);
+  const d = max - min;
+  const s = max > 1e-6 ? d / max : 0;
+  let h = 0;
+  if (d > 1e-6) {
+    if (max === rf) h = ((gf - bf) / d + (gf < bf ? 6 : 0)) * 60;
+    else if (max === gf) h = ((bf - rf) / d + 2) * 60;
+    else h = ((rf - gf) / d + 4) * 60;
+  }
+  return { h: ((h % 360) + 360) % 360, s, v: max };
+}
+
+export function rgbHexToHsv(hex: number): { h: number; s: number; v: number } {
+  const r = ((hex >> 16) & 0xff) / 255;
+  const g = ((hex >> 8) & 0xff) / 255;
+  const b = (hex & 0xff) / 255;
+  return rgb01ToHsv(r, g, b);
+}
+
+/**
+ * Hue- and luminance-preserving HSV saturation clamp in sRGB [0,1].
+ * Mathematically guarantees output HSV saturation <= maxSat.
+ */
+export function clampRgb01Saturation(
+  r: number,
+  g: number,
+  b: number,
+  maxSat: number,
+): [number, number, number] {
+  const rf = Math.max(0, Math.min(1, r));
+  const gf = Math.max(0, Math.min(1, g));
+  const bf = Math.max(0, Math.min(1, b));
+  const cap = Math.max(0, Math.min(1, maxSat));
+  const mx = Math.max(rf, gf, bf);
+  const mn = Math.min(rf, gf, bf);
+  const delta = mx - mn;
+  if (mx <= 1e-6 || delta <= mx * cap) {
+    return [rf, gf, bf];
+  }
+  const luma = 0.2126 * rf + 0.7152 * gf + 0.0722 * bf;
+  const denom = Math.max(delta - cap * (mx - luma), 1e-6);
+  const k = Math.max(0, Math.min(1, (cap * luma) / denom));
+  return [
+    luma + (rf - luma) * k,
+    luma + (gf - luma) * k,
+    luma + (bf - luma) * k,
+  ];
+}
+
+export function clampRgbHexSaturation(hex: number, maxSat: number): number {
+  const r = ((hex >> 16) & 0xff) / 255;
+  const g = ((hex >> 8) & 0xff) / 255;
+  const b = (hex & 0xff) / 255;
+  const safeCap = Math.max(0, maxSat - 0.004);
+  const [cr, cg, cb] = clampRgb01Saturation(r, g, b, safeCap);
+  let ri = Math.max(0, Math.min(255, Math.round(cr * 255)));
+  let gi = Math.max(0, Math.min(255, Math.round(cg * 255)));
+  let bi = Math.max(0, Math.min(255, Math.round(cb * 255)));
+  // Guard against 8-bit integer quantization nudging saturation slightly above maxSat on mid/dark tones
+  for (let guard = 0; guard < 4; guard++) {
+    const mx = Math.max(ri, gi, bi);
+    const mn = Math.min(ri, gi, bi);
+    if (mx === 0 || (mx - mn) / mx <= maxSat) break;
+    if (ri === mn) ri = Math.min(mx, ri + 1);
+    if (gi === mn) gi = Math.min(mx, gi + 1);
+    if (bi === mn) bi = Math.min(mx, bi + 1);
+  }
+  return (ri << 16) | (gi << 8) | bi;
+}
+
+/**
+ * Evaluates cumulative distance desaturation fraction toward fog color:
+ * 8% reduction per 20m (`1 - 0.92^(d/20)`), capped at `maxDesat`, strictly monotonic.
+ */
+export function evaluateDistanceDesatFactor(distanceM: number): number {
+  const d = Math.max(0, distanceM);
+  const { stepMeters, ratePerStep, maxDesat } = OCEAN_STAR_COLOR_SPEC.distanceDesat;
+  const raw = 1 - Math.pow(1 - ratePerStep, d / stepMeters);
+  return Math.max(0, Math.min(maxDesat, raw));
+}
+
+/**
+ * Applies monotonic distance desaturation (8% per 20m) toward a muted fog color.
+ */
+export function applyDistanceDesaturation(
+  rgb: [number, number, number],
+  fogRgb: [number, number, number],
+  distanceM: number,
+): [number, number, number] {
+  const t = evaluateDistanceDesatFactor(distanceM);
+  const luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  const fogLuma = Math.max(1e-4, 0.2126 * fogRgb[0] + 0.7152 * fogRgb[1] + 0.0722 * fogRgb[2]);
+  const scale = (luma / fogLuma) * 0.45 + 0.55;
+  const target: [number, number, number] = [
+    luma * 0.52 + Math.min(1, fogRgb[0] * scale) * 0.48,
+    luma * 0.52 + Math.min(1, fogRgb[1] * scale) * 0.48,
+    luma * 0.52 + Math.min(1, fogRgb[2] * scale) * 0.48,
+  ];
+  return [
+    rgb[0] + (target[0] - rgb[0]) * t,
+    rgb[1] + (target[1] - rgb[1]) * t,
+    rgb[2] + (target[2] - rgb[2]) * t,
+  ];
+}
+
 const CORE_PRIMARY_RGB: RgbColor = { r: 108, g: 224, b: 238 };
 const NORTH_PRIMARY_RGB: RgbColor = { r: 196, g: 82, b: 172 };
 const EAST_PRIMARY_RGB: RgbColor = { r: 44, g: 72, b: 156 };
@@ -438,16 +594,16 @@ export const BIOME_SPECS: Record<BiomeId, BiomeSpec> = {
     groundRockTint: [1.0, 1.0, 1.0],
     groundRoughness: 0.52,
     sandRippleAmp: 1.0,
-    fogColorHex: 0x1a72cc,
-    fogMidHex: 0x1a74d4,
-    fogFarHex: 0x1452b0,
-    heightFogHex: 0x145cbe,
+    fogColorHex: 0x7e8f9f,
+    fogMidHex: 0x7c8fa2,
+    fogFarHex: 0x82909e,
+    heightFogHex: 0x7e8fa0,
     fogDensityMul: 0.96,
     lightIntensity: 1.18,
-    sunColorHex: 0xfff8ec,
-    hemiSkyHex: 0x42c4ff,
-    hemiGroundHex: 0x264e7c,
-    hemiIntensity: 1.22,
+    sunColorHex: 0xf6e8ca,
+    hemiSkyHex: 0xb2cce0,
+    hemiGroundHex: 0x6c8094,
+    hemiIntensity: 1.24,
     godRayBoost: 1.06,
     densityTier: 'medium',
     targetDensityMin: 0.9,
@@ -473,15 +629,15 @@ export const BIOME_SPECS: Record<BiomeId, BiomeSpec> = {
     groundRockTint: [1.38, 0.66, 1.28],
     groundRoughness: 0.74,
     sandRippleAmp: 0.65,
-    fogColorHex: 0x9c42b4,
-    fogMidHex: 0xae4ec6,
-    fogFarHex: 0x762c94,
-    heightFogHex: 0x923cae,
+    fogColorHex: 0x7e6886,
+    fogMidHex: 0x826c8a,
+    fogFarHex: 0x685672,
+    heightFogHex: 0x766280,
     fogDensityMul: 1.16,
     lightIntensity: 0.78,
-    sunColorHex: 0xffe0f8,
-    hemiSkyHex: 0xffa4fc,
-    hemiGroundHex: 0x8e38a8,
+    sunColorHex: 0xefe2e8,
+    hemiSkyHex: 0xc2b0c8,
+    hemiGroundHex: 0x6a5a74,
     hemiIntensity: 1.46,
     godRayBoost: 0.82,
     densityTier: 'highest',
@@ -508,15 +664,15 @@ export const BIOME_SPECS: Record<BiomeId, BiomeSpec> = {
     groundRockTint: [0.22, 0.24, 1.02],
     groundRoughness: 0.88,
     sandRippleAmp: 0.45,
-    fogColorHex: 0x0c0a48,
-    fogMidHex: 0x141064,
-    fogFarHex: 0x070634,
-    heightFogHex: 0x0b0940,
+    fogColorHex: 0x3a4664,
+    fogMidHex: 0x425070,
+    fogFarHex: 0x303c58,
+    heightFogHex: 0x384460,
     fogDensityMul: 1.78,
     lightIntensity: 0.24,
-    sunColorHex: 0x766cff,
-    hemiSkyHex: 0x2c20b8,
-    hemiGroundHex: 0x06052c,
+    sunColorHex: 0xc2c8dc,
+    hemiSkyHex: 0x687698,
+    hemiGroundHex: 0x2c364e,
     hemiIntensity: 0.26,
     godRayBoost: 1.95,
     densityTier: 'low',
@@ -543,15 +699,15 @@ export const BIOME_SPECS: Record<BiomeId, BiomeSpec> = {
     groundRockTint: [1.10, 0.88, 0.56],
     groundRoughness: 0.42,
     sandRippleAmp: 2.35,
-    fogColorHex: 0x5c8c8a,
-    fogMidHex: 0x6e9c96,
-    fogFarHex: 0x426e76,
-    heightFogHex: 0x6a9288,
+    fogColorHex: 0x7a8e8e,
+    fogMidHex: 0x849694,
+    fogFarHex: 0x687e84,
+    heightFogHex: 0x7c8e8a,
     fogDensityMul: 0.78,
     lightIntensity: 0.82,
-    sunColorHex: 0xffd87e,
-    hemiSkyHex: 0x8ec8ba,
-    hemiGroundHex: 0x765820,
+    sunColorHex: 0xf4e4c2,
+    hemiSkyHex: 0xaec2be,
+    hemiGroundHex: 0x786c58,
     hemiIntensity: 0.71,
     godRayBoost: 0.96,
     densityTier: 'low',
