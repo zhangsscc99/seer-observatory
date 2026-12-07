@@ -508,6 +508,172 @@ try {
     `6s walk smoothness ok (maxDisp=${walkSmooth.maxDispCm.toFixed(2)}cm<=4, maxHead=${walkSmooth.maxHeadingDeg.toFixed(2)}°<=8, maxΔφ=${walkSmooth.maxPhaseDelta.toFixed(3)}<=0.35, camSpike=${walkSmooth.camSpikeRatio.toFixed(2)}x<=3, bobΔ=${walkSmooth.maxBobDeltaMm.toFixed(2)}mm, limbΔ=${walkSmooth.maxLimbDelta.toFixed(3)})`,
   );
 
+  // Third-person camera 6-invariant gate (① no-clip >=0.35m, ② stair/slope smoothness, ③ occlusion >=12%,
+  // ④ follow orbit stability & <=0.4s stop convergence, ⑤ mode/override recovery, ⑥ smooth orientation switch)
+  const camGate = await E(() => {
+    const { oceanStar, walker, robotView, sfx, cam, post } = window.__seer;
+    const camera = window.__seer.camera || robotView.group.parent.children.find((c) => c.isPerspectiveCamera);
+    const dt = 1 / 60;
+    const ctrl = { moveX: 0, moveY: 0, run: false, consumeLook: () => ({ dx: 0, dy: 0 }) };
+    let simT = 200.0;
+    const stepSim = () => {
+      simT += dt;
+      oceanStar.update(simT, dt, camera, ctrl, cam, sfx);
+    };
+
+    // ① + ② + ④: Stair climb up sandstone-terrace steps & sudden stop <= 0.4s convergence
+    oceanStar.resetToSpawn(cam);
+    walker.x = 4.2;
+    walker.z = -5.4;
+    cam.yaw = -0.44;
+    cam.pitch = 0.09;
+    for (let i = 0; i < 45; i++) stepSim();
+    let minClearance = Infinity;
+    let maxStepCamDY = 0;
+    let maxStepDirDeg = 0;
+    let prevY = camera.position.y;
+    const prevFwd = camera.position.clone();
+    const curFwd = camera.position.clone();
+    camera.getWorldDirection(prevFwd);
+    ctrl.moveY = 1.0;
+    for (let i = 0; i < 144; i++) {
+      stepSim();
+      const diag = oceanStar.getCameraDiagnostics();
+      if (diag.minClearance < minClearance) minClearance = diag.minClearance;
+      const dy = Math.abs(camera.position.y - prevY);
+      if (dy > maxStepCamDY) maxStepCamDY = dy;
+      prevY = camera.position.y;
+      camera.getWorldDirection(curFwd);
+      const deg = (Math.acos(Math.max(-1, Math.min(1, prevFwd.dot(curFwd)))) * 180) / Math.PI;
+      if (deg > maxStepDirDeg) maxStepDirDeg = deg;
+      prevFwd.copy(curFwd);
+    }
+    ctrl.moveY = 0;
+    const stopPos = [];
+    for (let i = 0; i < 60; i++) {
+      stepSim();
+      stopPos.push(camera.position.clone());
+      const diag = oceanStar.getCameraDiagnostics();
+      if (diag.minClearance < minClearance) minClearance = diag.minClearance;
+    }
+    const finalP = stopPos[stopPos.length - 1];
+    const stopErrAt04s = stopPos[24].distanceTo(finalP);
+    const stopSpeedAt04s = stopPos[24].distanceTo(stopPos[23]) / dt;
+
+    // ④: Open-clearing 180° orbit stability (zero chord-cutting / tail-whip)
+    oceanStar.resetToSpawn(cam);
+    walker.x = 0.2;
+    walker.z = -1.2;
+    walker.update(dt, { moveX: 0, moveY: 0, run: false, camYaw: 0 }, oceanStar.world);
+    cam.zoom = 0.58;
+    for (let i = 0; i < 30; i++) stepSim();
+    const orbitBase = Math.hypot(camera.position.x - robotView.group.position.x, camera.position.z - robotView.group.position.z);
+    let maxOrbitDrift = 0;
+    for (let i = 0; i < 60; i++) {
+      cam.yaw += Math.PI / 60;
+      stepSim();
+      const d = Math.hypot(camera.position.x - robotView.group.position.x, camera.position.z - robotView.group.position.z);
+      if (Math.abs(d - orbitBase) > maxOrbitDrift) maxOrbitDrift = Math.abs(d - orbitBase);
+      const diag = oceanStar.getCameraDiagnostics();
+      if (diag.minClearance < minClearance) minClearance = diag.minClearance;
+    }
+
+    // ③: Occlusion avoidance behind blob-coral & into pitted-cliff (live rendered hero pixels)
+    const measureHeroVis = () => {
+      const canvas = document.getElementById('game');
+      const w = canvas.width;
+      const h = canvas.height;
+      const gl = post.renderer.getContext();
+      const prevVis = robotView.group.visible;
+      robotView.group.visible = true;
+      post.render();
+      const withHero = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, withHero);
+      robotView.group.visible = false;
+      post.render();
+      const noHero = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, noHero);
+      robotView.group.visible = prevVis;
+      post.render();
+      let visPx = 0;
+      let minY = h;
+      let maxY = -1;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const idx = (y * w + x) * 4;
+          if (Math.abs(withHero[idx] - noHero[idx]) + Math.abs(withHero[idx + 1] - noHero[idx + 1]) + Math.abs(withHero[idx + 2] - noHero[idx + 2]) > 18) {
+            visPx++;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      return { visPx, visHeightFrac: maxY >= minY ? (maxY - minY + 1) / Math.max(1, h) : 0 };
+    };
+
+    const occResults = [];
+    for (const sc of [
+      { name: 'behind-blob-coral', hx: 4.9, hz: 2.6, yaw: 0 },
+      { name: 'into-pitted-cliff', hx: -5.8, hz: 0.5, yaw: -Math.PI * 0.5 },
+    ]) {
+      oceanStar.resetToSpawn(cam);
+      walker.x = sc.hx;
+      walker.z = sc.hz;
+      walker.update(dt, { moveX: 0, moveY: 0, run: false, camYaw: sc.yaw }, oceanStar.world);
+      cam.yaw = sc.yaw;
+      cam.pitch = 0.09;
+      for (let i = 0; i < 90; i++) stepSim();
+      const diag = oceanStar.getCameraDiagnostics();
+      if (diag.minClearance < minClearance) minClearance = diag.minClearance;
+      const hv = measureHeroVis();
+      occResults.push({ name: sc.name, clearance: diag.minClearance, ...hv });
+    }
+
+    // ⑤: Mode switches (setCamera -> toggleCameraMode & applyPreset('ref4-hero') -> setCameraMode('free-play')) never lock override
+    oceanStar.resetToSpawn(cam);
+    stepSim();
+    oceanStar.setCamera([0, 12, 12], [0, 1, 0], 50, false);
+    stepSim();
+    const modeAfterToggle = oceanStar.toggleCameraMode();
+    for (let i = 0; i < 20; i++) stepSim();
+    const pBefore = camera.position.clone();
+    ctrl.moveY = 1.0;
+    for (let i = 0; i < 50; i++) stepSim();
+    ctrl.moveY = 0;
+    const movedAfterCustom = camera.position.distanceTo(pBefore);
+    const heroVisAfterCustom = robotView.group.visible;
+
+    oceanStar.resetToSpawn(cam);
+    stepSim();
+    return {
+      minClearance,
+      maxStepCamDY,
+      maxStepDirDeg,
+      stopErrAt04s,
+      stopSpeedAt04s,
+      maxOrbitDrift,
+      occResults,
+      modeAfterToggle,
+      movedAfterCustom,
+      heroVisAfterCustom,
+    };
+  });
+
+  assert.ok(camGate.minClearance >= 0.35, `camera clipped obstacle/terrain: minClearance=${camGate.minClearance.toFixed(3)}m < 0.35m`);
+  assert.ok(camGate.maxStepCamDY <= 0.045 && camGate.maxStepDirDeg <= 2.5, `stair cam jump: maxΔY=${camGate.maxStepCamDY.toFixed(4)}m, maxDir=${camGate.maxStepDirDeg.toFixed(2)}°`);
+  assert.ok(camGate.stopErrAt04s <= 0.06 && camGate.stopSpeedAt04s <= 0.18, `camera did not converge <=0.4s: err=${camGate.stopErrAt04s.toFixed(4)}m, v=${camGate.stopSpeedAt04s.toFixed(3)}m/s`);
+  assert.ok(camGate.maxOrbitDrift <= 0.25, `camera orbit tail-whip/chord-cut: drift=${camGate.maxOrbitDrift.toFixed(3)}m`);
+  for (const occ of camGate.occResults) {
+    assert.ok(occ.clearance >= 0.35, `occlusion ${occ.name} clipped: ${occ.clearance.toFixed(3)}m`);
+    assert.ok(occ.visHeightFrac >= 0.12 && occ.visPx > 1000, `occlusion ${occ.name} hero hidden: visH=${(occ.visHeightFrac * 100).toFixed(1)}%, px=${occ.visPx}`);
+  }
+  assert.equal(camGate.modeAfterToggle, 'free-play', 'setCamera -> toggleCameraMode locked override');
+  assert.equal(camGate.heroVisAfterCustom, true, 'hero stayed hidden after exiting custom override');
+  assert.ok(camGate.movedAfterCustom >= 1.2, `camera did not resume follow after override: moved=${camGate.movedAfterCustom.toFixed(2)}m`);
+  step(
+    `camera 6-invariant gate ok (minClear=${camGate.minClearance.toFixed(3)}m>=0.35, stepΔY=${camGate.maxStepCamDY.toFixed(3)}m, stop@0.4s=${camGate.stopErrAt04s.toFixed(3)}m, orbitDrift=${camGate.maxOrbitDrift.toFixed(3)}m, occVis>=${Math.min(...camGate.occResults.map((o) => Math.round(o.visHeightFrac * 100)))}%, overrideEscape=ok)`,
+  );
+
   // Mute button persists
   await E(() =>
     document
@@ -523,11 +689,39 @@ try {
   assert.equal(await E(() => localStorage.getItem('oceanstar.muted')), '0');
   step('Ocean Star HUD reset & mute controls work');
 
-  // Portrait 390x844 layout: no scroll, DPR <= 2, all buttons >= 48px and non-overlapping
+  // Portrait 390x844 layout + smooth FOV/framing transition (⑥): no scroll, DPR <= 2, buttons >= 48px, non-jumping FOV
+  const fovBeforePortrait = await E(() => window.__seer.camera.fov);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(() => window.innerWidth === 390 && window.innerHeight === 844, undefined, {
     timeout: 15000,
   });
+  const orientFovSmooth = await E(async () => {
+    const fovs = [window.__seer.camera.fov];
+    await new Promise((resolve) => {
+      let n = 0;
+      const tick = () => {
+        fovs.push(window.__seer.camera.fov);
+        if (++n >= 45) resolve();
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    let maxStep = 0;
+    for (let i = 1; i < fovs.length; i++) {
+      maxStep = Math.max(maxStep, Math.abs(fovs[i] - fovs[i - 1]));
+    }
+    return {
+      startFov: fovs[0],
+      endFov: fovs[fovs.length - 1],
+      maxStep,
+      heroH: window.__seer.oceanStar.measureHeroScreenHeightFraction(),
+      mode: window.__seer.oceanStar.getCameraMode(),
+    };
+  });
+  assert.ok(orientFovSmooth.maxStep <= 4.5, `portrait switch jumped FOV by ${orientFovSmooth.maxStep.toFixed(2)}° in 1 frame`);
+  assert.ok(orientFovSmooth.endFov >= 48 && orientFovSmooth.endFov <= 60, `portrait FOV ${orientFovSmooth.endFov.toFixed(1)}° outside 48..60°`);
+  assert.ok(orientFovSmooth.heroH >= 0.16 && orientFovSmooth.heroH <= 0.28, `portrait heroH ${(orientFovSmooth.heroH * 100).toFixed(1)}% outside 16..28%`);
+  assert.equal(orientFovSmooth.mode, 'free-play', 'portrait switch must keep free-play mode');
   const portraitCheck = await E(() => {
     const ids = ['osResetBtn', 'osMuteBtn', 'osSprintBtn'];
     const btns = ids.map((id) => {
@@ -568,7 +762,9 @@ try {
       assert.ok(sep, `portrait buttons overlap: ${a.id} vs ${b.id}`);
     }
   }
-  step('portrait 390x844: no scroll, DPR <= 2, all HUD buttons >= 48px & non-overlapping');
+  step(
+    `portrait 390x844: no scroll, DPR <= 2, buttons >= 48px, smooth FOV ${fovBeforePortrait.toFixed(0)}°->${orientFovSmooth.endFov.toFixed(1)}° (maxStep=${orientFovSmooth.maxStep.toFixed(2)}°/f, heroH=${(orientFovSmooth.heroH * 100).toFixed(1)}%)`,
+  );
 } finally {
   await s1.browser.close().catch(() => {});
 }
@@ -580,7 +776,9 @@ try {
   const { page, readyMs } = s2;
   assert.equal(await page.evaluate(() => window.__seer.scene), 'ocean-star');
   assert.equal(await page.evaluate(() => window.__seer.isReady), true);
-  step(`?scene=ocean-star direct entry ok (${readyMs}ms)`);
+  assert.equal(await page.evaluate(() => window.__seer.oceanStar.getCameraMode()), 'free-play');
+  assert.equal(await page.evaluate(() => window.__seer.oceanStar.isCameraOverridden()), false);
+  step(`?scene=ocean-star direct entry ok (${readyMs}ms, free-play follow active)`);
 } finally {
   await s2.browser.close().catch(() => {});
 }

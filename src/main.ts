@@ -67,7 +67,10 @@ renderer.shadowMap.enabled = initialQuality !== 'low';
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(OCEAN_STAR_CAMERAS.freePlay.fovLandscape, 1, 0.12, 320);
+const initW = Math.max(1, Math.round(canvas.clientWidth || window.innerWidth || 1280));
+const initH = Math.max(1, Math.round(canvas.clientHeight || window.innerHeight || 720));
+const initFov = initW < initH ? OCEAN_STAR_CAMERAS.freePlay.fovPortrait : OCEAN_STAR_CAMERAS.freePlay.fovLandscape;
+const camera = new THREE.PerspectiveCamera(initFov, initW / initH, 0.12, 320);
 scene.add(camera);
 
 const post = new OceanStarPostPipeline(renderer, scene, camera, initialQuality);
@@ -140,16 +143,41 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// ── Responsive resize (DPR strictly capped at <= 2 via quality tier) ────────
+// ── Responsive resize (uses actual canvas CSS box + DPR cap <= 2 + visualViewport/ResizeObserver) ──
+let lastViewportW = 0;
+let lastViewportH = 0;
+let lastDeviceDpr = 0;
+
+function readViewportSize(): { w: number; h: number; dpr: number } {
+  const w = Math.max(1, Math.round(canvas.clientWidth || window.innerWidth || 1));
+  const h = Math.max(1, Math.round(canvas.clientHeight || window.innerHeight || 1));
+  const dpr = window.devicePixelRatio || 1;
+  return { w, h, dpr };
+}
+
 function resize(): void {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  camera.aspect = w / Math.max(1, h);
-  camera.updateProjectionMatrix();
+  const { w, h, dpr } = readViewportSize();
+  lastViewportW = w;
+  lastViewportH = h;
+  lastDeviceDpr = dpr;
+  const nextAspect = w / Math.max(1, h);
+  if (Math.abs(camera.aspect - nextAspect) > 1e-4) {
+    camera.aspect = nextAspect;
+    camera.updateProjectionMatrix();
+  }
   post.setSize(w, h);
 }
+
 window.addEventListener('resize', resize);
-window.addEventListener('orientationchange', resize);
+window.addEventListener('orientationchange', () => {
+  resize();
+  requestAnimationFrame(resize);
+  window.setTimeout(resize, 120);
+});
+window.visualViewport?.addEventListener('resize', resize);
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(resize).observe(canvas);
+}
 resize();
 
 // ── Unified Load-Then-Reveal Gate (§0) ──────────────────────────────────────
@@ -187,6 +215,12 @@ function renderOneFrame(now: number): void {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
   last = now;
   time += dt;
+
+  // Guard against silent canvas size or DPR changes (e.g. monitor switch / mobile URL bar collapse)
+  const vp = readViewportSize();
+  if (vp.w !== lastViewportW || vp.h !== lastViewportH || vp.dpr !== lastDeviceDpr) {
+    resize();
+  }
 
   controls.poll();
   oceanStar.update(time, dt, camera, controls, cam, sfx, (zone) => hud.setZone(zone));
@@ -284,6 +318,7 @@ window.__seer = {
   oceanStar,
   walker: oceanStar.walker,
   robotView,
+  camera,
   controls,
   sfx,
   hud,
