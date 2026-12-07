@@ -39,11 +39,11 @@ const OceanStarColorGradeShader = {
   name: 'OceanStarColorGradeShader',
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
-    uGlobalSat: { value: 0.98 },
-    uWarmHighlightTint: { value: new THREE.Vector3(1.035, 1.01, 0.96) },
-    uCoolShadowTint: { value: new THREE.Vector3(0.955, 0.988, 1.045) },
-    uSoftSatKnee: { value: 0.68 },
-    uSoftSatCap: { value: 0.80 },
+    uGlobalSat: { value: 0.95 },
+    uWarmHighlightTint: { value: new THREE.Vector3(1.045, 1.012, 0.945) },
+    uCoolShadowTint: { value: new THREE.Vector3(0.915, 0.968, 1.080) },
+    uSoftSatKnee: { value: 0.64 },
+    uSoftSatCap: { value: 0.78 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -65,12 +65,12 @@ const OceanStarColorGradeShader = {
       vec4 base = texture2D(tDiffuse, vUv);
       vec3 col = max(base.rgb, vec3(0.0));
 
-      // Subtle low-saturation warm-gold highlight & cool-blue shadow split-toning
+      // Hue-driven warm-gold highlight & cool-blue-violet shadow split-toning (A39+A40 grading layer)
       float lumLin = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      float hiWeight = smoothstep(0.18, 0.72, lumLin);
-      float shWeight = 1.0 - smoothstep(0.02, 0.34, lumLin);
-      vec3 splitTint = mix(vec3(1.0), uCoolShadowTint, shWeight * 0.65);
-      splitTint = mix(splitTint, uWarmHighlightTint, hiWeight * 0.65);
+      float hiWeight = smoothstep(0.22, 0.74, lumLin);
+      float shWeight = 1.0 - smoothstep(0.02, 0.28, lumLin);
+      vec3 splitTint = mix(vec3(1.0), uCoolShadowTint, shWeight * 0.72);
+      splitTint = mix(splitTint, uWarmHighlightTint, hiWeight * 0.68);
       col *= splitTint;
 
       // Global saturation calm + soft shoulder preventing toxic neon (>0.85) artifacts

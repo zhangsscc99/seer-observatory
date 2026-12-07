@@ -942,3 +942,42 @@
 | **前景框架在视野内且不挡主角** | 框架遮挡物在 FOV 内、位于前景且不挡主角、视线指向主地标 | `fg-frame-left` `inFov=true`、`isForeground=true`（`4.33 m < 8.46 m`）、`blocksHero=false`、`heroOverlap=false`、`orange-coral` 位于中心视线 `NDC (-0.104, +0.101)` | **PASS** |
 | **A28 相机 6 项不变量** | 不穿模 `≥0.35 m`、XY/Y 阻尼、遮挡回退 `≥12%`、模式切换恢复跟随 | `minClear=0.430 m ≥ 0.35 m`、`stepΔY=0.037 m`、`camSpike=1.20× ≤ 3×`、`stop@0.4s=0.000 m`、`orbitDrift=0.000 m`、`occVis≥62%`、`overrideEscape=ok` | **PASS** |
 | **全量 6 项工程与画质门禁** | `tsc` / `build-tests` / `node --test` / `build` / `smoke` / `measure-look` | `tsc --noEmit` 0 错、`56/56` 单测全绿、`npm run build` PASS、`e2e/smoke.mjs` **`SMOKE OK`**、`SEER_FAST=1` & 全量 `measure-look.mjs` **`LOOK OK`**（`satRatio=1.031 ≤ 1.250`、5 区色相 Δ `10.2°/23.0°/8.5°/21.6°/6.5°` 全 `≤ 25°`） | **PASS** |
+
+---
+
+## 26. Round 4 三车道总合入与 Mac GPU 实拍验收（`ocean-star-round4`：`os-color` + `os-sun` + `os-water`）
+
+基于 `origin/ocean-star-round3` 依次无损合入 `origin/os-color`（A40 降饱和/逐类钳位/距离去饱和/色彩分级）、`origin/os-sun`（A39 暖金主光/暖金光柱/冷蓝紫阴影/柔和 PCF 阴影）与 `origin/os-water`（A38 ④ 水中生活感、⑤ 实时平面水反射与三段岸线泡沫、⑥ 低机位构图与前景画框），完整保留全部三方功能、历史轮次记录及全部机器断言。
+
+### 26.1 语义融合：「暖金主光但低饱和」协同架构
+
+1. **金色来自色相而非高饱和**（[src/render/ocean-star.ts](../src/render/ocean-star.ts) + [src/render/assets/ocean-star/materials.ts](../src/render/assets/ocean-star/materials.ts)）：
+   - 主方向光取暖金色域低饱和端 **`#ffcf8f`**（色相 `34.3°`，强度 `2.55` + 水深 Beer-Lambert 衰减），配合 `PCFSoftShadowMap`（`2048×2048`、`radius = 4.5`）与低饱和冷灰蓝半球环境光（`0xb2cce0` / `0x5c6d88`，强度 `0.84`）、散射补光（`0x9eb6cc`，强度 `0.34`），让暖金直射光主导受光面、阴影保持自然冷蓝紫。
+   - 体积光柱采用 `NormalBlending` 柔光暖金香槟渐变（`uColorSurface = #edd598`、`uColorDeep = #dab97a`、`uOpacity = 0.52`），在清澈海水中呈现丝绸般暖金光束（`godRay R/B = 1.261 ≥ 1.150`）且不制造高饱和刺眼黄条（全屏高饱和 `>0.85` 像素仅 **`0.20% ≤ 2.00%`**）。
+2. **逐类材质钳位 + 距离去饱和 + 后处理色彩分级补偿**（[src/render/postprocess.ts](../src/render/postprocess.ts) + [src/game/ocean-star.ts](../src/game/ocean-star.ts)）：
+   - 材质层保留 100% 逐类饱和度上限（`coral ≤ 0.45`、`rock ≤ 0.30`、`sand ≤ 0.25`、`seagrass ≤ 0.40`），同时为 `os-water` 新增的 3 生态海草带（`seagrassShallow/Mid/Deep`）、水母与悬浮藻带接入低饱和水下色板与分类审计；远景保持 `8%/20m` 单调距离去饱和向柔和灰蓝海雾（`0x7496b8` / `0x7692b2`）过渡。
+   - 补偿调色集中在后处理 `OceanStarColorGradeShader` 色彩分级层完成：暖金高光微调 `(1.045, 1.012, 0.945)` × 冷蓝紫阴影微调 `(0.915, 0.968, 1.080)` × 全局饱和度克制 `uGlobalSat = 0.95` × 柔和饱和肩部 `0.64 → 0.78`，并保持 Bloom `(threshold = 1.28, strength = 0.08/0.06, radius = 0.24)` 与自发光 `×0.7`，使 `os-color` 与 `os-sun` 协同而非互相抵消。
+3. **三方生态、水反射与镜头构图无损共存**：
+   - `waterSurfaceDome` 同时承载 `os-water` 实时 `384×216` 平面反射纹理（`reflVis = 91%`）、`os-sun` Snell 窗暖金太阳光核与 `os-color` 柔和饱和上限（`≤ 0.58`）；海床着色器完整保留湿沙 → 浅水 → 深水三段过渡、岸边蕾丝泡沫带、暖金焦散、冷蓝紫阴影与每层饱和度钳位。
+
+### 26.2 Mac Metal GPU 全套实拍与 REF5/REF6 三栏对照
+
+#### REF5 ｜ REF6 ｜ Round 4 三栏对照（`2880×540`）
+
+![REF5 / REF6 / Round 4 三栏对照](./reference/oceanstar/shots/round4-ref5-ref6-cmp.png)
+
+#### 竖屏 390×844 四态游动实拍（海床待机 / 上浮中 / 水中悬浮 / 下沉落地）
+
+![Round 4 竖屏四态游动实拍](./reference/oceanstar/shots/os-swim-portrait-4states.png)
+
+| 画面 / 门禁项 | 存档链接 | Round 4 实测结果（Mac Metal GPU） | 结论 |
+| --- | --- | --- | :---: |
+| **主视角 Hero (`1280×720`)** | [ocean-star-hero-1280x720.png](./reference/oceanstar/shots/ocean-star-hero-1280x720.png) | `medSat = 0.240 / ref6 0.439`（**`ratio = 0.547 ≤ 0.950`**）、`highSat = 0.20% ≤ 2.00%`、5 区色相 Δ **`2.2° / 23.9° / 4.4° / 20.3° / 4.7°`**（均值 `11.1°`，全 `≤ 25°`） | **PASS** |
+| **金色日光与冷暖光照门禁** | [round4-ref5-ref6-cmp.png](./reference/oceanstar/shots/round4-ref5-ref6-cmp.png) | 光柱 **`R/B = 1.261 ≥ 1.150`**、阴影 **`B/R = 1.456 ≥ 1.100`**、5 帯垂直亮度单调递减 **`[175.58 > 147.39 > 107.61 > 104.40 > 82.97]`**、`PCFSoftShadowMap` `radius = 4.5` | **PASS** |
+| **逐类钳位与距离去饱和** | — | `coral = 0.449 ≤ 0.45`、`rock = 0.298 ≤ 0.30`、`sand = 0.200 ≤ 0.25`、`seagrass = 0.364 ≤ 0.40`（`42` 套材质）；距离去饱和 **`10m = 0.322 > 30m = 0.244 > 52m = 0.090`**；`emissive = 0.7`、`bloom(1.28, 0.08, 0.24)` | **PASS** |
+| **横屏实玩 (`844×390`)** | [ocean-star-landscape-844x390.png](./reference/oceanstar/shots/ocean-star-landscape-844x390.png) | `mean = 121.46`、`p95 = 204.63`、`darkFrac = 0.00`、`highSat = 0.28%`、`calls = 137`、`tris = 1,354,326`、`FOV = 36.5°`、`heroH = 23.1%`、`camDrop = -0.381 m` | **PASS** |
+| **竖屏实玩 (`390×844`)** | [ocean-star-portrait-390x844.png](./reference/oceanstar/shots/ocean-star-portrait-390x844.png) | `mean = 135.52`、`p95 = 213.01`、`darkFrac = 0.00`、`highSat = 0.38%`、`calls = 107`、`tris = 1,243,880`、`FOV = 51.0°`、`heroH = 23.6%` | **PASS** |
+| **竖屏上浮中 (`390×844`)** | [os-swim-ascend-390x844.png](./reference/oceanstar/shots/os-swim-ascend-390x844.png) | 离地 **`+3.865 m`**（`vy = +1.850 m/s`、`camY = 5.42 m`）、左上 `上浮中 · +3.9m`（实拍 `+4.1m`）、可见水面实时珊瑚倒影与气泡尾迹、`calls = 106` | **PASS** |
+| **竖屏水中悬浮 (`390×844`)** | [os-swim-hover-390x844.png](./reference/oceanstar/shots/os-swim-hover-390x844.png) | 离地 **`+4.301 m`**（`vy = 0.000 m/s`）、左上 `水中悬浮 · +4.3m`、水面折射波纹倒影 + 暖金光柱 + 水母群同框、`calls = 105` | **PASS** |
+| **竖屏下沉落地 (`390×844`)** | [os-swim-descend-land-390x844.png](./reference/oceanstar/shots/os-swim-descend-land-390x844.png) | 稳落海床（`y = 0.113 m`、`grounded = true`）、海床焦散 + 岸边蕾丝泡沫清晰、自动恢复地面行走、`calls = 108` | **PASS** |
+| **全量工程与画面门禁** | — | `tsc --noEmit`、`build-tests.sh`、`60/60` 单测、`npm run build`、`e2e/smoke.mjs`（`SMOKE OK`）、`SEER_FAST=1` & 全量 `measure-look.mjs`（`LOOK OK`）全绿 | **PASS** |

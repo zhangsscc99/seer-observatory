@@ -440,7 +440,7 @@ export function enhanceGlbUnderwaterLighting(
           float uwCBlotch = smoothstep(0.18, 0.84, uwCs1.r * 0.54 + uwCs2.r * 0.50 + uwCs1.r * uwCs2.r * 0.85) * (0.30 + 0.70 * uwCEnv);
           float uwCFade = 1.0 - smoothstep(14.0, 34.0, length(cameraPosition - vOsWorldPos));
           vec3 uwGoldCaustic = mix(vec3(0.94, 0.84, 0.58), vec3(1.04, 0.90, 0.62), 1.0 - uwDepth);
-          gl_FragColor.rgb += uwGoldCaustic * uwCBlotch * 0.19 * uwCDepthAtten * uwTopMask * smoothstep(0.15, 0.80, uwSunLit) * (0.32 + 0.68 * uwCFade);
+          gl_FragColor.rgb += uwGoldCaustic * uwCBlotch * 0.19 * (1.0 - uUwWarmPreserve * 0.50) * uwCDepthAtten * uwTopMask * smoothstep(0.15, 0.80, uwSunLit) * (0.32 + 0.68 * uwCFade);
         }
 
         // Low-saturation cool blue-violet shadow & underside shift (crisp warm-gold vs cool-shadow contrast without neon)
@@ -1668,11 +1668,11 @@ function createSeabedTerrainMaterial(
              : 0.95;
            float bedDepthNorm = clamp((uWaterSurfaceY - vOsWorldPos.y) / max(uWaterSurfaceY, 1.0), 0.0, 1.0);
            // Natural underwater Beer-Lambert seabed attenuation + foreground depth shadow vignette (strictly monotonic surface -> ground!)
-           float fgDepthShade = smoothstep(-2.4, 8.6, vOsWorldPos.z) * 0.24 * bwN.x;
-           float sideShade = smoothstep(3.2, 11.2, abs(vOsWorldPos.x + 0.3)) * 0.10 * bwN.x;
-           float bedAtten = mix(1.00, 0.38, pow(bedDepthNorm, 1.65)) * mix(0.74, 1.00, bedShaftPool * bedWaveMod);
-           bedAtten = clamp(bedAtten - fgDepthShade - sideShade, 0.22, 1.04);
-           gl_FragColor.rgb *= mix(1.0, bedAtten, clamp(uDepthAtten * 0.92, 0.0, 1.0));
+           float fgDepthShade = smoothstep(-2.4, 8.6, vOsWorldPos.z) * 0.26 * bwN.x;
+           float sideShade = smoothstep(3.2, 11.2, abs(vOsWorldPos.x + 0.3)) * 0.11 * bwN.x;
+           float bedAtten = mix(0.99, 0.34, pow(bedDepthNorm, 1.60)) * mix(0.72, 1.00, bedShaftPool * bedWaveMod);
+           bedAtten = clamp(bedAtten - fgDepthShade - sideShade, 0.20, 1.03);
+           gl_FragColor.rgb *= mix(1.0, bedAtten, clamp(uDepthAtten * 0.94, 0.0, 1.0));
            // Subtle warm-sand hue balance on sunlit sand (respects sand <= 0.25 cap)
            float warmSandWeight = sandMaskN * clamp(bwN.x + bwN.w, 0.0, 1.0) * sunLit;
            gl_FragColor.rgb *= mix(vec3(1.0), vec3(1.06, 0.99, 0.90), warmSandWeight);
@@ -2093,9 +2093,9 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
       uTime: shared.uTime,
       uQualityLevel: shared.uQualityLevel,
       uBiomeGodRayMul: shared.uBiomeGodRayMul,
-      uColorDeep: { value: new THREE.Color(0xdfb260) },
-      uColorSurface: { value: new THREE.Color(0xf4d48c) },
-      uOpacity: { value: 0.64 },
+      uColorDeep: { value: new THREE.Color(0xdab97a) },
+      uColorSurface: { value: new THREE.Color(0xedd598) },
+      uOpacity: { value: 0.52 },
     },
     vertexShader: `
       uniform float uTime;
@@ -2181,10 +2181,10 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
         float distAtten = 1.0 - smoothstep(23.0, 42.0, camDist) * 0.52 - smoothstep(42.0, 120.0, camDist) * 0.28;
 
         float alpha = radial * verticalProfile * shimmer * depthWeight * brightness * nearGuard * distAtten * uOpacity * uBiomeGodRayMul;
-        // Ethereal warm-golden sunlit beam (warm golden hue R/B >= 1.15 over blue water without toxic neon saturation!)
+        // Ethereal low-sat warm-golden sunlit beam (warm gold hue R/B >= 1.15 over blue water without heavy yellow saturation!)
         vec3 baseGold = mix(uColorDeep, uColorSurface, smoothstep(0.12, 0.65, vUv.y));
-        vec3 col = baseGold * mix(vec3(1.32, 1.02, 0.14), vec3(1.88, 1.44, 0.18), smoothstep(0.14, 0.65, vUv.y) * pow(ndv, 1.15));
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.72));
+        vec3 col = baseGold * mix(vec3(1.20, 1.00, 0.38), vec3(1.58, 1.34, 0.50), smoothstep(0.14, 0.65, vUv.y) * pow(ndv, 1.15));
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.62));
       }
     `,
   });
