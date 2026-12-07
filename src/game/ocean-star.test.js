@@ -1916,3 +1916,30 @@ test("6-ladder LOOK-PROMPTS methodology is enforced via dispatch template, look-
     assert.ok(runner.includes(gate), `scripts/look-round.mjs missing mandatory gate "${gate}"`);
   }
 });
+test("A29 realistic bubble shader, multi-tier streams, emission disturbance, and e2e assertions are wired", () => {
+  const root = process.cwd();
+  const matSrc = readFileSync(path.resolve(root, "src/render/assets/ocean-star/materials.ts"), "utf8");
+  const renderSrc = readFileSync(path.resolve(root, "src/render/ocean-star.ts"), "utf8");
+  const smokeSrc = readFileSync(path.resolve(root, "e2e/smoke.mjs"), "utf8");
+  const bubbleFnStart = matSrc.indexOf("function createBubbleMaterial");
+  const bubbleFnEnd = matSrc.indexOf("function createBubbleRippleMaterial");
+  assert.ok(bubbleFnStart >= 0 && bubbleFnEnd > bubbleFnStart, "createBubbleMaterial / createBubbleRippleMaterial missing");
+  const bubbleFn = matSrc.slice(bubbleFnStart, bubbleFnEnd);
+  assert.ok(bubbleFn.includes("THREE.NormalBlending"), "bubble material must use NormalBlending");
+  assert.equal(bubbleFn.includes("THREE.AdditiveBlending"), false, "bubble material must not use AdditiveBlending");
+  assert.ok(bubbleFn.includes("refract(") && bubbleFn.includes("reflect("), "bubble shader must model reflection & refraction");
+  assert.ok(bubbleFn.includes("evalBubbleDisp"), "bubble shader must include capillary deformation");
+  assert.ok(matSrc.includes("createBubbleSandDustMaterial"), "bubble emission sand-dust material missing");
+  assert.ok(renderSrc.includes("underwater-bubble-ripples"), "bubble emission ripples mesh missing");
+  assert.ok(renderSrc.includes("underwater-bubble-sand-puffs"), "bubble emission sand-dust mesh missing");
+  assert.ok(renderSrc.includes("measureRenderedBubblePixels"), "bubble GPU pixel measurement helper missing");
+  assert.ok(renderSrc.includes("allAdjacentPhasesDistinct"), "bubble adjacent phase distinctness check missing");
+  for (const tok of [
+    "alphaMedian <= 0.45",
+    "rimLuma > bPix.centerLuma",
+    "sizeTierCount >= 3",
+    "allAdjacentPhasesDistinct"
+  ]) {
+    assert.ok(smokeSrc.includes(tok), `e2e/smoke.mjs missing A29 bubble assertion "${tok}"`);
+  }
+});

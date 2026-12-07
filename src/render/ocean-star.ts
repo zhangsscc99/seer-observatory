@@ -276,43 +276,361 @@ function buildMarineParticulates(count: number): { points: THREE.Points; count: 
   return { points, count };
 }
 
-interface BubbleItem {
-  baseX: number;
-  baseZ: number;
-  minY: number;
+interface BubbleVentSpec {
+  x: number;
+  z: number;
+  ventY: number;
   spanY: number;
-  speed: number;
-  phase: number;
-  radius: number;
-  wobble: number;
+  count: number;
+  kind: 'sand' | 'crevice';
+  rippleRadius: number;
 }
 
-/** Rising underwater bubble streams driven by `world.atmosphere.bubbleColumns` (REF5/REF6). */
+interface BubbleItem {
+  ventIndex: number;
+  ventX: number;
+  ventZ: number;
+  mouthJitterX: number;
+  mouthJitterZ: number;
+  minY: number;
+  spanY: number;
+  tier: 0 | 1 | 2;
+  speed: number;
+  phase: number;
+  swayPhase: number;
+  swayFreq: number;
+  swayAmp: number;
+  radius: number;
+  oblateY: number;
+  wobbleAmp: number;
+  deformAmp: number;
+  seed: number;
+}
+
+interface BubbleSandPuffItem {
+  ventX: number;
+  ventY: number;
+  ventZ: number;
+  kind: 'sand' | 'crevice';
+  phase: number;
+  speed: number;
+  driftAngle: number;
+  driftRadius: number;
+  riseHeight: number;
+  size: number;
+  seed: number;
+}
+
+export interface BubblePixelMetrics {
+  coveredPixels: number;
+  alphaMedian: number;
+  alphaCenterMean: number;
+  alphaRimMean: number;
+  alphaMax: number;
+  centerLuma: number;
+  rimLuma: number;
+  centerEffectiveLuma: number;
+  rimEffectiveLuma: number;
+  specMaxLuma: number;
+  specBrightFraction: number;
+}
+
+export interface BubbleRuntimeReport {
+  count: number;
+  ventCount: number;
+  rippleCount: number;
+  sandPuffCount: number;
+  tierCounts: [number, number, number];
+  sizeTierCount: number;
+  minRadius: number;
+  maxRadius: number;
+  minAdjacentRisePhaseDelta: number;
+  minAdjacentSwayPhaseDelta: number;
+  allAdjacentPhasesDistinct: boolean;
+  deformRatioMin: number;
+  deformRatioMax: number;
+  material: {
+    blending: string;
+    centerAlpha: number;
+    hasSpecularPinpoint: boolean;
+    hasRefractionReflection: boolean;
+    hasCapillaryDeformation: boolean;
+  };
+}
+
+/**
+ * Rising underwater bubble trains emerging from reef crevices & seabed sand vents (A29):
+ * - 3 non-overlapping size tiers (small ~60% > medium ~28% > large ~12%)
+ * - Buoyancy-correlated rise speeds, staggered per-bubble rise & sway phases
+ * - Non-spherical oblate deformation + capillary wobble + helical/zigzag rising sway
+ * - Ground-conforming expanding vent ripples & rising sand-dust silt puffs at every emission point
+ */
 function buildBubbleStreams(
   mats: OceanStarMaterials,
   world: OceanStarWorld,
-): { mesh: THREE.InstancedMesh; items: BubbleItem[] } {
+): {
+  mesh: THREE.InstancedMesh;
+  paramsAttr: THREE.InstancedBufferAttribute;
+  items: BubbleItem[];
+  vents: BubbleVentSpec[];
+  rippleMesh: THREE.InstancedMesh;
+  rippleCount: number;
+  sandDustMesh: THREE.InstancedMesh;
+  sandDustAttr: THREE.InstancedBufferAttribute;
+  sandPuffs: BubbleSandPuffItem[];
+} {
   const rng = mulberry32(4419);
+
+  // Anchor world bubble columns to actual seabed / reef-crevice floor + add 3 midground sand/coral vents
+  // visible in both landscape (844x390) and portrait (390x844) views
+  const vents: BubbleVentSpec[] = [];
+  for (let idx = 0; idx < world.atmosphere.bubbleColumns.length; idx++) {
+    const col = world.atmosphere.bubbleColumns[idx];
+    const floorY = terrainHeightAt(col.x, col.z);
+    // Columns tucked against cliffs/caves emerge from rock crevices slightly above sand; floor columns emerge from sand
+    const isCrevice = idx === 0 || idx === 2 || idx === 3 || idx === 6;
+    const ventY = isCrevice ? Math.max(floorY + 0.08, Math.min(col.minY, floorY + 0.55)) : floorY + 0.03;
+    vents.push({
+      x: col.x,
+      z: col.z,
+      ventY,
+      spanY: col.spanY,
+      count: col.count,
+      kind: isCrevice ? 'crevice' : 'sand',
+      rippleRadius: isCrevice ? 0.68 : 0.60,
+    });
+  }
+
+  const extraVents: Array<{ x: number; z: number; spanY: number; count: number; kind: 'sand' | 'crevice' }> = [
+    // Left-mid sand/coral crevice (clearly visible in both portrait & landscape!)
+    { x: -2.15, z: -2.6, spanY: 10.6, count: 14, kind: 'sand' },
+    // Right-mid sand/coral crevice (clearly visible in both portrait & landscape!)
+    { x: 2.35, z: -4.0, spanY: 11.2, count: 14, kind: 'sand' },
+    // Orange-coral reef base crevice (central midground train in both portrait & landscape!)
+    { x: -0.35, z: -10.4, spanY: 12.4, count: 14, kind: 'crevice' },
+  ];
+  for (const ev of extraVents) {
+    const floorY = terrainHeightAt(ev.x, ev.z);
+    vents.push({
+      x: ev.x,
+      z: ev.z,
+      ventY: floorY + (ev.kind === 'crevice' ? 0.08 : 0.03),
+      spanY: ev.spanY,
+      count: ev.count,
+      kind: ev.kind,
+      rippleRadius: ev.kind === 'crevice' ? 0.66 : 0.58,
+    });
+  }
+
   const items: BubbleItem[] = [];
-  for (const col of world.atmosphere.bubbleColumns) {
-    for (let i = 0; i < col.count; i++) {
+  const GOLDEN_ANGLE = 2.399963229728653;
+
+  for (let vIdx = 0; vIdx < vents.length; vIdx++) {
+    const vent = vents[vIdx];
+    const n = vent.count;
+    // Build exact per-vent tier pool: ~60% small (tier 0), ~28% medium (tier 1), ~12% large (tier 2)
+    const largeCount = Math.max(1, Math.round(n * 0.12));
+    const medCount = Math.max(2, Math.round(n * 0.28));
+    const smallCount = Math.max(3, n - largeCount - medCount);
+    const tierPool: Array<0 | 1 | 2> = [];
+    for (let k = 0; k < smallCount; k++) tierPool.push(0);
+    for (let k = 0; k < medCount; k++) tierPool.push(1);
+    for (let k = 0; k < largeCount; k++) tierPool.push(2);
+    // Deterministic Fisher-Yates shuffle so bubble sizes interleave naturally in each rising train
+    for (let k = tierPool.length - 1; k > 0; k--) {
+      const swapIdx = Math.floor(rng() * (k + 1));
+      const tmp = tierPool[k];
+      tierPool[k] = tierPool[swapIdx];
+      tierPool[swapIdx] = tmp;
+    }
+
+    let prevPhase = -1;
+    let prevSwayPhase = -1;
+    for (let i = 0; i < n; i++) {
+      const tier = tierPool[i];
+      // Strictly separated size tiers (small < medium < large), clear & graceful at mobile & desktop viewports
+      const radius =
+        tier === 0
+          ? 0.042 + rng() * 0.026 // 0.042 .. 0.068 m (delicate sparkling micro-bubbles, majority)
+          : tier === 1
+            ? 0.090 + rng() * 0.040 // 0.090 .. 0.130 m (medium clear glass bubbles)
+            : 0.162 + rng() * 0.048; // 0.162 .. 0.210 m (large oblate wobbling hero bubbles)
+
+      // Buoyancy: larger bubbles ascend faster and flatten more under hydrostatic drag
+      const speed =
+        tier === 0
+          ? 0.58 + rng() * 0.26
+          : tier === 1
+            ? 0.86 + rng() * 0.30
+            : 1.18 + rng() * 0.30;
+
+      const oblateY =
+        tier === 0
+          ? 0.91 + rng() * 0.05
+          : tier === 1
+            ? 0.84 + rng() * 0.06
+            : 0.76 + rng() * 0.07;
+
+      const deformAmp =
+        tier === 0
+          ? 0.026 + rng() * 0.016
+          : tier === 1
+            ? 0.046 + rng() * 0.022
+            : 0.070 + rng() * 0.025;
+
+      const wobbleAmp =
+        tier === 0
+          ? 0.042 + rng() * 0.022
+          : tier === 1
+            ? 0.062 + rng() * 0.026
+            : 0.082 + rng() * 0.028;
+
+      // Guaranteed distinct staggered rising phase & out-of-phase lateral sway between adjacent bubbles
+      const baseSlot = (i + 0.15 + rng() * 0.55) / n;
+      let phase = (baseSlot + vIdx * 0.137) % 1;
+      if (prevPhase >= 0 && Math.abs(phase - prevPhase) < 0.03) {
+        phase = (phase + 0.065) % 1;
+      }
+      prevPhase = phase;
+
+      let swayPhase = (i * GOLDEN_ANGLE + vIdx * 1.17 + rng() * 0.55) % (Math.PI * 2);
+      if (prevSwayPhase >= 0) {
+        const diff = Math.abs(Math.atan2(Math.sin(swayPhase - prevSwayPhase), Math.cos(swayPhase - prevSwayPhase)));
+        if (diff < 0.45) swayPhase = (swayPhase + 1.2) % (Math.PI * 2);
+      }
+      prevSwayPhase = swayPhase;
+
+      const swayFreq = tier === 0 ? 2.15 + rng() * 0.80 : tier === 1 ? 1.80 + rng() * 0.65 : 1.48 + rng() * 0.48;
+      const swayAmp = tier === 0 ? 0.15 + rng() * 0.14 : tier === 1 ? 0.20 + rng() * 0.16 : 0.24 + rng() * 0.16;
+
       items.push({
-        baseX: col.x + (rng() - 0.5) * 0.95,
-        baseZ: col.z + (rng() - 0.5) * 0.95,
-        minY: col.minY,
-        spanY: col.spanY,
-        speed: 0.62 + rng() * 0.58,
-        phase: i / col.count + rng() * 0.14,
-        radius: 0.10 + rng() * 0.18,
-        wobble: 0.14 + rng() * 0.22,
+        ventIndex: vIdx,
+        ventX: vent.x,
+        ventZ: vent.z,
+        mouthJitterX: (rng() - 0.5) * 0.20,
+        mouthJitterZ: (rng() - 0.5) * 0.20,
+        minY: vent.ventY,
+        spanY: vent.spanY,
+        tier,
+        speed,
+        phase,
+        swayPhase,
+        swayFreq,
+        swayAmp,
+        radius,
+        oblateY,
+        wobbleAmp,
+        deformAmp,
+        seed: rng() * Math.PI * 2,
       });
     }
   }
-  const geo = new THREE.SphereGeometry(1, 10, 8);
+
+  // Smooth high-segment sphere (18x14 = 504 tris) eliminates faceted decagon silhouettes
+  const geo = new THREE.SphereGeometry(1, 18, 14);
+  const bubbleParams = new Float32Array(items.length * 4);
+  for (let i = 0; i < items.length; i++) {
+    const b = items[i];
+    bubbleParams[i * 4] = b.seed;
+    bubbleParams[i * 4 + 1] = b.deformAmp;
+    bubbleParams[i * 4 + 2] = b.tier * 0.5;
+    bubbleParams[i * 4 + 3] = 1.0;
+  }
+  const paramsAttr = new THREE.InstancedBufferAttribute(bubbleParams, 4);
+  paramsAttr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('aBubbleParams', paramsAttr);
+
   const mesh = new THREE.InstancedMesh(geo, mats.bubble, items.length);
   mesh.name = 'underwater-bubble-streams';
   mesh.renderOrder = 4;
-  return { mesh, items };
+  mesh.frustumCulled = false;
+
+  // ── Emission Point Concentric Ripples (2 staggered rings per vent, terrain-normal aligned) ──
+  const rippleCount = vents.length * 2;
+  const rippleGeo = new THREE.PlaneGeometry(1, 1);
+  rippleGeo.rotateX(-Math.PI / 2);
+  const rippleParams = new Float32Array(rippleCount * 4);
+  const rippleMesh = new THREE.InstancedMesh(rippleGeo, mats.bubbleRipple, rippleCount);
+  rippleMesh.name = 'underwater-bubble-ripples';
+  rippleMesh.renderOrder = 3;
+  rippleMesh.frustumCulled = false;
+
+  const dummy = new THREE.Object3D();
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const surfNorm = new THREE.Vector3();
+  const qAlign = new THREE.Quaternion();
+  const qSpin = new THREE.Quaternion();
+
+  for (let vIdx = 0; vIdx < vents.length; vIdx++) {
+    const v = vents[vIdx];
+    const hL = terrainHeightAt(v.x - 0.25, v.z);
+    const hR = terrainHeightAt(v.x + 0.25, v.z);
+    const hD = terrainHeightAt(v.x, v.z - 0.25);
+    const hU = terrainHeightAt(v.x, v.z + 0.25);
+    surfNorm.set(hL - hR, 0.5, hD - hU).normalize();
+    qAlign.setFromUnitVectors(upVec, surfNorm);
+
+    for (let k = 0; k < 2; k++) {
+      const rIdx = vIdx * 2 + k;
+      const scale = v.rippleRadius * (k === 0 ? 1.0 : 1.38);
+      dummy.position.set(v.x, v.ventY + 0.015 + k * 0.004, v.z);
+      qSpin.setFromAxisAngle(upVec, rng() * Math.PI * 2);
+      dummy.quaternion.copy(qAlign).multiply(qSpin);
+      dummy.scale.set(scale, 1, scale);
+      dummy.updateMatrix();
+      rippleMesh.setMatrixAt(rIdx, dummy.matrix);
+
+      rippleParams[rIdx * 4] = (vIdx * 0.29 + k * 0.51 + rng() * 0.15) % 1;
+      rippleParams[rIdx * 4 + 1] = 0.52 + rng() * 0.24;
+      rippleParams[rIdx * 4 + 2] = k === 0 ? 0.85 : 0.55;
+      rippleParams[rIdx * 4 + 3] = v.kind === 'crevice' ? 1.0 : 0.0;
+    }
+  }
+  rippleGeo.setAttribute('aRippleParams', new THREE.InstancedBufferAttribute(rippleParams, 4));
+  rippleMesh.instanceMatrix.needsUpdate = true;
+
+  // ── Emission Point Sand-Dust / Silt Disturbance Motes (5 subtle puffs per vent) ──
+  const sandPuffs: BubbleSandPuffItem[] = [];
+  for (let vIdx = 0; vIdx < vents.length; vIdx++) {
+    const v = vents[vIdx];
+    for (let k = 0; k < 5; k++) {
+      sandPuffs.push({
+        ventX: v.x,
+        ventY: v.ventY,
+        ventZ: v.z,
+        kind: v.kind,
+        phase: (k / 5 + vIdx * 0.19 + rng() * 0.12) % 1,
+        speed: 0.34 + rng() * 0.24,
+        driftAngle: k * GOLDEN_ANGLE + rng() * 0.7,
+        driftRadius: 0.12 + rng() * 0.24,
+        riseHeight: 0.28 + rng() * 0.30,
+        size: 0.14 + rng() * 0.16,
+        seed: rng(),
+      });
+    }
+  }
+  const dustGeo = new THREE.PlaneGeometry(1, 1);
+  const dustParams = new Float32Array(sandPuffs.length * 4);
+  const sandDustAttr = new THREE.InstancedBufferAttribute(dustParams, 4);
+  sandDustAttr.setUsage(THREE.DynamicDrawUsage);
+  dustGeo.setAttribute('aDustParams', sandDustAttr);
+
+  const sandDustMesh = new THREE.InstancedMesh(dustGeo, mats.bubbleSandDust, sandPuffs.length);
+  sandDustMesh.name = 'underwater-bubble-sand-puffs';
+  sandDustMesh.renderOrder = 3;
+  sandDustMesh.frustumCulled = false;
+
+  return {
+    mesh,
+    paramsAttr,
+    items,
+    vents,
+    rippleMesh,
+    rippleCount,
+    sandDustMesh,
+    sandDustAttr,
+    sandPuffs,
+  };
 }
 
 interface FishItem {
@@ -619,6 +937,7 @@ export interface OceanStarRuntimeReport {
     hasSkyDome: boolean;
     godRayCount: number;
     bubbleCount: number;
+    bubbles: BubbleRuntimeReport;
     fishCount: number;
     moteCount: number;
     waterPhysics: {
@@ -672,12 +991,20 @@ export class OceanStarController {
   private readonly godRayTotalCount: number;
   private godRayCount: number;
   private readonly bubbleMesh: THREE.InstancedMesh;
+  private readonly bubbleParamsAttr: THREE.InstancedBufferAttribute;
   private readonly bubbleItems: BubbleItem[];
+  private readonly bubbleVents: BubbleVentSpec[];
+  private readonly bubbleRippleMesh: THREE.InstancedMesh;
+  private readonly bubbleRippleCount: number;
+  private readonly bubbleSandDustMesh: THREE.InstancedMesh;
+  private readonly bubbleSandDustAttr: THREE.InstancedBufferAttribute;
+  private readonly bubbleSandPuffs: BubbleSandPuffItem[];
   private readonly fishMesh: THREE.InstancedMesh;
   private readonly fishItems: FishItem[];
   private readonly footDustMesh: THREE.InstancedMesh;
   private readonly footDustPool: FootParticle[] = [];
   private readonly footBubbleMesh: THREE.InstancedMesh;
+  private readonly footBubbleParamsAttr: THREE.InstancedBufferAttribute;
   private readonly footBubblePool: FootParticle[] = [];
   private footDustCursor = 0;
   private footBubbleCursor = 0;
@@ -789,7 +1116,16 @@ export class OceanStarController {
 
     const bubbles = buildBubbleStreams(this.mats, this.world);
     this.bubbleMesh = bubbles.mesh;
+    this.bubbleParamsAttr = bubbles.paramsAttr;
     this.bubbleItems = bubbles.items;
+    this.bubbleVents = bubbles.vents;
+    this.bubbleRippleMesh = bubbles.rippleMesh;
+    this.bubbleRippleCount = bubbles.rippleCount;
+    this.bubbleSandDustMesh = bubbles.sandDustMesh;
+    this.bubbleSandDustAttr = bubbles.sandDustAttr;
+    this.bubbleSandPuffs = bubbles.sandPuffs;
+    this.group.add(this.bubbleRippleMesh);
+    this.group.add(this.bubbleSandDustMesh);
     this.group.add(this.bubbleMesh);
 
     const fish = buildFishSchools(this.mats, this.world.atmosphere.fishCount);
@@ -837,7 +1173,17 @@ export class OceanStarController {
     }
     this.group.add(this.footDustMesh);
 
-    const trailBubbleGeo = new THREE.SphereGeometry(0.095, 10, 8);
+    const trailBubbleGeo = new THREE.SphereGeometry(0.095, 16, 12);
+    const trailBubbleParams = new Float32Array(FOOT_BUBBLE_POOL_SIZE * 4);
+    for (let i = 0; i < FOOT_BUBBLE_POOL_SIZE; i++) {
+      trailBubbleParams[i * 4 + 0] = i * 2.13;
+      trailBubbleParams[i * 4 + 1] = 0.042;
+      trailBubbleParams[i * 4 + 2] = 0.25;
+      trailBubbleParams[i * 4 + 3] = 1.0;
+    }
+    this.footBubbleParamsAttr = new THREE.InstancedBufferAttribute(trailBubbleParams, 4);
+    this.footBubbleParamsAttr.setUsage(THREE.DynamicDrawUsage);
+    trailBubbleGeo.setAttribute('aBubbleParams', this.footBubbleParamsAttr);
     this.footBubbleMesh = new THREE.InstancedMesh(trailBubbleGeo, this.mats.bubble, FOOT_BUBBLE_POOL_SIZE);
     this.footBubbleMesh.name = 'hero-foot-bubbles';
     this.footBubbleMesh.count = 0;
@@ -1648,21 +1994,74 @@ export class OceanStarController {
 
   private animateUnderwaterLife(time: number): void {
     const d = this.animDummy;
+    const bParams = this.bubbleParamsAttr.array as Float32Array;
     for (let i = 0; i < this.bubbleItems.length; i++) {
       const b = this.bubbleItems[i];
-      const frac = ((time * b.speed) / b.spanY + b.phase) % 1;
+      const frac = (((time * b.speed) / b.spanY + b.phase) % 1 + 1) % 1;
       const y = b.minY + frac * b.spanY;
-      const x = b.baseX + Math.sin(time * 1.8 + b.phase * 18.0) * b.wobble;
-      const z = b.baseZ + Math.cos(time * 1.4 + b.phase * 14.0) * b.wobble * 0.7;
-      const scaleFade = Math.min(1, frac * 6) * Math.min(1, (1 - frac) * 5);
-      const r = b.radius * (0.85 + frac * 0.35) * scaleFade;
+
+      // Narrow emergence right out of reef crevice / sand vent, widening smoothly as bubbles sway upward
+      const swayEnv = 0.14 + 0.86 * Math.min(1, Math.pow(frac * 2.4, 0.72));
+      const ang1 = time * b.swayFreq + b.swayPhase;
+      const ang2 = time * b.swayFreq * 1.73 + b.swayPhase * 2.13;
+      const swayX = (Math.sin(ang1) + 0.32 * Math.sin(ang2)) * b.swayAmp * swayEnv;
+      const swayZ = (Math.cos(ang1 * 0.87 + 0.6) + 0.28 * Math.cos(ang2 * 0.91)) * b.swayAmp * 0.78 * swayEnv;
+      const x = b.ventX + b.mouthJitterX * (0.45 + 0.55 * swayEnv) + swayX;
+      const z = b.ventZ + b.mouthJitterZ * (0.45 + 0.55 * swayEnv) + swayZ;
+
+      // Smooth birth expansion at crevice mouth & gentle dissolution near water surface
+      const birthScale = Math.min(1, 0.30 + frac * 10.0);
+      const lifeAlpha = Math.min(1, frac * 11.0) * Math.min(1, (1 - frac) * 6.5);
+      // Slight pressure expansion as bubble rises toward surface
+      const r = b.radius * (0.88 + frac * 0.28) * birthScale;
+
+      // Non-spherical oblate deformation + capillary breathing wobble (volume-preserving)
+      const cap1 = Math.sin(time * (3.2 + b.swayFreq * 0.8) + b.seed) * b.wobbleAmp;
+      const cap2 = Math.cos(time * (2.6 + b.swayFreq * 0.65) + b.seed * 1.7) * b.wobbleAmp * 0.75;
+      const xzStretch = 1.0 / Math.sqrt(Math.max(0.55, b.oblateY));
+      const sx = Math.max(0.001, r * xzStretch * (1.0 + cap1));
+      const sy = Math.max(0.001, r * b.oblateY * (1.0 - cap1 * 0.85));
+      const sz = Math.max(0.001, r * xzStretch * (1.0 + cap2));
+
+      // Gentle aerodynamic tilt leaning into instantaneous horizontal sway velocity
+      const velX = Math.cos(ang1) * b.swayAmp * swayEnv;
+      const velZ = -Math.sin(ang1 * 0.87 + 0.6) * b.swayAmp * 0.78 * swayEnv;
       d.position.set(x, y, z);
-      d.rotation.set(0, 0, 0);
-      d.scale.setScalar(Math.max(0.001, r));
+      d.rotation.set(clamp(velZ * 0.45, -0.22, 0.22), b.seed * 0.5, clamp(-velX * 0.45, -0.22, 0.22));
+      d.scale.set(sx, sy, sz);
       d.updateMatrix();
       this.bubbleMesh.setMatrixAt(i, d.matrix);
+      bParams[i * 4 + 3] = lifeAlpha;
     }
     this.bubbleMesh.instanceMatrix.needsUpdate = true;
+    this.bubbleParamsAttr.needsUpdate = true;
+
+    // Subtle swirling sand-dust / silt disturbance around bubble emission vents
+    const dParams = this.bubbleSandDustAttr.array as Float32Array;
+    for (let i = 0; i < this.bubbleSandPuffs.length; i++) {
+      const p = this.bubbleSandPuffs[i];
+      const frac = (((time * p.speed + p.phase) % 1) + 1) % 1;
+      const spread = Math.pow(frac, 0.75) * p.driftRadius;
+      const swirlAng = p.driftAngle + frac * 1.4 + Math.sin(time * 1.2 + p.seed * 6.28) * 0.35;
+      const px = p.ventX + Math.cos(swirlAng) * spread;
+      const pz = p.ventZ + Math.sin(swirlAng) * spread;
+      const py = p.ventY + 0.03 + frac * p.riseHeight;
+      const lifeAlpha = Math.sin(frac * Math.PI) * (1.0 - frac * 0.35);
+      const curSize = p.size * (0.65 + frac * 1.15);
+
+      d.position.set(px, py, pz);
+      d.rotation.set(0, 0, 0);
+      d.scale.setScalar(1);
+      d.updateMatrix();
+      this.bubbleSandDustMesh.setMatrixAt(i, d.matrix);
+
+      dParams[i * 4] = lifeAlpha;
+      dParams[i * 4 + 1] = p.seed;
+      dParams[i * 4 + 2] = p.kind === 'crevice' ? 1.0 : 0.0;
+      dParams[i * 4 + 3] = curSize;
+    }
+    this.bubbleSandDustMesh.instanceMatrix.needsUpdate = true;
+    this.bubbleSandDustAttr.needsUpdate = true;
 
     for (let i = 0; i < this.fishItems.length; i++) {
       const f = this.fishItems[i];
@@ -1880,13 +2279,17 @@ export class OceanStarController {
       const s = (p.scale0 + (p.scale1 - p.scale0) * frac) * Math.max(0.01, fade);
       d.position.set(p.x, p.y, p.z);
       d.rotation.set(0, 0, 0);
-      d.scale.setScalar(s);
+      d.scale.set(s * 1.05, s * 0.90, s * 1.05);
       d.updateMatrix();
+      this.footBubbleParamsAttr.setXYZW(bubbleCount, p.wobblePhase, 0.042, 0.25, fade);
       this.footBubbleMesh.setMatrixAt(bubbleCount++, d.matrix);
     }
     this.footBubbleMesh.count = bubbleCount;
     this.activeBubbleCount = bubbleCount;
-    if (bubbleCount > 0) this.footBubbleMesh.instanceMatrix.needsUpdate = true;
+    if (bubbleCount > 0) {
+      this.footBubbleMesh.instanceMatrix.needsUpdate = true;
+      this.footBubbleParamsAttr.needsUpdate = true;
+    }
   }
 
   getMovementTelemetry(): MovementTelemetry {
@@ -2291,6 +2694,215 @@ export class OceanStarController {
     onZoneChange?.(this.walker.zone);
   }
 
+  /**
+   * Diagnostics: summarize bubble tier distribution, phase staggering, deformation, and vent disturbance.
+   */
+  getBubbleReport(): BubbleRuntimeReport {
+    const tierCounts: [number, number, number] = [0, 0, 0];
+    let minRadius = Infinity;
+    let maxRadius = 0;
+    let minAdjacentRisePhaseDelta = Infinity;
+    let minAdjacentSwayPhaseDelta = Infinity;
+    let deformRatioMin = Infinity;
+    let deformRatioMax = 0;
+
+    for (let i = 0; i < this.bubbleItems.length; i++) {
+      const b = this.bubbleItems[i];
+      tierCounts[b.tier]++;
+      if (b.radius < minRadius) minRadius = b.radius;
+      if (b.radius > maxRadius) maxRadius = b.radius;
+      if (b.oblateY < deformRatioMin) deformRatioMin = b.oblateY;
+      if (b.oblateY > deformRatioMax) deformRatioMax = b.oblateY;
+
+      if (i > 0 && this.bubbleItems[i - 1].ventIndex === b.ventIndex) {
+        const prev = this.bubbleItems[i - 1];
+        const rawRise = Math.abs(b.phase - prev.phase);
+        const dRise = Math.min(rawRise, 1 - rawRise);
+        if (dRise < minAdjacentRisePhaseDelta) minAdjacentRisePhaseDelta = dRise;
+        const dSway = Math.abs(
+          Math.atan2(Math.sin(b.swayPhase - prev.swayPhase), Math.cos(b.swayPhase - prev.swayPhase)),
+        );
+        if (dSway < minAdjacentSwayPhaseDelta) minAdjacentSwayPhaseDelta = dSway;
+      }
+    }
+
+    const sizeTierCount = tierCounts.filter((c) => c > 0).length;
+    const bp = (this.mats.bubble.userData?.bubblePhysics ?? {}) as Record<string, unknown>;
+    return {
+      count: this.bubbleItems.length,
+      ventCount: this.bubbleVents.length,
+      rippleCount: this.bubbleRippleCount,
+      sandPuffCount: this.bubbleSandPuffs.length,
+      tierCounts,
+      sizeTierCount,
+      minRadius: Number(minRadius.toFixed(4)),
+      maxRadius: Number(maxRadius.toFixed(4)),
+      minAdjacentRisePhaseDelta: Number(
+        (Number.isFinite(minAdjacentRisePhaseDelta) ? minAdjacentRisePhaseDelta : 0).toFixed(4),
+      ),
+      minAdjacentSwayPhaseDelta: Number(
+        (Number.isFinite(minAdjacentSwayPhaseDelta) ? minAdjacentSwayPhaseDelta : 0).toFixed(4),
+      ),
+      allAdjacentPhasesDistinct: minAdjacentRisePhaseDelta > 0.005 && minAdjacentSwayPhaseDelta > 0.05,
+      deformRatioMin: Number(deformRatioMin.toFixed(4)),
+      deformRatioMax: Number(deformRatioMax.toFixed(4)),
+      material: {
+        blending: String(bp.blending ?? (this.mats.bubble.blending === THREE.NormalBlending ? 'normal' : 'other')),
+        centerAlpha: Number(bp.centerAlpha ?? 0),
+        hasSpecularPinpoint: Boolean(bp.hasSpecularPinpoint),
+        hasRefractionReflection: Boolean(bp.hasRefractionReflection),
+        hasCapillaryDeformation: Boolean(bp.hasCapillaryDeformation),
+      },
+    };
+  }
+
+  /**
+   * Renders an isolated single bubble using the live `mats.bubble` ShaderMaterial to an offscreen
+   * 128x128 RGBA WebGLRenderTarget and measures actual GPU pixel alpha median & edge-vs-center luma.
+   */
+  measureRenderedBubblePixels(): BubblePixelMetrics | null {
+    const renderer = this.rendererRef;
+    if (!renderer) return null;
+
+    const size = 128;
+    const rt = new THREE.WebGLRenderTarget(size, size, {
+      type: THREE.UnsignedByteType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: true,
+    });
+
+    const tmpScene = new THREE.Scene();
+    const tmpCam = new THREE.PerspectiveCamera(32, 1, 0.1, 20);
+    tmpCam.position.set(0, 0, 4.4);
+    tmpCam.lookAt(0, 0, 0);
+    tmpCam.updateMatrixWorld();
+
+    const probeMesh = new THREE.Mesh(this.bubbleMesh.geometry, this.mats.bubble);
+    probeMesh.scale.set(1.06, 0.88, 1.06);
+    tmpScene.add(probeMesh);
+
+    const prevTarget = renderer.getRenderTarget();
+    const prevClearColor = new THREE.Color();
+    renderer.getClearColor(prevClearColor);
+    const prevClearAlpha = renderer.getClearAlpha();
+    const prevToneMapping = renderer.toneMapping;
+
+    const buf = new Uint8Array(size * size * 4);
+    try {
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.setRenderTarget(rt);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear(true, true, true);
+      renderer.render(tmpScene, tmpCam);
+      renderer.readRenderTargetPixels(rt, 0, 0, size, size, buf);
+    } finally {
+      renderer.setRenderTarget(prevTarget);
+      renderer.setClearColor(prevClearColor, prevClearAlpha);
+      renderer.toneMapping = prevToneMapping;
+      rt.dispose();
+    }
+
+    let minX = size;
+    let maxX = -1;
+    let minY = size;
+    let maxY = -1;
+    const alphas: number[] = [];
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const i = (y * size + x) * 4;
+        const a = buf[i + 3] / 255;
+        if (a > 0.005) {
+          alphas.push(a);
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (alphas.length === 0) {
+      return {
+        coveredPixels: 0,
+        alphaMedian: 1,
+        alphaCenterMean: 1,
+        alphaRimMean: 0,
+        alphaMax: 0,
+        centerLuma: 1,
+        rimLuma: 0,
+        centerEffectiveLuma: 1,
+        rimEffectiveLuma: 0,
+        specMaxLuma: 0,
+        specBrightFraction: 0,
+      };
+    }
+
+    alphas.sort((a, b) => a - b);
+    const alphaMedian = alphas[Math.floor(alphas.length * 0.5)];
+    const alphaMax = alphas[alphas.length - 1];
+
+    const cx = (minX + maxX) * 0.5;
+    const cy = (minY + maxY) * 0.5;
+    const rx = Math.max(1, (maxX - minX) * 0.5);
+    const ry = Math.max(1, (maxY - minY) * 0.5);
+
+    let centerCount = 0;
+    let centerAlphaSum = 0;
+    let centerLumaSum = 0;
+    let centerEffSum = 0;
+    let rimCount = 0;
+    let rimAlphaSum = 0;
+    let rimLumaSum = 0;
+    let rimEffSum = 0;
+    let specMaxLuma = 0;
+    let specBrightCount = 0;
+
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const i = (y * size + x) * 4;
+        const a = buf[i + 3] / 255;
+        if (a <= 0.005) continue;
+        const r = buf[i] / 255;
+        const g = buf[i + 1] / 255;
+        const b = buf[i + 2] / 255;
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        const eff = luma * a;
+        if (luma > specMaxLuma) specMaxLuma = luma;
+        if (luma > 0.85 && a > 0.45) specBrightCount++;
+
+        const rn = Math.hypot((x - cx) / rx, (y - cy) / ry);
+        if (rn <= 0.38) {
+          centerCount++;
+          centerAlphaSum += a;
+          centerLumaSum += luma;
+          centerEffSum += eff;
+        } else if (rn >= 0.72 && rn <= 0.96) {
+          rimCount++;
+          rimAlphaSum += a;
+          rimLumaSum += luma;
+          rimEffSum += eff;
+        }
+      }
+    }
+
+    return {
+      coveredPixels: alphas.length,
+      alphaMedian: Number(alphaMedian.toFixed(4)),
+      alphaCenterMean: Number((centerCount ? centerAlphaSum / centerCount : 0).toFixed(4)),
+      alphaRimMean: Number((rimCount ? rimAlphaSum / rimCount : 0).toFixed(4)),
+      alphaMax: Number(alphaMax.toFixed(4)),
+      centerLuma: Number((centerCount ? centerLumaSum / centerCount : 0).toFixed(4)),
+      rimLuma: Number((rimCount ? rimLumaSum / rimCount : 0).toFixed(4)),
+      centerEffectiveLuma: Number((centerCount ? centerEffSum / centerCount : 0).toFixed(4)),
+      rimEffectiveLuma: Number((rimCount ? rimEffSum / rimCount : 0).toFixed(4)),
+      specMaxLuma: Number(specMaxLuma.toFixed(4)),
+      specBrightFraction: Number((specBrightCount / alphas.length).toFixed(4)),
+    };
+  }
+
   /** Detect any leftover primitive procedural robot nodes/materials anywhere in the scene. */
   detectPrimitiveRobotNodes(): boolean {
     if (!this.sceneRef) return false;
@@ -2402,6 +3014,7 @@ export class OceanStarController {
         hasSkyDome: Boolean(this.group.getObjectByName('ocean-star-sky')),
         godRayCount: this.godRayCount,
         bubbleCount: this.bubbleItems.length,
+        bubbles: this.getBubbleReport(),
         fishCount: this.fishItems.length,
         moteCount: this.moteCount,
         waterPhysics: {
