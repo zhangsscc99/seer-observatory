@@ -84,6 +84,12 @@ oceanStar.mount(scene, renderer, robotView, {
   getPostStatus: () => post.getStatus(),
   getLodScale: () => post.getLodScale(),
 });
+post.setHooks({
+  onPrepareVolumetrics: (camRef, depthTex, w, h) => {
+    oceanStar.syncVolumetricUniforms(camRef, depthTex, w, h);
+  },
+  getFocusDistance: (camRef) => oceanStar.getFocusTargetDistance(camRef),
+});
 oceanStar.applyQualityTier(initialQuality);
 
 const hud = new OceanStarHud({

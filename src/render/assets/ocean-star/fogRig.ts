@@ -41,13 +41,13 @@ export const HEIGHT_FOG_DEFAULTS = {
   topY: 5.8,
   seabedDensity: 0.36,
   upperDensity: 0.06,
-  // Luminous low-saturation misty oceanic cerulean-slate fog (far sat 0.177 < mid sat 0.235 for monotonic desat)
-  fogMidColor: 0x7c8fa2,
-  fogFarColor: 0x82909e,
-  heightFogColor: 0x7e8fa0,
+  // Clear low-saturation submarine cerulean-slate fog (deep ocean depth without milky grey-white wash!)
+  fogMidColor: 0x729ec0,
+  fogFarColor: 0x5f8cae,
+  heightFogColor: 0x6490b2,
   fogNearStart: 18.0,
-  fogMidEnd: 48.0,
-  fogFarEnd: 118.0,
+  fogMidEnd: 52.0,
+  fogFarEnd: 132.0,
   distanceDesatStepM: OCEAN_STAR_COLOR_SPEC.distanceDesat.stepMeters,
   distanceDesatRate: OCEAN_STAR_COLOR_SPEC.distanceDesat.ratePerStep,
 } as const;
@@ -201,10 +201,9 @@ export function buildUnderwaterHeightFogGlsl(opts: {
     gl_FragColor.rgb = mix(gl_FragColor.rgb, uHeightFogColor, clamp(osHeightFog, 0.0, 0.36));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogMidColor, clamp(osMidFog, 0.0, ${Math.min(0.85, opts.midClamp + 0.06).toFixed(3)}));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogFarColor, clamp(osFarFog, 0.0, ${Math.min(0.92, opts.farClamp + 0.14).toFixed(3)}));
-    // Guarantee smooth monotonic desaturation into distant fog mist beyond 20m
-    float osFarNeutral = clamp(smoothstep(24.0, 110.0, osCamDist) * 0.24, 0.0, 0.26);
-    float osPostLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(osPostLuma), osFarNeutral);
+    // Smooth pelagic water-column convergence into deep cerulean mist (replaces muddy grey wash while keeping monotonic desat!)
+    float osFarConverge = clamp(smoothstep(28.0, 125.0, osCamDist) * 0.28, 0.0, 0.30);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogFarColor, osFarConverge);
   }`;
 }
 
