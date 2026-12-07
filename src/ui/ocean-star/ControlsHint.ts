@@ -11,7 +11,7 @@ export class ControlsHint {
       this.el.textContent = '左摇杆移动 · 右滑转视角';
     } else {
       this.el.innerHTML =
-        '<kbd>WASD</kbd> 移动 · <kbd>Shift</kbd> 奔跑 · <kbd>Space</kbd> 跳跃 · <kbd>R</kbd> 回起点';
+        '<kbd>WASD</kbd> 移动 · <kbd>Shift</kbd> 冲刺 · <kbd>Space</kbd> 上浮 · <kbd>Ctrl</kbd> 下沉 · <kbd>R</kbd> 回起点';
     }
   }
 }

@@ -105,12 +105,13 @@ const hud = new OceanStarHud({
     controls.runBtn = down;
     if (down) sfx.unlock();
   },
-  onJumpPress() {
-    sfx.unlock();
-    controls.triggerJump();
+  onAscendHold(down) {
+    controls.ascendBtn = down;
+    if (down) sfx.unlock();
   },
-  onJumpRelease() {
-    controls.releaseJump();
+  onDescendHold(down) {
+    controls.descendBtn = down;
+    if (down) sfx.unlock();
   },
 });
 
@@ -234,8 +235,10 @@ function renderOneFrame(now: number): void {
   hud.setMoveState({
     running: controls.run,
     sprintBlend: oceanStar.walker.sprintBlend,
-    airborne: !oceanStar.walker.grounded,
-    jumpHeld: controls.jumpHeld,
+    swimState: oceanStar.walker.swimState,
+    ascendHeld: controls.ascend,
+    descendHeld: controls.descend,
+    altitudeM: oceanStar.walker.altitude,
   });
 
   post.render();

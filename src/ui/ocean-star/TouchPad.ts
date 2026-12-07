@@ -1,19 +1,27 @@
-// Mobile-friendly >=48px white glassmorphism buttons: reset, mute, sprint hold, and jump.
-import { iconJump, iconReset, iconSprint, iconVolumeMuted, iconVolumeOn } from './icons.ts';
+// Mobile-friendly >=48px white glassmorphism buttons: reset, mute, sprint ("冲刺"), ascend ("上浮"), descend ("下沉").
+import {
+  iconAscend,
+  iconDescend,
+  iconReset,
+  iconSprint,
+  iconVolumeMuted,
+  iconVolumeOn,
+} from './icons.ts';
 
 export interface TouchPadHandlers {
   onToggleMute(): boolean;
   onReset(): void;
   onSprintHold(down: boolean): void;
-  onJumpPress?: () => void;
-  onJumpRelease?: () => void;
+  onAscendHold?: (down: boolean) => void;
+  onDescendHold?: (down: boolean) => void;
 }
 
 export class TouchPad {
   readonly topCluster: HTMLDivElement;
   readonly bottomCluster: HTMLDivElement;
   readonly sprintBtn: HTMLButtonElement;
-  readonly jumpBtn: HTMLButtonElement;
+  readonly ascendBtn: HTMLButtonElement;
+  readonly descendBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly resetBtn: HTMLButtonElement;
 
@@ -46,25 +54,36 @@ export class TouchPad {
     this.sprintBtn.type = 'button';
     this.sprintBtn.id = 'osSprintBtn';
     this.sprintBtn.className = 'os-btn os-action-pad-btn os-sprint-btn os-glass';
-    this.sprintBtn.setAttribute('aria-label', '按住奔跑');
-    this.sprintBtn.title = '按住奔跑 (Shift)';
+    this.sprintBtn.setAttribute('aria-label', '按住冲刺');
+    this.sprintBtn.title = '按住冲刺 (Shift)';
     const sprintLabel = document.createElement('span');
     sprintLabel.className = 'os-sprint-label';
-    sprintLabel.textContent = '奔跑';
+    sprintLabel.textContent = '冲刺';
     this.sprintBtn.append(iconSprint(16), sprintLabel);
 
-    this.jumpBtn = document.createElement('button');
-    this.jumpBtn.type = 'button';
-    this.jumpBtn.id = 'osJumpBtn';
-    this.jumpBtn.className = 'os-btn os-action-pad-btn os-jump-btn os-glass';
-    this.jumpBtn.setAttribute('aria-label', '跳跃');
-    this.jumpBtn.title = '跳跃 (Space)';
-    const jumpLabel = document.createElement('span');
-    jumpLabel.className = 'os-jump-label';
-    jumpLabel.textContent = '跳跃';
-    this.jumpBtn.append(iconJump(16), jumpLabel);
+    this.ascendBtn = document.createElement('button');
+    this.ascendBtn.type = 'button';
+    this.ascendBtn.id = 'osAscendBtn';
+    this.ascendBtn.className = 'os-btn os-action-pad-btn os-ascend-btn os-glass';
+    this.ascendBtn.setAttribute('aria-label', '按住上浮');
+    this.ascendBtn.title = '按住上浮 (Space)';
+    const ascendLabel = document.createElement('span');
+    ascendLabel.className = 'os-ascend-label';
+    ascendLabel.textContent = '上浮';
+    this.ascendBtn.append(iconAscend(16), ascendLabel);
 
-    this.bottomCluster.append(this.sprintBtn, this.jumpBtn);
+    this.descendBtn = document.createElement('button');
+    this.descendBtn.type = 'button';
+    this.descendBtn.id = 'osDescendBtn';
+    this.descendBtn.className = 'os-btn os-action-pad-btn os-descend-btn os-glass';
+    this.descendBtn.setAttribute('aria-label', '按住下沉');
+    this.descendBtn.title = '按住下沉 (Ctrl / Q)';
+    const descendLabel = document.createElement('span');
+    descendLabel.className = 'os-descend-label';
+    descendLabel.textContent = '下沉';
+    this.descendBtn.append(iconDescend(16), descendLabel);
+
+    this.bottomCluster.append(this.sprintBtn, this.ascendBtn, this.descendBtn);
 
     const bindTap = (btn: HTMLButtonElement, fn: () => void): void => {
       btn.addEventListener('pointerdown', (e) => {
@@ -74,48 +93,51 @@ export class TouchPad {
       });
     };
 
+    const bindHold = (
+      btn: HTMLButtonElement,
+      setVisual: (down: boolean) => void,
+      onChange: (down: boolean) => void,
+    ): void => {
+      const setState = (down: boolean) => (e: PointerEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (down) {
+          try {
+            btn.setPointerCapture(e.pointerId);
+          } catch {
+            /* synthetic pointer events may have no active pointer */
+          }
+        }
+        setVisual(down);
+        onChange(down);
+      };
+      btn.addEventListener('pointerdown', setState(true));
+      btn.addEventListener('pointerup', setState(false));
+      btn.addEventListener('pointercancel', setState(false));
+      btn.addEventListener('lostpointercapture', () => {
+        setVisual(false);
+        onChange(false);
+      });
+    };
+
     bindTap(this.resetBtn, () => handlers.onReset());
     bindTap(this.muteBtn, () => this.setMuted(handlers.onToggleMute()));
 
-    const setSprint = (down: boolean) => (e: PointerEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (down) {
-        try {
-          this.sprintBtn.setPointerCapture(e.pointerId);
-        } catch {
-          /* synthetic pointer events may have no active pointer */
-        }
-      }
-      this.setRunning(down);
-      handlers.onSprintHold(down);
-    };
-    this.sprintBtn.addEventListener('pointerdown', setSprint(true));
-    this.sprintBtn.addEventListener('pointerup', setSprint(false));
-    this.sprintBtn.addEventListener('pointercancel', setSprint(false));
-
-    const onJumpDown = (e: PointerEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      try {
-        this.jumpBtn.setPointerCapture(e.pointerId);
-      } catch {
-        /* synthetic pointer events may have no active pointer */
-      }
-      this.jumpBtn.classList.add('is-active');
-      this.jumpBtn.setAttribute('aria-pressed', 'true');
-      handlers.onJumpPress?.();
-    };
-    const onJumpUp = (e: PointerEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.jumpBtn.classList.remove('is-active');
-      this.jumpBtn.setAttribute('aria-pressed', 'false');
-      handlers.onJumpRelease?.();
-    };
-    this.jumpBtn.addEventListener('pointerdown', onJumpDown);
-    this.jumpBtn.addEventListener('pointerup', onJumpUp);
-    this.jumpBtn.addEventListener('pointercancel', onJumpUp);
+    bindHold(
+      this.sprintBtn,
+      (down) => this.setRunning(down),
+      (down) => handlers.onSprintHold(down),
+    );
+    bindHold(
+      this.ascendBtn,
+      (down) => this.setAscendActive(down),
+      (down) => handlers.onAscendHold?.(down),
+    );
+    bindHold(
+      this.descendBtn,
+      (down) => this.setDescendActive(down),
+      (down) => handlers.onDescendHold?.(down),
+    );
 
     this.setMuted(muted);
   }
@@ -131,9 +153,18 @@ export class TouchPad {
     this.sprintBtn.setAttribute('aria-pressed', String(active));
   }
 
-  setJumpState(active: boolean, airborne: boolean): void {
-    this.jumpBtn.classList.toggle('is-active', active);
-    this.jumpBtn.classList.toggle('is-airborne', airborne);
-    this.jumpBtn.setAttribute('aria-pressed', String(active || airborne));
+  setAscendActive(active: boolean): void {
+    this.ascendBtn.classList.toggle('is-active', active);
+    this.ascendBtn.setAttribute('aria-pressed', String(active));
+  }
+
+  setDescendActive(active: boolean): void {
+    this.descendBtn.classList.toggle('is-active', active);
+    this.descendBtn.setAttribute('aria-pressed', String(active));
+  }
+
+  setVerticalState(ascendActive: boolean, descendActive: boolean): void {
+    this.setAscendActive(ascendActive);
+    this.setDescendActive(descendActive);
   }
 }
