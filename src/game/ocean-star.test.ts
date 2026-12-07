@@ -5,11 +5,16 @@ import path from 'node:path';
 import {
   analyzeOceanStarWalkability,
   buildOceanStarWorld,
+  countPlacementsInFrustum,
+  estimateHeroScreenHeightFraction,
   OCEAN_STAR,
+  OCEAN_STAR_CAMERAS,
   OceanStarWalker,
   overlapsCollider,
   REQUIRED_ANCHORS,
   supportHeightAt,
+  terrainHeightAt,
+  terrainMaterialWeightsAt,
 } from './ocean-star.ts';
 
 const world = buildOceanStarWorld();
@@ -175,5 +180,196 @@ test('src/ui/ocean-star/ is standalone and never imports legacy src/render/hud.t
       false,
       `${path.relative(process.cwd(), file)} must not import legacy render/hud`,
     );
+  }
+});
+
+test('src/ contains zero placeholder/fallback robot or scene swap logic (§0)', () => {
+  const srcDir = path.resolve(process.cwd(), 'src');
+  const forbidden = /\b(?:primitiveRig|hideProcProp|procPropBatches|oceanStarFallback|heroBuilders)\b/;
+  const offenders: string[] = [];
+  for (const file of walkSourceFiles(srcDir)) {
+    const text = readFileSync(file, 'utf8');
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      if (forbidden.test(lines[i])) {
+        offenders.push(`${path.relative(process.cwd(), file)}:${i + 1}: ${lines[i].trim()}`);
+      }
+    }
+  }
+  assert.deepEqual(offenders, [], `Found forbidden placeholder logic:\n${offenders.join('\n')}`);
+});
+
+test('ocean-star true heightfield has walkable slope <= 12 deg and 4 blended terrain material layers', () => {
+  assert.ok(
+    report.maxWalkableSlopeDeg <= OCEAN_STAR.maxWalkableSlopeDeg + 1e-6,
+    `maxWalkableSlopeDeg ${report.maxWalkableSlopeDeg.toFixed(2)}° > ${OCEAN_STAR.maxWalkableSlopeDeg}°`,
+  );
+  // True heightfield must have organic elevation variation across the arena & outer seabed rim
+  const hCenter = terrainHeightAt(0, 2);
+  const hOuter = terrainHeightAt(-14, -14);
+  assert.ok(hOuter - hCenter > 0.6, `terrain lacks outer rim relief: center=${hCenter}, outer=${hOuter}`);
+
+  // All 4 terrain material layers (sand / wetSand / sandstone / rock) must be active & sum to 1
+  const samples = [
+    terrainMaterialWeightsAt(0.0, 2.0),
+    terrainMaterialWeightsAt(-3.2, 4.2),
+    terrainMaterialWeightsAt(6.4, -6.5),
+    terrainMaterialWeightsAt(-14.0, -14.0),
+  ];
+  let maxSand = 0;
+  let maxWet = 0;
+  let maxStone = 0;
+  let maxRock = 0;
+  for (const w of samples) {
+    const sum = w.sand + w.wetSand + w.sandstone + w.rock;
+    assert.ok(Math.abs(sum - 1) < 1e-5, `terrain weights do not sum to 1: ${sum}`);
+    maxSand = Math.max(maxSand, w.sand);
+    maxWet = Math.max(maxWet, w.wetSand);
+    maxStone = Math.max(maxStone, w.sandstone);
+    maxRock = Math.max(maxRock, w.rock);
+  }
+  assert.ok(maxSand > 0.15, `sand layer under-represented: ${maxSand}`);
+  assert.ok(maxWet > 0.25, `wetSand layer under-represented: ${maxWet}`);
+  assert.ok(maxStone > 0.25, `sandstone layer under-represented: ${maxStone}`);
+  assert.ok(maxRock > 0.45, `rock layer under-represented: ${maxRock}`);
+});
+
+test('ocean-star layout scatter delivers >= 150 on-screen elements with all 8 REF1 anchors visible', () => {
+  assert.ok(world.placements.length >= 200, `total placements ${world.placements.length} < 200`);
+  const refCam = OCEAN_STAR_CAMERAS.ref1Replica;
+  const vis = countPlacementsInFrustum(world.placements, refCam.pos, refCam.lookAt, refCam.fov, 16 / 9);
+  assert.ok(vis.visibleCount >= 150, `visible placements in REF1 camera ${vis.visibleCount} < 150`);
+  for (const name of REQUIRED_ANCHORS) {
+    assert.ok(vis.visibleAnchors.includes(name), `anchor "${name}" not visible in REF1 replica camera`);
+  }
+  // Ensure every major seabed scatter category is populated in layout data
+  const kinds = new Set(world.placements.map((p) => p.kind));
+  for (const reqKind of ['grass-tuft', 'seagrass-blade', 'small-coral', 'pebble', 'seashell', 'mushroom-cluster', 'crystal-cluster'] as const) {
+    assert.ok(kinds.has(reqKind), `missing required scatter kind "${reqKind}" in layout data`);
+  }
+  assert.ok(world.atmosphere.bubbleCount >= 60, `bubbleCount ${world.atmosphere.bubbleCount} < 60`);
+  assert.ok(world.atmosphere.moteCount >= 150, `moteCount ${world.atmosphere.moteCount} < 150`);
+});
+
+test('ocean-star REF1 replica & free-play cameras use FOV 35-40 deg, low upward tilt, and hero 18-25% height', () => {
+  const refCam = OCEAN_STAR_CAMERAS.ref1Replica;
+  const fp = OCEAN_STAR_CAMERAS.freePlay;
+
+  assert.ok(refCam.fov >= 35 && refCam.fov <= 40, `REF1 FOV ${refCam.fov} outside 35..40`);
+  assert.ok(fp.fovLandscape >= 35 && fp.fovLandscape <= 40, `free-play FOV ${fp.fovLandscape} outside 35..40`);
+  assert.ok(refCam.lookAt.y > refCam.pos.y, `REF1 camera must tilt gently upward (${refCam.pos.y} -> ${refCam.lookAt.y})`);
+
+  const heroFracRef = estimateHeroScreenHeightFraction(
+    refCam.pos,
+    refCam.lookAt,
+    refCam.fov,
+    world.spawn,
+    OCEAN_STAR.heroVisualHeight,
+    16 / 9,
+  );
+  assert.ok(
+    heroFracRef >= 0.18 && heroFracRef <= 0.25,
+    `REF1 hero screen height ${(heroFracRef * 100).toFixed(1)}% outside 18..25%`,
+  );
+
+  const fpPos = {
+    x: world.spawn.x,
+    y: world.spawn.y + fp.eyeHeightOffset + Math.sin(fp.defaultPitch) * fp.distLandscape,
+    z: world.spawn.z + Math.cos(fp.defaultPitch) * fp.distLandscape,
+  };
+  const fpLook = {
+    x: world.spawn.x,
+    y: world.spawn.y + fp.lookHeightOffset,
+    z: world.spawn.z - fp.lookAheadDist,
+  };
+  const heroFracFree = estimateHeroScreenHeightFraction(
+    fpPos,
+    fpLook,
+    fp.fovLandscape,
+    world.spawn,
+    OCEAN_STAR.heroVisualHeight,
+    844 / 390,
+  );
+  assert.ok(
+    heroFracFree >= 0.18 && heroFracFree <= 0.25,
+    `free-play hero screen height ${(heroFracFree * 100).toFixed(1)}% outside 18..25%`,
+  );
+});
+
+test('CC0 third-party PBR textures, shell model, total public/models <= 40MB, and THIRD_PARTY_NOTICES.md are registered', () => {
+  const texDir = path.resolve(process.cwd(), 'public/textures/oceanstar');
+  for (const base of ['coast_sand_01', 'coral_ground_02', 'mossy_sandstone', 'coast_land_rocks_01']) {
+    for (const map of ['diff', 'nor']) {
+      const f = path.join(texDir, `${base}_${map}.webp`);
+      assert.equal(existsSync(f), true, `missing CC0 terrain texture: ${f}`);
+      assert.ok(statSync(f).size > 1000, `empty CC0 terrain texture: ${f}`);
+    }
+  }
+  const shellPath = path.resolve(process.cwd(), 'public/models/cc0/lambis_shell.glb');
+  assert.equal(existsSync(shellPath), true, 'missing CC0 lambis_shell.glb');
+  assert.ok(statSync(shellPath).size > 10000, 'lambis_shell.glb unexpectedly small');
+
+  // Verify entire public/models tree <= 40 MB budget
+  const modelsRoot = path.resolve(process.cwd(), 'public/models');
+  let totalModelBytes = 0;
+  const walkBytes = (dir: string) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) walkBytes(full);
+      else totalModelBytes += statSync(full).size;
+    }
+  };
+  walkBytes(modelsRoot);
+  assert.ok(
+    totalModelBytes <= 40 * 1024 * 1024,
+    `public/models total ${(totalModelBytes / 1024 / 1024).toFixed(2)}MB > 40MB`,
+  );
+
+  // Verify THIRD_PARTY_NOTICES.md & license archive exist and register all CC0 + MIT + web3A adapted sources
+  const noticesPath = path.resolve(process.cwd(), 'THIRD_PARTY_NOTICES.md');
+  assert.equal(existsSync(noticesPath), true, 'missing THIRD_PARTY_NOTICES.md');
+  const notices = readFileSync(noticesPath, 'utf8');
+  for (const token of [
+    'coast_sand_01',
+    'coral_ground_02',
+    'mossy_sandstone',
+    'coast_land_rocks_01',
+    'lambis_shell',
+    'CC0',
+    'https://polyhaven.com/a/',
+    'web3A',
+    'fogRig.ts',
+    'contactShadow.ts',
+    'distantMountains.ts',
+    'pondWater.ts',
+  ]) {
+    assert.ok(notices.includes(token), `THIRD_PARTY_NOTICES.md missing "${token}"`);
+  }
+  assert.equal(
+    existsSync(path.resolve(process.cwd(), 'assets-src/third-party/polyhaven/LICENSE-CC0.txt')),
+    true,
+    'missing assets-src/third-party/polyhaven/LICENSE-CC0.txt',
+  );
+});
+
+test('6-ladder LOOK-PROMPTS methodology is enforced via dispatch template, look-round runner, and CI checker', () => {
+  const root = process.cwd();
+  const dispatchPath = path.resolve(root, 'docs/templates/LOOK-ROUND-DISPATCH.md');
+  const runnerPath = path.resolve(root, 'scripts/look-round.mjs');
+  const checkerPath = path.resolve(root, 'scripts/check-look-workflow.mjs');
+  const promptsPath = path.resolve(root, 'docs/OCEAN-STAR-LOOK-PROMPTS.md');
+
+  assert.equal(existsSync(dispatchPath), true, 'missing docs/templates/LOOK-ROUND-DISPATCH.md');
+  assert.equal(existsSync(runnerPath), true, 'missing scripts/look-round.mjs');
+  assert.equal(existsSync(checkerPath), true, 'missing scripts/check-look-workflow.mjs');
+  assert.equal(existsSync(promptsPath), true, 'missing docs/OCEAN-STAR-LOOK-PROMPTS.md');
+
+  const dispatch = readFileSync(dispatchPath, 'utf8');
+  for (const tok of ['L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'REF5', 'REF6', 'BEFORE', 'AFTER', 'scripts/look-round.mjs']) {
+    assert.ok(dispatch.includes(tok), `LOOK-ROUND-DISPATCH.md missing "${tok}"`);
+  }
+  const runner = readFileSync(runnerPath, 'utf8');
+  for (const gate of ['tsc', 'build-tests.sh', 'src/game/', 'shoot-ocean-star.mjs', 'e2e/smoke.mjs', 'measure-look.mjs']) {
+    assert.ok(runner.includes(gate), `scripts/look-round.mjs missing mandatory gate "${gate}"`);
   }
 });

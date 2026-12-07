@@ -1,221 +1,112 @@
-// Seer robot view: loads the AI-built GLB (public/models/seer-express.glb,
-// Tencent Hunyuan hy-3d-express image-to-3D) with a two-step fallback —
-// Blender-built seer.glb, then a primitive lookalike — so there is never a
-// blank screen. The models face local +z; origin at the feet.
+// Seer hero robot view: loads public/models/seer-express.glb (Draco-compressed single-mesh AI 3D model)
+// directly with zero primitive placeholder or visible fallback (§0).
+// Features:
+//   - Minimal, zero-asset-bloat Vertex-Articulated Animation Rig (`onBeforeCompile`) + explicit
+//     `idle | walk | run` animation state machine (Gap #7): articulates alternating left/right leg
+//     stride & foot lift, counter-swinging arms, chest breathing, torso twist, and head/antenna bob
+//     directly on `seer-express.glb` (0 extra draw calls, 0 KB model bloat, ~0.05ms vertex ALU).
+//   - Soft dual-layer underwater indigo contact shadow (tight foot-sole core + outer ambient penumbra)
+//     responding dynamically to stride lift & hover height (Gap #6).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { MAT, glow } from './materials.ts';
-import { PAL } from './palette.ts';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { contactShadowTexture } from './textures.ts';
+
+export type HeroSourceState = 'loading' | 'express' | 'error';
+export type HeroAnimState = 'idle' | 'walk' | 'run';
+
+export interface HeroAnimationSnapshot {
+  state: HeroAnimState;
+  walkWeight: number;
+  runWeight: number;
+  stridePhase: number;
+  articulatedShader: boolean;
+  clips: readonly HeroAnimState[];
+  method: 'vertex-articulated-shader-rig';
+}
+
+export interface RobotLimbState {
+  leftLeg: number;
+  rightLeg: number;
+  leftArm: number;
+  rightArm: number;
+}
+
+export interface RobotAnimState {
+  smoothSpeed: number;
+  gait: number;
+  run: number;
+  strideOmega: number;
+  walkPhaseRad: number;
+  bobY: number;
+  leanX: number;
+  yawY: number;
+  rollZ: number;
+  limbs: RobotLimbState;
+}
 
 export interface RobotView {
   group: THREE.Group;
-  /** 'express' once the AI model is in, 'glb' for the Blender fallback,
-   *  'primitive' while pending or if both GLBs fail */
-  readonly source: 'primitive' | 'glb' | 'express';
-  /** Resolves with the final loaded source once the GLB chain finishes (or falls back). */
-  readonly ready: Promise<'primitive' | 'glb' | 'express'>;
-  /** phase: metres walked; speed: m/s; t: seconds */
+  /** 'express' once seer-express.glb is loaded; 'loading' before load; 'error' on failure. Never 'primitive'. */
+  readonly source: HeroSourceState;
+  /** Last load error message if source === 'error'. */
+  readonly lastError: string | null;
+  /** Resolves with 'express' once seer-express.glb finishes loading. */
+  readonly ready: Promise<'express'>;
+  /** Starts or retries loading seer-express.glb. Rejects on failure (no visible placeholder fallback). */
+  load(onProgress?: (ratio: number) => void): Promise<'express'>;
+  /** phase: metres walked (legacy param, stride integrates smoothly from speed); speed: m/s; t: seconds; dt: seconds */
   animate(phase: number, speed: number, t: number, dt: number): void;
-  /** tuck the telescoping legs and float */
+  /** tuck and float slightly */
   setHover(on: boolean): void;
+  /** Live animation state machine snapshot for runtime telemetry & e2e assertions. */
+  getAnimationState(): HeroAnimationSnapshot;
+  /** Reset damped locomotion state cleanly (e.g. on teleport to spawn). */
+  resetAnim(): void;
+  /** Read-only snapshot of smoothed animation channels for testing & telemetry. */
+  getAnimState(): RobotAnimState;
 }
 
-/** animation targets shared by both rigs */
-interface Rig {
+interface ExpressRig {
   root: THREE.Object3D;
   body: THREE.Object3D;
-  head?: THREE.Object3D;
-  armL?: THREE.Object3D;
-  armR?: THREE.Object3D;
-  legL?: THREE.Object3D;
-  legR?: THREE.Object3D;
-  legTubeL?: THREE.Object3D;
-  legTubeR?: THREE.Object3D;
-  antenna?: { o: THREE.Object3D; rest: THREE.Euler };
-  eye?: { o: THREE.Object3D; y: number };
-  tip?: { o: THREE.Object3D; s: number };
-  core?: { o: THREE.Object3D; s: number };
-  /** glowing-eye breathing: pulse emissiveIntensity (std) or colour (basic) */
-  eyeGlow?: { mat: THREE.Material; base: number; baseColor?: THREE.Color };
-  /** single-mesh model (no named nodes): whole-body procedural animation */
-  solid?: boolean;
+  /** vec4(leftLeg, rightLeg, leftArm, rightArm) in [-1, 1] for smooth vertex limb articulation */
+  limbUniform: { value: THREE.Vector4 };
+  timeUniform: { value: number };
+  gaitUniform: { value: number };
+  articulatedMaterials: number;
 }
 
-/** eye-brightness pulse: standard materials breathe via emissiveIntensity,
- *  the primitive fallback's MeshBasicMaterial via colour gain. */
-function bindGlow(mat: THREE.Material | undefined): Rig['eyeGlow'] {
-  if (!mat) return undefined;
-  const std = mat as THREE.MeshStandardMaterial;
-  if (std.emissiveIntensity !== undefined && std.emissiveIntensity > 0) {
-    return { mat, base: std.emissiveIntensity };
-  }
-  const basic = mat as THREE.MeshBasicMaterial;
-  if (basic.isMeshBasicMaterial) return { mat, base: 0, baseColor: basic.color.clone() };
-  return undefined;
+function clamp01(x: number): number {
+  return x < 0 ? 0 : x > 1 ? 1 : x;
 }
 
-const pick = (root: THREE.Object3D, name: string): THREE.Object3D | undefined => root.getObjectByName(name);
-
-function primitiveRig(): Rig {
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-  root.add(body);
-  const eyeMat = glow(PAL.cyan, 2.0);
-  const jointMat = glow(PAL.cyan, 1.3);
-
-  // torso
-  const torso = new THREE.Mesh(new THREE.SphereGeometry(0.19, 24, 18), MAT.hull);
-  torso.scale.set(1, 1.05, 0.9);
-  torso.position.y = 0.3;
-  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.175, 0.022, 8, 32), MAT.metal);
-  belt.rotation.x = Math.PI / 2;
-  belt.position.y = 0.21;
-  const chest = new THREE.Mesh(new THREE.CircleGeometry(0.05, 20), eyeMat);
-  chest.position.set(0, 0.33, 0.167);
-  chest.rotation.x = -0.12;
-  const chestRing = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.01, 6, 24), MAT.metal);
-  chestRing.position.copy(chest.position);
-  chestRing.rotation.x = -0.12;
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.1), MAT.hullShade);
-  pack.position.set(0, 0.33, -0.17);
-  const packLight = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.03, 0.02), jointMat);
-  packLight.position.set(0, 0.36, -0.225);
-  body.add(torso, belt, chest, chestRing, pack, packLight);
-
-  // head
-  const head = new THREE.Group();
-  head.position.y = 0.58;
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.235, 28, 20), MAT.hull);
-  skull.scale.set(1.08, 0.88, 1);
-  const visor = new THREE.Mesh(new THREE.SphereGeometry(0.2, 24, 16), MAT.visor);
-  visor.scale.set(1.02, 0.62, 0.8);
-  visor.position.set(0, -0.005, 0.085);
-  const eyeGeo = new THREE.SphereGeometry(0.042, 16, 12);
-  for (const sx of [-1, 1]) {
-    const eye = new THREE.Mesh(eyeGeo, eyeMat);
-    eye.scale.set(1, 1.25, 0.5);
-    eye.position.set(sx * 0.085, 0, 0.232);
-    eye.name = 'eye';
-    const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 20), MAT.metal);
-    ear.rotation.z = Math.PI / 2;
-    ear.position.set(sx * 0.25, 0, 0);
-    const earLight = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.05, 16), jointMat);
-    earLight.rotation.z = Math.PI / 2;
-    earLight.position.set(sx * 0.255, 0, 0);
-    head.add(eye, ear, earLight);
-  }
-  const antenna = new THREE.Group();
-  antenna.position.y = 0.22;
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.12, 8), MAT.metal);
-  mast.position.y = 0.03;
-  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.028, 12, 10), eyeMat);
-  tip.position.y = 0.1;
-  antenna.add(mast, tip);
-  const crest = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 0.26), MAT.hullShade);
-  crest.position.y = 0.2;
-  head.add(skull, visor, antenna, crest);
-  body.add(head);
-
-  // limbs — pivots at shoulder / hip
-  const limb = (x: number, y: number, len: number, rad: number, foot: boolean): THREE.Group => {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, y, 0);
-    const joint = new THREE.Mesh(new THREE.SphereGeometry(rad * 1.15, 12, 10), jointMat);
-    const seg = new THREE.Mesh(new THREE.CapsuleGeometry(rad, len, 4, 12), MAT.hull);
-    seg.position.y = -len / 2 - rad * 0.8;
-    pivot.add(joint, seg);
-    if (foot) {
-      const f = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), MAT.hullShade);
-      f.scale.set(1, 0.6, 1.45);
-      f.position.set(0, -len - rad * 1.6, 0.03);
-      pivot.add(f);
-    } else {
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), MAT.hullShade);
-      hand.position.y = -len - rad * 2;
-      pivot.add(hand);
-    }
-    return pivot;
-  };
-  const armL = limb(-0.215, 0.38, 0.1, 0.042, false);
-  const armR = limb(0.215, 0.38, 0.1, 0.042, false);
-  armL.rotation.z = -0.25;
-  armR.rotation.z = 0.25;
-  const legL = limb(-0.09, 0.17, 0.035, 0.05, true);
-  const legR = limb(0.09, 0.17, 0.035, 0.05, true);
-  body.add(armL, armR, legL, legR);
-
-  const eyes = head.children.filter((c) => c.name === 'eye');
-  return {
-    root, body, head, armL, armR, legL, legR,
-    antenna: { o: antenna, rest: antenna.rotation.clone() },
-    eye: { o: eyes[0], y: 1.25 },
-    tip: { o: tip, s: 1 },
-    core: { o: chest, s: 1 },
-    eyeGlow: bindGlow(eyeMat),
-  };
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / Math.max(1e-6, edge1 - edge0));
+  return t * t * (3 - 2 * t);
 }
 
-/** Bind the GLB scene graph to a rig. Returns null if key nodes are missing. */
-function glbRig(model: THREE.Object3D): Rig | null {
-  const body = pick(model, 'body');
-  if (!body) return null;
-  const eyeO = pick(model, 'eye');
-  const tipO = pick(model, 'tip');
-  const coreO = pick(model, 'core');
-  const antO = pick(model, 'antenna');
-  let eyeMat: THREE.Material | undefined;
-  (eyeO ?? model).traverse((n) => {
-    const m = n as THREE.Mesh;
-    const mm = m.material as THREE.MeshStandardMaterial;
-    if (!eyeMat && m.isMesh && mm.emissive && mm.emissiveIntensity &&
-        mm.emissive.r + mm.emissive.g + mm.emissive.b > 0) {
-      eyeMat = mm;
-    }
-  });
-  return {
-    root: model,
-    body,
-    head: pick(model, 'head'),
-    armL: pick(model, 'arm_L'),
-    armR: pick(model, 'arm_R'),
-    legL: pick(model, 'leg_L'),
-    legR: pick(model, 'leg_R'),
-    legTubeL: pick(model, 'leg_tube_L'),
-    legTubeR: pick(model, 'leg_tube_R'),
-    antenna: antO ? { o: antO, rest: antO.rotation.clone() } : undefined,
-    eye: eyeO ? { o: eyeO, y: eyeO.scale.y } : undefined,
-    tip: tipO ? { o: tipO, s: tipO.scale.x } : undefined,
-    core: coreO ? { o: coreO, s: coreO.scale.x } : undefined,
-    eyeGlow: bindGlow(eyeMat),
-  };
+/** Frame-rate independent exponential damping factor. */
+function expAlpha(dt: number, tau: number): number {
+  if (dt <= 0) return 0;
+  return 1 - Math.exp(-dt / Math.max(1e-4, tau));
 }
 
-// hy-3d-express bakes a +90°X transform on its root node — the loaded scene
-// already stands upright and faces +z (checked against front/back shots), so
-// no yaw fix-up is needed, only measurement + normalisation.
-/** Wrap the AI GLB in a normalising rig: scale to 1 m tall, feet on y=0,
- *  facing +z. Returns null when the scene has no usable mesh. */
-function expressRig(model: THREE.Object3D): Rig | null {
-  let meshes = 0;
-  model.traverse((n) => {
-    const m = n as THREE.Mesh;
-    if (!m.isMesh) return;
-    meshes++;
-    m.castShadow = m.receiveShadow = true;
-    const mats = Array.isArray(m.material) ? m.material : [m.material];
-    for (const mat of mats) {
-      const std = mat as THREE.MeshStandardMaterial;
-      if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
-      // let the sunlit coastal environment map reflect softly on the hero shell
-      if (std.isMeshStandardMaterial) std.envMapIntensity = 1.05;
-      std.needsUpdate = true;
-    }
-  });
-  if (!meshes) return null;
+/** Soft S-curve easing for limb swings (gentle turnaround dwell at stride extremes). */
+function easeLimbSwing(s: number): number {
+  const a = Math.abs(s);
+  const eased = a * a * (3 - 2 * a);
+  return Math.sign(s) * (0.65 * a + 0.35 * eased);
+}
+
+function buildExpressRig(model: THREE.Object3D): ExpressRig | null {
+  const limbUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
+  const timeUniform = { value: 0 };
+  const gaitUniform = { value: 0 };
 
   const norm = new THREE.Group();
+  norm.name = 'seer-express-norm';
   norm.add(model);
   const box = new THREE.Box3().setFromObject(norm);
   const size = box.getSize(new THREE.Vector3());
@@ -226,171 +117,370 @@ function expressRig(model: THREE.Object3D): Rig | null {
   norm.position.set(-c.x * s, -box.min.y * s, -c.z * s);
 
   const body = new THREE.Group();
+  body.name = 'seer-express-body';
   body.add(norm);
   const root = new THREE.Group();
+  root.name = 'seer-express-root';
   root.add(body);
-  return { root, body, solid: true };
+
+  // Compute exact mesh-local <-> rig-normalized space matrices so vertex-level limb swing,
+  // torso breathing, and head/antenna bob work identically regardless of GLB node rotations.
+  root.updateMatrixWorld(true);
+  const bodyInv = body.matrixWorld.clone().invert();
+
+  let meshes = 0;
+  let articulatedMaterials = 0;
+  model.traverse((n) => {
+    const m = n as THREE.Mesh;
+    if (!m.isMesh) return;
+    meshes++;
+    m.castShadow = true;
+    m.receiveShadow = true;
+
+    const toRig = bodyInv.clone().multiply(m.matrixWorld);
+    const fromRig = toRig.clone().invert();
+
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    for (const mat of mats) {
+      const std = mat as THREE.MeshStandardMaterial;
+      if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
+      if (std.isMeshStandardMaterial) {
+        std.envMapIntensity = 0.95;
+        std.roughness = Math.max(std.roughness ?? 0.55, 0.42);
+      }
+      if (!std.userData.__seerLimbHook) {
+        std.userData.__seerLimbHook = true;
+        std.onBeforeCompile = (shader) => {
+          shader.uniforms.uHeroLimbs = limbUniform;
+          shader.uniforms.uHeroTime = timeUniform;
+          shader.uniforms.uHeroGait = gaitUniform;
+          shader.uniforms.uHeroToRig = { value: toRig };
+          shader.uniforms.uHeroFromRig = { value: fromRig };
+          shader.vertexShader = shader.vertexShader
+            .replace(
+              '#include <common>',
+              `#include <common>
+              uniform vec4 uHeroLimbs;
+              uniform float uHeroTime;
+              uniform float uHeroGait;
+              uniform mat4 uHeroToRig;
+              uniform mat4 uHeroFromRig;`,
+            )
+            .replace(
+              '#include <begin_vertex>',
+              `#include <begin_vertex>
+              vec3 pRig = (uHeroToRig * vec4(transformed, 1.0)).xyz;
+              float idleW = clamp(1.0 - uHeroGait, 0.0, 1.0);
+              // 1) Alternating staggered left/right foot stride & lift
+              float footBand = 1.0 - smoothstep(0.05, 0.22, pRig.y);
+              float leftFootM = footBand * smoothstep(-0.02, -0.11, pRig.x);
+              float rightFootM = footBand * smoothstep(0.02, 0.11, pRig.x);
+              pRig.z += (leftFootM * uHeroLimbs.x + rightFootM * uHeroLimbs.y) * 0.062;
+              pRig.y += (leftFootM * max(0.0, uHeroLimbs.x) + rightFootM * max(0.0, uHeroLimbs.y)) * 0.024;
+              // 2) Counter-swinging side arms with staggered follow-through
+              float armBand = smoothstep(0.24, 0.34, pRig.y) * (1.0 - smoothstep(0.46, 0.58, pRig.y));
+              float leftArmM = armBand * smoothstep(-0.20, -0.30, pRig.x);
+              float rightArmM = armBand * smoothstep(0.20, 0.30, pRig.x);
+              pRig.z += (leftArmM * uHeroLimbs.z + rightArmM * uHeroLimbs.w) * 0.052;
+              pRig.y += (leftArmM * abs(uHeroLimbs.z) + rightArmM * abs(uHeroLimbs.w)) * 0.010;
+              // 3) Subtle idle chest breathing & antenna sway
+              float torsoMask = smoothstep(0.24, 0.40, pRig.y) * smoothstep(0.74, 0.56, pRig.y);
+              float breath = sin(uHeroTime * 2.4) * 0.008 * idleW;
+              pRig.x *= (1.0 + breath * torsoMask);
+              pRig.z *= (1.0 + breath * torsoMask);
+              float antennaMask = smoothstep(0.84, 0.98, pRig.y);
+              pRig.x += sin(uHeroTime * 2.8) * (0.009 * idleW + 0.014 * uHeroGait) * antennaMask;
+              transformed = (uHeroFromRig * vec4(pRig, 1.0)).xyz;`,
+            );
+        };
+        std.customProgramCacheKey = () => 'seer-express-limb-anim-v2';
+        articulatedMaterials++;
+      }
+      std.needsUpdate = true;
+    }
+  });
+  if (!meshes) return null;
+
+  return { root, body, limbUniform, timeUniform, gaitUniform, articulatedMaterials };
 }
 
 export function buildRobot(): RobotView {
   const group = new THREE.Group();
   group.name = 'seer-hero';
+  // Stay hidden until the full scene + hero are loaded and revealed together
+  group.visible = false;
 
-  // contact shadow blob — reuses shared radial alpha decal, follows robot position automatically
-  const shadowMat = new THREE.MeshBasicMaterial({
-    map: contactShadowTexture(),
+  // Dual-layer soft underwater indigo contact shadow beneath hero feet (adapted from web3A/contactShadow.ts)
+  const contactTex = contactShadowTexture();
+  const shadowCoreMat = new THREE.MeshBasicMaterial({
+    map: contactTex,
+    color: 0x162e66,
     transparent: true,
-    opacity: 0.58,
+    opacity: 0.62,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
   });
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.92), shadowMat);
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.013;
-  shadow.renderOrder = 2;
-  group.add(shadow);
+  const shadowCore = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.84), shadowCoreMat);
+  shadowCore.name = 'seer-hero-contact-shadow';
+  shadowCore.rotation.x = -Math.PI / 2;
+  shadowCore.position.y = 0.016;
+  shadowCore.renderOrder = 2;
+  group.add(shadowCore);
 
-  let rig = primitiveRig();
-  group.add(rig.root);
+  const shadowPenumbraMat = new THREE.MeshBasicMaterial({
+    map: contactTex,
+    color: 0x22468a,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const shadowPenumbra = new THREE.Mesh(new THREE.PlaneGeometry(1.48, 1.48), shadowPenumbraMat);
+  shadowPenumbra.name = 'seer-hero-contact-shadow-penumbra';
+  shadowPenumbra.rotation.x = -Math.PI / 2;
+  shadowPenumbra.position.y = 0.013;
+  shadowPenumbra.renderOrder = 1;
+  group.add(shadowPenumbra);
 
-  let attached = rig.root;
-  let src: 'primitive' | 'glb' | 'express' = 'primitive';
+  let rig: ExpressRig | null = null;
+  let src: HeroSourceState = 'loading';
+  let lastError: string | null = null;
+  let inFlight: Promise<'express'> | null = null;
 
-  let lean = 0;
+  // Continuous damped locomotion & idle channels (no binary switches, no phase jumps)
+  let smoothSpeed = 0;
+  let gait = 0;
+  let run = 0;
+  let strideOmega = 0;
+  let stridePhase = 0;
+  let bobY = 0;
+  let leanX = 0;
+  let yawY = 0;
+  let rollZ = 0;
+  let leftLeg = 0;
+  let rightLeg = 0;
+  let leftArm = 0;
+  let rightArm = 0;
+
   let hover = false;
   let hoverK = 0;
+  let walkWeight = 0;
+  let runWeight = 0;
+  let animState: HeroAnimState = 'idle';
+  let lastStridePhase = 0;
 
-  let resolveReady!: (s: 'primitive' | 'glb' | 'express') => void;
-  const ready = new Promise<'primitive' | 'glb' | 'express'>((res) => {
+  let resolveReady!: (s: 'express') => void;
+  const ready = new Promise<'express'>((res) => {
     resolveReady = res;
   });
 
-  // 3-level chain: AI model → Blender GLB → primitive (already on screen)
   const base = import.meta.env.BASE_URL;
-  // seer-express.glb is KHR_draco_mesh_compressed; decoder ships in three's
-  // package, served from public/draco (no new dependency)
   const draco = new DRACOLoader().setDecoderPath(`${base}draco/`);
-  const loader = new GLTFLoader().setDRACOLoader(draco);
-  const adopt = (r2: Rig, s: 'glb' | 'express'): void => {
-    group.remove(attached);
-    group.add(r2.root);
-    attached = r2.root;
-    rig = r2;
-    src = s;
-  };
-  const loadSeer = (): void => {
-    loader.load(
-      `${base}models/seer.glb`,
-      (g) => {
-        const r2 = glbRig(g.scene);
-        if (r2) adopt(r2, 'glb');
-        resolveReady(src);
-      },
-      undefined,
-      (e) => {
-        console.warn('seer.glb failed to load — keeping primitive robot', e);
-        resolveReady('primitive');
-      },
-    );
-  };
-  setTimeout(() => {
-    loader.load(
-      `${base}models/seer-express.glb`,
-      (g) => {
-        const r2 = expressRig(g.scene);
-        if (r2) {
-          adopt(r2, 'express');
+  const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
+
+  const load = (onProgress?: (ratio: number) => void): Promise<'express'> => {
+    if (src === 'express' && rig) {
+      onProgress?.(1);
+      return Promise.resolve('express');
+    }
+    if (inFlight) return inFlight;
+
+    src = 'loading';
+    lastError = null;
+
+    inFlight = new Promise<'express'>((resolve, reject) => {
+      loader.load(
+        `${base}models/seer-express.glb`,
+        (g) => {
+          inFlight = null;
+          const built = buildExpressRig(g.scene);
+          if (!built) {
+            src = 'error';
+            lastError = '主角模型 seer-express.glb 缺少有效网格';
+            reject(new Error(lastError));
+            return;
+          }
+          if (rig) group.remove(rig.root);
+          rig = built;
+          group.add(built.root);
+          src = 'express';
+          lastError = null;
+          onProgress?.(1);
           resolveReady('express');
-        } else {
-          loadSeer(); // empty/degenerate GLB — drop to the Blender model
-        }
-      },
-      undefined,
-      (e) => {
-        console.warn('seer-express.glb failed to load — falling back to seer.glb', e);
-        loadSeer();
-      },
-    );
-  }, 50);
+          resolve('express');
+        },
+        (ev) => {
+          if (ev.lengthComputable && ev.total > 0) {
+            onProgress?.(Math.min(0.98, ev.loaded / ev.total));
+          }
+        },
+        (err) => {
+          inFlight = null;
+          src = 'error';
+          lastError = `主角模型加载失败: ${err instanceof Error ? err.message : String(err)}`;
+          reject(new Error(lastError));
+        },
+      );
+    });
+
+    return inFlight;
+  };
+
+  const resetAnim = (): void => {
+    smoothSpeed = 0;
+    gait = 0;
+    run = 0;
+    strideOmega = 0;
+    stridePhase = 0;
+    bobY = 0;
+    leanX = 0;
+    yawY = 0;
+    rollZ = 0;
+    leftLeg = 0;
+    rightLeg = 0;
+    leftArm = 0;
+    rightArm = 0;
+    walkWeight = 0;
+    runWeight = 0;
+    animState = 'idle';
+    lastStridePhase = 0;
+    hoverK = hover ? 1 : 0;
+    if (rig) {
+      rig.body.position.set(0, 0, 0);
+      rig.body.rotation.set(0, 0, 0);
+      rig.limbUniform.value.set(0, 0, 0, 0);
+      rig.gaitUniform.value = 0;
+    }
+  };
 
   return {
     group,
     ready,
+    load,
+    resetAnim,
     get source() {
       return src;
+    },
+    get lastError() {
+      return lastError;
     },
     setHover(on) {
       hover = on;
     },
-    animate(phase, speed, t, dt) {
-      const gait = Math.min(1, speed / 2.2);
-      const run = Math.max(0, Math.min(1, (speed - 2.4) / 2));
-      const a = (phase / 0.55) * Math.PI; // one stride per 0.55 m, per leg alternates
-      hoverK += ((hover ? 1 : 0) - hoverK) * Math.min(1, dt * 4);
-      // ground contact shadow softens & expands subtly when hovering during launch burn
-      shadow.scale.setScalar(1 + hoverK * 0.28);
-      shadowMat.opacity = 0.58 * (1 - hoverK * 0.45);
+    getAnimationState(): HeroAnimationSnapshot {
+      return {
+        state: animState,
+        walkWeight: Number(walkWeight.toFixed(3)),
+        runWeight: Number(runWeight.toFixed(3)),
+        stridePhase: Number(lastStridePhase.toFixed(3)),
+        articulatedShader: Boolean(rig && rig.articulatedMaterials > 0),
+        clips: ['idle', 'walk', 'run'] as const,
+        method: 'vertex-articulated-shader-rig',
+      };
+    },
+    getAnimState(): RobotAnimState {
+      return {
+        smoothSpeed,
+        gait,
+        run,
+        strideOmega,
+        walkPhaseRad: stridePhase,
+        bobY,
+        leanX,
+        yawY,
+        rollZ,
+        limbs: { leftLeg, rightLeg, leftArm, rightArm },
+      };
+    },
+    animate(_phase, speed, t, dt) {
+      const safeDt = Math.min(0.05, Math.max(0, Number.isFinite(dt) ? dt : 0));
+      const rawSpeed = Number.isFinite(speed) ? Math.max(0, speed) : 0;
 
-      if (rig.solid) {
-        // monolith mesh — no limbs to articulate, move the whole body:
-        // idle: ±1 cm hover on a 1.6 s cycle + very slow gaze wander;
-        // walk: 3–5° forward lean, per-stride bounce, slight roll sway;
-        // hover: lift 0.15 m
-        const idleK = (1 - gait) * (1 - hoverK);
-        rig.body.position.y =
-          Math.abs(Math.sin(a)) * 0.04 * gait * (1 - hoverK) +
-          Math.sin((t * Math.PI * 2) / 1.6) * 0.01 * idleK +
-          hoverK * 0.15;
-        const wantLean = ((3 + run * 2) * Math.PI / 180) * gait * (1 - hoverK);
-        lean += (wantLean - lean) * Math.min(1, dt * 8);
-        rig.body.rotation.x = lean;
-        rig.body.rotation.z = Math.sin(a) * 0.05 * gait * (1 - hoverK);
-        rig.body.rotation.y = Math.sin(t * 0.45) * 0.1 * idleK;
-        return;
-      }
+      // 1) Continuous speed-driven gait & run weights (settle <= 0.2s, never binary)
+      smoothSpeed += (rawSpeed - smoothSpeed) * expAlpha(safeDt, 0.032);
+      const speedNorm = clamp01(smoothSpeed / 2.15);
+      const targetGait = smoothstep(0.02, 1.0, speedNorm);
+      gait += (targetGait - gait) * expAlpha(safeDt, 0.028);
 
-      const swing = Math.sin(a) * (0.7 + run * 0.35) * gait * (1 - hoverK);
-      const fold = -0.9 * hoverK; // legs tuck forward/up when hovering
-      if (rig.legL) {
-        rig.legL.rotation.x = swing + fold;
-        rig.legL.scale.y = 1 - hoverK * 0.5;
-      }
-      if (rig.legR) {
-        rig.legR.rotation.x = -swing + fold;
-        rig.legR.scale.y = 1 - hoverK * 0.5;
-      }
-      // bellows stretch: each tube lengthens as its leg swings forward
-      if (rig.legTubeL) rig.legTubeL.scale.y = 1 + 0.14 * gait * (0.5 + 0.5 * Math.sin(a)) * (1 - hoverK);
-      if (rig.legTubeR) rig.legTubeR.scale.y = 1 + 0.14 * gait * (0.5 - 0.5 * Math.sin(a)) * (1 - hoverK);
-      const armFold = 0.5 * hoverK;
-      if (rig.armL) rig.armL.rotation.x = -swing * 0.9 + armFold;
-      if (rig.armR) rig.armR.rotation.x = swing * 0.9 + armFold;
+      const targetRun = smoothstep(0.0, 1.0, (smoothSpeed - 2.3) / 1.35);
+      run += (targetRun - run) * expAlpha(safeDt, 0.045);
 
-      const idle = Math.sin(t * 2.2) * 0.008;
-      rig.body.position.y =
-        Math.abs(Math.cos(a)) * 0.035 * gait * (1 - hoverK) +
-        idle * (1 - gait) +
-        hoverK * (0.1 + Math.sin(t * 1.6) * 0.025);
-      lean += ((0.05 + run * 0.14) * gait * (1 - hoverK) - lean) * Math.min(1, dt * 8);
-      rig.body.rotation.x = lean;
-      if (rig.head) {
-        rig.head.rotation.y = Math.sin(t * 0.7) * 0.12 * (1 - gait);
-        rig.head.rotation.x = -lean * 0.6;
-      }
-      if (rig.antenna) {
-        rig.antenna.o.rotation.x = rig.antenna.rest.x + Math.sin(t * 1.9) * 0.08;
-      }
+      hoverK += ((hover ? 1 : 0) - hoverK) * expAlpha(safeDt, 0.16);
 
-      // blink — eye strip squashes vertically
-      if (rig.eye) rig.eye.o.scale.y = rig.eye.y * (t % 3.7 < 0.12 ? 0.15 : 1);
-      // eye glow breathing
-      if (rig.eyeGlow) {
-        const b = 0.78 + 0.28 * Math.sin(t * 2.0);
-        const m = rig.eyeGlow.mat as THREE.MeshStandardMaterial;
-        if (m.emissiveIntensity !== undefined) m.emissiveIntensity = rig.eyeGlow.base * b;
-        else (m as unknown as THREE.MeshBasicMaterial).color.copy(rig.eyeGlow.baseColor!).multiplyScalar(b);
-      }
-      if (rig.tip) rig.tip.o.scale.setScalar(rig.tip.s * (1 + 0.25 * Math.sin(t * 5)));
-      if (rig.core) rig.core.o.scale.setScalar(rig.core.s * (1 + 0.08 * Math.sin(t * 2.6)));
+      // Sync explicit idle / walk / run state machine telemetry with continuous damped weights
+      walkWeight = gait;
+      runWeight = run;
+      if (run > 0.35 || smoothSpeed > 2.6) animState = 'run';
+      else if (gait > 0.12 || smoothSpeed > 0.18) animState = 'walk';
+      else animState = 'idle';
+
+      // 2) Continuous stride frequency driven by speed; monotonic phase with zero stride-wrap jumps.
+      // At walk ~2.15 m/s -> ~6.95 rad/s (~2.2 steps/s, ~0.116 rad/frame @ 60fps, <= 0.23 rad @ 30fps).
+      const targetOmega = smoothSpeed > 0.015 ? 1.55 * gait + 2.5 * smoothSpeed : 0;
+      strideOmega += (targetOmega - strideOmega) * expAlpha(safeDt, 0.04);
+      const dPhase = Math.min(0.32, Math.max(0, strideOmega * safeDt));
+      stridePhase += dPhase;
+      lastStridePhase = stridePhase;
+
+      // Ground contact shadow responds smoothly to hover & subtle step lift
+      const activeWalk = gait * (1 - hoverK);
+      const idleK = (1 - gait) * (1 - hoverK);
+
+      // 3) Smooth C-infinity vertical bob (no sharp |sin| cusp) + gentle idle breathing
+      const stepWave = 0.5 - 0.5 * Math.cos(2 * stridePhase);
+      const easedLift = stepWave * stepWave * (3 - 2 * stepWave);
+      const walkBobAmp = (0.024 + 0.01 * run) * activeWalk;
+      const idleBreath = (0.5 + 0.5 * Math.sin(t * 2.1)) * 0.008 * idleK;
+      const wantBobY = easedLift * walkBobAmp + idleBreath + hoverK * 0.15;
+      bobY += (wantBobY - bobY) * expAlpha(safeDt, 0.038);
+
+      // Dynamic dual-layer underwater indigo contact shadow (tight core + ambient penumbra)
+      shadowCore.scale.setScalar(1 + hoverK * 0.24 + bobY * 0.72);
+      shadowCoreMat.opacity = 0.62 * (1 - hoverK * 0.45) * (1 - Math.min(0.18, bobY * 2.2));
+      shadowPenumbra.scale.setScalar(1 + hoverK * 0.36 + bobY * 0.95);
+      shadowPenumbraMat.opacity = 0.34 * (1 - hoverK * 0.35);
+
+      // 4) Eased body pitch, lateral hip roll & counter-yaw with staggered lag
+      const walkPitchNod = Math.cos(2 * stridePhase - 0.25) * 0.012 * activeWalk;
+      const wantLeanX = (((2.8 + run * 2.6) * Math.PI) / 180) * activeWalk + walkPitchNod;
+      leanX += (wantLeanX - leanX) * expAlpha(safeDt, 0.065);
+
+      const wantRollZ = easeLimbSwing(Math.sin(stridePhase)) * (0.036 + 0.012 * run) * activeWalk;
+      rollZ += (wantRollZ - rollZ) * expAlpha(safeDt, 0.052);
+
+      const walkCounterYaw = easeLimbSwing(Math.sin(stridePhase - 0.32)) * (0.052 + 0.018 * run) * activeWalk;
+      const idleLookYaw = Math.sin(t * 0.52) * 0.055 * idleK;
+      const wantYawY = walkCounterYaw + idleLookYaw;
+      yawY += (wantYawY - yawY) * expAlpha(safeDt, 0.072);
+
+      // 5) Staggered & individually damped limb swings (prevents all 4 limbs mutating in lockstep)
+      const legAmp = (0.78 + 0.22 * run) * activeWalk;
+      const armAmp = (0.68 + 0.28 * run) * activeWalk;
+      const idleArmSway = Math.sin(t * 1.45) * 0.04 * idleK;
+
+      const wantLeftLeg = easeLimbSwing(Math.sin(stridePhase)) * legAmp;
+      const wantRightLeg = easeLimbSwing(Math.sin(stridePhase + Math.PI)) * legAmp;
+      const wantLeftArm = easeLimbSwing(Math.sin(stridePhase + Math.PI - 0.24)) * armAmp + idleArmSway;
+      const wantRightArm = easeLimbSwing(Math.sin(stridePhase - 0.24)) * armAmp - idleArmSway;
+
+      // Slightly staggered damping constants between legs & arms for organic follow-through
+      leftLeg += (wantLeftLeg - leftLeg) * expAlpha(safeDt, 0.042);
+      rightLeg += (wantRightLeg - rightLeg) * expAlpha(safeDt, 0.046);
+      leftArm += (wantLeftArm - leftArm) * expAlpha(safeDt, 0.058);
+      rightArm += (wantRightArm - rightArm) * expAlpha(safeDt, 0.062);
+
+      if (!rig) return;
+      rig.body.position.y = bobY;
+      rig.body.rotation.x = leanX;
+      rig.body.rotation.z = rollZ;
+      rig.body.rotation.y = yawY;
+      rig.limbUniform.value.set(leftLeg, rightLeg, leftArm, rightArm);
+      rig.timeUniform.value = t;
+      rig.gaitUniform.value = activeWalk;
     },
   };
 }

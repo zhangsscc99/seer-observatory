@@ -1,6 +1,7 @@
 // Pure game-logic & layout data for Ocean Star · Coral Shoal (海洋星 · 珊瑚浅滩).
-// Strictly Three.js-free (AGENTS.md rule). Every coordinate, anchor, walkable surface,
-// physical enclosure collider, and flood-fill verifier lives here as single source of truth.
+// Strictly Three.js-free (AGENTS.md rule). Every coordinate, heightfield formula,
+// terrain material blend weight, anchor, walkable surface, physical enclosure collider,
+// 150+ density scatter rule, camera preset, and flood-fill verifier lives here as single source of truth.
 import { clamp, mulberry32 } from './rng.ts';
 
 export interface Vec3 {
@@ -46,10 +47,15 @@ export type AssetKind =
   | 'pink-coral'
   | 'purple-coral'
   | 'orange-tuft'
+  | 'blue-coral'
+  | 'small-coral'
   | 'mushroom-cluster'
   | 'crystal-cluster'
   | 'grass-tuft'
-  | 'agave-tuft';
+  | 'seagrass-blade'
+  | 'agave-tuft'
+  | 'pebble'
+  | 'seashell';
 
 export interface Placement {
   id: string;
@@ -111,15 +117,80 @@ export interface AnchorRecord {
   zone: ZoneId | 'backdrop';
 }
 
+export interface BubbleColumnSpec {
+  x: number;
+  z: number;
+  minY: number;
+  spanY: number;
+  count: number;
+}
+
+export interface AtmosphereLayout {
+  bubbleColumns: BubbleColumnSpec[];
+  bubbleCount: number;
+  fishCount: number;
+  moteCount: number;
+}
+
+export type CameraMode = 'ref1-replica' | 'free-play';
+
+export interface RefCameraSpec {
+  name: string;
+  label: string;
+  pos: Vec3;
+  lookAt: Vec3;
+  fov: number;
+}
+
+export interface FreePlayCameraSpec {
+  fovLandscape: number;
+  fovPortrait: number;
+  distLandscape: number;
+  distPortrait: number;
+  defaultPitch: number;
+  eyeHeightOffset: number;
+  lookHeightOffset: number;
+  lookAheadDist: number;
+}
+
+/**
+ * Single source of truth for REF1-aligned replica framing & playable third-person camera:
+ * - Low camera, gently tilted upward (lookAt.y > pos.y)
+ * - Narrow cinematic FOV 38° (within 35–40° REF1 budget)
+ * - Hero (1.0m tall) at spawn occupies ~21–22% of screen height (within 18–25%)
+ */
+export const OCEAN_STAR_CAMERAS = {
+  ref1Replica: {
+    name: 'ref1-replica',
+    label: 'REF1 复刻机位',
+    pos: { x: 0.22, y: 2.48, z: 14.95 },
+    lookAt: { x: 0.15, y: 2.74, z: -8.5 },
+    fov: 40,
+  } as RefCameraSpec,
+  freePlay: {
+    fovLandscape: 39,
+    fovPortrait: 54,
+    distLandscape: 8.15,
+    distPortrait: 5.6,
+    defaultPitch: 0.09,
+    eyeHeightOffset: 1.52,
+    lookHeightOffset: 2.46,
+    lookAheadDist: 10.5,
+  } as FreePlayCameraSpec,
+} as const;
+
 export const OCEAN_STAR = {
   id: 'ocean-star',
   title: '海洋星 · 珊瑚浅滩',
-  spawn: { x: 0.4, y: 0, z: 5.0, heading: Math.PI },
+  spawn: { x: 0.25, y: 0, z: 6.0, heading: Math.PI },
   playerRadius: 0.42,
   playerHeight: 1.35,
+  /** Scaled visible hero mesh height in Ocean Star (matches playerHeight & 18–25% REF1 framing) */
+  heroVisualHeight: 1.28,
   walkSpeed: 4.8,
   runSpeed: 7.4,
   maxStepHeight: 0.45,
+  maxWalkableSlopeDeg: 12.0,
   minSafeY: -0.3,
   /** Outer evaluation box for flood-fill leak detection (must never be reached) */
   enclosureBox: { minX: -19, maxX: 20, minZ: -20, maxZ: 15 },
@@ -131,23 +202,205 @@ export const OCEAN_STAR = {
   } as Record<ZoneId, { x: number; z: number }>,
 } as const;
 
+// ── TRUE HEIGHTFIELD TERRAIN (Multi-Octave Deterministic Noise + Smoothing) ──────────
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / Math.max(1e-6, edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function hash2D(ix: number, iz: number): number {
+  let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + 1442695041;
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+/** Quintic-interpolated 2D value noise in [-1, 1] (C2 continuous, zero grid creases). */
+export function valueNoise2D(x: number, z: number): number {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
+  const uz = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
+
+  const a = hash2D(ix, iz);
+  const b = hash2D(ix + 1, iz);
+  const c = hash2D(ix, iz + 1);
+  const d = hash2D(ix + 1, iz + 1);
+
+  const v = a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+  return v * 2 - 1;
+}
+
+/** 4-octave rotated fractional Brownian motion in roughly [-1, 1]. */
+export function fbm2D(x: number, z: number, octaves = 4): number {
+  let sum = 0;
+  let amp = 0.5;
+  let freq = 1.0;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    // Domain rotation reduces axis-aligned grid artifacts
+    const rx = (x * 0.8 - z * 0.6) * freq;
+    const rz = (x * 0.6 + z * 0.8) * freq;
+    sum += amp * valueNoise2D(rx, rz);
+    norm += amp;
+    amp *= 0.48;
+    freq *= 2.07;
+  }
+  return sum / Math.max(1e-6, norm);
+}
+
+/** Winding central wet-sand path centerline X coordinate as a function of Z. */
+export function pathCenterXAt(z: number): number {
+  return -0.55 + 0.14 * z + Math.sin(z * 0.24 + 0.4) * 0.95;
+}
+
 /**
- * Smooth coastal shoal ground height at (x, z).
- * Central sandy clearing is gently undulating around y = 0.0..0.28m, rising softly toward
- * the north/east edges. Never dips below -0.05m anywhere inside the arena.
+ * Dominant underwater seabed current direction (unit XZ vector, NW -> SE along the coral shoal).
+ * Sand ripple crests align perpendicular to this flow vector in both geometry and terrain shader.
+ */
+export const SEABED_CURRENT_DIR = { x: 0.34, z: 0.94 } as const;
+
+function rawTerrainHeightAt(x: number, z: number): number {
+  const pathCenter = pathCenterXAt(z);
+  const pathDist = Math.abs(x - pathCenter);
+  const pathMask = 1 - smoothstep(1.2, 5.4, pathDist);
+
+  // 1) Macro seabed undulations (大起伏): sculpted coastal sandbars & reef channel banks
+  const macroDune = fbm2D(x * 0.082 + 3.1, z * 0.082 - 1.7, 3) * 0.34;
+  // Subtle lateral sandbar banks flanking the central shoal swale
+  const channelBank = smoothstep(1.6, 5.8, pathDist) * (1 - smoothstep(7.5, 13.0, pathDist)) * 0.16;
+
+  // 2) Meso undulations (中起伏): secondary tidal sand drifts & shallow scour hollows
+  const mesoDrift = fbm2D(x * 0.23 - 5.4, z * 0.21 + 2.8, 3) * 0.115;
+  const scourPocket = fbm2D(x * 0.42 + 8.1, z * 0.38 - 4.6, 2) * 0.045;
+
+  // 3) Fine current-aligned asymmetric sand ripples (细沙纹): perpendicular to SEABED_CURRENT_DIR
+  const flowPhase =
+    ((x - pathCenter * 0.32) * SEABED_CURRENT_DIR.x + z * SEABED_CURRENT_DIR.z) * 2.45 +
+    fbm2D(x * 0.26 + 1.5, z * 0.26 - 2.3, 2) * 1.45;
+  const sandRipple = (Math.sin(flowPhase) + 0.28 * Math.sin(flowPhase * 2.0 - 0.55)) * 0.026 * (0.45 + 0.55 * pathMask);
+
+  // 4) Winding wet-sand central swale (sculpted shallow current channel, smooth & walkable)
+  const swaleDip = -0.14 * pathMask;
+
+  // 5) Gentle coastal incline toward north-east sandstone terrace & cave massif (slope <= 12 deg)
+  const northIncline = (1 - smoothstep(-14.5, -2.0, z)) * 0.30;
+  const eastIncline = smoothstep(2.6, 12.5, x) * 0.26;
+  // Subtle west-side shelf tucking under pitted-cliff root
+  const westShelf = (1 - smoothstep(-11.5, -3.8, x)) * 0.28;
+
+  // 6) Natural seabed bowl / coastal rim rise enclosing the outer arena (zero air walls!)
+  // Keep south camera sightline (z > 7.5, |x| < 5.5) low so the REF1 low camera never clips.
+  const nx = (x - 0.5) / 13.8;
+  const nz = (z + 1.5) / 12.8;
+  const radial = Math.hypot(nx, nz);
+  const southSightlineWindow =
+    smoothstep(5.5, 9.5, z) * (1 - smoothstep(4.2, 8.2, Math.abs(x - 0.2)));
+  const rimFactor = smoothstep(0.92, 1.62, radial) * (1 - southSightlineWindow * 0.88);
+  const rimHeight = rimFactor * (2.6 + fbm2D(x * 0.12 + 9.2, z * 0.12 - 4.1, 3) * 0.75);
+
+  // Extra distant northern reef rise merging smoothly into ridge-backdrop
+  const farNorthRise =
+    (1 - smoothstep(-28.0, -14.5, z)) * (2.8 + Math.max(0, fbm2D(x * 0.09, z * 0.09, 3)) * 1.4);
+
+  const playableCore =
+    0.16 +
+    (macroDune + mesoDrift + scourPocket) * (1 - 0.34 * pathMask) +
+    channelBank +
+    sandRipple +
+    swaleDip +
+    northIncline +
+    eastIncline * 0.78 +
+    westShelf * 0.72;
+
+  return Math.max(0.01, playableCore + rimHeight + farNorthRise);
+}
+
+/**
+ * True smoothed heightfield ground elevation at (x, z).
+ * Applies a 5-tap Gaussian smoothing pass over the multi-octave noise field so playable
+ * terrain stays organic yet silky-smooth (main walkable slope strictly <= 12°).
  */
 export function terrainHeightAt(x: number, z: number): number {
-  const gentleWave =
-    0.07 * Math.sin(x * 0.24 + 0.5) * Math.cos(z * 0.22 - 0.3) +
-    0.04 * Math.sin((x - z) * 0.38);
-  // Subtle rise toward the back-right (sandstone terrace & cave side) and back-center
-  const northRise = clamp((-z - 4.0) / 14.0, 0, 1) * 0.32;
-  const eastRise = clamp((x - 4.5) / 11.0, 0, 1) * 0.26;
-  // Keep central sandy path slightly flatter and inviting
-  const pathDist = Math.abs(x - (-0.4 + 0.14 * z));
-  const pathFlatten = clamp(1 - pathDist / 5.0, 0, 1);
-  const raw = 0.04 + gentleWave * (1 - 0.45 * pathFlatten) + northRise + eastRise * 0.7;
-  return Math.max(0.0, raw);
+  const e = 0.55;
+  const c = rawTerrainHeightAt(x, z);
+  const n1 = rawTerrainHeightAt(x + e, z);
+  const n2 = rawTerrainHeightAt(x - e, z);
+  const n3 = rawTerrainHeightAt(x, z + e);
+  const n4 = rawTerrainHeightAt(x, z - e);
+  return Math.max(0.01, c * 0.44 + (n1 + n2 + n3 + n4) * 0.14);
+}
+
+/** Local terrain slope angle in degrees at (x, z) via central finite differences. */
+export function terrainSlopeAt(x: number, z: number): number {
+  const d = 0.35;
+  const dhdx = (terrainHeightAt(x + d, z) - terrainHeightAt(x - d, z)) / (2 * d);
+  const dhdz = (terrainHeightAt(x, z + d) - terrainHeightAt(x, z - d)) / (2 * d);
+  return (Math.atan(Math.hypot(dhdx, dhdz)) * 180) / Math.PI;
+}
+
+export interface TerrainMaterialWeights {
+  /** Layer 0: Sunlit warm seabed sand (upper clearing banks) */
+  sand: number;
+  /** Layer 1: Submerged wet sand (central swale, troughs & moist rock-edge rims) */
+  wetSand: number;
+  /** Layer 2: Mossy coastal sandstone (mid-elevation slopes, terrace approach & rock borders) */
+  sandstone: number;
+  /** Layer 3: Seabed slate-cerulean rock (steep slopes & elevated perimeter rim) */
+  rock: number;
+}
+
+/**
+ * Height + slope + moisture material blend weights for the 4-layer seabed terrain shader.
+ * Always normalized so sand + wetSand + sandstone + rock === 1.
+ */
+export function terrainMaterialWeightsAt(x: number, z: number): TerrainMaterialWeights {
+  const y = terrainHeightAt(x, z);
+  const slopeDeg = terrainSlopeAt(x, z);
+  const macro = fbm2D(x * 0.14 + 11.3, z * 0.14 - 7.1, 2);
+
+  const pathDist = Math.abs(x - pathCenterXAt(z));
+  const pathWet = 1 - smoothstep(1.8, 5.6, pathDist);
+
+  // Steep slopes & high perimeter rim become seabed rock
+  const rockSlope = smoothstep(11.0, 21.0, slopeDeg);
+  const rockHeight = smoothstep(0.95, 2.25, y + macro * 0.2);
+  let rock = clamp(Math.max(rockSlope, rockHeight * 0.95), 0, 1);
+
+  // Mid-elevation slopes, right-side sandstone terrace apron & cliff borders blend mossy sandstone
+  const terraceProximity =
+    1 - smoothstep(3.2, 9.2, Math.hypot(x - 6.8, z + 7.2));
+  const caveProximity =
+    1 - smoothstep(3.0, 8.2, Math.hypot(x - 9.8, z + 1.8));
+  const slopeSandstone = smoothstep(5.5, 12.5, slopeDeg) * (1 - rock * 0.7);
+  const heightSandstone = smoothstep(0.36, 0.92, y + macro * 0.12) * (1 - rock);
+  let sandstone = clamp(
+    Math.max(heightSandstone * 0.72, slopeSandstone * 0.8, terraceProximity * 0.62, caveProximity * 0.45),
+    0,
+    1 - rock,
+  );
+
+  // Remaining sand budget splits between wet sand (low swales / path / moist troughs) and sunlit warm sand
+  const sandBudget = Math.max(0, 1 - rock - sandstone);
+  const wetness = clamp(
+    (1 - smoothstep(0.08, 0.34, y)) * 0.65 + pathWet * 0.45 + macro * 0.18,
+    0.12,
+    0.92,
+  );
+  const wetSand = sandBudget * wetness;
+  const sand = sandBudget * (1 - wetness);
+
+  const sum = sand + wetSand + sandstone + rock;
+  if (sum <= 1e-6) return { sand: 0.5, wetSand: 0.5, sandstone: 0, rock: 0 };
+  return {
+    sand: sand / sum,
+    wetSand: wetSand / sum,
+    sandstone: sandstone / sum,
+    rock: rock / sum,
+  };
 }
 
 /** Classify any world (x, z) into one of the three coastal zones for HUD & tests. */
@@ -169,6 +422,7 @@ export interface OceanStarWorld {
   steps: WalkStep[];
   anchors: Record<AnchorName, AnchorRecord>;
   spawn: { x: number; y: number; z: number; heading: number };
+  atmosphere: AtmosphereLayout;
 }
 
 function pointInOrientedBox(
@@ -199,6 +453,16 @@ export function supportHeightAt(x: number, z: number, world: OceanStarWorld): nu
     }
   }
   return y;
+}
+
+/** Whether (x, z) lies on a discrete walkable terrace/cave step platform. */
+export function isOnWalkStep(x: number, z: number, world: OceanStarWorld): boolean {
+  for (const st of world.steps) {
+    if (pointInOrientedBox(x, z, st.cx, st.cz, st.halfX, st.halfZ, st.rotY, 0.08)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Test whether a circle of radius `r` at (x, z) overlaps any solid collider. */
@@ -281,7 +545,6 @@ export function resolveCollisions(
             ex = (ex / dist) * push;
             ez = (ez / dist) * push;
           } else {
-            // Inside box: push along shallowest axis
             const ox = col.halfX - Math.abs(lx) + r;
             const oz = col.halfZ - Math.abs(lz) + r;
             if (ox < oz) {
@@ -292,7 +555,6 @@ export function resolveCollisions(
               ez = lz >= 0 ? oz : -oz;
             }
           }
-          // Rotate push back to world space
           const wc = Math.cos(col.rotY);
           const ws = Math.sin(col.rotY);
           px += ex * wc - ez * ws;
@@ -338,7 +600,7 @@ export function buildOceanStarWorld(): OceanStarWorld {
     colliders.push({ kind: 'box', id: nextCid('box'), placementId, cx, cz, halfX, halfZ, rotY, minY, maxY });
   };
 
-  // ── 1. EIGHT HERO ANCHORS (ref4-coast-MAIN.jpg exact 1:1 correspondence) ─────────
+  // ── 1. EIGHT HERO ANCHORS (REF1 exact 1:1 correspondence) ────────────────────────
 
   // 1) pitted-cliff (left huge blue-azure pitted dome/fin cliff)
   const pittedCliff = addPlacement(
@@ -355,7 +617,6 @@ export function buildOceanStarWorld(): OceanStarWorld {
     },
     'anchor-pitted-cliff',
   );
-  // Multi-cylinder footprint following the curved pitted cliff flank
   addCyl(pittedCliff.id, -11.4, -4.8, 4.5, -1, 12);
   addCyl(pittedCliff.id, -11.2, -1.2, 4.9, -1, 12);
   addCyl(pittedCliff.id, -10.8, 2.6, 4.4, -1, 12);
@@ -431,13 +692,12 @@ export function buildOceanStarWorld(): OceanStarWorld {
     },
     'anchor-sandstone-terrace',
   );
-  // 3 walkable lower sandstone steps (each rise <= 0.34m <= 0.45m!) so player can walk up onto the terrace
+  // 3 walkable lower sandstone steps (each rise <= 0.36m <= 0.45m!) so player walks smoothly up
   steps.push(
-    { id: 'step-terrace-1', tag: 'terrace-step', cx: 5.2, cz: -7.0, halfX: 2.6, halfZ: 1.4, rotY: -0.44, topY: 0.36 },
-    { id: 'step-terrace-2', tag: 'terrace-step', cx: 6.1, cz: -8.3, halfX: 2.5, halfZ: 1.3, rotY: -0.44, topY: 0.70 },
-    { id: 'step-terrace-3', tag: 'terrace-step', cx: 7.0, cz: -9.6, halfX: 2.4, halfZ: 1.3, rotY: -0.44, topY: 1.04 },
+    { id: 'step-terrace-1', tag: 'terrace-step', cx: 5.2, cz: -7.0, halfX: 2.6, halfZ: 1.4, rotY: -0.44, topY: 0.42 },
+    { id: 'step-terrace-2', tag: 'terrace-step', cx: 6.1, cz: -8.3, halfX: 2.5, halfZ: 1.3, rotY: -0.44, topY: 0.78 },
+    { id: 'step-terrace-3', tag: 'terrace-step', cx: 7.0, cz: -9.6, halfX: 2.4, halfZ: 1.3, rotY: -0.44, topY: 1.14 },
   );
-  // Upper non-walkable sandstone cliff behind the walkable steps (physical north-east boundary)
   addBox(sandstoneTerrace.id, 8.8, -11.6, 4.6, 2.2, -0.44, -0.5, 7.2);
   addBox(sandstoneTerrace.id, 4.2, -13.2, 3.8, 2.0, -0.22, -0.5, 5.5);
   anchors['sandstone-terrace'] = {
@@ -463,7 +723,7 @@ export function buildOceanStarWorld(): OceanStarWorld {
     },
     'anchor-cave-opening',
   );
-  // Walkable mossy rock shelf right in front of the cave mouth
+  const caveShelfY = Number((terrainHeightAt(7.6, -2.2) + 0.24).toFixed(3));
   steps.push({
     id: 'step-cave-shelf',
     tag: 'cave-shelf',
@@ -472,9 +732,8 @@ export function buildOceanStarWorld(): OceanStarWorld {
     halfX: 2.3,
     halfZ: 2.4,
     rotY: -0.2,
-    topY: 0.34,
+    topY: caveShelfY,
   });
-  // Solid rock massif around & behind the cave mouth (encloses east side)
   addCyl(caveOpening.id, 13.0, -5.6, 3.8, -0.5, 7.0);
   addCyl(caveOpening.id, 13.6, -2.2, 3.9, -0.5, 7.0);
   addCyl(caveOpening.id, 13.2, 1.4, 3.8, -0.5, 6.5);
@@ -510,7 +769,7 @@ export function buildOceanStarWorld(): OceanStarWorld {
     zone: 'right-terrace',
   };
 
-  // 7) starfish (left-center foreground bright orange 5-armed starfish on the sunlit sand path)
+  // 7) starfish (left-center foreground bright orange 5-armed starfish on the wet sand path)
   const starfish = addPlacement(
     {
       name: 'starfish',
@@ -557,8 +816,6 @@ export function buildOceanStarWorld(): OceanStarWorld {
   };
 
   // ── 2. NATURAL PERIMETER ROCK ENCLOSURE (Zero invisible walls!) ──────────────────
-  // Continuous ring of stylized grey-lavender & cool-blue faceted boulders closing every
-  // gap between pitted-cliff, orange-coral, sandstone-terrace, cave-opening, and the south rim.
   const perimeterRocks: Array<{ x: number; z: number; sx: number; sy: number; sz: number; rotY: number; blue?: boolean }> = [
     // North-west wall (between pitted-cliff and orange-coral)
     { x: -9.8, z: -8.2, sx: 3.4, sy: 2.8, sz: 3.2, rotY: 0.3, blue: true },
@@ -572,13 +829,14 @@ export function buildOceanStarWorld(): OceanStarWorld {
     { x: 11.6, z: 4.8, sx: 3.4, sy: 2.2, sz: 3.2, rotY: -0.5 },
     { x: 9.8, z: 7.6, sx: 3.2, sy: 1.8, sz: 2.8, rotY: 0.25 },
     { x: 7.4, z: 9.2, sx: 3.2, sy: 1.5, sz: 2.6, rotY: -0.2 },
-    // South foreground coastal boulders (low enough that camera looks cleanly over them!)
-    { x: 4.5, z: 9.8, sx: 3.1, sy: 1.25, sz: 2.4, rotY: 0.35 },
-    { x: 1.6, z: 10.2, sx: 3.0, sy: 1.15, sz: 2.3, rotY: -0.4 },
-    { x: -1.4, z: 10.2, sx: 3.0, sy: 1.15, sz: 2.3, rotY: 0.2 },
-    { x: -4.4, z: 9.8, sx: 3.1, sy: 1.3, sz: 2.5, rotY: -0.35 },
-    { x: -7.2, z: 8.8, sx: 3.2, sy: 1.8, sz: 2.8, rotY: 0.5 },
-    { x: -9.4, z: 7.2, sx: 3.2, sy: 2.4, sz: 2.9, rotY: -0.2, blue: true },
+    // South foreground coastal boulders (low coastal rim enclosing arena cleanly while keeping REF5/REF6 open golden foreground sand!)
+    { x: 6.4, z: 10.2, sx: 3.1, sy: 0.72, sz: 2.4, rotY: 0.35 },
+    { x: 3.4, z: 11.2, sx: 3.0, sy: 0.48, sz: 2.3, rotY: -0.32 },
+    { x: 0.3, z: 11.6, sx: 3.0, sy: 0.44, sz: 2.3, rotY: 0.18 },
+    { x: -2.8, z: 11.2, sx: 3.0, sy: 0.48, sz: 2.3, rotY: -0.35 },
+    { x: -5.8, z: 10.0, sx: 3.1, sy: 0.82, sz: 2.5, rotY: 0.42 },
+    { x: -7.8, z: 8.6, sx: 3.2, sy: 1.65, sz: 2.8, rotY: 0.5 },
+    { x: -9.6, z: 7.0, sx: 3.2, sy: 2.3, sz: 2.9, rotY: -0.2, blue: true },
   ];
 
   for (let i = 0; i < perimeterRocks.length; i++) {
@@ -587,7 +845,7 @@ export function buildOceanStarWorld(): OceanStarWorld {
     const p = addPlacement({
       name: `perimeter-rock-${i + 1}`,
       kind: r.blue ? 'boulder-blue' : 'boulder-grey',
-      variant: i % 3,
+      variant: i % 6,
       role: 'solid',
       pos: { x: r.x, y, z: r.z },
       rotY: r.rotY,
@@ -597,20 +855,34 @@ export function buildOceanStarWorld(): OceanStarWorld {
     addCyl(p.id, r.x, r.z, Math.max(r.sx, r.sz) * 0.78, -1, y + r.sy * 1.4 + 1.5);
   }
 
-  // ── 3. INTERIOR FOREGROUND & MIDGROUND BOULDERS (matching ref4 silhouette) ───────
+  // ── 3. INTERIOR FOREGROUND & MIDGROUND BOULDERS (matching REF1/REF5/REF6) ────────
   const accentRocks: Array<{ x: number; z: number; sx: number; sy: number; sz: number; rotY: number; solid: boolean }> = [
-    // Flanking stones beside emblem-slab (ref4 lower-left)
-    { x: -6.4, z: 5.2, sx: 1.25, sy: 1.1, sz: 1.15, rotY: 0.5, solid: true },
-    { x: -3.2, z: 5.5, sx: 1.65, sy: 0.95, sz: 1.35, rotY: -0.35, solid: true },
-    // Lower-center foreground grey rock right of starfish (ref4 bottom center)
-    { x: 0.85, z: 7.4, sx: 1.55, sy: 0.85, sz: 1.25, rotY: 0.25, solid: true },
-    // Foreground-right rock cluster around blob-coral (ref4 bottom right)
-    { x: 6.7, z: 6.4, sx: 1.9, sy: 1.05, sz: 1.5, rotY: -0.4, solid: true },
-    { x: 3.4, z: 7.6, sx: 1.7, sy: 0.85, sz: 1.4, rotY: 0.18, solid: true },
+    // Flanking stones beside emblem-slab (lower-left)
+    { x: -6.4, z: 5.2, sx: 1.25, sy: 1.05, sz: 1.15, rotY: 0.5, solid: true },
+    { x: -3.55, z: 5.55, sx: 1.32, sy: 0.72, sz: 1.12, rotY: -0.35, solid: true },
+    // Lower-center foreground grey rock right of starfish (compact like REF5/REF6)
+    { x: 1.55, z: 8.2, sx: 1.18, sy: 0.56, sz: 0.98, rotY: 0.25, solid: true },
+    // Foreground-right rock cluster around blob-coral
+    { x: 6.7, z: 6.4, sx: 1.85, sy: 1.02, sz: 1.48, rotY: -0.4, solid: true },
+    { x: 4.35, z: 8.1, sx: 1.38, sy: 0.66, sz: 1.2, rotY: 0.18, solid: true },
     // Low grey rock ledges along left-mid path edge
-    { x: -2.4, z: -2.6, sx: 1.15, sy: 0.55, sz: 0.95, rotY: 0.6, solid: false },
+    { x: -2.4, z: -2.6, sx: 1.15, sy: 0.52, sz: 0.95, rotY: 0.6, solid: false },
     // Mid-right rock shelf accents near cave approach
     { x: 9.8, z: 1.6, sx: 1.85, sy: 1.15, sz: 1.55, rotY: -0.5, solid: true },
+    // Extra midground low reef stones framing the clearing edges (deco)
+    { x: -5.2, z: -4.4, sx: 1.35, sy: 0.65, sz: 1.15, rotY: 0.4, solid: false },
+    { x: 3.9, z: -5.8, sx: 1.1, sy: 0.48, sz: 0.95, rotY: -0.25, solid: false },
+    { x: 6.2, z: -0.4, sx: 1.2, sy: 0.55, sz: 1.05, rotY: 0.72, solid: false },
+    { x: -4.2, z: 1.8, sx: 0.95, sy: 0.45, sz: 0.85, rotY: -0.6, solid: false },
+    // Small seabed reef rock chunks & weathered outcrops along sand-to-reef transitions (deco)
+    { x: -2.85, z: 3.15, sx: 0.62, sy: 0.30, sz: 0.54, rotY: 0.9, solid: false },
+    { x: 2.95, z: 3.95, sx: 0.58, sy: 0.28, sz: 0.52, rotY: -0.8, solid: false },
+    { x: 4.55, z: 1.45, sx: 0.68, sy: 0.34, sz: 0.60, rotY: 0.35, solid: false },
+    { x: -3.55, z: -1.15, sx: 0.66, sy: 0.32, sz: 0.56, rotY: 1.25, solid: false },
+    { x: 2.35, z: -4.25, sx: 0.60, sy: 0.28, sz: 0.52, rotY: -1.1, solid: false },
+    { x: -1.95, z: -6.15, sx: 0.72, sy: 0.35, sz: 0.64, rotY: 0.52, solid: false },
+    { x: 5.15, z: -3.45, sx: 0.74, sy: 0.36, sz: 0.62, rotY: -0.42, solid: false },
+    { x: -5.55, z: -1.85, sx: 0.76, sy: 0.38, sz: 0.66, rotY: 1.65, solid: false },
   ];
 
   for (let i = 0; i < accentRocks.length; i++) {
@@ -619,7 +891,7 @@ export function buildOceanStarWorld(): OceanStarWorld {
     const p = addPlacement({
       name: `accent-rock-${i + 1}`,
       kind: 'boulder-grey',
-      variant: (i + 1) % 3,
+      variant: (i + 1) % 6,
       role: r.solid ? 'solid' : 'deco',
       pos: { x: r.x, y, z: r.z },
       rotY: r.rotY,
@@ -631,14 +903,22 @@ export function buildOceanStarWorld(): OceanStarWorld {
     }
   }
 
-  // ── 4. STYLIZED CORALS, MUSHROOMS, CRYSTALS & COASTAL FOLIAGE (ref4 details) ─────
-  // Bright pink branching corals (beside emblem-slab, along pitted-cliff, and on terrace)
+  // ── 4. HERO-GRADE CORAL, CRYSTAL, MUSHROOM & KELP PLACEMENTS (Instanced GLBs) ────
+    // Bright pink branching corals (beside emblem-slab, along pitted-cliff, terrace & cave)
   const pinkCorals: Array<[number, number, number, number, number]> = [
-    [-3.85, 4.35, 0.0, 1.32, 0.3], // Prominent pink coral right of emblem-slab (clear of stele face)
-    [-6.6, 1.8, 0.0, 1.15, -0.5], // Against pitted-cliff lower flank
-    [-7.8, -3.5, 0.6, 1.3, 0.8], // Mid-cliff pink coral
-    [8.2, -7.2, 1.2, 0.95, -0.4], // Upper sandstone-terrace pink coral
-    [10.2, -5.8, 1.6, 0.85, 0.6], // Cave upper-left pink coral
+    [-3.75, 4.45, 0.0, 1.48, 0.3],
+    [-2.75, 3.35, 0.0, 0.88, -0.4],
+    [-6.6, 1.8, 0.0, 1.18, -0.5],
+    [-7.8, -3.5, 0.55, 1.3, 0.8],
+    [8.2, -7.2, 1.2, 0.95, -0.4],
+    [10.2, -5.8, 1.55, 0.88, 0.6],
+    [-6.4, -0.6, 0.35, 1.05, 0.15],
+    [-5.8, -6.0, 0.18, 0.95, -0.8],
+    [7.4, -8.8, 1.65, 0.85, 0.45],
+    [9.2, -4.6, 0.9, 0.78, -0.6],
+    [-4.9, 2.9, 0.05, 0.76, 1.1],
+    [-8.4, 3.6, 0.9, 1.15, -0.25],
+    [4.4, -8.4, 0.45, 0.72, 0.7],
   ];
   for (let i = 0; i < pinkCorals.length; i++) {
     const [x, z, dy, sc, rotY] = pinkCorals[i];
@@ -654,11 +934,18 @@ export function buildOceanStarWorld(): OceanStarWorld {
     });
   }
 
-  // Purple-magenta branching corals (left-mid beside the clearing, matching ref4)
+  // Purple-magenta branching corals (left-mid beside clearing, cliff base, terrace margin)
   const purpleCorals: Array<[number, number, number, number]> = [
     [-3.6, 0.4, 1.2, 0.4],
-    [-4.4, -3.8, 1.0, -0.7],
-    [1.8, -8.2, 0.85, 0.2],
+    [-4.4, -3.8, 1.02, -0.7],
+    [1.8, -8.2, 0.88, 0.2],
+    [-5.6, -2.0, 0.92, 0.95],
+    [-3.1, -5.6, 0.82, -0.35],
+    [3.8, -6.6, 0.74, 0.55],
+    [6.6, 2.8, 0.78, -0.9],
+    [-2.7, 3.2, 0.65, 0.25],
+    [8.2, -1.2, 0.72, 1.2],
+    [-6.6, -7.8, 1.05, -0.45],
   ];
   for (let i = 0; i < purpleCorals.length; i++) {
     const [x, z, sc, rotY] = purpleCorals[i];
@@ -674,11 +961,16 @@ export function buildOceanStarWorld(): OceanStarWorld {
     });
   }
 
-  // Small orange spiky coral tufts near the base of orange-coral & left mid
+  // Small orange spiky coral tufts near orange-coral base & mid-left reef
   const orangeTufts: Array<[number, number, number, number]> = [
     [-0.2, -8.8, 1.1, 0.3],
-    [-2.8, -7.6, 0.9, -0.5],
-    [-6.6, 4.0, 0.75, 0.8],
+    [-2.8, -7.6, 0.92, -0.5],
+    [-7.2, 3.8, 0.82, 0.8],
+    [1.2, -9.6, 0.85, -0.2],
+    [-4.5, -8.8, 0.95, 0.6],
+    [3.2, -7.8, 0.72, -0.75],
+    [-1.4, -9.8, 0.78, 1.1],
+    [6.1, -5.6, 0.62, 0.25],
   ];
   for (let i = 0; i < orangeTufts.length; i++) {
     const [x, z, sc, rotY] = orangeTufts[i];
@@ -694,15 +986,52 @@ export function buildOceanStarWorld(): OceanStarWorld {
     });
   }
 
-  // Pastel pink/lavender flat-capped coral mushrooms scattered across clearing (ref4!)
+  // Glowing cyan-blue branching corals -> coral-blue.glb (now layout-driven!)
+  const blueCorals: Array<[number, number, number, number, number]> = [
+    [-6.4, -6.2, -0.04, 1.55, 0.45],
+    [-8.0, -9.0, 0.15, 1.75, 0.2],
+    [9.8, 4.2, -0.04, 1.3, -0.7],
+    [-7.8, 6.2, -0.04, 1.25, 0.7],
+    [-5.4, -8.4, 0.0, 1.15, -0.3],
+    [2.6, -10.8, 0.05, 1.35, 0.5],
+    [8.8, -6.0, 0.2, 1.05, -0.5],
+    [7.6, 3.8, -0.02, 0.95, 0.9],
+    [-6.8, -3.4, 0.1, 1.1, -0.15],
+  ];
+  for (let i = 0; i < blueCorals.length; i++) {
+    const [x, z, dy, sc, rotY] = blueCorals[i];
+    addPlacement({
+      name: `blue-coral-${i + 1}`,
+      kind: 'blue-coral',
+      variant: i % 2,
+      role: 'deco',
+      pos: { x, y: terrainHeightAt(x, z) + dy, z },
+      rotY,
+      scale: { x: sc, y: sc, z: sc },
+      size: { x: sc * 1.2, y: sc * 1.4, z: sc * 1.2 },
+    });
+  }
+
+  // Pastel pink/lavender flat-capped coral mushrooms scattered across clearing (REF1/REF5/REF6!)
   const mushrooms: Array<[number, number, number, number]> = [
-    [-1.6, -2.4, 1.25, 0.2], // Mid-left larger lavender mushroom cluster
-    [2.4, -2.8, 1.05, -0.5], // Mid-right peach-pink mushroom cluster
-    [1.4, 2.2, 0.82, 0.4], // Foreground-center trio of tiny lavender mushrooms
-    [2.6, 0.4, 0.78, -0.3], // Mid-right tiny mushroom
-    [5.8, -0.6, 0.88, 0.6], // Near cave approach
-    [7.6, 4.6, 1.05, -0.2], // Right foreground beside blob-coral
-    [1.5, -6.2, 0.9, 0.1], // Near terrace base
+    [-1.6, -2.4, 1.22, 0.2],
+    [-0.9, -2.1, 0.85, -0.3],
+    [2.4, -2.8, 1.05, -0.5],
+    [2.85, -2.45, 0.68, 0.6],
+    [1.4, 2.2, 0.82, 0.4],
+    [0.9, 2.5, 0.52, 0.8],
+    [1.85, 2.15, 0.56, -0.4],
+    [2.6, 0.4, 0.78, -0.3],
+    [3.05, 0.55, 0.48, 0.9],
+    [5.8, -0.6, 0.88, 0.6],
+    [4.8, 0.9, 0.68, 0.5],
+    [7.6, 4.6, 1.05, -0.2],
+    [8.0, 4.9, 0.75, 0.2],
+    [1.5, -6.2, 0.9, 0.1],
+    [2.1, -5.8, 0.58, -0.7],
+    [-2.5, -4.2, 0.72, 0.35],
+    [4.2, -3.8, 0.66, -0.55],
+    [5.6, 2.6, 0.62, 0.85],
   ];
   for (let i = 0; i < mushrooms.length; i++) {
     const [x, z, sc, rotY] = mushrooms[i];
@@ -718,10 +1047,17 @@ export function buildOceanStarWorld(): OceanStarWorld {
     });
   }
 
-  // Glowing cyan/ice crystals (left-back clearing + cave right edge, matching ref4)
+  // Glowing cyan/ice crystals (left-back clearing, foreground rocks, terrace & cave approach — REF5/REF6!)
   const crystals: Array<[number, number, number, number, number]> = [
-    [-5.8, -7.2, 0, 1.05, 0.4], // Cyan crystal cluster in left-back hollow
-    [6.4, -4.4, 0.1, 0.75, -0.3], // Small pale cyan crystal near cave rocks
+    [-5.8, -7.2, 0.0, 1.08, 0.4],
+    [6.4, -4.4, 0.08, 0.82, -0.3],
+    [10.6, -2.5, 0.14, 1.38, -0.7],
+    [3.35, 6.85, 0.0, 0.52, 0.55], // Signature REF5 foreground cyan crystal spark tucked beside right boulder!
+    [7.2, -2.2, 0.24, 0.65, 0.2], // Mid-right glowing crystal on rock ledge (REF5/REF6!)
+    [-4.8, -5.2, 0.0, 0.58, -0.8],
+    [4.4, -6.1, 0.05, 0.56, 0.9],
+    [-6.2, 3.4, 0.0, 0.48, -0.4],
+    [8.6, 1.2, 0.02, 0.62, 0.3],
   ];
   for (let i = 0; i < crystals.length; i++) {
     const [x, z, dy, sc, rotY] = crystals[i];
@@ -737,10 +1073,16 @@ export function buildOceanStarWorld(): OceanStarWorld {
     });
   }
 
-  // Teal spiky agave/sea-grass tufts (far-left foreground beside emblem-slab, and on top of cave)
+  // Teal spiky agave/sea-kelp crowns (left foreground beside emblem-slab, cave crown, reef flanks)
   const agaves: Array<[number, number, number, number, number]> = [
-    [-7.1, 5.4, 0, 1.25, 0.25],
-    [11.8, -4.2, 3.8, 1.55, -0.35], // Crown above cave-opening (ref4 top-right!)
+    [-7.1, 5.4, 0.0, 1.28, 0.25],
+    [11.8, -4.2, 3.8, 1.55, -0.35], // Signature crown above cave-opening (REF1/REF5/REF6 top-right!)
+    [-6.9, 6.2, -0.05, 0.72, 0.35],
+    [7.4, 5.8, -0.05, 0.66, -0.45],
+    [-7.8, -6.6, 0.1, 0.92, 0.8],
+    [9.4, -7.8, 1.4, 0.88, -0.5],
+    [9.2, 3.4, 0.0, 0.75, 0.6],
+    [-5.8, 0.6, 0.0, 0.68, -0.25],
   ];
   for (let i = 0; i < agaves.length; i++) {
     const [x, z, dy, sc, rotY] = agaves[i];
@@ -756,30 +1098,36 @@ export function buildOceanStarWorld(): OceanStarWorld {
     });
   }
 
-  // Deterministic grass & yellow-green mini-tufts bordering rocks and path edges
+  // ── 5. DETERMINISTIC HIGH-DENSITY SEABED SCATTER (150+ ON-SCREEN ELEMENTS!) ──────
+  // All scatter coordinates are generated deterministically here in src/game/ocean-star.ts
+  // so layout tests assert exact density, channel clarity, and REF1 framing.
   const rng = mulberry32(4091);
-  const grassSpots: Array<[number, number, number]> = [
-    [-5.6, 5.8, 1.0],
-    [-4.3, 5.5, 0.9],
-    [-2.5, 6.2, 0.85],
-    [-0.1, 7.2, 0.95],
-    [2.2, 7.2, 1.05],
-    [4.1, 6.9, 1.15],
-    [6.1, 5.4, 0.9],
-    [6.4, 1.4, 0.95],
-    [5.6, -2.2, 0.9],
-    [3.8, -5.2, 0.85],
-    [-1.8, -5.8, 0.9],
-    [-3.6, -1.5, 0.85],
-    [-4.8, 2.2, 0.95],
-    [0.5, -4.2, 0.8],
-    [3.2, 3.5, 0.85],
-    [7.8, 2.8, 1.0],
-    [4.4, -7.8, 0.9],
-    [-2.2, 3.8, 0.75],
+
+  const isNearBlockedHeroFace = (x: number, z: number): boolean => {
+    // Keep emblem-slab front face & starfish & spawn clear of clutter
+    if (Math.hypot(x - -5.0, z - 4.7) < 1.15) return true;
+    if (Math.hypot(x - -1.15, z - 5.15) < 0.85) return true;
+    if (Math.hypot(x - OCEAN_STAR.spawn.x, z - OCEAN_STAR.spawn.z) < 1.15) return true;
+    return false;
+  };
+
+  // (5a) Stylized coastal grass & moss tufts (72 instances hugging rock roots, cliff base & margins)
+  const coreGrassSpots: Array<[number, number, number]> = [
+    [-6.0, 4.9, 1.02], [-5.6, 5.8, 1.0], [-4.9, 5.4, 0.95], [-4.3, 5.5, 0.9],
+    [-3.8, 5.1, 0.88], [-2.7, 5.8, 0.92], [-2.5, 6.2, 0.85], [-1.8, 6.4, 0.82],
+    [-0.6, 6.7, 0.86], [-0.1, 7.2, 0.95], [0.4, 6.9, 0.95], [1.5, 7.1, 0.92],
+    [2.2, 7.2, 1.05], [2.8, 6.3, 0.92], [3.1, 6.9, 1.02], [4.1, 6.9, 1.15],
+    [4.5, 6.5, 1.1], [5.2, 4.3, 0.85], [5.8, 6.0, 0.95], [6.1, 5.4, 0.9],
+    [6.9, 5.4, 1.0], [7.8, 4.1, 0.9], [7.8, 2.8, 1.0], [8.4, 2.2, 0.95],
+    [7.4, -0.4, 0.88], [6.4, 1.4, 0.95], [6.2, -3.2, 0.9], [5.6, -2.2, 0.92],
+    [4.4, -6.2, 0.88], [4.4, -7.8, 0.9], [3.8, -5.2, 0.85], [2.4, -7.0, 0.82],
+    [2.2, -2.4, 0.78], [0.5, -4.2, 0.8], [-1.2, -2.2, 0.78], [-1.8, -5.8, 0.9],
+    [-2.6, -4.6, 0.85], [-3.6, -1.5, 0.88], [-3.9, -2.5, 0.92], [-4.4, 0.2, 0.95],
+    [-4.8, 2.2, 0.95], [-5.2, 3.0, 0.9], [-3.1, 2.8, 0.76], [-2.2, 3.8, 0.75],
+    [3.2, 3.5, 0.85], [3.8, 2.4, 0.74],
   ];
-  for (let i = 0; i < grassSpots.length; i++) {
-    const [x, z, sc] = grassSpots[i];
+  for (let i = 0; i < coreGrassSpots.length; i++) {
+    const [x, z, sc] = coreGrassSpots[i];
     addPlacement({
       name: `grass-tuft-${i + 1}`,
       kind: 'grass-tuft',
@@ -787,10 +1135,177 @@ export function buildOceanStarWorld(): OceanStarWorld {
       role: 'deco',
       pos: { x, y: terrainHeightAt(x, z), z },
       rotY: rng() * Math.PI * 2,
-      scale: { x: sc, y: sc, z: sc },
+      scale: { x: sc, y: sc * (0.85 + rng() * 0.3), z: sc },
       size: { x: sc * 0.9, y: sc * 0.55, z: sc * 0.9 },
     });
   }
+  // Additional rock-hugging micro grass clusters around boulders, terrace & cave ledges
+  const rockAnchorsForGrass: Array<[number, number, number]> = [
+    [-6.4, 5.2, 1.4], [-3.2, 5.5, 1.6], [0.85, 7.4, 1.5], [3.4, 7.6, 1.6],
+    [4.9, 5.7, 1.7], [6.7, 6.4, 1.8], [9.8, 1.6, 1.8], [6.2, -0.4, 1.3],
+    [-5.2, -4.4, 1.5], [-4.2, 1.8, 1.2], [3.9, -5.8, 1.3], [-2.4, -2.6, 1.2],
+    [5.2, -7.0, 2.2], [7.8, -3.0, 2.0],
+  ];
+  let grassIdx = coreGrassSpots.length;
+  for (const [rx, rz, rad] of rockAnchorsForGrass) {
+    for (let k = 0; k < 2; k++) {
+      const a = rng() * Math.PI * 2;
+      const dist = rad * (0.78 + rng() * 0.42);
+      const gx = rx + Math.cos(a) * dist;
+      const gz = rz + Math.sin(a) * dist;
+      if (isNearBlockedHeroFace(gx, gz)) continue;
+      const sc = 0.62 + rng() * 0.45;
+      addPlacement({
+        name: `grass-tuft-${++grassIdx}`,
+        kind: 'grass-tuft',
+        variant: grassIdx % 3,
+        role: 'deco',
+        pos: { x: gx, y: terrainHeightAt(gx, gz), z: gz },
+        rotY: rng() * Math.PI * 2,
+        scale: { x: sc, y: sc * (0.85 + rng() * 0.35), z: sc },
+        size: { x: sc * 0.85, y: sc * 0.5, z: sc * 0.85 },
+      });
+    }
+  }
+
+  // (5b) Taller swaying underwater seagrass / kelp clusters (34 instances along reef edges)
+  const seagrassBands: Array<[number, number, number]> = [
+    [-6.8, 4.4, 1.1], [-6.2, 3.2, 0.95], [-6.6, 0.9, 1.05], [-6.4, -1.6, 1.1],
+    [-6.8, -4.2, 1.15], [-5.5, -6.8, 1.0], [-3.8, -8.5, 0.95], [-1.8, -9.4, 1.05],
+    [1.6, -9.2, 0.95], [3.6, -7.6, 0.9], [5.8, -5.8, 0.92], [7.2, -4.0, 1.0],
+    [8.2, -1.4, 0.98], [8.6, 1.0, 1.05], [8.2, 3.6, 1.0], [7.2, 5.2, 0.95],
+    [5.4, 6.8, 1.05], [3.2, 7.9, 0.95], [0.6, 7.8, 0.9], [-2.2, 7.1, 0.92],
+    [-4.8, 6.4, 1.0], [-7.4, 6.0, 1.15], [4.2, 5.1, 0.82], [-3.6, 3.9, 0.84],
+    [-4.4, -0.8, 0.88], [-3.9, -4.2, 0.85], [4.8, -2.8, 0.82], [6.6, 0.6, 0.88],
+    [6.9, 3.0, 0.9], [2.4, -7.8, 0.86], [-0.4, -7.4, 0.84], [-5.2, 2.0, 0.9],
+    [5.8, -8.0, 0.95], [8.6, -5.0, 1.02],
+  ];
+  for (let i = 0; i < seagrassBands.length; i++) {
+    const [bx, bz, sc] = seagrassBands[i];
+    const jx = bx + (rng() - 0.5) * 0.45;
+    const jz = bz + (rng() - 0.5) * 0.45;
+    addPlacement({
+      name: `seagrass-blade-${i + 1}`,
+      kind: 'seagrass-blade',
+      variant: i % 3,
+      role: 'deco',
+      pos: { x: jx, y: terrainHeightAt(jx, jz), z: jz },
+      rotY: rng() * Math.PI * 2,
+      scale: { x: sc, y: sc * (0.9 + rng() * 0.35), z: sc },
+      size: { x: sc * 0.7, y: sc * 1.15, z: sc * 0.7 },
+    });
+  }
+
+  // (5c) Small reef coral clusters & fan corals (28 instances enriching midground & foreground margins)
+  const smallCoralSpots: Array<[number, number, number]> = [
+    [-4.5, 4.9, 0.72], [-3.1, 4.8, 0.65], [-5.4, 1.2, 0.78], [-4.8, -1.8, 0.74],
+    [-5.8, -4.8, 0.85], [-4.0, -7.2, 0.82], [-2.2, -8.4, 0.78], [0.6, -8.2, 0.76],
+    [2.8, -7.2, 0.72], [4.6, -5.6, 0.74], [6.4, -3.6, 0.78], [7.6, -1.8, 0.72],
+    [7.8, 0.8, 0.76], [7.0, 3.2, 0.75], [6.0, 4.8, 0.7], [4.2, 6.2, 0.68],
+    [2.4, 6.6, 0.62], [-0.4, 6.8, 0.6], [-2.4, 6.1, 0.64], [-4.2, -3.0, 0.66],
+    [-2.8, -1.2, 0.58], [3.6, -1.8, 0.62], [4.8, 1.8, 0.64], [3.4, 4.4, 0.6],
+    [-3.4, 1.6, 0.66], [1.4, -4.8, 0.58], [5.4, -7.6, 0.74], [-6.2, -6.8, 0.84],
+  ];
+  for (let i = 0; i < smallCoralSpots.length; i++) {
+    const [cx, cz, sc] = smallCoralSpots[i];
+    addPlacement({
+      name: `small-coral-${i + 1}`,
+      kind: 'small-coral',
+      variant: i % 4, // 0=pink-fan, 1=purple-cluster, 2=orange-bud, 3=cyan-tube
+      role: 'deco',
+      pos: { x: cx, y: terrainHeightAt(cx, cz), z: cz },
+      rotY: rng() * Math.PI * 2,
+      scale: { x: sc, y: sc * (0.85 + rng() * 0.3), z: sc },
+      size: { x: sc * 0.8, y: sc * 0.75, z: sc * 0.8 },
+    });
+  }
+
+  // (5d) Wet seabed pebbles & coastal gravel stones (76 instances clustered along rock bases & tidal lines)
+  let pebbleCount = 0;
+  // Ring 1: tight tidal pebbles around foreground & midground boulders
+  for (const r of accentRocks) {
+    for (let k = 0; k < 3; k++) {
+      const a = rng() * Math.PI * 2;
+      const dist = Math.max(r.sx, r.sz) * (0.72 + rng() * 0.55);
+      const px = r.x + Math.cos(a) * dist;
+      const pz = r.z + Math.sin(a) * dist;
+      if (px < -10.5 || px > 10.5 || pz < -11.5 || pz > 9.0) continue;
+      const sc = 0.42 + rng() * 0.72;
+      addPlacement({
+        name: `pebble-${++pebbleCount}`,
+        kind: 'pebble',
+        variant: pebbleCount % 4,
+        role: 'deco',
+        pos: { x: px, y: terrainHeightAt(px, pz) - 0.01, z: pz },
+        rotY: rng() * Math.PI * 2,
+        scale: { x: sc, y: sc * (0.55 + rng() * 0.35), z: sc * (0.78 + rng() * 0.36) },
+        size: { x: sc * 0.45, y: sc * 0.22, z: sc * 0.4 },
+      });
+    }
+  }
+  // Ring 2: scattered seabed pebbles & reef rubble along sand-path edges, ripple troughs & clearing perimeter
+  for (let i = 0; i < 66; i++) {
+    const z = -9.6 + rng() * 17.6;
+    const side = i % 2 === 0 ? -1 : 1;
+    const pathX = pathCenterXAt(z);
+    const offset = side * (1.2 + rng() * 5.6);
+    const px = clamp(pathX + offset, -9.2, 9.6);
+    if (isNearBlockedHeroFace(px, z)) continue;
+    const sc = 0.34 + rng() * 0.84;
+    addPlacement({
+      name: `pebble-${++pebbleCount}`,
+      kind: 'pebble',
+      variant: pebbleCount % 4,
+      role: 'deco',
+      pos: { x: px, y: terrainHeightAt(px, z) - 0.01, z },
+      rotY: rng() * Math.PI * 2,
+      scale: { x: sc, y: sc * (0.52 + rng() * 0.38), z: sc * (0.72 + rng() * 0.42) },
+      size: { x: sc * 0.45, y: sc * 0.22, z: sc * 0.4 },
+    });
+  }
+
+  // (5e) Poly Haven CC0 Seashells (34 instances of lambis_shell scattered naturally along current drift lines!)
+  const seashellSpots: Array<[number, number, number]> = [
+    [-2.05, 5.45, 0.85], [-0.35, 5.85, 0.72], [1.65, 5.65, 0.78], [2.85, 4.95, 0.82],
+    [3.95, 4.15, 0.76], [2.15, 3.25, 0.70], [-2.45, 3.55, 0.74], [-3.45, 2.35, 0.80],
+    [-1.85, 1.15, 0.68], [1.95, 1.35, 0.72], [4.35, 0.85, 0.78], [5.15, -1.25, 0.82],
+    [3.35, -1.45, 0.70], [-2.15, -0.85, 0.75], [-3.25, -2.95, 0.80], [0.85, -3.45, 0.72],
+    [3.15, -4.45, 0.78], [-1.35, -5.15, 0.82], [2.45, -6.15, 0.76], [4.65, -4.85, 0.74],
+    [0.25, 3.85, 0.66], [-1.55, 6.45, 0.78], [3.55, 6.25, 0.84], [5.85, 3.75, 0.76],
+    [-0.85, 2.65, 0.62], [1.15, 4.35, 0.68], [2.65, 2.05, 0.64], [-2.95, 0.45, 0.72],
+    [0.45, -1.25, 0.65], [-0.65, -3.65, 0.70], [3.85, -2.85, 0.66], [1.45, 0.25, 0.60],
+    [-1.45, 4.05, 0.64], [4.45, 2.55, 0.74],
+  ];
+  for (let i = 0; i < seashellSpots.length; i++) {
+    const [sx, sz, sc] = seashellSpots[i];
+    addPlacement({
+      name: `seashell-${i + 1}`,
+      kind: 'seashell',
+      variant: i % 2,
+      role: 'deco',
+      pos: { x: sx, y: terrainHeightAt(sx, sz) + 0.015, z: sz },
+      rotY: rng() * Math.PI * 2,
+      scale: { x: sc, y: sc, z: sc },
+      size: { x: sc * 0.42, y: sc * 0.22, z: sc * 0.36 },
+    });
+  }
+
+  // ── 6. UNDERWATER ATMOSPHERE LAYOUT (Bubbles, Fish Schools, Marine Motes) ────────
+  const bubbleColumns: BubbleColumnSpec[] = [
+    { x: -7.6, z: -5.8, minY: 0.8, spanY: 12.5, count: 12 },
+    { x: -4.8, z: -11.0, minY: 1.5, spanY: 13.5, count: 12 },
+    { x: -1.4, z: -14.2, minY: 2.2, spanY: 13.5, count: 12 },
+    { x: 5.8, z: -11.4, minY: 2.5, spanY: 13.0, count: 12 },
+    { x: 7.4, z: -9.2, minY: 2.0, spanY: 11.5, count: 12 },
+    { x: -5.2, z: 3.6, minY: 0.9, spanY: 9.5, count: 10 },
+    { x: 9.2, z: -2.2, minY: 1.4, spanY: 10.5, count: 10 },
+  ];
+  const atmosphere: AtmosphereLayout = {
+    bubbleColumns,
+    bubbleCount: bubbleColumns.reduce((acc, c) => acc + c.count, 0),
+    fishCount: 20,
+    moteCount: 200,
+  };
 
   const spawnY = supportHeightAt(OCEAN_STAR.spawn.x, OCEAN_STAR.spawn.z, {
     placements,
@@ -798,6 +1313,7 @@ export function buildOceanStarWorld(): OceanStarWorld {
     steps,
     anchors,
     spawn: OCEAN_STAR.spawn,
+    atmosphere,
   });
 
   return {
@@ -806,7 +1322,113 @@ export function buildOceanStarWorld(): OceanStarWorld {
     steps,
     anchors,
     spawn: { ...OCEAN_STAR.spawn, y: spawnY },
+    atmosphere,
   };
+}
+
+// ── PURE CAMERA PROJECTION & ON-SCREEN ELEMENT VISIBILITY HELPERS (No Three.js) ────
+
+function vecSub(a: Vec3, b: Vec3): Vec3 {
+  return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
+}
+function vecCross(a: Vec3, b: Vec3): Vec3 {
+  return {
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  };
+}
+function vecDot(a: Vec3, b: Vec3): number {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+function vecNorm(a: Vec3): Vec3 {
+  const len = Math.hypot(a.x, a.y, a.z) || 1;
+  return { x: a.x / len, y: a.y / len, z: a.z / len };
+}
+
+/**
+ * Pure perspective projection of a world point into NDC ([-1, 1] x [-1, 1]) + camera depth.
+ */
+export function projectPointToCamera(
+  point: Vec3,
+  camPos: Vec3,
+  camLookAt: Vec3,
+  fovDeg: number,
+  aspect = 16 / 9,
+): { ndcX: number; ndcY: number; depth: number; inFront: boolean } {
+  const fwd = vecNorm(vecSub(camLookAt, camPos));
+  const worldUp: Vec3 = { x: 0, y: 1, z: 0 };
+  const right = vecNorm(vecCross(fwd, worldUp));
+  const up = vecCross(right, fwd);
+
+  const rel = vecSub(point, camPos);
+  const depth = vecDot(rel, fwd);
+  if (depth <= 0.12) {
+    return { ndcX: 0, ndcY: 0, depth, inFront: false };
+  }
+  const halfH = Math.tan(((fovDeg * Math.PI) / 180) * 0.5) * depth;
+  const halfW = halfH * aspect;
+  const ndcX = vecDot(rel, right) / Math.max(1e-6, halfW);
+  const ndcY = vecDot(rel, up) / Math.max(1e-6, halfH);
+  return { ndcX, ndcY, depth, inFront: true };
+}
+
+/**
+ * Estimate hero vertical viewport fraction (0..1) from camera parameters and hero world position.
+ */
+export function estimateHeroScreenHeightFraction(
+  camPos: Vec3,
+  camLookAt: Vec3,
+  fovDeg: number,
+  heroPos: Vec3,
+  heroHeight = OCEAN_STAR.heroVisualHeight,
+  aspect = 16 / 9,
+): number {
+  const foot = projectPointToCamera(heroPos, camPos, camLookAt, fovDeg, aspect);
+  const head = projectPointToCamera(
+    { x: heroPos.x, y: heroPos.y + heroHeight, z: heroPos.z },
+    camPos,
+    camLookAt,
+    fovDeg,
+    aspect,
+  );
+  if (!foot.inFront || !head.inFront) return 0;
+  return Math.abs(head.ndcY - foot.ndcY) * 0.5;
+}
+
+/**
+ * Count how many placements (bounding boxes) intersect the camera frustum.
+ */
+export function countPlacementsInFrustum(
+  placements: readonly Placement[],
+  camPos: Vec3,
+  camLookAt: Vec3,
+  fovDeg: number,
+  aspect = 16 / 9,
+): { visibleCount: number; visibleAnchors: AnchorName[] } {
+  let visibleCount = 0;
+  const visibleAnchors: AnchorName[] = [];
+
+  for (const p of placements) {
+    const center: Vec3 = {
+      x: p.pos.x,
+      y: p.pos.y + p.size.y * 0.45,
+      z: p.pos.z,
+    };
+    const proj = projectPointToCamera(center, camPos, camLookAt, fovDeg, aspect);
+    if (!proj.inFront || proj.depth > 120) continue;
+    const halfH = Math.tan(((fovDeg * Math.PI) / 180) * 0.5) * proj.depth;
+    const halfW = halfH * aspect;
+    const padX = (p.size.x * 0.5) / Math.max(1e-4, halfW);
+    const padY = (p.size.y * 0.5) / Math.max(1e-4, halfH);
+    const inside = Math.abs(proj.ndcX) <= 1.0 + padX && Math.abs(proj.ndcY) <= 1.0 + padY;
+    if (inside) {
+      visibleCount++;
+      if (p.anchor) visibleAnchors.push(p.anchor);
+    }
+  }
+
+  return { visibleCount, visibleAnchors };
 }
 
 // ── THIRD-PERSON WALKER (pure physics, no Three.js) ──────────────────────────────────
@@ -855,7 +1477,6 @@ export class OceanStarWalker {
     if (mag > 0.05) {
       const ix = input.moveX / Math.max(1, mag);
       const iy = input.moveY / Math.max(1, mag);
-      // Camera-relative movement: camYaw = 0 looks toward -Z
       const sy = Math.sin(input.camYaw);
       const cy = Math.cos(input.camYaw);
       const wx = ix * cy - iy * sy;
@@ -864,7 +1485,6 @@ export class OceanStarWalker {
       const nx = this.x + wx * moveSpeed * dt;
       const nz = this.z + wz * moveSpeed * dt;
 
-      // Step-height check (max 0.45m rise, no climbing system)
       const nextY = supportHeightAt(nx, nz, world);
       const canStep = nextY - this.y <= OCEAN_STAR.maxStepHeight;
 
@@ -890,7 +1510,6 @@ export class OceanStarWalker {
         this.speed = 0;
       }
 
-      // Smoothly turn heading toward movement direction
       const targetHeading = Math.atan2(wx, wz);
       let diff = targetHeading - this.heading;
       while (diff > Math.PI) diff -= Math.PI * 2;
@@ -917,6 +1536,7 @@ export interface WalkabilityReport {
   minReachableY: number;
   maxReachableY: number;
   maxStepDiffM: number;
+  maxWalkableSlopeDeg: number;
   escapedEnclosureCount: number;
   mainChannelMinClearWidthM: number;
   zonesReachable: Record<ZoneId, boolean>;
@@ -937,7 +1557,6 @@ export function analyzeOceanStarWalkability(
   const walkable = new Uint8Array(cols * rows);
   const heights = new Float32Array(cols * rows);
 
-  // Mark every cell inside the natural arena whose circle does not overlap any solid collider
   const innerR = OCEAN_STAR.playerRadius;
   for (let r = 0; r < rows; r++) {
     const z = cellZ(r);
@@ -951,7 +1570,6 @@ export function analyzeOceanStarWalkability(
     }
   }
 
-  // Flood fill from spawn
   const sc = clamp(Math.round((world.spawn.x - box.minX) / cellSize), 0, cols - 1);
   const sr = clamp(Math.round((world.spawn.z - box.minZ) / cellSize), 0, rows - 1);
   const visited = new Uint8Array(cols * rows);
@@ -966,6 +1584,7 @@ export function analyzeOceanStarWalkability(
   let minY = Infinity;
   let maxY = -Infinity;
   let maxStepDiff = 0;
+  let maxWalkableSlopeDeg = 0;
   let escaped = 0;
 
   const dirs = [
@@ -980,8 +1599,15 @@ export function analyzeOceanStarWalkability(
     const r = queue[head++];
     const i = idx(c, r);
     const y = heights[i];
+    const x = cellX(c);
+    const z = cellZ(r);
     if (y < minY) minY = y;
     if (y > maxY) maxY = y;
+
+    if (!isOnWalkStep(x, z, world)) {
+      const sl = terrainSlopeAt(x, z);
+      if (sl > maxWalkableSlopeDeg) maxWalkableSlopeDeg = sl;
+    }
 
     if (c === 0 || c === cols - 1 || r === 0 || r === rows - 1) {
       escaped++;
@@ -1002,9 +1628,6 @@ export function analyzeOceanStarWalkability(
     }
   }
 
-  // Count total walkable cells inside the enclosed clearing (excluding exterior outside rocks)
-  // Note: exterior cells outside the rock ring are NOT part of the clearing; we identify interior
-  // cells by checking whether they are enclosed within the rock ring (not connected to the outer box border).
   const exterior = new Uint8Array(cols * rows);
   const extQ: number[] = [];
   for (let c = 0; c < cols; c++) {
@@ -1049,7 +1672,6 @@ export function analyzeOceanStarWalkability(
     }
   }
 
-  // Measure main channel clear width along the central path (z from -7 to +5)
   let mainChannelMinClearWidthM = Infinity;
   for (let z = -7.0; z <= 5.0; z += cellSize) {
     const r = clamp(Math.round((z - box.minZ) / cellSize), 0, rows - 1);
@@ -1067,7 +1689,6 @@ export function analyzeOceanStarWalkability(
     if (widthM < mainChannelMinClearWidthM) mainChannelMinClearWidthM = widthM;
   }
 
-  // Check each of the 3 zones is reachable from spawn
   const zonesReachable: Record<ZoneId, boolean> = {
     'left-cliff': false,
     'center-path': false,
@@ -1089,6 +1710,7 @@ export function analyzeOceanStarWalkability(
     minReachableY: minY === Infinity ? 0 : minY,
     maxReachableY: maxY === -Infinity ? 0 : maxY,
     maxStepDiffM: maxStepDiff,
+    maxWalkableSlopeDeg,
     escapedEnclosureCount: escaped,
     mainChannelMinClearWidthM: mainChannelMinClearWidthM === Infinity ? 0 : mainChannelMinClearWidthM,
     zonesReachable,

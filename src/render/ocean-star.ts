@@ -1,15 +1,23 @@
-// Playable Ocean Star · Coral Shoal (海洋星 · 珊瑚浅滩) scene builder,
-// stylized cel-shaded daylight environment integrating 20 compressed Tripo GLB assets
-// calibrated to docs/OCEAN-STAR-REFERENCE.md (REF1 50% / REF2 25% / REF3 15% / REF4 10%),
-// with instant procedural placeholders & automatic fallback.
+// Playable Ocean Star · Underwater Coral Seabed (海洋星 · 海底珊瑚浅滩) scene builder & controller.
+// Zero placeholders / zero visible fallback (§0): all 20 compressed Tripo GLBs + seer-express.glb
+// + CC0 Poly Haven PBR terrain textures & lambis_shell.glb load completely before reveal.
+// True noise+smoothed heightfield terrain (<=12° walkable slope, 4 height+slope blended CC0 PBR layers,
+// macro variation, detail normals, organic flowing caustics & wet-edge specular), 150+ on-screen
+// layout-driven instanced elements, and REF1 replica + free-play camera modes (FOV 35–40°, hero 18–25%).
 import * as THREE from 'three';
 import {
   analyzeOceanStarWalkability,
   buildOceanStarWorld,
+  countPlacementsInFrustum,
+  estimateHeroScreenHeightFraction,
+  OCEAN_STAR,
+  OCEAN_STAR_CAMERAS,
   OceanStarWalker,
   REQUIRED_ANCHORS,
   terrainHeightAt,
+  terrainMaterialWeightsAt,
   type AnchorName,
+  type CameraMode,
   type OceanStarWorld,
   type Placement,
   type WalkabilityReport,
@@ -18,29 +26,34 @@ import {
 import { clamp, mulberry32 } from '../game/rng.ts';
 import type { Sfx } from '../audio/sfx.ts';
 import type { Controls } from '../input/controls.ts';
-import type { RobotView } from './robot.ts';
+import type { PostProcessStatus, QualityTier } from './postprocess.ts';
+import type { HeroAnimationSnapshot, HeroSourceState, RobotView } from './robot.ts';
+import { enhanceGlbUnderwaterLighting } from './assets/ocean-star/materials.ts';
 import {
-  buildBlobCoral,
-  buildCaveOpening,
-  buildEmblemSlab,
-  buildOrangeCoral,
-  buildPittedCliff,
+  buildDefaultOceanStarLinearSeams,
+  buildMonolithicSandstoneTerraceGeometry,
   buildRidgeBackdrop,
-  buildSandstoneTerrace,
-  buildStarfish,
-  createAgaveTuftGeometry,
   createBoulderGeometry,
-  createBranchCoralGeometry,
-  createCrystalClusterGeometry,
+  createFishSilhouetteGeometry,
   createGrassTuftGeometry,
-  createMushroomClusterGeometries,
-  createSpikyTuftGeometry,
+  createOceanStarContactShadows,
+  createPebbleGeometry,
+  createSeagrassBladeGeometry,
+  createSeashellFallbackGeometry,
+  createSmallCoralGeometry,
+  getHeightFogSnapshot,
   getOceanStarMaterials,
+  initGlbLoaders,
+  loadCc0ShellAsset,
   oceanStarGlbBank,
+  type DistantBackdropMeta,
   type GlbLoadSummary,
+  type HeightFogConfigSnapshot,
   type LoadedGlbAsset,
+  type OceanStarContactShadowResult,
   type OceanStarGlbId,
   type OceanStarMaterials,
+  type RadialContactSpec,
 } from './assets/ocean-star/index.ts';
 
 export interface OceanStarCameraPreset {
@@ -51,117 +64,52 @@ export interface OceanStarCameraPreset {
   fov: number;
 }
 
+const REF1_CAM = OCEAN_STAR_CAMERAS.ref1Replica;
+
 export const OCEAN_STAR_CAMERA_PRESETS: readonly OceanStarCameraPreset[] = [
   {
     name: 'ref4-hero',
-    label: 'REF1 主视角全景',
-    pos: [0.3, 3.2, 11.4],
-    lookAt: [0.4, 2.3, -8.5],
-    fov: 56,
+    label: 'REF1 主视角全景（复刻机位）',
+    pos: [REF1_CAM.pos.x, REF1_CAM.pos.y, REF1_CAM.pos.z],
+    lookAt: [REF1_CAM.lookAt.x, REF1_CAM.lookAt.y, REF1_CAM.lookAt.z],
+    fov: REF1_CAM.fov,
+  },
+  {
+    name: 'ref1-replica',
+    label: 'REF1 复刻机位',
+    pos: [REF1_CAM.pos.x, REF1_CAM.pos.y, REF1_CAM.pos.z],
+    lookAt: [REF1_CAM.lookAt.x, REF1_CAM.lookAt.y, REF1_CAM.lookAt.z],
+    fov: REF1_CAM.fov,
   },
   {
     name: 'emblem-closeup',
     label: '叶纹石碑与气孔青岩',
-    pos: [-0.8, 2.2, 9.2],
+    pos: [-0.8, 2.1, 9.2],
     lookAt: [-6.4, 2.0, 2.5],
-    fov: 54,
+    fov: 40,
   },
   {
     name: 'terrace-cave',
     label: '层叠砂岩与水晶洞口',
-    pos: [1.2, 2.8, 4.2],
-    lookAt: [9.5, 1.8, -5.5],
-    fov: 56,
+    pos: [1.2, 2.6, 4.4],
+    lookAt: [9.5, 1.9, -5.5],
+    fov: 42,
+  },
+  {
+    name: 'water-lookup',
+    label: '水下仰望水面穹顶与 Snell 窗',
+    pos: [0.2, 1.6, 5.2],
+    lookAt: [-0.8, 16.5, 1.5],
+    fov: 74,
   },
   {
     name: 'overview',
     label: '浅滩高空俯瞰',
-    pos: [0.0, 15.5, 16.5],
+    pos: [0.0, 16.0, 17.0],
     lookAt: [0.0, 1.0, -4.0],
-    fov: 60,
+    fov: 54,
   },
 ];
-
-interface BuiltOceanStarScene {
-  group: THREE.Group;
-  mats: OceanStarMaterials;
-  skyMesh: THREE.Mesh;
-  motes: THREE.Points;
-  assetsReady: Promise<void>;
-  update(t: number, camPos: THREE.Vector3): void;
-}
-
-function buildGroundMesh(mats: OceanStarMaterials): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(54, 48, 56, 50);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  const cols = new Float32Array(pos.count * 3);
-
-  const cSand = new THREE.Color(0xf6df92);
-  const cMoss = new THREE.Color(0xb2c854);
-  const cEdge = new THREE.Color(0x92ac54);
-  const tmp = new THREE.Color();
-
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i) - 2.0;
-    const y = terrainHeightAt(x, z);
-    pos.setXYZ(i, x, y, z);
-
-    // Winding central warm golden sand path blending into sunlit olive-lime coastal moss
-    const pathCenterX = -0.7 + 0.16 * z + Math.sin(z * 0.25) * 0.9;
-    const distFromPath = Math.abs(x - pathCenterX);
-    const mossBlend = clamp((distFromPath - 2.1) / 4.0, 0, 1);
-    const outerBlend = clamp((Math.hypot(x, z + 2.0) - 10.5) / 8.5, 0, 1);
-
-    tmp.copy(cSand).lerp(cMoss, mossBlend * 0.85).lerp(cEdge, outerBlend * 0.35);
-    cols[i * 3] = tmp.r;
-    cols[i * 3 + 1] = tmp.g;
-    cols[i * 3 + 2] = tmp.b;
-  }
-
-  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, mats.ground);
-  mesh.name = 'coral-shoal-ground';
-  return mesh;
-}
-
-function buildAmbientMotes(): THREE.Points {
-  const count = 64;
-  const rng = mulberry32(8842);
-  const positions = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    positions[i * 3] = (rng() - 0.5) * 24;
-    positions[i * 3 + 1] = 0.8 + rng() * 5.8;
-    positions[i * 3 + 2] = -10 + rng() * 18;
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const c = document.createElement('canvas');
-  c.width = 32;
-  c.height = 32;
-  const ctx = c.getContext('2d')!;
-  const g = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
-  g.addColorStop(0, 'rgba(255, 252, 224, 0.95)');
-  g.addColorStop(0.5, 'rgba(255, 244, 196, 0.45)');
-  g.addColorStop(1, 'rgba(255, 244, 196, 0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 32, 32);
-  const map = new THREE.CanvasTexture(c);
-
-  const mat = new THREE.PointsMaterial({
-    color: 0xfff8d6,
-    map,
-    size: 0.22,
-    transparent: true,
-    opacity: 0.62,
-    depthWrite: false,
-  });
-  const pts = new THREE.Points(geo, mat);
-  pts.name = 'coastal-pollen-motes';
-  return pts;
-}
 
 interface InstanceTransform {
   x: number;
@@ -175,14 +123,25 @@ interface InstanceTransform {
   rotZ?: number;
 }
 
+interface LodManagedBatch {
+  mesh: THREE.InstancedMesh;
+  maxDist: number;
+  totalCount: number;
+  centers: Array<[number, number, number]>;
+  matrices: THREE.Matrix4[];
+}
+
 function buildInstancedFromTransforms(
   name: string,
   geo: THREE.BufferGeometry,
   mat: THREE.Material,
   items: InstanceTransform[],
+  opts: { castShadow?: boolean; receiveShadow?: boolean } = {},
 ): THREE.InstancedMesh {
   const mesh = new THREE.InstancedMesh(geo, mat, items.length);
   mesh.name = name;
+  mesh.castShadow = Boolean(opts.castShadow);
+  mesh.receiveShadow = Boolean(opts.receiveShadow);
   const dummy = new THREE.Object3D();
   for (let i = 0; i < items.length; i++) {
     const t = items[i];
@@ -196,38 +155,19 @@ function buildInstancedFromTransforms(
   return mesh;
 }
 
-function buildInstancedBatch(
-  name: string,
-  geo: THREE.BufferGeometry,
-  mat: THREE.Material,
-  items: Placement[],
-): THREE.InstancedMesh {
-  return buildInstancedFromTransforms(
-    name,
-    geo,
-    mat,
-    items.map((p) => ({
-      x: p.pos.x,
-      y: p.pos.y,
-      z: p.pos.z,
-      rotY: p.rotY,
-      sx: p.scale.x,
-      sy: p.scale.y,
-      sz: p.scale.z,
-    })),
-  );
-}
-
-/** Create a single non-instanced mesh sharing a loaded GLB's geometry & material. */
 function makeGlbMesh(
   asset: LoadedGlbAsset,
   opts: {
+    name?: string;
     pos?: [number, number, number];
     rot?: [number, number, number];
     scale?: number | [number, number, number];
+    castShadow?: boolean;
+    receiveShadow?: boolean;
   } = {},
 ): THREE.Mesh {
   const mesh = new THREE.Mesh(asset.geometry, asset.material);
+  if (opts.name) mesh.name = opts.name;
   if (opts.pos) mesh.position.set(opts.pos[0], opts.pos[1], opts.pos[2]);
   if (opts.rot) mesh.rotation.set(opts.rot[0], opts.rot[1], opts.rot[2]);
   if (typeof opts.scale === 'number') {
@@ -235,603 +175,279 @@ function makeGlbMesh(
   } else if (opts.scale) {
     mesh.scale.set(opts.scale[0], opts.scale[1], opts.scale[2]);
   }
+  mesh.castShadow = opts.castShadow ?? true;
+  mesh.receiveShadow = opts.receiveShadow ?? true;
   return mesh;
 }
 
-/** Swap children of an anchor group cleanly while keeping the anchor group's exact name & transform. */
-function replaceGroupContents(anchorGroup: THREE.Group, replacement: THREE.Object3D[]): void {
-  while (anchorGroup.children.length > 0) {
-    anchorGroup.remove(anchorGroup.children[0]);
+/**
+ * High-resolution true heightfield seabed mesh (168x154 = 51,744 tris) with multi-scale
+ * macro dunes + meso drifts + current-aligned sand ripples and per-vertex 4-layer material
+ * blend weights (`aMatWeights`: sand / wetSand / sandstone / rock) from `src/game/ocean-star.ts`.
+ */
+function buildGroundMesh(mats: OceanStarMaterials, world: OceanStarWorld): { mesh: THREE.Mesh; vertexCount: number } {
+  const geo = new THREE.PlaneGeometry(72, 66, 168, 154);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  const cols = new Float32Array(pos.count * 3);
+  const weights = new Float32Array(pos.count * 4);
+
+  // Pre-collect solid boulder/cliff centers for gentle baked seabed ambient occlusion under rocks
+  const rockOccl: Array<[number, number, number]> = [];
+  for (const col of world.colliders) {
+    if (col.kind === 'cylinder') {
+      rockOccl.push([col.x, col.z, col.radius]);
+    } else {
+      rockOccl.push([col.cx, col.cz, Math.max(col.halfX, col.halfZ)]);
+    }
   }
-  for (const child of replacement) {
-    anchorGroup.add(child);
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i) - 2.0;
+    const y = terrainHeightAt(x, z);
+    pos.setXYZ(i, x, y, z);
+
+    const w = terrainMaterialWeightsAt(x, z);
+    weights[i * 4] = w.sand;
+    weights[i * 4 + 1] = w.wetSand;
+    weights[i * 4 + 2] = w.sandstone;
+    weights[i * 4 + 3] = w.rock;
+
+    // Gentle seabed vertex AO right beneath large rocks/cliffs (keeps central path luminous!)
+    let ao = 1.0;
+    for (let j = 0; j < rockOccl.length; j++) {
+      const [rx, rz, rad] = rockOccl[j];
+      const d = Math.hypot(x - rx, z - rz) - rad;
+      if (d < 1.35) {
+        const k = clamp((d + 0.35) / 1.7, 0, 1);
+        ao = Math.min(ao, 0.78 + 0.22 * k * k);
+      }
+    }
+    cols[i * 3] = ao;
+    cols[i * 3 + 1] = ao * 0.99;
+    cols[i * 3 + 2] = Math.min(1.0, ao * 1.03);
   }
+
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  geo.setAttribute('aMatWeights', new THREE.BufferAttribute(weights, 4));
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, mats.ground);
+  mesh.name = 'coral-shoal-ground';
+  mesh.receiveShadow = true;
+  return { mesh, vertexCount: pos.count };
 }
 
-function buildOceanStarScene(world: OceanStarWorld): BuiltOceanStarScene {
-  const group = new THREE.Group();
-  group.name = 'ocean-star-scene';
-  const mats = getOceanStarMaterials();
-
-  // ── Stylized sunlit coastal lighting calibrated to REF1 ──
-  const hemi = new THREE.HemisphereLight(0xaee0ff, 0xebd482, 1.5);
-  hemi.position.set(0, 30, 0);
-  group.add(hemi);
-
-  const sun = new THREE.DirectionalLight(0xfff5dc, 1.68);
-  sun.position.set(-16, 26, 18);
-  group.add(sun);
-
-  const rimFill = new THREE.DirectionalLight(0xb2c0ff, 0.52);
-  rimFill.position.set(18, 12, -16);
-  group.add(rimFill);
-
-  // ── Stylized daytime sky dome with drifting cream clouds ──
-  const skyGeo = new THREE.SphereGeometry(180, 24, 16);
-  const skyMesh = new THREE.Mesh(skyGeo, mats.sky);
-  skyMesh.name = 'ocean-star-sky';
-  group.add(skyMesh);
-
-  // ── Ground clearing (warm golden sand + olive moss + soft REF3 caustic bands) ──
-  group.add(buildGroundMesh(mats));
-
-  // ── The 8 hero anchors: instant procedural placeholders (also automatic fallback!) ──
-  const heroBuilders: Record<AnchorName, (m: OceanStarMaterials) => THREE.Group> = {
-    'pitted-cliff': buildPittedCliff,
-    'emblem-slab': buildEmblemSlab,
-    'orange-coral': buildOrangeCoral,
-    'sandstone-terrace': buildSandstoneTerrace,
-    'cave-opening': buildCaveOpening,
-    'blob-coral': buildBlobCoral,
-    starfish: buildStarfish,
-    'ridge-backdrop': buildRidgeBackdrop,
-  };
-
-  const anchorGroups = new Map<AnchorName, THREE.Group>();
-  for (const p of world.placements) {
-    if (p.anchor && heroBuilders[p.anchor]) {
-      const container = new THREE.Group();
-      container.name = p.name;
-      container.position.set(p.pos.x, p.pos.y, p.pos.z);
-      container.rotation.y = p.rotY;
-      container.scale.set(p.scale.x, p.scale.y, p.scale.z);
-      container.add(heroBuilders[p.anchor](mats));
-      group.add(container);
-      anchorGroups.set(p.anchor, container);
-    }
+/** Suspended underwater marine snow / plankton motes drifting across the water volume (§7). */
+function buildMarineParticulates(count: number): { points: THREE.Points; count: number } {
+  const rng = mulberry32(8842);
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    positions[i * 3] = (rng() - 0.5) * 30;
+    positions[i * 3 + 1] = 0.4 + rng() * 11.2;
+    positions[i * 3 + 2] = -17 + rng() * 28;
   }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 32;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
+  g.addColorStop(0, 'rgba(216, 250, 255, 0.94)');
+  g.addColorStop(0.5, 'rgba(130, 226, 255, 0.45)');
+  g.addColorStop(1, 'rgba(110, 210, 255, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 32, 32);
+  const map = new THREE.CanvasTexture(c);
 
-  // ── Procedural prop batches (kept live as instant placeholders + fallback if deferred GLBs fail) ──
-  const byKindAndVariant = (kind: Placement['kind'], variant?: number) =>
-    world.placements.filter((p) => p.kind === kind && (variant === undefined || p.variant === variant));
-
-  const procPropBatches = new Map<string, THREE.Object3D[]>();
-  const registerProp = (key: string, obj: THREE.Object3D) => {
-    group.add(obj);
-    const list = procPropBatches.get(key) ?? [];
-    list.push(obj);
-    procPropBatches.set(key, list);
-  };
-  const hideProcProp = (key: string) => {
-    const list = procPropBatches.get(key);
-    if (!list) return;
-    for (const o of list) o.visible = false;
-  };
-
-  for (let v = 0; v < 3; v++) {
-    const gBoulder = createBoulderGeometry(v);
-    const greyList = byKindAndVariant('boulder-grey', v);
-    if (greyList.length) registerProp('boulder-grey', buildInstancedBatch(`boulder-grey-v${v}`, gBoulder, mats.boulderGrey, greyList));
-    const blueList = byKindAndVariant('boulder-blue', v);
-    if (blueList.length) registerProp('boulder-blue', buildInstancedBatch(`boulder-blue-v${v}`, gBoulder, mats.boulderBlue, blueList));
-  }
-
-  for (let v = 0; v < 2; v++) {
-    const gCoral = createBranchCoralGeometry(v);
-    const pinks = byKindAndVariant('pink-coral', v);
-    if (pinks.length) registerProp('pink-coral', buildInstancedBatch(`pink-coral-v${v}`, gCoral, mats.pinkCoral, pinks));
-    const purples = byKindAndVariant('purple-coral', v);
-    if (purples.length) registerProp('purple-coral', buildInstancedBatch(`purple-coral-v${v}`, gCoral, mats.purpleCoral, purples));
-  }
-
-  const tufts = byKindAndVariant('orange-tuft');
-  if (tufts.length) {
-    registerProp('orange-tuft', buildInstancedBatch('orange-tuft-batch', createSpikyTuftGeometry(), mats.orangeTuft, tufts));
-  }
-
-  for (let v = 0; v < 3; v++) {
-    const mush = byKindAndVariant('mushroom-cluster', v);
-    if (!mush.length) continue;
-    const { caps, stems } = createMushroomClusterGeometries(v);
-    const capMat = v === 1 ? mats.mushroomCapPink : mats.mushroomCapLavender;
-    registerProp('mushroom-cluster', buildInstancedBatch(`mushroom-caps-v${v}`, caps, capMat, mush));
-    registerProp('mushroom-cluster', buildInstancedBatch(`mushroom-stems-v${v}`, stems, mats.mushroomStem, mush));
-  }
-
-  const crystals = byKindAndVariant('crystal-cluster');
-  if (crystals.length) {
-    registerProp('crystal-cluster', buildInstancedBatch('crystal-cyan-batch', createCrystalClusterGeometry(1.0), mats.cyanCrystal, crystals));
-  }
-
-  const agaves = byKindAndVariant('agave-tuft');
-  if (agaves.length) {
-    registerProp('agave-tuft', buildInstancedBatch('agave-batch', createAgaveTuftGeometry(), mats.agave, agaves));
-  }
-
-  const grasses = byKindAndVariant('grass-tuft');
-  if (grasses.length) {
-    registerProp('grass-tuft', buildInstancedBatch('grass-batch', createGrassTuftGeometry(), mats.grass, grasses));
-  }
-
-  const motes = buildAmbientMotes();
-  group.add(motes);
-
-  // ── ASYNC STAGED GLB UPGRADE (Stage 1: Hero REF1 anchors → Stage 2: Deferred depth & props) ──
-  const applyHeroGlbs = (heroMap: Map<OceanStarGlbId, LoadedGlbAsset>) => {
-    // 1) pitted-cliff -> rock-pitted-a.glb
-    const pittedAsset = heroMap.get('rock-pitted-a');
-    const pittedGrp = anchorGroups.get('pitted-cliff');
-    if (pittedAsset && pittedGrp) {
-      // Scale to fill left 1/3 just like REF1, oriented so the pitted cobalt dome faces the clearing
-      // while tucking the base rock cleanly behind emblem-slab
-      const mainCliff = makeGlbMesh(pittedAsset, {
-        pos: [-0.8, -0.45, 0.8],
-        rot: [0, 0.24, 0],
-        scale: [11.8, 12.6, 11.8],
-      });
-      replaceGroupContents(pittedGrp, [mainCliff]);
-    }
-
-    // 2) emblem-slab -> stone-emblem.glb + subtle cyan rune glow light (no misaligned overlay!)
-    const emblemAsset = heroMap.get('stone-emblem');
-    const emblemGrp = anchorGroups.get('emblem-slab');
-    if (emblemAsset && emblemGrp) {
-      const stele = makeGlbMesh(emblemAsset, {
-        pos: [0, -0.05, 0],
-        rot: [0, 0.05, 0],
-        scale: [3.2, 3.45, 2.5],
-      });
-      const runeLight = new THREE.PointLight(0x46f4ee, 0.45, 4.2, 1.6);
-      runeLight.position.set(0.05, 1.55, 1.25);
-      replaceGroupContents(emblemGrp, [stele, runeLight]);
-    }
-
-    // 3) orange-coral -> coral-orange.glb (hero center-back + distant ridge silhouette + ground tufts)
-    const orangeAsset = heroMap.get('coral-orange');
-    const orangeGrp = anchorGroups.get('orange-coral');
-    if (orangeAsset && orangeGrp) {
-      const coral = makeGlbMesh(orangeAsset, {
-        pos: [0, -0.15, 0],
-        rot: [0, 0.12, 0],
-        scale: [7.6, 7.6, 7.6],
-      });
-      replaceGroupContents(orangeGrp, [coral]);
-
-      // Replace procedural distant orange coral on ridge-backdrop with real coral-orange.glb (REF1!)
-      const ridgeGrp = anchorGroups.get('ridge-backdrop');
-      if (ridgeGrp) {
-        const procDist = ridgeGrp.getObjectByName('ridge-distant-orange-coral-proc');
-        if (procDist) procDist.visible = false;
-        ridgeGrp.add(
-          makeGlbMesh(orangeAsset, {
-            pos: [-11.4, 6.4, 2.0],
-            rot: [0, -0.25, 0],
-            scale: [8.6, 8.6, 8.6],
-          }),
-        );
-      }
-
-      // Also upgrade orange-tuft ground placements with instanced coral-orange (single GLB reuse!)
-      const orangeTufts = byKindAndVariant('orange-tuft');
-      if (orangeTufts.length) {
-        hideProcProp('orange-tuft');
-        group.add(
-          buildInstancedFromTransforms(
-            'orange-tuft-glb-instanced',
-            orangeAsset.geometry,
-            orangeAsset.material,
-            orangeTufts.map((p) => ({
-              x: p.pos.x,
-              y: p.pos.y - 0.05,
-              z: p.pos.z,
-              rotY: p.rotY,
-              sx: p.scale.x * 1.45,
-              sy: p.scale.y * 1.45,
-              sz: p.scale.z * 1.45,
-            })),
-          ),
-        );
-      }
-    }
-
-    // 4) sandstone-terrace -> stairs.glb (walkable lower ramp) + ascending warm sandstone plateau-a.glb tiers
-    const plateauAsset = heroMap.get('plateau-a');
-    const stairsAsset = heroMap.get('stairs');
-    const terraceGrp = anchorGroups.get('sandstone-terrace');
-    if ((plateauAsset || stairsAsset) && terraceGrp) {
-      const parts: THREE.Object3D[] = [];
-      // Walkable 3-step base ramp using stairs.glb aligned with world.steps (topY 0.36 / 0.70 / 1.04)
-      if (stairsAsset) {
-        parts.push(
-          makeGlbMesh(stairsAsset, {
-            pos: [0.15, -0.08, 1.75],
-            rot: [0, 0.42, 0],
-            scale: [2.15, 1.25, 2.25],
-          }),
-        );
-      }
-      // Ascending golden-sandstone plateau tiers climbing diagonally up-right (REF1 right upper!)
-      if (plateauAsset) {
-        const tierSpecs: InstanceTransform[] = [
-          { x: -0.2, y: 0.35, z: -0.6, rotY: 0.25, sx: 4.2, sy: 2.2, sz: 3.8 },
-          { x: 0.45, y: 1.65, z: -2.6, rotY: -0.15, sx: 4.8, sy: 2.8, sz: 4.2 },
-          { x: 1.15, y: 3.15, z: -4.7, rotY: 0.22, sx: 5.2, sy: 3.3, sz: 4.5 },
-          { x: 1.9, y: 4.65, z: -6.8, rotY: -0.18, sx: 5.2, sy: 3.6, sz: 4.5 },
-          { x: 2.8, y: 6.0, z: -8.6, rotY: 0.15, sx: 4.8, sy: 3.4, sz: 4.2 },
-          // Flanking lower transition block toward cave
-          { x: 3.3, y: 0.0, z: 0.6, rotY: 0.75, sx: 3.4, sy: 1.8, sz: 3.2 },
-        ];
-        parts.push(
-          buildInstancedFromTransforms(
-            'sandstone-terrace-plateau-instanced',
-            plateauAsset.geometry,
-            plateauAsset.material,
-            tierSpecs,
-          ),
-        );
-      }
-      if (parts.length) {
-        replaceGroupContents(terraceGrp, parts);
-      }
-    }
-
-    // 5) cave-opening -> cave-glow.glb + clean blue-grey stone shelf apron + pink interior PointLight
-    const caveAsset = heroMap.get('cave-glow');
-    const caveGrp = anchorGroups.get('cave-opening');
-    if (caveAsset && caveGrp) {
-      const caveParts: THREE.Object3D[] = [];
-      // Main sculpted arched cave opening facing -X/+Z toward clearing & camera
-      caveParts.push(
-        makeGlbMesh(caveAsset, {
-          pos: [-0.25, -0.12, 0.25],
-          rot: [0, -Math.PI * 0.34, 0],
-          scale: [6.4, 6.2, 6.2],
-        }),
-      );
-      // Walkable cool blue-grey stone apron matching world.steps ('step-cave-shelf' topY=0.34)
-      // Uses non-vertex-colored MeshToonMaterial so it never renders black!
-      const apronMat = new THREE.MeshToonMaterial({
-        color: 0x9aaac8,
-        gradientMap: mats.gradientMap,
-      });
-      const apronGeo = new THREE.BoxGeometry(4.4, 0.56, 5.0, 2, 1, 2);
-      apronGeo.translate(-3.4, 0.0, 0.2);
-      caveParts.push(new THREE.Mesh(apronGeo, apronMat));
-
-      // Warm pink glow radiating out from the cave entrance
-      const caveLight = new THREE.PointLight(0xff74c8, 3.8, 10.5, 1.5);
-      caveLight.position.set(-1.35, 1.35, 0.3);
-      caveParts.push(caveLight);
-
-      replaceGroupContents(caveGrp, caveParts);
-    }
-
-    // 6) blob-coral -> blob-green.glb
-    const blobAsset = heroMap.get('blob-green');
-    const blobGrp = anchorGroups.get('blob-coral');
-    if (blobAsset && blobGrp) {
-      const blob = makeGlbMesh(blobAsset, {
-        pos: [-0.25, -0.05, -0.15],
-        rot: [0, 0.3, 0],
-        scale: [2.1, 2.05, 2.1],
-      });
-      replaceGroupContents(blobGrp, [blob]);
-    }
-
-    // 7) starfish -> starfish.glb (aspect ~4.29 x 1 x 4.17 -> scale 0.34 => ~1.45m wide)
-    const starAsset = heroMap.get('starfish');
-    const starGrp = anchorGroups.get('starfish');
-    if (starAsset && starGrp) {
-      const star = makeGlbMesh(starAsset, {
-        pos: [0, -0.02, 0],
-        rot: [0, 0.35, 0],
-        scale: [0.34, 0.34, 0.34],
-      });
-      replaceGroupContents(starGrp, [star]);
-    }
-  };
-
-  const applyDeferredGlbs = (defMap: Map<OceanStarGlbId, LoadedGlbAsset>) => {
-    // ── Repeating Props via InstancedMesh (single GLB load, shared material!) ──
-
-    // coral-pink -> InstancedMesh for all pink-coral placements + extra cliff/terrace accents
-    const pinkAsset = defMap.get('coral-pink');
-    if (pinkAsset) {
-      const pinks = byKindAndVariant('pink-coral');
-      if (pinks.length) {
-        hideProcProp('pink-coral');
-        group.add(
-          buildInstancedFromTransforms(
-            'coral-pink-glb-instanced',
-            pinkAsset.geometry,
-            pinkAsset.material,
-            pinks.map((p) => ({
-              x: p.pos.x,
-              y: p.pos.y - 0.08,
-              z: p.pos.z,
-              rotY: p.rotY,
-              sx: p.scale.x * 1.95,
-              sy: p.scale.y * 1.95,
-              sz: p.scale.z * 1.95,
-            })),
-          ),
-        );
-      }
-    }
-
-    // coral-purple -> InstancedMesh for all purple-coral placements
-    const purpleAsset = defMap.get('coral-purple');
-    if (purpleAsset) {
-      const purples = byKindAndVariant('purple-coral');
-      if (purples.length) {
-        hideProcProp('purple-coral');
-        group.add(
-          buildInstancedFromTransforms(
-            'coral-purple-glb-instanced',
-            purpleAsset.geometry,
-            purpleAsset.material,
-            purples.map((p) => ({
-              x: p.pos.x,
-              y: p.pos.y - 0.04,
-              z: p.pos.z,
-              rotY: p.rotY,
-              sx: p.scale.x * 1.9,
-              sy: p.scale.y * 1.9,
-              sz: p.scale.z * 1.9,
-            })),
-          ),
-        );
-      }
-    }
-
-    // coral-blue -> InstancedMesh reef accents (REF2/REF4 cyan coral clusters at non-blocking edges)
-    const blueCoralAsset = defMap.get('coral-blue');
-    if (blueCoralAsset) {
-      const blueSpots: InstanceTransform[] = [
-        { x: -6.4, y: terrainHeightAt(-6.4, -6.2), z: -6.2, rotY: 0.45, sx: 1.65, sy: 1.65, sz: 1.65 },
-        { x: -8.0, y: terrainHeightAt(-8.0, -9.0) + 0.2, z: -9.0, rotY: 0.2, sx: 1.85, sy: 1.85, sz: 1.85 },
-        { x: 9.8, y: terrainHeightAt(9.8, 4.2), z: 4.2, rotY: -0.7, sx: 1.35, sy: 1.35, sz: 1.35 },
-        { x: -7.8, y: terrainHeightAt(-7.8, 6.2), z: 6.2, rotY: 0.7, sx: 1.35, sy: 1.35, sz: 1.35 },
-      ];
-      group.add(
-        buildInstancedFromTransforms(
-          'coral-blue-glb-instanced',
-          blueCoralAsset.geometry,
-          blueCoralAsset.material,
-          blueSpots,
-        ),
-      );
-    }
-
-    // seaweed-green -> InstancedMesh for agave-tuft placements + foreground flank tufts
-    const seaweedAsset = defMap.get('seaweed-green');
-    if (seaweedAsset) {
-      const agaves = byKindAndVariant('agave-tuft');
-      hideProcProp('agave-tuft');
-      const transforms: InstanceTransform[] = agaves.map((p) => ({
-        x: p.pos.x,
-        y: p.pos.y - 0.05,
-        z: p.pos.z,
-        rotY: p.rotY,
-        sx: p.scale.x * 2.15,
-        sy: p.scale.y * 2.15,
-        sz: p.scale.z * 2.15,
-      }));
-      // Add subtle low foreground kelp blades framing bottom corners (REF1/REF3)
-      transforms.push(
-        { x: -6.8, y: terrainHeightAt(-6.8, 6.4), z: 6.4, rotY: 0.35, sx: 1.5, sy: 1.5, sz: 1.5 },
-        { x: 7.4, y: terrainHeightAt(7.4, 5.8), z: 5.8, rotY: -0.45, sx: 1.35, sy: 1.35, sz: 1.35 },
-      );
-      group.add(
-        buildInstancedFromTransforms(
-          'seaweed-green-glb-instanced',
-          seaweedAsset.geometry,
-          seaweedAsset.material,
-          transforms,
-        ),
-      );
-    }
-
-    // mushroom-pink -> InstancedMesh for all mushroom-cluster placements across the clearing
-    const mushAsset = defMap.get('mushroom-pink');
-    if (mushAsset) {
-      const mush = byKindAndVariant('mushroom-cluster');
-      if (mush.length) {
-        hideProcProp('mushroom-cluster');
-        group.add(
-          buildInstancedFromTransforms(
-            'mushroom-pink-glb-instanced',
-            mushAsset.geometry,
-            mushAsset.material,
-            mush.map((p) => ({
-              x: p.pos.x,
-              y: p.pos.y - 0.03,
-              z: p.pos.z,
-              rotY: p.rotY,
-              sx: p.scale.x * 0.65,
-              sy: p.scale.y * 0.65,
-              sz: p.scale.z * 0.65,
-            })),
-          ),
-        );
-      }
-    }
-
-    // crystal -> InstancedMesh for crystal-cluster placements + glowing crystal right inside cave mouth
-    const crystalAsset = defMap.get('crystal');
-    if (crystalAsset) {
-      const crys = byKindAndVariant('crystal-cluster');
-      hideProcProp('crystal-cluster');
-      const crysTransforms: InstanceTransform[] = crys.map((p) => ({
-        x: p.pos.x,
-        y: p.pos.y - 0.04,
-        z: p.pos.z,
-        rotY: p.rotY,
-        sx: p.scale.x * 1.45,
-        sy: p.scale.y * 1.45,
-        sz: p.scale.z * 1.45,
-      }));
-      // Glowing crystal sentinel at the right cave entrance
-      crysTransforms.push({
-        x: 10.6,
-        y: terrainHeightAt(10.6, -2.5) + 0.15,
-        z: -2.5,
-        rotY: -0.7,
-        sx: 1.55,
-        sy: 1.55,
-        sz: 1.55,
-      });
-      group.add(
-        buildInstancedFromTransforms(
-          'crystal-glb-instanced',
-          crystalAsset.geometry,
-          crystalAsset.material,
-          crysTransforms,
-        ),
-      );
-    }
-
-    // rock-pitted-b -> InstancedMesh for blue perimeter reef rocks
-    const rockBAsset = defMap.get('rock-pitted-b');
-    if (rockBAsset) {
-      const blueRocks = byKindAndVariant('boulder-blue');
-      if (blueRocks.length) {
-        hideProcProp('boulder-blue');
-        group.add(
-          buildInstancedFromTransforms(
-            'rock-pitted-b-glb-instanced',
-            rockBAsset.geometry,
-            rockBAsset.material,
-            blueRocks.map((p) => ({
-              x: p.pos.x,
-              y: p.pos.y - 0.15,
-              z: p.pos.z,
-              rotY: p.rotY,
-              sx: p.scale.x * 1.15,
-              sy: p.scale.y * 1.35,
-              sz: p.scale.z * 1.15,
-            })),
-          ),
-        );
-      }
-    }
-
-    // ── REF2 (25%) & REF4 (10%) Distant Scenic Reef Layers (arches, ruin gate, round plateau, crystal cave) ──
-    const vistaGroup = new THREE.Group();
-    vistaGroup.name = 'ocean-star-distant-vistas';
-
-    // arch-large: dramatic sweeping underwater reef arch rising in far-left mid-distance (REF2!)
-    const archLarge = defMap.get('arch-large');
-    if (archLarge) {
-      vistaGroup.add(
-        makeGlbMesh(archLarge, {
-          pos: [-18.5, -0.4, -18.5],
-          rot: [0, 0.52, 0],
-          scale: [9.5, 9.5, 9.5],
-        }),
-      );
-    }
-
-    // arch-small: secondary reef arch creating layered depth in far-left-center valley (REF2/REF4!)
-    const archSmall = defMap.get('arch-small');
-    if (archSmall) {
-      vistaGroup.add(
-        makeGlbMesh(archSmall, {
-          pos: [-8.8, 0.0, -16.8],
-          rot: [0, 0.22, 0],
-          scale: [5.4, 5.4, 5.4],
-        }),
-      );
-    }
-
-    // gate-ruin: carved glowing-rune stone arch landmark on far-right mid-distance ridge (REF4!)
-    const gateRuin = defMap.get('gate-ruin');
-    if (gateRuin) {
-      vistaGroup.add(
-        makeGlbMesh(gateRuin, {
-          pos: [19.8, 0.2, -12.5],
-          rot: [0, -0.78, 0],
-          scale: [6.4, 6.4, 6.4],
-        }),
-      );
-    }
-
-    // plateau-round: round terraced coral reef platform with glowing cyan coral (REF2 left terrace!)
-    const plateauRound = defMap.get('plateau-round');
-    if (plateauRound) {
-      vistaGroup.add(
-        makeGlbMesh(plateauRound, {
-          pos: [-13.2, 0.1, -12.6],
-          rot: [0, 0.4, 0],
-          scale: [4.8, 4.8, 4.8],
-        }),
-      );
-    }
-
-    // cave-crystal: secondary crystal grotto tucked beyond the right-south perimeter reef
-    const caveCrystal = defMap.get('cave-crystal');
-    if (caveCrystal) {
-      vistaGroup.add(
-        makeGlbMesh(caveCrystal, {
-          pos: [15.4, 0.0, 5.8],
-          rot: [0, -1.9, 0],
-          scale: [4.8, 4.8, 4.8],
-        }),
-      );
-    }
-
-    if (vistaGroup.children.length > 0) {
-      group.add(vistaGroup);
-    }
-  };
-
-  // Start Stage 1 (Hero) right after the first frame finishes rendering so Draco WASM decoding
-  // never contends with initial WebGL shader compilation, then Stage 2 (Deferred) right after.
-  const assetsReady = new Promise<void>((resolve) => {
-    const startLoad = async () => {
-      const heroMap = await oceanStarGlbBank.loadStage('hero', mats);
-      applyHeroGlbs(heroMap);
-      const deferredMap = await oceanStarGlbBank.loadStage('deferred', mats);
-      applyDeferredGlbs(deferredMap);
-      resolve();
-    };
-    setTimeout(() => {
-      void startLoad();
-    }, 50);
+  const mat = new THREE.PointsMaterial({
+    color: 0xc2f6ff,
+    map,
+    size: 0.15,
+    transparent: true,
+    opacity: 0.62,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
   });
-
-  return {
-    group,
-    mats,
-    skyMesh,
-    motes,
-    assetsReady,
-    update(t: number, camPos: THREE.Vector3) {
-      mats.timeUniform.value = t;
-      skyMesh.position.copy(camPos);
-      motes.position.y = Math.sin(t * 0.7) * 0.25;
-      motes.rotation.y = t * 0.02;
-    },
-  };
+  const points = new THREE.Points(geo, mat);
+  points.name = 'underwater-marine-motes';
+  return { points, count };
 }
 
-// ── LIGHTWEIGHT COASTAL ENVIRONMENT MAP (for PBR hero model only; MeshToonMaterial ignores IBL) ──
+interface BubbleItem {
+  baseX: number;
+  baseZ: number;
+  minY: number;
+  spanY: number;
+  speed: number;
+  phase: number;
+  radius: number;
+  wobble: number;
+}
 
-function createCoastalEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
+/** Rising underwater bubble streams driven by `world.atmosphere.bubbleColumns` (REF5/REF6). */
+function buildBubbleStreams(
+  mats: OceanStarMaterials,
+  world: OceanStarWorld,
+): { mesh: THREE.InstancedMesh; items: BubbleItem[] } {
+  const rng = mulberry32(4419);
+  const items: BubbleItem[] = [];
+  for (const col of world.atmosphere.bubbleColumns) {
+    for (let i = 0; i < col.count; i++) {
+      items.push({
+        baseX: col.x + (rng() - 0.5) * 0.95,
+        baseZ: col.z + (rng() - 0.5) * 0.95,
+        minY: col.minY,
+        spanY: col.spanY,
+        speed: 0.62 + rng() * 0.58,
+        phase: i / col.count + rng() * 0.14,
+        radius: 0.10 + rng() * 0.18,
+        wobble: 0.14 + rng() * 0.22,
+      });
+    }
+  }
+  const geo = new THREE.SphereGeometry(1, 10, 8);
+  const mesh = new THREE.InstancedMesh(geo, mats.bubble, items.length);
+  mesh.name = 'underwater-bubble-streams';
+  mesh.renderOrder = 4;
+  return { mesh, items };
+}
+
+interface FishItem {
+  centerX: number;
+  centerY: number;
+  centerZ: number;
+  radiusX: number;
+  radiusZ: number;
+  speed: number;
+  phase: number;
+  scale: number;
+  bobAmp: number;
+}
+
+/** Distant swimming fish school silhouettes gliding beneath the water-surface god rays (REF5/REF6). */
+function buildFishSchools(
+  mats: OceanStarMaterials,
+  totalCount: number,
+): { mesh: THREE.InstancedMesh; items: FishItem[] } {
+  const rng = mulberry32(7331);
+  const items: FishItem[] = [];
+  const school1 = Math.ceil(totalCount * 0.55);
+  const school2 = totalCount - school1;
+  for (let i = 0; i < school1; i++) {
+    items.push({
+      centerX: -4.2 + (rng() - 0.5) * 3.8,
+      centerY: 9.8 + (rng() - 0.5) * 2.0,
+      centerZ: -17.0 + (rng() - 0.5) * 3.2,
+      radiusX: 2.0 + rng() * 1.4,
+      radiusZ: 0.8 + rng() * 0.7,
+      speed: 0.16 + rng() * 0.08,
+      phase: rng() * Math.PI * 2,
+      scale: 0.66 + rng() * 0.62,
+      bobAmp: 0.18 + rng() * 0.18,
+    });
+  }
+  for (let i = 0; i < school2; i++) {
+    items.push({
+      centerX: 1.8 + (rng() - 0.5) * 3.8,
+      centerY: 11.2 + (rng() - 0.5) * 2.0,
+      centerZ: -19.5 + (rng() - 0.5) * 3.0,
+      radiusX: 2.4 + rng() * 1.5,
+      radiusZ: 0.9 + rng() * 0.8,
+      speed: -0.14 - rng() * 0.08,
+      phase: rng() * Math.PI * 2,
+      scale: 0.56 + rng() * 0.52,
+      bobAmp: 0.16 + rng() * 0.16,
+    });
+  }
+  const geo = createFishSilhouetteGeometry();
+  const mesh = new THREE.InstancedMesh(geo, mats.fishSilhouette, items.length);
+  mesh.name = 'underwater-fish-school';
+  mesh.renderOrder = 2;
+  return { mesh, items };
+}
+
+interface GodRaySpec {
+  pos: [number, number, number];
+  topScale: number;
+  height: number;
+  rotZ: number;
+  rotX: number;
+  phase: number;
+  depthWeight: number;
+  swayAmp: number;
+  brightness: number;
+}
+
+/**
+ * 8 converging diagonal volumetric underwater god-ray shafts descending from the Snell's window (REF5/REF6).
+ * Rendered in 1 single InstancedMesh draw call using smooth tapered open cylinders:
+ * - Zero hard edges from any viewing angle via Fresnel radial falloff
+ * - Gently sways with surface wave ripples (vertex shader)
+ * - Near-bright / far-dim ("近亮远淡") via per-shaft depthWeight + distance attenuation
+ * - Naturally broken/occluded behind foreground rocks, cliffs & corals via depthTest
+ * - Degrades cleanly across quality tiers: high=8, medium=7, low=6
+ */
+function buildVolumetricGodRays(mats: OceanStarMaterials): { mesh: THREE.InstancedMesh; totalCount: number } {
+  // Ordered so indices 0..5 are core shafts (always visible even on low tier), 6 adds on medium, 7 on high.
+  // All shafts sit cleanly behind foreground landmarks (pitted-cliff, orange-coral, sandstone-terrace)
+  // and in front of ridge-backdrop (z=-26.5) so rocks & corals naturally occlude/break them.
+  const specs: GodRaySpec[] = [
+    // 1. Left-mid shaft (behind pitted-cliff edge — naturally broken by cliff & pink corals!)
+    { pos: [-12.2, 10.0, -16.8], topScale: 1.0, height: 18.4, rotZ: -0.32, rotX: 0.0, phase: 0.4, depthWeight: 0.74, swayAmp: 0.24, brightness: 0.90 },
+    // 2. Near-mid left-center shaft (bright, near)
+    { pos: [-8.4, 10.2, -15.0], topScale: 1.12, height: 19.0, rotZ: -0.23, rotX: 0.0, phase: 1.7, depthWeight: 1.24, swayAmp: 0.28, brightness: 1.18 },
+    // 3. Near-mid Snell core left shaft (brightest near shaft)
+    { pos: [-4.6, 10.6, -14.6], topScale: 1.24, height: 19.6, rotZ: -0.14, rotX: 0.0, phase: 2.9, depthWeight: 1.38, swayAmp: 0.30, brightness: 1.26 },
+    // 4. Near-mid center shaft (strictly behind orange-coral at z=-12.0 — cleanly cut by coral branches!)
+    { pos: [-0.8, 10.8, -15.8], topScale: 1.18, height: 19.4, rotZ: -0.04, rotX: 0.0, phase: 4.1, depthWeight: 1.30, swayAmp: 0.26, brightness: 1.18 },
+    // 5. Near-mid center-right shaft
+    { pos: [3.0, 10.6, -16.2], topScale: 1.08, height: 19.0, rotZ: 0.07, rotX: 0.0, phase: 5.3, depthWeight: 1.04, swayAmp: 0.24, brightness: 1.04 },
+    // 6. Mid-right shaft (partially occluded at lower right by sandstone-terrace!)
+    { pos: [7.0, 10.4, -18.2], topScale: 1.02, height: 18.6, rotZ: 0.17, rotX: 0.0, phase: 0.95, depthWeight: 0.68, swayAmp: 0.22, brightness: 0.86 },
+    // 7. Far right shaft (dimmer — near-bright / far-dim, medium + high)
+    { pos: [11.6, 11.2, -21.2], topScale: 1.04, height: 19.2, rotZ: 0.26, rotX: 0.0, phase: 2.35, depthWeight: 0.48, swayAmp: 0.20, brightness: 0.78 },
+    // 8. Far left shaft (dimmer — behind upper pitted-cliff crest, high only)
+    { pos: [-16.8, 11.2, -21.5], topScale: 1.06, height: 19.2, rotZ: -0.38, rotX: 0.0, phase: 3.65, depthWeight: 0.46, swayAmp: 0.20, brightness: 0.76 },
+  ];
+
+  // Open tapered cylinder (top radius 0.52 -> bottom radius 1.35, unit height, 12 radial x 4 height segs)
+  const geo = new THREE.CylinderGeometry(0.52, 1.35, 1.0, 12, 4, true);
+  const shaftParams = new Float32Array(specs.length * 4);
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    shaftParams[i * 4] = s.phase;
+    shaftParams[i * 4 + 1] = s.depthWeight;
+    shaftParams[i * 4 + 2] = s.swayAmp;
+    shaftParams[i * 4 + 3] = s.brightness;
+  }
+  geo.setAttribute('aShaftParams', new THREE.InstancedBufferAttribute(shaftParams, 4));
+
+  const mesh = new THREE.InstancedMesh(geo, mats.godRay, specs.length);
+  mesh.name = 'volumetric-god-rays';
+  mesh.renderOrder = 3;
+  mesh.frustumCulled = false;
+
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    dummy.position.set(s.pos[0], s.pos[1], s.pos[2]);
+    dummy.rotation.set(s.rotX, 0, s.rotZ);
+    dummy.scale.set(s.topScale, s.height, s.topScale);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  return { mesh, totalCount: specs.length };
+}
+
+/** Underwater PMREM environment map (bright turquoise Snell's window overhead + dark deep-ocean floor below). */
+function createUnderwaterEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  const skyGeo = new THREE.SphereGeometry(20, 12, 8);
-  const skyMat = new THREE.ShaderMaterial({
+  const domeGeo = new THREE.SphereGeometry(20, 12, 8);
+  const domeMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     vertexShader: `
@@ -844,28 +460,81 @@ function createCoastalEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
     fragmentShader: `
       varying vec3 vDir;
       void main() {
-        float h = clamp(vDir.y * 0.5 + 0.5, 0.0, 1.0);
-        vec3 sand = vec3(0.95, 0.87, 0.64);
-        vec3 horizon = vec3(0.86, 0.96, 1.0);
-        vec3 zenith = vec3(0.42, 0.78, 1.0);
+        vec3 d = normalize(vDir);
+        float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+        // Dark deep-ocean underside preserves crisp Top > Side > Bottom; physical Snell's window cone overhead!
+        vec3 seabed = vec3(0.08, 0.18, 0.34);
+        vec3 midWater = vec3(0.11, 0.44, 0.80);
+        vec3 tirCeiling = vec3(0.08, 0.38, 0.78);
+        vec3 surface = vec3(0.54, 0.94, 1.0);
+        // Physical Snell's window cone (cos(48.6°) = 0.661) in environment reflection map
+        float cosUp = max(0.0, dot(d, normalize(vec3(-0.16, 0.95, 0.22))));
+        float snellCone = smoothstep(0.58, 0.76, cosUp);
+        vec3 upperCol = mix(tirCeiling, surface, snellCone);
         vec3 col = h < 0.48
-          ? mix(sand, horizon, smoothstep(0.0, 0.48, h))
-          : mix(horizon, zenith, smoothstep(0.48, 1.0, h));
-        float sun = pow(max(0.0, dot(normalize(vDir), normalize(vec3(-0.45, 0.72, 0.52)))), 12.0);
-        col += vec3(1.0, 0.96, 0.84) * sun * 0.65;
+          ? mix(seabed, midWater, smoothstep(0.0, 0.48, h))
+          : mix(midWater, upperCol, smoothstep(0.48, 1.0, h));
+        float snell = pow(cosUp, 10.0);
+        col += vec3(0.64, 0.96, 1.0) * snell * 0.74;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
-  envScene.add(new THREE.Mesh(skyGeo, skyMat));
+  envScene.add(new THREE.Mesh(domeGeo, domeMat));
   const target = pmrem.fromScene(envScene, 0.04);
-  skyGeo.dispose();
-  skyMat.dispose();
+  domeGeo.dispose();
+  domeMat.dispose();
   pmrem.dispose();
   return target.texture;
 }
 
-// ── CONTROLLER ───────────────────────────────────────────────────────────────────────
+// ── PROTAGONIST LOCOMOTION & THIRD-PERSON CAMERA DAMPING CONSTANTS ───────────────────
+const HERO_WALK_SPEED = 2.15; // m/s (~3.58 cm/frame @ 60fps <= 4cm; matches 1m chibi robot)
+const HERO_RUN_SPEED = 3.55; // m/s
+const HERO_MOVE_TAU = 0.048; // s (start/stop/turn input transition <= 0.2s)
+const HERO_RUN_TAU = 0.065; // s (continuous walk <-> run blend)
+const HERO_POS_XZ_TAU = 0.015; // s (damped tracking within <4cm of physics walker)
+const HERO_POS_Y_TAU = 0.085; // s (smooth vertical step/slope glide)
+const HERO_HEADING_TAU = 0.055; // s (smooth turn <= 0.2s)
+const HERO_MAX_TURN_RAD_PER_FRAME = (7.2 * Math.PI) / 180; // <= 8 deg/frame hard bound
+const HERO_MAX_TURN_RAD_PER_SEC = (430 * Math.PI) / 180;
+const CAM_POS_XZ_SMOOTH = 0.13; // s (critically damped spring)
+const CAM_POS_Y_SMOOTH = 0.17; // s
+const CAM_LOOK_SMOOTH = 0.10; // s
+const CAM_ANGLE_SMOOTH = 0.075; // s
+
+function expDampAlpha(dt: number, tau: number): number {
+  if (dt <= 0) return 0;
+  return 1 - Math.exp(-dt / Math.max(1e-4, tau));
+}
+
+function wrapAngleRad(angle: number): number {
+  let a = angle;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+/** Critically damped spring (zero overshoot, C1 continuous velocity — eliminates camera spikes). */
+function smoothDampScalar(
+  current: number,
+  target: number,
+  vel: { v: number },
+  smoothTime: number,
+  dt: number,
+): number {
+  if (dt <= 0) return current;
+  const st = Math.max(0.0001, smoothTime);
+  const omega = 2 / st;
+  const x = omega * dt;
+  const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  const change = current - target;
+  const temp = (vel.v + omega * change) * dt;
+  vel.v = (vel.v - omega * temp) * exp;
+  return target + (change + temp) * exp;
+}
+
+// ── RUNTIME REPORT & CONTROLLER ──────────────────────────────────────────────────────
 
 export interface OceanStarCameraState {
   yaw: number;
@@ -878,97 +547,1163 @@ export interface OceanStarRuntimeReport {
   walkability: WalkabilityReport;
   renderInfo: { calls: number; triangles: number } | null;
   assets: GlbLoadSummary;
-  heroSource: 'primitive' | 'glb' | 'express' | 'missing';
+  heroSource: HeroSourceState | 'missing';
+  revealed: boolean;
+  hasPrimitiveRobotNodes: boolean;
+  shadows: {
+    shadowMapEnabled: boolean;
+    shadowLightEnabled: boolean;
+    contactShadowCount: number;
+    radialContactCount: number;
+    linearContactCount: number;
+    contactShadowDrawCalls: number;
+    heroContactShadow: boolean;
+  };
+  heroAnimation: HeroAnimationSnapshot | null;
+  groundCaustics: {
+    enabled: boolean;
+    hasCausticMap: boolean;
+    strength: number;
+    depthModulated: boolean;
+    waterSurfaceY: number;
+  };
+  postProcess: PostProcessStatus | null;
+  lod: {
+    managedBatches: number;
+    visibleInstances: number;
+    totalInstances: number;
+  };
+  underwater: {
+    hasWaterSurfaceDome: boolean;
+    hasSkyDome: boolean;
+    godRayCount: number;
+    bubbleCount: number;
+    fishCount: number;
+    moteCount: number;
+    waterPhysics: {
+      snellWindow: boolean;
+      totalInternalReflection: boolean;
+      multiFreqRipples: boolean;
+      waveOctaves: number;
+      depthModulatedCaustics: boolean;
+    };
+    heightFog: HeightFogConfigSnapshot;
+    distantLayers: number;
+    hasAbyssalBasin: boolean;
+  };
+  terrain: {
+    layers: number;
+    cc0TexturesLoaded: boolean;
+    maxWalkableSlopeDeg: number;
+    vertexCount: number;
+  };
+  density: {
+    totalPlacements: number;
+    visibleInRef1: number;
+    instancedElements: number;
+    cc0ShellLoaded: boolean;
+  };
+  camera: {
+    mode: CameraMode;
+    fov: number;
+    heroScreenHeightFraction: number;
+    ref1Fov: number;
+    freePlayFov: number;
+  };
 }
 
 export class OceanStarController {
   active = false;
+  revealed = false;
   readonly world: OceanStarWorld;
-  readonly built: BuiltOceanStarScene;
+  readonly group: THREE.Group;
+  readonly mats: OceanStarMaterials;
   readonly walker: OceanStarWalker;
   readonly presets = OCEAN_STAR_CAMERA_PRESETS;
 
+  private readonly sunLight: THREE.DirectionalLight;
+  private readonly waterSurfaceDome: THREE.Mesh;
+  private readonly groundMesh: THREE.Mesh;
+  private readonly groundVertexCount: number;
+  private readonly motes: THREE.Points;
+  private readonly moteCount: number;
+  private readonly godRayMesh: THREE.InstancedMesh;
+  private readonly godRayTotalCount: number;
+  private godRayCount: number;
+  private readonly bubbleMesh: THREE.InstancedMesh;
+  private readonly bubbleItems: BubbleItem[];
+  private readonly fishMesh: THREE.InstancedMesh;
+  private readonly fishItems: FishItem[];
+  private readonly animDummy = new THREE.Object3D();
+  private readonly lodBatches: LodManagedBatch[] = [];
+  private contactShadowCount = 0;
+  private contactShadowResult: OceanStarContactShadowResult | null = null;
+  private distantBackdropMeta: DistantBackdropMeta = { layerCount: 0, layerNames: [], hasAbyssalBasin: false };
+  private instancedElementsCount = 0;
+  private cc0ShellLoaded = false;
+  private assembled = false;
+  private assembledGroup: THREE.Group | null = null;
+
+  private sceneRef: THREE.Scene | null = null;
+  private rendererRef: THREE.WebGLRenderer | null = null;
   private robotView: RobotView | null = null;
+  private lastCameraRef: THREE.PerspectiveCamera | null = null;
   private getRenderInfo: (() => { calls: number; triangles: number }) | null = null;
+  private getPostStatus: (() => PostProcessStatus) | null = null;
+  private getLodScale: (() => number) | null = null;
   private lastSteps = 0;
-  private camOverride: { pos: THREE.Vector3; lookAt: THREE.Vector3; fov: number } | null = null;
+  private cameraMode: CameraMode = 'free-play';
+  private camOverride: { pos: THREE.Vector3; lookAt: THREE.Vector3; fov: number; showHero: boolean } | null = null;
   private readonly tmpLook = new THREE.Vector3();
+  private readonly tmpFoot = new THREE.Vector3();
+  private readonly tmpHead = new THREE.Vector3();
+
+  // Damped protagonist input, visual transform, and third-person camera follow state
+  private smoothMoveX = 0;
+  private smoothMoveY = 0;
+  private smoothRun = 0;
+  private readonly heroPos = new THREE.Vector3();
+  private heroHeading = Math.PI;
+  private heroInitialized = false;
+  private readonly camCurPos = new THREE.Vector3();
+  private readonly camCurLook = new THREE.Vector3();
+  private readonly camPosVelX = { v: 0 };
+  private readonly camPosVelY = { v: 0 };
+  private readonly camPosVelZ = { v: 0 };
+  private readonly camLookVelX = { v: 0 };
+  private readonly camLookVelY = { v: 0 };
+  private readonly camLookVelZ = { v: 0 };
+  private camYawSmooth = 0;
+  private camPitchSmooth = 0.22;
+  private camYawVel = { v: 0 };
+  private camPitchVel = { v: 0 };
+  private camInitialized = false;
 
   constructor() {
     this.world = buildOceanStarWorld();
-    this.built = buildOceanStarScene(this.world);
     this.walker = new OceanStarWalker(this.world.spawn);
     this.lastSteps = this.walker.steps;
+    this.mats = getOceanStarMaterials();
+
+    this.group = new THREE.Group();
+    this.group.name = 'ocean-star-scene';
+    this.group.visible = false;
+
+    // ── Underwater top-down surface light + ocean-cerulean/deep-ocean hemisphere + cool scatter fill (§7, REF5/REF6) ──
+    // Ocean-blue overhead + deep cerulean underside enforces crisp Top > Side > Bottom while keeping wet sand golden!
+    const hemi = new THREE.HemisphereLight(0x42c2f8, 0x224672, 1.08);
+    hemi.position.set(0, 32, 0);
+    this.group.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xfff5e4, 2.15);
+    sun.position.set(-6.0, 30, 9.5);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.near = 4;
+    sun.shadow.camera.far = 72;
+    sun.shadow.camera.left = -18;
+    sun.shadow.camera.right = 18;
+    sun.shadow.camera.top = 18;
+    sun.shadow.camera.bottom = -16;
+    sun.shadow.bias = -0.0010;
+    sun.shadow.normalBias = 0.115;
+    sun.shadow.radius = 3.5;
+    this.group.add(sun);
+    this.sunLight = sun;
+    this.mats.shared.uSunDirWorld.value.copy(sun.position).normalize();
+
+    const scatterFill = new THREE.DirectionalLight(0x2e90f0, 0.50);
+    scatterFill.position.set(12, 16, -15);
+    this.group.add(scatterFill);
+
+    const domeGeo = new THREE.SphereGeometry(180, 32, 22);
+    this.waterSurfaceDome = new THREE.Mesh(domeGeo, this.mats.waterSurfaceDome);
+    this.waterSurfaceDome.name = 'underwater-surface-dome';
+    this.group.add(this.waterSurfaceDome);
+
+    const groundBuilt = buildGroundMesh(this.mats, this.world);
+    this.groundMesh = groundBuilt.mesh;
+    this.groundVertexCount = groundBuilt.vertexCount;
+    this.group.add(this.groundMesh);
+
+    const marineMotes = buildMarineParticulates(this.world.atmosphere.moteCount);
+    this.motes = marineMotes.points;
+    this.moteCount = marineMotes.count;
+    this.group.add(this.motes);
+
+    const bubbles = buildBubbleStreams(this.mats, this.world);
+    this.bubbleMesh = bubbles.mesh;
+    this.bubbleItems = bubbles.items;
+    this.group.add(this.bubbleMesh);
+
+    const fish = buildFishSchools(this.mats, this.world.atmosphere.fishCount);
+    this.fishMesh = fish.mesh;
+    this.fishItems = fish.items;
+    this.group.add(this.fishMesh);
+
+    // Converging diagonal underwater volumetric god rays (8 instanced tapered shafts, 1 draw call)
+    const rays = buildVolumetricGodRays(this.mats);
+    this.godRayMesh = rays.mesh;
+    this.godRayTotalCount = rays.totalCount;
+    this.godRayCount = rays.totalCount;
+    this.group.add(rays.mesh);
+    this.animateUnderwaterLife(0);
   }
 
   mount(
     scene: THREE.Scene,
     renderer: THREE.WebGLRenderer,
     robotView: RobotView,
-    getRenderInfo: () => { calls: number; triangles: number },
+    hooks: {
+      getRenderInfo: () => { calls: number; triangles: number };
+      getPostStatus?: () => PostProcessStatus;
+      getLodScale?: () => number;
+    },
   ): void {
+    this.sceneRef = scene;
+    this.rendererRef = renderer;
     this.robotView = robotView;
-    this.getRenderInfo = getRenderInfo;
+    this.getRenderInfo = hooks.getRenderInfo;
+    this.getPostStatus = hooks.getPostStatus ?? null;
+    this.getLodScale = hooks.getLodScale ?? null;
 
-    scene.background = new THREE.Color(0x98cefa);
-    scene.fog = new THREE.FogExp2(0xc4dfff, 0.0042);
+    initGlbLoaders(renderer);
+
+    scene.background = new THREE.Color(0x1664b8);
+    // Exponential underwater cyan-blue depth scattering fog complementing unified height fog & 3-layer attenuation
+    scene.fog = new THREE.FogExp2(0x1c6fc4, 0.0050);
     scene.environment = null;
-    scene.environmentIntensity = 0.95;
-    // Build the coastal PMREM environment lazily after first frame + hero GLB load
-    // so cold start to interactive first frame stays well below 3s even on software WebGL.
-    void robotView.ready.then(() => {
-      if (!scene.environment) {
-        scene.environment = createCoastalEnvMap(renderer);
-      }
-    });
+    scene.environmentIntensity = 0.80;
 
-    if (!this.built.group.parent) scene.add(this.built.group);
+    if (!this.group.parent) scene.add(this.group);
     if (!robotView.group.parent) scene.add(robotView.group);
-    this.built.group.visible = true;
-    robotView.group.visible = true;
-    robotView.group.position.set(this.walker.x, this.walker.y, this.walker.z);
-    robotView.group.rotation.y = this.walker.heading;
+
+    this.group.visible = false;
+    robotView.group.visible = false;
+    // Scale Seer hero to 1.28m visual height (matches playerHeight & REF1 18–25% screen framing)
+    robotView.group.scale.setScalar(OCEAN_STAR.heroVisualHeight);
+    this.heroPos.set(this.walker.x, this.walker.y, this.walker.z);
+    this.heroHeading = this.walker.heading;
+    this.heroInitialized = true;
+    this.camInitialized = false;
+    robotView.group.position.copy(this.heroPos);
+    robotView.group.rotation.y = this.heroHeading;
 
     this.active = true;
+  }
+
+  applyQualityTier(tier: QualityTier): void {
+    // Degrade underwater lighting shader complexity & volumetric god-ray shaft count cleanly for mobile
+    const qLevel = tier === 'high' ? 2.0 : tier === 'medium' ? 1.0 : 0.0;
+    this.mats.shared.uQualityLevel.value = qLevel;
+    const activeRays = tier === 'high' ? this.godRayTotalCount : tier === 'medium' ? Math.min(7, this.godRayTotalCount) : Math.min(6, this.godRayTotalCount);
+    this.godRayMesh.count = activeRays;
+    this.godRayCount = activeRays;
+
+    if (!this.rendererRef) return;
+    if (tier === 'low') {
+      this.sunLight.castShadow = false;
+      this.rendererRef.shadowMap.enabled = false;
+    } else {
+      const sz = tier === 'high' ? 1024 : 512;
+      this.sunLight.castShadow = true;
+      this.rendererRef.shadowMap.enabled = true;
+      if (this.sunLight.shadow.mapSize.x !== sz) {
+        this.sunLight.shadow.mapSize.set(sz, sz);
+        this.sunLight.shadow.map?.dispose();
+        this.sunLight.shadow.map = null;
+      }
+    }
+  }
+
+  /**
+   * Load all 20 Tripo GLB assets + CC0 terrain PBR textures + CC0 lambis_shell.glb in parallel.
+   * Rejects if any required 20 GLB fails (§0 zero placeholder contract).
+   */
+  async loadAndAssemble(
+    onProgress?: (loadedWeight: number, total: number) => void,
+  ): Promise<GlbLoadSummary> {
+    const [glbMap, , cc0Shell] = await Promise.all([
+      oceanStarGlbBank.loadAll(this.mats, onProgress),
+      this.mats.loadTerrainTextures(),
+      loadCc0ShellAsset(this.mats),
+    ]);
+    this.cc0ShellLoaded = Boolean(cc0Shell);
+    if (!this.assembled) {
+      this.assembleFromGlbs(glbMap, cc0Shell);
+      this.assembled = true;
+    }
+    if (this.sceneRef && this.rendererRef && !this.sceneRef.environment) {
+      this.sceneRef.environment = createUnderwaterEnvMap(this.rendererRef);
+    }
+    return oceanStarGlbBank.getSummary();
+  }
+
+  /** Reveal scene & hero in a single atomic flip once hero + all 20 GLBs are ready. */
+  reveal(): void {
+    if (!this.assembled) {
+      throw new Error('Cannot reveal Ocean Star before all 20 GLB assets are assembled');
+    }
+    if (!this.robotView || this.robotView.source !== 'express') {
+      throw new Error(`Cannot reveal Ocean Star before hero express model is ready (source=${this.robotView?.source})`);
+    }
+    this.group.visible = true;
+    this.robotView.group.visible = !this.camOverride || this.camOverride.showHero;
+    this.revealed = true;
+  }
+
+  private registerLodBatch(mesh: THREE.InstancedMesh, items: InstanceTransform[], maxDist: number): void {
+    const dummy = new THREE.Object3D();
+    const matrices: THREE.Matrix4[] = [];
+    const centers: Array<[number, number, number]> = [];
+    for (const t of items) {
+      dummy.position.set(t.x, t.y, t.z);
+      dummy.rotation.set(t.rotX ?? 0, t.rotY, t.rotZ ?? 0);
+      dummy.scale.set(t.sx, t.sy, t.sz);
+      dummy.updateMatrix();
+      matrices.push(dummy.matrix.clone());
+      centers.push([t.x, t.y, t.z]);
+    }
+    this.lodBatches.push({
+      mesh,
+      maxDist,
+      totalCount: items.length,
+      centers,
+      matrices,
+    });
+  }
+
+  private assembleFromGlbs(
+    glbMap: Map<OceanStarGlbId, LoadedGlbAsset>,
+    cc0Shell: LoadedGlbAsset | null,
+  ): void {
+    if (this.assembledGroup) {
+      this.group.remove(this.assembledGroup);
+    }
+    this.lodBatches.length = 0;
+    this.instancedElementsCount = 0;
+
+    const root = new THREE.Group();
+    root.name = 'ocean-star-assembled';
+    this.assembledGroup = root;
+
+    // Enhance all GLB rock/coral/terrace materials with cohesive top-down rim light, darkened undersides & water-depth attenuation
+    const warmLandmarks = new Set<OceanStarGlbId>(['coral-orange', 'plateau-a', 'stairs', 'starfish']);
+    const semiWarmLandmarks = new Set<OceanStarGlbId>(['coral-pink', 'coral-purple', 'mushroom-pink', 'blob-green']);
+    for (const [id, asset] of glbMap.entries()) {
+      const warmPreserve = warmLandmarks.has(id) ? 0.85 : semiWarmLandmarks.has(id) ? 0.62 : 0.0;
+      const isHeroCoralOrRock =
+        id === 'coral-orange' ||
+        id === 'rock-pitted-a' ||
+        id === 'rock-pitted-b' ||
+        id === 'cave-glow' ||
+        id === 'coral-pink' ||
+        id === 'coral-purple' ||
+        id === 'blob-green' ||
+        id === 'plateau-a';
+      enhanceGlbUnderwaterLighting(asset.material, this.mats.shared, {
+        topRimStrength: isHeroCoralOrRock ? 0.28 : 0.20,
+        topBoost: isHeroCoralOrRock ? 0.16 : 0.12,
+        underDarken: id === 'stone-emblem' ? 0.42 : 0.56,
+        depthAttenScale: id === 'starfish' ? 0.78 : 0.92,
+        depthCyanShift: warmPreserve > 0.5 ? 0.10 : 0.24,
+        warmPreserve,
+      });
+    }
+
+    const must = (id: OceanStarGlbId): LoadedGlbAsset => {
+      const a = glbMap.get(id);
+      if (!a) throw new Error(`Missing required GLB asset: ${id}`);
+      return a;
+    };
+
+    const byKindAndVariant = (kind: Placement['kind'], variant?: number) =>
+      this.world.placements.filter((p) => p.kind === kind && (variant === undefined || p.variant === variant));
+
+    const radialContactSpecs: RadialContactSpec[] = [];
+    const addContactShadow = (x: number, z: number, rx: number, rz = rx, yOff = 0.024, rotY = 0) => {
+      radialContactSpecs.push({ x, z, sx: rx, sz: rz, rotY, yOffset: yOff });
+    };
+
+    const addInstancedBatch = (
+      name: string,
+      geo: THREE.BufferGeometry,
+      mat: THREE.Material,
+      transforms: InstanceTransform[],
+      opts: { castShadow?: boolean; receiveShadow?: boolean; lodDist?: number } = {},
+    ): THREE.InstancedMesh | null => {
+      if (!transforms.length) return null;
+      const mesh = buildInstancedFromTransforms(name, geo, mat, transforms, opts);
+      root.add(mesh);
+      this.instancedElementsCount += transforms.length;
+      if (opts.lodDist) {
+        this.registerLodBatch(mesh, transforms, opts.lodDist);
+      }
+      return mesh;
+    };
+
+    // ── 1. THE 8 REQUIRED REF1 ANCHORS (strictly 1 instance each, 100% real assets) ──
+    const anchorPlacement = (name: AnchorName): Placement => {
+      const p = this.world.placements.find((pl) => pl.anchor === name);
+      if (!p) throw new Error(`Missing anchor placement: ${name}`);
+      return p;
+    };
+
+    const makeAnchorContainer = (name: AnchorName): THREE.Group => {
+      const p = anchorPlacement(name);
+      const c = new THREE.Group();
+      c.name = p.name;
+      c.position.set(p.pos.x, p.pos.y, p.pos.z);
+      c.rotation.y = p.rotY;
+      c.scale.set(p.scale.x, p.scale.y, p.scale.z);
+      root.add(c);
+      return c;
+    };
+
+    // (1) pitted-cliff -> rock-pitted-a.glb + crowning pink corals on upper-left ridge
+    {
+      const grp = makeAnchorContainer('pitted-cliff');
+      const cliff = makeGlbMesh(must('rock-pitted-a'), {
+        name: 'pitted-cliff-glb',
+        pos: [-0.45, -0.45, 0.55],
+        rot: [0, 0.62, 0],
+        scale: [13.2, 13.8, 12.6],
+      });
+      grp.add(cliff);
+      const pink = must('coral-pink');
+      const crestSpecs: Array<[number, number, number, number, number]> = [
+        [2.0, 7.2, -0.8, 2.0, 0.3],
+        [3.1, 5.2, 0.9, 1.75, -0.45],
+        [0.4, 8.9, -2.0, 2.1, 0.1],
+      ];
+      for (const [cx, cy, cz, sc, ry] of crestSpecs) {
+        grp.add(makeGlbMesh(pink, { pos: [cx, cy, cz], rot: [0, ry, -0.22], scale: sc }));
+      }
+      addContactShadow(-8.4, 1.5, 9.0, 11.5);
+    }
+
+    // (2) emblem-slab -> stone-emblem.glb + soft focused cyan rune light
+    {
+      const grp = makeAnchorContainer('emblem-slab');
+      grp.add(
+        makeGlbMesh(must('stone-emblem'), {
+          name: 'emblem-slab-glb',
+          pos: [0.3, -0.06, 0.15],
+          rot: [0, 0.18, 0],
+          scale: [2.45, 2.95, 2.05],
+        }),
+      );
+      const runeLight = new THREE.PointLight(0x4ef6ee, 0.28, 3.0, 1.8);
+      runeLight.position.set(0.3, 1.35, 1.15);
+      grp.add(runeLight);
+      const p = anchorPlacement('emblem-slab');
+      addContactShadow(p.pos.x + 0.25, p.pos.z + 0.1, 2.7, 2.2);
+    }
+
+    // (3) orange-coral -> coral-orange.glb (warm landmark centerpiece matched to REF5/REF6 silhouette ratio)
+    {
+      const grp = makeAnchorContainer('orange-coral');
+      grp.add(
+        makeGlbMesh(must('coral-orange'), {
+          name: 'orange-coral-glb',
+          pos: [0.55, -0.24, 0.22],
+          rot: [0, 0.18, 0],
+          scale: [7.2, 7.5, 6.8],
+        }),
+      );
+      const p = anchorPlacement('orange-coral');
+      addContactShadow(p.pos.x + 0.5, p.pos.z + 0.25, 4.9, 4.2);
+    }
+
+    // (4) sandstone-terrace -> monolithic seamless carved sandstone terrace massif (ZERO step gaps / ZERO floating slabs!)
+    {
+      const grp = makeAnchorContainer('sandstone-terrace');
+      const monolithicGeo = buildMonolithicSandstoneTerraceGeometry();
+      const terraceMesh = new THREE.Mesh(monolithicGeo, this.mats.sandstoneTerrace);
+      terraceMesh.name = 'sandstone-terrace-monolithic';
+      terraceMesh.castShadow = true;
+      terraceMesh.receiveShadow = true;
+      grp.add(terraceMesh);
+      this.instancedElementsCount += 1;
+
+      // Grounded sandstone-to-slate shoulder rock fusing the lower terrace flank seamlessly into the seabed & cave apron
+      const shoulderGeo = createBoulderGeometry(5);
+      const shoulderTransforms: InstanceTransform[] = [
+        { x: 2.6, y: -0.25, z: 0.75, rotY: 0.52, rotX: 0.04, rotZ: -0.05, sx: 2.8, sy: 1.5, sz: 2.6 },
+        { x: 3.4, y: 0.85, z: -2.2, rotY: -0.28, rotX: -0.03, rotZ: 0.04, sx: 3.0, sy: 2.2, sz: 2.8 },
+      ];
+      grp.add(
+        buildInstancedFromTransforms(
+          'sandstone-terrace-seam-shoulders',
+          shoulderGeo,
+          this.mats.caveApron,
+          shoulderTransforms,
+          { castShadow: true, receiveShadow: true },
+        ),
+      );
+      this.instancedElementsCount += shoulderTransforms.length;
+      addContactShadow(5.4, -7.2, 6.2, 4.8);
+    }
+
+    // (5) cave-opening -> elevated cool slate massif + solid interlocking rock foundation & ledges + glowing interior pink crystal
+    {
+      const grp = makeAnchorContainer('cave-opening');
+      grp.add(
+        makeGlbMesh(must('cave-glow'), {
+          name: 'cave-opening-glb',
+          pos: [-0.35, 1.05, -1.65],
+          rot: [0, -Math.PI * 0.28, 0],
+          scale: [6.5, 6.3, 6.5],
+        }),
+      );
+      // Solid interlocking stratified coastal rock ledges & foundation plinth sealing underneath cave arch and fusing into sandstone-terrace
+      const ledgeGroups: Array<{ variant: number; items: InstanceTransform[] }> = [
+        {
+          variant: 0,
+          items: [
+            { x: -3.4, y: -0.22, z: 0.15, rotY: 0.22, rotX: 0.04, rotZ: -0.05, sx: 2.6, sy: 1.12, sz: 2.4 },
+            { x: -0.2, y: 0.58, z: -3.45, rotY: -0.25, rotX: -0.05, rotZ: 0.04, sx: 3.6, sy: 2.15, sz: 3.0 },
+            // Solid foundation plinth sealing beneath the cave floor & right arch footing (eliminates under-cave gap!)
+            { x: 0.2, y: -0.25, z: -1.4, rotY: -0.18, rotX: 0.02, rotZ: 0.02, sx: 4.4, sy: 2.35, sz: 4.0 },
+          ],
+        },
+        {
+          variant: 2,
+          items: [
+            { x: -1.8, y: 0.25, z: -1.65, rotY: -0.18, rotX: 0.03, rotZ: -0.06, sx: 3.2, sy: 1.65, sz: 2.7 },
+            { x: 1.4, y: 2.0, z: -4.2, rotY: 0.3, rotX: -0.04, rotZ: 0.05, sx: 3.3, sy: 2.35, sz: 2.8 },
+            { x: 2.5, y: -0.18, z: -0.35, rotY: -0.45, rotX: 0.04, rotZ: -0.03, sx: 3.2, sy: 1.95, sz: 2.8 },
+          ],
+        },
+        {
+          variant: 5,
+          items: [
+            { x: -3.2, y: 0.45, z: -3.65, rotY: 0.14, rotX: 0.05, rotZ: -0.04, sx: 3.1, sy: 1.95, sz: 2.6 },
+            { x: -1.9, y: -0.22, z: -3.15, rotY: 0.35, rotX: 0.02, rotZ: -0.03, sx: 3.2, sy: 1.55, sz: 2.6 },
+          ],
+        },
+      ];
+      for (const lg of ledgeGroups) {
+        const ledgeGeo = createBoulderGeometry(lg.variant);
+        grp.add(
+          buildInstancedFromTransforms(
+            `cave-opening-rock-ledges-v${lg.variant}`,
+            ledgeGeo,
+            this.mats.caveApron,
+            lg.items,
+            { castShadow: true, receiveShadow: true },
+          ),
+        );
+        this.instancedElementsCount += lg.items.length;
+      }
+
+      const innerCrystalMat = new THREE.MeshBasicMaterial({ color: 0xffa6d2 });
+      const innerCrystal = new THREE.Mesh(must('crystal').geometry, innerCrystalMat);
+      innerCrystal.name = 'cave-inner-pink-crystal';
+      innerCrystal.position.set(-0.92, 1.65, -1.2);
+      innerCrystal.scale.set(0.84, 1.32, 0.84);
+      grp.add(innerCrystal);
+
+      const caveLight = new THREE.PointLight(0xff84bc, 3.2, 4.4, 1.8);
+      caveLight.position.set(-0.85, 2.0, -1.35);
+      grp.add(caveLight);
+      addContactShadow(9.4, -2.5, 6.4, 7.0);
+    }
+
+    // (6) blob-coral -> blob-green.glb
+    {
+      const grp = makeAnchorContainer('blob-coral');
+      grp.add(
+        makeGlbMesh(must('blob-green'), {
+          name: 'blob-coral-glb',
+          pos: [-0.2, -0.06, -0.15],
+          rot: [0, 0.32, 0],
+          scale: [2.05, 2.0, 2.05],
+        }),
+      );
+      const p = anchorPlacement('blob-coral');
+      addContactShadow(p.pos.x - 0.15, p.pos.z - 0.1, 2.7, 2.4);
+    }
+
+    // (7) starfish -> starfish.glb
+    {
+      const grp = makeAnchorContainer('starfish');
+      grp.add(
+        makeGlbMesh(must('starfish'), {
+          name: 'starfish-glb',
+          pos: [0, -0.015, 0],
+          rot: [0, 0.35, 0],
+          scale: [0.24, 0.24, 0.24],
+        }),
+      );
+      const p = anchorPlacement('starfish');
+      addContactShadow(p.pos.x, p.pos.z, 1.15, 1.05, 0.018);
+    }
+
+    // (8) ridge-backdrop -> 4-layer sculpted sapphire-blue seabed ridges + abyssal basin + distant coral-orange.glb
+    {
+      const grp = makeAnchorContainer('ridge-backdrop');
+      const ridgeGrp = buildRidgeBackdrop(this.mats);
+      if (ridgeGrp.userData?.distantBackdrop) {
+        this.distantBackdropMeta = ridgeGrp.userData.distantBackdrop as DistantBackdropMeta;
+      }
+      grp.add(ridgeGrp);
+      grp.add(
+        makeGlbMesh(must('coral-orange'), {
+          name: 'ridge-distant-orange-coral-glb',
+          pos: [-10.8, 6.2, 2.2],
+          rot: [0, -0.25, 0],
+          scale: [7.8, 7.8, 7.8],
+          castShadow: false,
+          receiveShadow: false,
+        }),
+      );
+    }
+
+    // ── 2. LAYOUT-DRIVEN INSTANCED GLB BATCHES (100% from src/game/ocean-star.ts) ──
+
+    // Blue perimeter pitted reef rocks -> rock-pitted-b.glb
+    {
+      const blueRocks = byKindAndVariant('boulder-blue');
+      const asset = must('rock-pitted-b');
+      const transforms: InstanceTransform[] = blueRocks.map((p) => ({
+        x: p.pos.x,
+        y: p.pos.y - 0.18,
+        z: p.pos.z,
+        rotY: p.rotY,
+        sx: p.scale.x * 1.15,
+        sy: p.scale.y * 1.32,
+        sz: p.scale.z * 1.15,
+      }));
+      addInstancedBatch('rock-pitted-b-glb-instanced', asset.geometry, asset.material, transforms, {
+        castShadow: true,
+        receiveShadow: true,
+      });
+      for (const t of transforms) addContactShadow(t.x, t.z, t.sx * 1.15, t.sz * 1.15);
+    }
+
+    // Sculpted stratified seabed boulders (6 distinct rock archetypes with varied slope tilts)
+    for (let v = 0; v < 6; v++) {
+      const greyList = byKindAndVariant('boulder-grey', v);
+      if (!greyList.length) continue;
+      const geo = createBoulderGeometry(v);
+      const transforms: InstanceTransform[] = greyList.map((p, idx) => ({
+        x: p.pos.x,
+        y: p.pos.y - 0.10,
+        z: p.pos.z,
+        rotY: p.rotY,
+        rotX: Math.sin(idx * 2.17 + v * 1.3) * 0.09,
+        rotZ: Math.cos(idx * 1.73 - v * 0.9) * 0.09,
+        sx: p.scale.x,
+        sy: p.scale.y,
+        sz: p.scale.z,
+      }));
+      addInstancedBatch(`boulder-grey-v${v}`, geo, this.mats.boulderGrey, transforms, {
+        castShadow: true,
+        receiveShadow: true,
+      });
+      for (const t of transforms) addContactShadow(t.x, t.z, t.sx * 1.85, t.sz * 1.75);
+    }
+
+    // Pink branching corals -> coral-pink.glb
+    {
+      const asset = must('coral-pink');
+      const transforms: InstanceTransform[] = byKindAndVariant('pink-coral').map((p) => ({
+        x: p.pos.x,
+        y: p.pos.y - 0.08,
+        z: p.pos.z,
+        rotY: p.rotY,
+        sx: p.scale.x * 1.32,
+        sy: p.scale.y * 1.38,
+        sz: p.scale.z * 1.32,
+      }));
+      addInstancedBatch('coral-pink-glb-instanced', asset.geometry, asset.material, transforms, {
+        castShadow: true,
+        receiveShadow: true,
+      });
+      for (const t of transforms) addContactShadow(t.x, t.z, t.sx * 0.9, t.sz * 0.9);
+    }
+
+    // Purple branching corals -> coral-purple.glb
+    {
+      const asset = must('coral-purple');
+      const transforms: InstanceTransform[] = byKindAndVariant('purple-coral').map((p) => ({
+        x: p.pos.x,
+        y: p.pos.y - 0.05,
+        z: p.pos.z,
+        rotY: p.rotY,
+        sx: p.scale.x * 1.22,
+        sy: p.scale.y * 1.28,
+        sz: p.scale.z * 1.22,
+      }));
+      addInstancedBatch('coral-purple-glb-instanced', asset.geometry, asset.material, transforms, {
+        castShadow: true,
+        receiveShadow: true,
+      });
+      for (const t of transforms) addContactShadow(t.x, t.z, t.sx * 0.9, t.sz * 0.9);
+    }
+
+    // Orange coral tufts -> coral-orange.glb
+    {
+      const asset = must('coral-orange');
+      const transforms: InstanceTransform[] = byKindAndVariant('orange-tuft').map((p) => ({
+        x: p.pos.x,
+        y: p.pos.y - 0.06,
+        z: p.pos.z,
+        rotY: p.rotY,
+        sx: p.scale.x * 1.08,
+        sy: p.scale.y * 1.12,
+        sz: p.scale.z * 1.08,
+      }));
+      addInstancedBatch('orange-tuft-glb-instanced', asset.geometry, asset.material, transforms, {
+        castShadow: true,
+        receiveShadow: true,
+      });
+      for (const t of transforms) addContactShadow(t.x, t.z, t.sx * 0.95, t.sz * 0.95);
+    }
+
+    // Blue glowing corals -> coral-blue.glb
+    {
+      const asset = must('coral-blue');
+      const transforms: InstanceTransform[] = byKindAndVariant('blue-coral').map((p) => ({
+        x: p.pos.x,
+        y: p.pos.y,
+        z: p.pos.z,
+        rotY: p.rotY,
+        sx: p.scale.x,
+        sy: p.scale.y,
+        sz: p.scale.z,
+      }));
+      addInstancedBatch('coral-blue-glb-instanced', asset.geometry, asset.material, transforms, {
+        castShadow: true,
+        receiveShadow: true,
+      });
+      for (const t of transforms) addContactShadow(t.x, t.z, t.sx * 0.9, t.sz * 0.9);
+    }
+
+    // Seaweed / agave crowns -> seaweed-green.glb (current-swaying + LoD)
+    {
+      const asset = must('seaweed-green');
+      const transforms: InstanceTransform[] = byKindAndVariant('agave-tuft').map((p) => ({
+        x: p.pos.x,
+        y: p.pos.y - 0.06,
+        z: p.pos.z,
+        rotY: p.rotY,
+        sx: p.scale.x * 1.95,
+        sy: p.scale.y * 1.95,
+        sz: p.scale.z * 1.95,
+      }));
+      addInstancedBatch('seaweed-green-glb-instanced', asset.geometry, asset.material, transforms, {
+        castShadow: true,
+        receiveShadow: true,
+        lodDist: 52,
+      });
+      for (const t of transforms) {
+        if (t.y < 1.2) addContactShadow(t.x, t.z, t.sx * 0.8, t.sz * 0.8);
+      }
+    }
+
+    // Pastel mushrooms -> mushroom-pink.glb (LoD)
+    {
+      const asset = must('mushroom-pink');
+      const transforms: InstanceTransform[] = byKindAndVariant('mushroom-cluster').map((p) => ({
+        x: p.pos.x,
+        y: p.pos.y - 0.04,
+        z: p.pos.z,
+        rotY: p.rotY,
+        sx: p.scale.x * 0.68,
+        sy: p.scale.y * 0.62,
+        sz: p.scale.z * 0.68,
+      }));
+      addInstancedBatch('mushroom-pink-glb-instanced', asset.geometry, asset.material, transforms, {
+        castShadow: true,
+        receiveShadow: true,
+        lodDist: 40,
+      });
+      for (const t of transforms) addContactShadow(t.x, t.z, t.sx * 1.4, t.sz * 1.4, 0.016);
+    }
+
+    // Glowing cyan crystals -> crystal.glb
+    {
+      const asset = must('crystal');
+      const transforms: InstanceTransform[] = byKindAndVariant('crystal-cluster').map((p) => ({
+        x: p.pos.x,
+        y: p.pos.y - 0.05,
+        z: p.pos.z,
+        rotY: p.rotY,
+        sx: p.scale.x * 1.28,
+        sy: p.scale.y * 1.28,
+        sz: p.scale.z * 1.28,
+      }));
+      addInstancedBatch('crystal-glb-instanced', asset.geometry, asset.material, transforms, {
+        castShadow: true,
+        receiveShadow: true,
+      });
+      for (const t of transforms) addContactShadow(t.x, t.z, t.sx * 0.88, t.sz * 0.88);
+    }
+
+    // ── 3. HIGH-DENSITY SEABED SCATTER (150+ ON-SCREEN: GRASS, SEAGRASS, SMALL CORALS, PEBBLES, CC0 SHELLS) ──
+
+    // Stylized coastal grass & moss tufts (72 instances)
+    {
+      const transforms: InstanceTransform[] = byKindAndVariant('grass-tuft').map((p) => ({
+        x: p.pos.x,
+        y: p.pos.y - 0.02,
+        z: p.pos.z,
+        rotY: p.rotY,
+        sx: p.scale.x,
+        sy: p.scale.y,
+        sz: p.scale.z,
+      }));
+      addInstancedBatch('grass-tuft-instanced', createGrassTuftGeometry(), this.mats.grass, transforms, {
+        castShadow: false,
+        receiveShadow: true,
+        lodDist: 38,
+      });
+    }
+
+    // Swaying underwater seagrass / kelp ribbons (34 instances)
+    {
+      const transforms: InstanceTransform[] = byKindAndVariant('seagrass-blade').map((p) => ({
+        x: p.pos.x,
+        y: p.pos.y - 0.03,
+        z: p.pos.z,
+        rotY: p.rotY,
+        sx: p.scale.x,
+        sy: p.scale.y,
+        sz: p.scale.z,
+      }));
+      addInstancedBatch('seagrass-blade-instanced', createSeagrassBladeGeometry(), this.mats.seagrass, transforms, {
+        castShadow: false,
+        receiveShadow: true,
+        lodDist: 42,
+      });
+    }
+
+    // Small reef coral clusters & sea-fans (28 instances across 4 stylized variants)
+    {
+      const coralMats = [
+        this.mats.smallCoralPink,
+        this.mats.smallCoralPurple,
+        this.mats.smallCoralOrange,
+        this.mats.smallCoralCyan,
+      ];
+      for (let v = 0; v < 4; v++) {
+        const list = byKindAndVariant('small-coral', v);
+        if (!list.length) continue;
+        const transforms: InstanceTransform[] = list.map((p) => ({
+          x: p.pos.x,
+          y: p.pos.y - 0.02,
+          z: p.pos.z,
+          rotY: p.rotY,
+          sx: p.scale.x,
+          sy: p.scale.y,
+          sz: p.scale.z,
+        }));
+        addInstancedBatch(`small-coral-v${v}-instanced`, createSmallCoralGeometry(v), coralMats[v], transforms, {
+          castShadow: false,
+          receiveShadow: true,
+          lodDist: 38,
+        });
+        for (const t of transforms) {
+          addContactShadow(t.x, t.z, t.sx * 1.15, t.sz * 1.15, 0.018, t.rotY);
+        }
+      }
+    }
+
+    // Wet seabed pebbles, rubble & mini reef fragments (4 distinct rock variants)
+    for (let v = 0; v < 4; v++) {
+      const list = byKindAndVariant('pebble', v);
+      if (!list.length) continue;
+      const transforms: InstanceTransform[] = list.map((p, idx) => ({
+        x: p.pos.x,
+        y: p.pos.y,
+        z: p.pos.z,
+        rotY: p.rotY,
+        rotX: Math.sin(idx * 1.9 + v) * 0.14,
+        rotZ: Math.cos(idx * 2.3 - v) * 0.14,
+        sx: p.scale.x,
+        sy: p.scale.y,
+        sz: p.scale.z,
+      }));
+      addInstancedBatch(`coastal-pebbles-v${v}-instanced`, createPebbleGeometry(v), this.mats.pebble, transforms, {
+        castShadow: false,
+        receiveShadow: true,
+        lodDist: 34,
+      });
+    }
+
+    // Poly Haven CC0 Seashells (`lambis_shell.glb`, 24 instances on wet sand!)
+    {
+      // Poly Haven CC0 Seashells (`lambis_shell.glb`, 34 instances nestled along current drift lines!)
+      const shells = byKindAndVariant('seashell');
+      const transforms: InstanceTransform[] = shells.map((p, idx) => ({
+        x: p.pos.x,
+        y: p.pos.y,
+        z: p.pos.z,
+        rotY: p.rotY,
+        rotX: Math.sin(idx * 2.13) * 0.14,
+        rotZ: Math.cos(idx * 1.81) * 0.14,
+        sx: p.scale.x * (cc0Shell ? 0.34 : 1.0),
+        sy: p.scale.y * (cc0Shell ? 0.34 : 1.0),
+        sz: p.scale.z * (cc0Shell ? 0.34 : 1.0),
+      }));
+      const shellGeo = cc0Shell ? cc0Shell.geometry : createSeashellFallbackGeometry();
+      const shellMat = cc0Shell ? cc0Shell.material : this.mats.pebble;
+      addInstancedBatch('cc0-seashells-instanced', shellGeo, shellMat, transforms, {
+        castShadow: false,
+        receiveShadow: true,
+        lodDist: 34,
+      });
+      for (const t of transforms) {
+        addContactShadow(t.x, t.z, t.sx * 2.1, t.sz * 1.9, 0.014, t.rotY);
+      }
+    }
+
+    // ── 4. REF2 (25%) & REF4 (10%) DISTANT SCENIC REEF LAYERS (all 5 distant GLBs) ──
+    {
+      const vistaGroup = new THREE.Group();
+      vistaGroup.name = 'ocean-star-distant-vistas';
+
+      vistaGroup.add(
+        makeGlbMesh(must('arch-large'), {
+          name: 'vista-arch-large-glb',
+          pos: [-19.0, -0.4, -18.8],
+          rot: [0, 0.52, 0],
+          scale: [9.2, 9.2, 9.2],
+          castShadow: false,
+          receiveShadow: false,
+        }),
+      );
+      vistaGroup.add(
+        makeGlbMesh(must('arch-small'), {
+          name: 'vista-arch-small-glb',
+          pos: [-9.2, 0.0, -17.2],
+          rot: [0, 0.22, 0],
+          scale: [5.0, 5.0, 5.0],
+          castShadow: false,
+          receiveShadow: false,
+        }),
+      );
+      vistaGroup.add(
+        makeGlbMesh(must('gate-ruin'), {
+          name: 'vista-gate-ruin-glb',
+          pos: [19.8, 0.2, -12.5],
+          rot: [0, -0.78, 0],
+          scale: [6.4, 6.4, 6.4],
+          castShadow: false,
+          receiveShadow: false,
+        }),
+      );
+      vistaGroup.add(
+        makeGlbMesh(must('plateau-round'), {
+          name: 'vista-plateau-round-glb',
+          pos: [-13.5, 0.1, -12.8],
+          rot: [0, 0.4, 0],
+          scale: [4.6, 4.6, 4.6],
+          castShadow: false,
+          receiveShadow: false,
+        }),
+      );
+      vistaGroup.add(
+        makeGlbMesh(must('cave-crystal'), {
+          name: 'vista-cave-crystal-glb',
+          pos: [15.4, 0.0, 5.8],
+          rot: [0, -1.9, 0],
+          scale: [4.8, 4.8, 4.8],
+          castShadow: false,
+          receiveShadow: false,
+        }),
+      );
+
+      root.add(vistaGroup);
+    }
+
+    // ── 5. DUAL-BATCH CONTACT SHADOW / SEAM AO DECALS (adapted from web3A/contactShadow.ts — strictly 2 draw calls!) ──
+    {
+      this.contactShadowResult?.dispose();
+      const linearSeams = buildDefaultOceanStarLinearSeams();
+      const cs = createOceanStarContactShadows(radialContactSpecs, linearSeams);
+      this.contactShadowResult = cs;
+      root.add(cs.group);
+      this.contactShadowCount = cs.totalCount;
+    }
+
+    this.group.add(root);
+  }
+
+  private animateUnderwaterLife(time: number): void {
+    const d = this.animDummy;
+    for (let i = 0; i < this.bubbleItems.length; i++) {
+      const b = this.bubbleItems[i];
+      const frac = ((time * b.speed) / b.spanY + b.phase) % 1;
+      const y = b.minY + frac * b.spanY;
+      const x = b.baseX + Math.sin(time * 1.8 + b.phase * 18.0) * b.wobble;
+      const z = b.baseZ + Math.cos(time * 1.4 + b.phase * 14.0) * b.wobble * 0.7;
+      const scaleFade = Math.min(1, frac * 6) * Math.min(1, (1 - frac) * 5);
+      const r = b.radius * (0.85 + frac * 0.35) * scaleFade;
+      d.position.set(x, y, z);
+      d.rotation.set(0, 0, 0);
+      d.scale.setScalar(Math.max(0.001, r));
+      d.updateMatrix();
+      this.bubbleMesh.setMatrixAt(i, d.matrix);
+    }
+    this.bubbleMesh.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < this.fishItems.length; i++) {
+      const f = this.fishItems[i];
+      const ang = time * f.speed + f.phase;
+      const x = f.centerX + Math.cos(ang) * f.radiusX;
+      const z = f.centerZ + Math.sin(ang) * f.radiusZ;
+      const y = f.centerY + Math.sin(time * 1.1 + f.phase * 2.0) * f.bobAmp;
+      const dx = -Math.sin(ang) * f.radiusX * f.speed;
+      const dz = Math.cos(ang) * f.radiusZ * f.speed;
+      const yaw = Math.atan2(-dz, dx);
+      d.position.set(x, y, z);
+      d.rotation.set(0, yaw, Math.sin(time * 3.8 + f.phase) * 0.08);
+      d.scale.set(f.scale, f.scale * 0.92, f.scale);
+      d.updateMatrix();
+      this.fishMesh.setMatrixAt(i, d.matrix);
+    }
+    this.fishMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private updateLod(camPos: THREE.Vector3): void {
+    const scale = this.getLodScale?.() ?? 1.0;
+    for (const batch of this.lodBatches) {
+      const limitSq = (batch.maxDist * scale) ** 2;
+      let visibleCount = 0;
+      for (let i = 0; i < batch.totalCount; i++) {
+        const [cx, cy, cz] = batch.centers[i];
+        const dx = cx - camPos.x;
+        const dy = cy - camPos.y;
+        const dz = cz - camPos.z;
+        if (dx * dx + dy * dy + dz * dz <= limitSq) {
+          batch.mesh.setMatrixAt(visibleCount, batch.matrices[i]);
+          visibleCount++;
+        }
+      }
+      if (batch.mesh.count !== visibleCount) {
+        batch.mesh.count = visibleCount;
+        batch.mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
   }
 
   resetToSpawn(camState?: OceanStarCameraState): void {
     this.walker.reset(this.world.spawn, this.world.spawn.heading);
     this.lastSteps = this.walker.steps;
+    this.cameraMode = 'free-play';
     this.camOverride = null;
+    this.smoothMoveX = 0;
+    this.smoothMoveY = 0;
+    this.smoothRun = 0;
+    this.heroPos.set(this.walker.x, this.walker.y, this.walker.z);
+    this.heroHeading = this.walker.heading;
+    this.heroInitialized = true;
+    this.camInitialized = false;
+    this.camPosVelX.v = 0;
+    this.camPosVelY.v = 0;
+    this.camPosVelZ.v = 0;
+    this.camLookVelX.v = 0;
+    this.camLookVelY.v = 0;
+    this.camLookVelZ.v = 0;
+    this.camYawVel.v = 0;
+    this.camPitchVel.v = 0;
+    if (this.robotView) {
+      this.robotView.group.position.copy(this.heroPos);
+      this.robotView.group.rotation.y = this.heroHeading;
+      this.robotView.resetAnim();
+    }
     if (camState) {
       camState.yaw = 0.0;
-      camState.pitch = 0.22;
+      camState.pitch = OCEAN_STAR_CAMERAS.freePlay.defaultPitch;
       camState.zoom = 1.0;
+      this.camYawSmooth = camState.yaw;
+      this.camPitchSmooth = camState.pitch;
     }
   }
 
-  setCamera(pos: [number, number, number], lookAt: [number, number, number], fov = 56): void {
+  /** Switch between REF1 replica camera (`ref1-replica`) and third-person free-play camera (`free-play`). */
+  setCameraMode(mode: CameraMode, opts: { showHero?: boolean } = {}): CameraMode {
+    this.cameraMode = mode;
+    if (mode === 'ref1-replica') {
+      const c = OCEAN_STAR_CAMERAS.ref1Replica;
+      this.camOverride = {
+        pos: new THREE.Vector3(c.pos.x, c.pos.y, c.pos.z),
+        lookAt: new THREE.Vector3(c.lookAt.x, c.lookAt.y, c.lookAt.z),
+        fov: c.fov,
+        showHero: opts.showHero ?? true,
+      };
+    } else {
+      this.camOverride = null;
+    }
+    return this.cameraMode;
+  }
+
+  toggleCameraMode(): CameraMode {
+    return this.setCameraMode(this.cameraMode === 'ref1-replica' ? 'free-play' : 'ref1-replica');
+  }
+
+  getCameraMode(): CameraMode {
+    return this.cameraMode;
+  }
+
+  setCamera(
+    pos: [number, number, number],
+    lookAt: [number, number, number],
+    fov = REF1_CAM.fov,
+    showHero = false,
+  ): void {
     this.camOverride = {
       pos: new THREE.Vector3(pos[0], pos[1], pos[2]),
       lookAt: new THREE.Vector3(lookAt[0], lookAt[1], lookAt[2]),
       fov,
+      showHero,
     };
   }
 
-  applyPreset(name: string): boolean {
+  applyPreset(name: string, opts: { showHero?: boolean } = {}): boolean {
+    if (name === 'free-play') {
+      this.setCameraMode('free-play');
+      return true;
+    }
     const p = OCEAN_STAR_CAMERA_PRESETS.find((c) => c.name === name);
     if (!p) return false;
-    this.setCamera(p.pos, p.lookAt, p.fov);
+    if (name === 'ref1-replica') {
+      this.cameraMode = 'ref1-replica';
+      this.setCamera(p.pos, p.lookAt, p.fov, opts.showHero ?? true);
+    } else {
+      // ref4-hero hides hero by default for pure REF5/REF6 colorimetric comparison
+      this.cameraMode = 'ref1-replica';
+      this.setCamera(p.pos, p.lookAt, p.fov, opts.showHero ?? false);
+    }
     return true;
   }
 
   clearCamera(): void {
+    this.cameraMode = 'free-play';
     this.camOverride = null;
-  }
-
-  async waitAssetsReady(): Promise<GlbLoadSummary> {
-    await this.built.assetsReady;
-    return oceanStarGlbBank.getSummary();
+    this.camInitialized = false;
   }
 
   getAssetSummary(): GlbLoadSummary {
     return oceanStarGlbBank.getSummary();
+  }
+
+  /** Measure exact rendered viewport height fraction (0..1) occupied by the Seer hero. */
+  measureHeroScreenHeightFraction(camera: THREE.PerspectiveCamera | null = this.lastCameraRef): number {
+    if (!camera) {
+      const c = OCEAN_STAR_CAMERAS.ref1Replica;
+      return estimateHeroScreenHeightFraction(c.pos, c.lookAt, c.fov, this.walker, OCEAN_STAR.heroVisualHeight);
+    }
+    camera.updateMatrixWorld();
+    this.tmpFoot.set(this.walker.x, this.walker.y, this.walker.z).project(camera);
+    this.tmpHead
+      .set(this.walker.x, this.walker.y + OCEAN_STAR.heroVisualHeight, this.walker.z)
+      .project(camera);
+    if (this.tmpFoot.z > 1 || this.tmpHead.z > 1) return 0;
+    return Math.abs(this.tmpHead.y - this.tmpFoot.y) * 0.5;
   }
 
   update(
@@ -981,33 +1716,87 @@ export class OceanStarController {
     onZoneChange?: (zone: ZoneId) => void,
   ): void {
     if (!this.active) return;
+    this.lastCameraRef = camera;
 
-    const lookDrag = controls.consumeLook();
-    camState.yaw -= lookDrag.dx * 0.0055;
-    camState.pitch = clamp(camState.pitch + lookDrag.dy * 0.004, 0.12, 0.95);
+    const safeDt = Math.min(0.05, Math.max(0, Number.isFinite(dt) ? dt : 0));
 
-    this.walker.update(
-      dt,
-      {
-        moveX: controls.moveX,
-        moveY: controls.moveY,
-        run: controls.run,
-        camYaw: camState.yaw,
-      },
-      this.world,
-    );
+    if (this.revealed) {
+      const lookDrag = controls.consumeLook();
+      camState.yaw -= lookDrag.dx * 0.0055;
+      camState.pitch = clamp(camState.pitch + lookDrag.dy * 0.004, -0.22, 0.85);
 
-    if (this.walker.steps !== this.lastSteps) {
-      this.lastSteps = this.walker.steps;
-      sfx.play('footstep');
+      // Smooth movement vector & run blend so start/stop/turn/sprint have <= 0.2s continuous transition
+      const rawMag = Math.hypot(controls.moveX, controls.moveY);
+      const normX = rawMag > 1 ? controls.moveX / rawMag : controls.moveX;
+      const normY = rawMag > 1 ? controls.moveY / rawMag : controls.moveY;
+      const moveAlpha = expDampAlpha(safeDt, HERO_MOVE_TAU);
+      this.smoothMoveX += (normX - this.smoothMoveX) * moveAlpha;
+      this.smoothMoveY += (normY - this.smoothMoveY) * moveAlpha;
+      if (Math.hypot(this.smoothMoveX, this.smoothMoveY) < 0.004 && rawMag < 0.01) {
+        this.smoothMoveX = 0;
+        this.smoothMoveY = 0;
+      }
+
+      const targetRun = controls.run && rawMag > 0.05 ? 1 : 0;
+      this.smoothRun += (targetRun - this.smoothRun) * expDampAlpha(safeDt, HERO_RUN_TAU);
+
+      // Convert desired continuous speed to OceanStarWalker input magnitude (walker uses mag^2 when mag < 1)
+      const smoothMag = Math.min(1, Math.hypot(this.smoothMoveX, this.smoothMoveY));
+      let walkerMoveX = 0;
+      let walkerMoveY = 0;
+      if (smoothMag > 0.005) {
+        const desiredSpeed = (HERO_WALK_SPEED + (HERO_RUN_SPEED - HERO_WALK_SPEED) * this.smoothRun) * smoothMag;
+        const speedRatio = clamp(desiredSpeed / OCEAN_STAR.walkSpeed, 0, 0.99);
+        const inputMag = Math.sqrt(speedRatio);
+        walkerMoveX = (this.smoothMoveX / smoothMag) * inputMag;
+        walkerMoveY = (this.smoothMoveY / smoothMag) * inputMag;
+      }
+
+      this.walker.update(
+        safeDt,
+        {
+          moveX: walkerMoveX,
+          moveY: walkerMoveY,
+          run: false,
+          camYaw: camState.yaw,
+        },
+        this.world,
+      );
+
+      if (this.walker.steps !== this.lastSteps) {
+        this.lastSteps = this.walker.steps;
+        sfx.play('footstep');
+      }
     }
 
+    if (!this.heroInitialized) {
+      this.heroPos.set(this.walker.x, this.walker.y, this.walker.z);
+      this.heroHeading = this.walker.heading;
+      this.heroInitialized = true;
+    }
+
+    // Damped hero visual displacement & rate-limited smooth heading (no snapping, <= 8 deg/frame)
+    const prevHeroX = this.heroPos.x;
+    const prevHeroZ = this.heroPos.z;
+    const posXZAlpha = expDampAlpha(safeDt, HERO_POS_XZ_TAU);
+    const posYAlpha = expDampAlpha(safeDt, HERO_POS_Y_TAU);
+    this.heroPos.x += (this.walker.x - this.heroPos.x) * posXZAlpha;
+    this.heroPos.z += (this.walker.z - this.heroPos.z) * posXZAlpha;
+    this.heroPos.y += (this.walker.y - this.heroPos.y) * posYAlpha;
+
+    const headDiff = wrapAngleRad(this.walker.heading - this.heroHeading);
+    const rawHeadStep = headDiff * expDampAlpha(safeDt, HERO_HEADING_TAU);
+    const maxHeadStep = Math.min(HERO_MAX_TURN_RAD_PER_FRAME, HERO_MAX_TURN_RAD_PER_SEC * safeDt);
+    this.heroHeading = wrapAngleRad(this.heroHeading + clamp(rawHeadStep, -maxHeadStep, maxHeadStep));
+
+    const visualSpeed = safeDt > 1e-4 ? Math.hypot(this.heroPos.x - prevHeroX, this.heroPos.z - prevHeroZ) / safeDt : 0;
+
     if (this.robotView) {
-      this.robotView.group.visible = !this.camOverride;
-      this.robotView.group.position.set(this.walker.x, this.walker.y, this.walker.z);
-      this.robotView.group.rotation.y = this.walker.heading;
+      this.robotView.group.visible = this.revealed && (!this.camOverride || this.camOverride.showHero);
+      this.robotView.group.position.copy(this.heroPos);
+      this.robotView.group.rotation.y = this.heroHeading;
       this.robotView.setHover(false);
-      this.robotView.animate(this.walker.walkPhase, this.walker.speed, time, dt);
+      this.robotView.animate(this.walker.walkPhase, visualSpeed, time, safeDt);
     }
 
     const wantNear = 0.12;
@@ -1017,21 +1806,75 @@ export class OceanStarController {
       camera.position.copy(this.camOverride.pos);
       camera.lookAt(this.camOverride.lookAt);
       const aspect = camera.aspect || 1;
-      wantFov = aspect < 1 ? clamp(this.camOverride.fov + 16, this.camOverride.fov, 88) : this.camOverride.fov;
+      wantFov = aspect < 1 ? clamp(this.camOverride.fov + 16, this.camOverride.fov, 64) : this.camOverride.fov;
     } else {
+      const fp = OCEAN_STAR_CAMERAS.freePlay;
       const portrait = (camera.aspect || 1) < 1;
-      const dist = (portrait ? 6.2 : 5.6) * (camState.zoom || 1);
-      const pitch = clamp(camState.pitch, 0.12, 0.95);
-      const cp = Math.cos(pitch);
-      const ox = Math.sin(camState.yaw) * cp * dist;
-      const oy = Math.sin(pitch) * dist + 1.45;
-      const oz = Math.cos(camState.yaw) * cp * dist;
-      camera.position.set(this.walker.x + ox, this.walker.y + oy, this.walker.z + oz);
-      const fwdX = -Math.sin(camState.yaw) * 3.5;
-      const fwdZ = -Math.cos(camState.yaw) * 3.5;
-      this.tmpLook.set(this.walker.x + fwdX, this.walker.y + 1.55, this.walker.z + fwdZ);
+      const dist = (portrait ? fp.distPortrait : fp.distLandscape) * (camState.zoom || 1);
+      const targetPitch = clamp(camState.pitch, -0.22, 0.85);
+      if (!this.camInitialized) {
+        this.camYawSmooth = camState.yaw;
+        this.camPitchSmooth = targetPitch;
+        this.camYawVel.v = 0;
+        this.camPitchVel.v = 0;
+      } else {
+        this.camYawSmooth = smoothDampScalar(
+          this.camYawSmooth,
+          camState.yaw,
+          this.camYawVel,
+          CAM_ANGLE_SMOOTH,
+          safeDt,
+        );
+        this.camPitchSmooth = smoothDampScalar(
+          this.camPitchSmooth,
+          targetPitch,
+          this.camPitchVel,
+          CAM_ANGLE_SMOOTH,
+          safeDt,
+        );
+      }
+
+      const orbitPitch = Math.max(0.02, this.camPitchSmooth);
+      const cp = Math.cos(orbitPitch);
+      const ox = Math.sin(this.camYawSmooth) * cp * dist;
+      const oy = Math.sin(orbitPitch) * dist + fp.eyeHeightOffset;
+      const oz = Math.cos(this.camYawSmooth) * cp * dist;
+      const targetCamX = this.heroPos.x + ox;
+      const targetCamZ = this.heroPos.z + oz;
+      const minCamY = terrainHeightAt(targetCamX, targetCamZ) + 0.65;
+      const targetCamY = Math.max(minCamY, this.heroPos.y + oy);
+
+      const fwdX = -Math.sin(this.camYawSmooth) * fp.lookAheadDist;
+      const fwdZ = -Math.cos(this.camYawSmooth) * fp.lookAheadDist;
+      // Low camera looking gently upward (or steeply upward toward Snell's window when player pitches up!)
+      const lookUpExtra = Math.max(0, 0.02 - this.camPitchSmooth) * 32.0;
+      const targetLookX = this.heroPos.x + fwdX;
+      const targetLookY = this.heroPos.y + fp.lookHeightOffset + lookUpExtra;
+      const targetLookZ = this.heroPos.z + fwdZ;
+
+      if (!this.camInitialized) {
+        this.camCurPos.set(targetCamX, targetCamY, targetCamZ);
+        this.camCurLook.set(targetLookX, targetLookY, targetLookZ);
+        this.camPosVelX.v = 0;
+        this.camPosVelY.v = 0;
+        this.camPosVelZ.v = 0;
+        this.camLookVelX.v = 0;
+        this.camLookVelY.v = 0;
+        this.camLookVelZ.v = 0;
+        this.camInitialized = true;
+      } else {
+        this.camCurPos.x = smoothDampScalar(this.camCurPos.x, targetCamX, this.camPosVelX, CAM_POS_XZ_SMOOTH, safeDt);
+        this.camCurPos.y = smoothDampScalar(this.camCurPos.y, targetCamY, this.camPosVelY, CAM_POS_Y_SMOOTH, safeDt);
+        this.camCurPos.z = smoothDampScalar(this.camCurPos.z, targetCamZ, this.camPosVelZ, CAM_POS_XZ_SMOOTH, safeDt);
+        this.camCurLook.x = smoothDampScalar(this.camCurLook.x, targetLookX, this.camLookVelX, CAM_LOOK_SMOOTH, safeDt);
+        this.camCurLook.y = smoothDampScalar(this.camCurLook.y, targetLookY, this.camLookVelY, CAM_LOOK_SMOOTH, safeDt);
+        this.camCurLook.z = smoothDampScalar(this.camCurLook.z, targetLookZ, this.camLookVelZ, CAM_LOOK_SMOOTH, safeDt);
+      }
+
+      camera.position.copy(this.camCurPos);
+      this.tmpLook.copy(this.camCurLook);
       camera.lookAt(this.tmpLook);
-      wantFov = portrait ? 72 : 58;
+      wantFov = portrait ? fp.fovPortrait : fp.fovLandscape;
     }
 
     if (camera.near !== wantNear || camera.far !== wantFar || Math.abs(camera.fov - wantFov) > 0.01) {
@@ -1041,26 +1884,163 @@ export class OceanStarController {
       camera.updateProjectionMatrix();
     }
 
-    this.built.update(time, camera.position);
+    this.mats.timeUniform.value = time;
+    this.waterSurfaceDome.position.copy(camera.position);
+    this.motes.position.y = Math.sin(time * 0.6) * 0.28;
+    this.motes.rotation.y = time * 0.015;
+    this.animateUnderwaterLife(time);
+
+    if (this.assembled) {
+      this.updateLod(camera.position);
+    }
     onZoneChange?.(this.walker.zone);
+  }
+
+  /** Detect any leftover primitive procedural robot nodes/materials anywhere in the scene. */
+  detectPrimitiveRobotNodes(): boolean {
+    if (!this.sceneRef) return false;
+    let found = false;
+    const forbiddenNames = new Set(['eye', 'torso', 'skull', 'visor', 'antenna']);
+    this.sceneRef.traverse((o) => {
+      if (o.parent && o.parent.name === 'seer-hero') {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && m.material && (m.material as THREE.MeshLambertMaterial).isMeshLambertMaterial) {
+          found = true;
+        }
+      }
+      if (this.robotView && o !== this.robotView.group && o.name && forbiddenNames.has(o.name)) {
+        let p: THREE.Object3D | null = o.parent;
+        while (p) {
+          if (p === this.robotView.group) {
+            found = true;
+            break;
+          }
+          p = p.parent;
+        }
+      }
+      if (this.robotView && (o as THREE.Mesh).isMesh) {
+        let insideHero = false;
+        let p: THREE.Object3D | null = o.parent;
+        while (p) {
+          if (p === this.robotView.group) {
+            insideHero = true;
+            break;
+          }
+          p = p.parent;
+        }
+        if (insideHero && !o.name.startsWith('seer-hero-contact-shadow')) {
+          const mat = (o as THREE.Mesh).material;
+          const mats = Array.isArray(mat) ? mat : [mat];
+          for (const mm of mats) {
+            if ((mm as THREE.MeshLambertMaterial).isMeshLambertMaterial) {
+              found = true;
+            }
+          }
+        }
+      }
+    });
+    return found;
   }
 
   verifyRuntime(): OceanStarRuntimeReport {
     const anchors: Record<string, number> = {};
     for (const name of REQUIRED_ANCHORS) {
       let count = 0;
-      this.built.group.traverse((o) => {
+      this.group.traverse((o) => {
         if (o.name === name) count++;
       });
       anchors[name] = count;
     }
+    const walkability = analyzeOceanStarWalkability(this.world, 0.5);
     const info = this.getRenderInfo?.() ?? null;
+    const gMat = this.groundMesh.material as THREE.MeshToonMaterial;
+    const cStr = (gMat.userData?.uCausticStrength as { value: number } | undefined)?.value ?? 0;
+
+    let visibleInstances = 0;
+    let totalInstances = 0;
+    for (const b of this.lodBatches) {
+      visibleInstances += b.mesh.count;
+      totalInstances += b.totalCount;
+    }
+
+    const visRef1 = countPlacementsInFrustum(
+      this.world.placements,
+      REF1_CAM.pos,
+      REF1_CAM.lookAt,
+      REF1_CAM.fov,
+      16 / 9,
+    );
+
     return {
       anchors,
-      walkability: analyzeOceanStarWalkability(this.world, 0.5),
+      walkability,
       renderInfo: info ? { calls: info.calls, triangles: info.triangles } : null,
       assets: oceanStarGlbBank.getSummary(),
       heroSource: this.robotView?.source ?? 'missing',
+      revealed: this.revealed,
+      hasPrimitiveRobotNodes: this.detectPrimitiveRobotNodes(),
+      shadows: {
+        shadowMapEnabled: Boolean(this.rendererRef?.shadowMap.enabled),
+        shadowLightEnabled: this.sunLight.castShadow,
+        contactShadowCount: this.contactShadowCount,
+        radialContactCount: this.contactShadowResult?.radialCount ?? 0,
+        linearContactCount: this.contactShadowResult?.linearCount ?? 0,
+        contactShadowDrawCalls: this.contactShadowResult?.drawCalls ?? 0,
+        heroContactShadow: Boolean(this.robotView?.group.getObjectByName('seer-hero-contact-shadow')),
+      },
+      heroAnimation: this.robotView?.getAnimationState() ?? null,
+      groundCaustics: {
+        enabled: Boolean(gMat.userData?.caustics),
+        hasCausticMap: Boolean(gMat.userData?.uCausticMap),
+        strength: cStr,
+        depthModulated: Boolean(gMat.userData?.depthModulatedCaustics),
+        waterSurfaceY: this.mats.shared.uWaterSurfaceY.value,
+      },
+      postProcess: this.getPostStatus?.() ?? null,
+      lod: {
+        managedBatches: this.lodBatches.length,
+        visibleInstances,
+        totalInstances,
+      },
+      underwater: {
+        hasWaterSurfaceDome: Boolean(this.group.getObjectByName('underwater-surface-dome')),
+        hasSkyDome: Boolean(this.group.getObjectByName('ocean-star-sky')),
+        godRayCount: this.godRayCount,
+        bubbleCount: this.bubbleItems.length,
+        fishCount: this.fishItems.length,
+        moteCount: this.moteCount,
+        waterPhysics: {
+          snellWindow: Boolean(this.mats.waterSurfaceDome.userData?.waterPhysics?.snellWindow),
+          totalInternalReflection: Boolean(
+            this.mats.waterSurfaceDome.userData?.waterPhysics?.totalInternalReflection,
+          ),
+          multiFreqRipples: Boolean(this.mats.waterSurfaceDome.userData?.waterPhysics?.multiFreqRipples),
+          waveOctaves: Number(this.mats.waterSurfaceDome.userData?.waterPhysics?.waveOctaves ?? 0),
+          depthModulatedCaustics: Boolean(gMat.userData?.depthModulatedCaustics),
+        },
+        heightFog: getHeightFogSnapshot(this.mats.shared),
+        distantLayers: this.distantBackdropMeta.layerCount,
+        hasAbyssalBasin: this.distantBackdropMeta.hasAbyssalBasin,
+      },
+      terrain: {
+        layers: Number(gMat.userData?.terrainLayers ?? 4),
+        cc0TexturesLoaded: this.mats.terrainTextures.loaded,
+        maxWalkableSlopeDeg: Number(walkability.maxWalkableSlopeDeg.toFixed(2)),
+        vertexCount: this.groundVertexCount,
+      },
+      density: {
+        totalPlacements: this.world.placements.length,
+        visibleInRef1: visRef1.visibleCount,
+        instancedElements: this.instancedElementsCount,
+        cc0ShellLoaded: this.cc0ShellLoaded,
+      },
+      camera: {
+        mode: this.cameraMode,
+        fov: this.lastCameraRef?.fov ?? OCEAN_STAR_CAMERAS.freePlay.fovLandscape,
+        heroScreenHeightFraction: Number(this.measureHeroScreenHeightFraction().toFixed(4)),
+        ref1Fov: REF1_CAM.fov,
+        freePlayFov: OCEAN_STAR_CAMERAS.freePlay.fovLandscape,
+      },
     };
   }
 }

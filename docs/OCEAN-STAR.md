@@ -1,9 +1,10 @@
-# OCEAN-STAR — 海洋星 · 珊瑚浅滩（`ocean-star`）场景设计文档（第二阶段：20 件 Tripo 真资产接入）
+# OCEAN-STAR — 海洋星 · 海底珊瑚浅滩（`ocean-star`）场景设计文档（第三阶段：海底重构 + 4 轮 REF5/REF6 视觉迭代）
 
 - 场景 ID：`ocean-star`
-- 入口：根路径 `/` 直接进入海洋星（带赛尔主角第三人称），`?scene=ocean-star` 仍可直达（支持 `?scene=ocean-star&oceanStarFallback=1` 强制验证程序化回退路径）
-- 唯一参考标准：[docs/OCEAN-STAR-REFERENCE.md](./OCEAN-STAR-REFERENCE.md)（4 图固定权重：**REF1 50% 最高权重** / REF2 25% 远景纵深 / REF3 15% 沙地焦散与过渡带 / REF4 10% 符文拱门与前景小件）
-- 美术定位：**风格化卡通渲染（cel-shaded）珊瑚浅滩**——20 件 Tripo 真资产经 `@gltf-transform/cli` 无损拓扑 Draco + 1024px WebP 压缩（46.23 MB → 2.40 MB），加载时统一转 4 阶卡通着色 + REF1 高饱和色板校正（不改动 glb 原件），保留全部第一阶段程序化占位与自动回退。
+- 入口：根路径 `/` 直接进入海洋星（带赛尔主角第三人称），`?scene=ocean-star` 仍可直达；严格遵守 §0 **零占位、全量 21 件资产并行加载完毕后一次性 reveal**（加载期间展示海洋星主题进度页，失败可原地重试、绝不退回程序化占位）
+- 唯一参考标准：[docs/OCEAN-STAR-REFERENCE.md](./OCEAN-STAR-REFERENCE.md)（**版式与 8 地标按 REF1**；**海底世界观、青蓝环境基调与 3D 体积分层按 §7 + REF5 / REF6**；纵深、沙路焦散与符文小件参考 REF2 / REF3 / REF4）
+- 美术定位：**二次元卡通渲染（《原神》式 3 阶平滑硬边 Ramp + 冷靛阴影 + 边缘光）海底珊瑚浅滩**——上方为动态波纹水面穹顶（零天空/云/太阳/地平线），主光自水面自上而下配合 7 道体积光束（god rays）、三层水下青蓝散射雾、湿沙反光与双层流动细丝 Voronoi 焦散、5 柱上升菲涅尔气泡串、2 群远景鱼群剪影、140 粒悬浮海洋微粒与水流摆动海草；后处理走 `EffectComposer`（深度/亮度冷靛屏幕空间描边 + 克制 Bloom + SMAA/FXAA + ACES Filmic，支持 `high / medium / low` 移动端降级）。
+- 配套文档：技术选型自评 [docs/OCEAN-STAR-TECH.md](./OCEAN-STAR-TECH.md) ｜ 画质方法论与 Agent 提示词体系 [docs/OCEAN-STAR-LOOK-PROMPTS.md](./OCEAN-STAR-LOOK-PROMPTS.md)
 
 ---
 
@@ -124,4 +125,218 @@
 | `ZoneBanner.ts` | 左上角标题与实时区域胶囊（左岩壁区 / 中央沙路 / 右台地区） |
 | `TouchPad.ts` | 右上角复位按钮（`#osResetBtn` 48×48）、静音按钮（`#osMuteBtn` 48×48）及右下角奔跑按住键（`#osSprintBtn` 56–64px） |
 | `ControlsHint.ts` | 左下角轻量操作提示胶囊（桌面端键位 / 移动端摇杆滑动提示自适应） |
+| `LoadingScreen.ts` | 海洋星主题全屏加载页（21 件资产实时百分比进度条 + 失败原位重试按钮，ready 后自动隐藏） |
 | `OceanStarHud.ts`、`index.ts` | 挂载至 `#ocean-star-hud` 的 HUD 组合入口与统一导出 |
+
+---
+
+## 6. 视觉自审迭代记录（Round 1–4，对照 REF5 / REF6 海底标准）
+
+所有轮次均使用同一机位（`ref4-hero`，`1280×720` 无 HUD）与 `scripts/shoot-ocean-star.mjs`、`scripts/measure-look.mjs`、`e2e/smoke.mjs` 实测；自 Round 2 起按用户重要纠正（§7 / §0.5）全面重构为**海底世界观**并切换为 `REF5 | REF6 | ROUND N` 三栏等比并排对照图。
+
+| 轮次 | 对照产物 | 发现的主要视觉与指标问题 | 本轮具体改动 | 修正后实测数值（`1280×720` / `844×390`） | 门禁结果 |
+| :---: | --- | --- | --- | --- | :---: |
+| **Round 1**（纠偏前基线） | `shots/round-1-cmp.png` | ① 仍按“水上沙滩”搭建，顶部为桃色天空/云/太阳（与用户 §7 海底纠正根本冲突）；② `emblem-slab` 与远景偏灰白，体积光过强发雾；③ 缺少水面穹顶、气泡串、鱼群剪影等海底核心要素 | 落地 §0 零占位一次性 reveal + `EffectComposer`（描边/Bloom/SMAA/ACES）+ 实时软阴影与 61 枚接触 AO + 3 阶卡通着色 + 动态焦散基座 | 纠偏前海岸基线（已归档 `round-1-cmp.png` 供追溯） | 基线存档 |
+| **Round 2**（海底世界观重构） | `shots/round-2-cmp.png` | ① 虽已切换海底，但水面穹顶 + 7 道重叠 Additive 光柱 + 低阈值 Bloom（0.96）把左上水面洗成奶白（`water-surface sat = 0.022` vs REF6 `0.751`）；② 主光与半球光同时刷青，把前景湿沙染成青灰泥地（`foreground-sand hue = 200.9°`，Δ `162.3°` FAIL）；③ 焦散条纹偏粗偏块状；④ `emblem-slab` 正面烤白；⑤ `orange-coral` 被中景光柱洗淡 | **核心世界观切换**：彻底删除 `ocean-star-sky`（天空/云/太阳/地平线），新建从下往上看的波纹水面穹顶 `waterSurfaceDome` + 水下 PMREM 环境贴图；主光改为自上而下投射；加入 7 道体积光束、三层青蓝水下散射雾、5 柱 50 粒菲涅尔上升气泡串、2 群 16 条远景游动鱼群剪影、140 粒悬浮海洋微粒、朝上岩面焦散；对比脚本 `ref1-metrics.mjs` 切为 REF5/REF6 三栏并排 | `meanLuma = 164.4`（横屏 `164.94`）；`medSat = 0.310`（`ratio 0.705` PASS）；5 区色相 Δ：`左岩 14.4° / 中珊瑚 10.0° / 右台地 13.3° / 湿沙 162.3°(FAIL) / 水面 15.4°`；`calls=74, tris=481k` | `tsc/test/build/smoke` **PASS**；`measure-look` **FAIL**（湿沙偏青） |
+| **Round 3**（色温分离 + 细丝焦散 + 轮廓重塑） | `shots/round-3-cmp.png` | ① 湿沙与水面已大幅逼近 REF5/REF6（`avgHueDelta 43.0° → 12.7°`），但全图饱和度略高（`medSat ratio = 1.299 > 1.250` FAIL）；② `center-coral` 在 ACES 下略偏朱红且背景山脊偏靛紫，导致 `center-coral` 环形色相 `267.5°`（Δ `27.2°` vs REF6，略超 `25°`）；③ 水面波纹清晰但饱和度偏浅（`0.158`），体积光柱略弱；④ `emblem-slab` 中心仍有浅青高光斑 | ① 实行浅海**色温分离**：主直射光调回中性微暖白（`0xfff5e4`）保暖湿沙与暖地标，半球顶光/背光/暗部/三层雾全维持青蓝；② 重写细丝 Voronoi 焦散（`0.056` 细边 + `pow 3.0` + 更高世界 UV 频率）并减弱岩面焦散；③ 压低水面红通道、增强水平透视波纹、光柱后移至中远景并收窄边缘（`pow 2.5`）、Bloom 阈值抬回 `1.05`；④ 旋转 `pitted-cliff` 露出更多蓝岩气孔并隐藏烘焙重影石碑；⑤ 强化深海鱼群剪影与上升气泡可读性 | `meanLuma = 126.3`（横屏 `129.72`，贴近 REF5 `129.7`）；`medSat = 0.570`（`ratio 1.299` FAIL）；5 区色相 Δ：`左岩 7.1° / 中珊瑚 27.2°(FAIL) / 右台地 4.2° / 湿沙 17.5° / 水面 8.0°`；`avgHueDelta = 12.7°`；`calls=74, tris=481k` | `tsc/test/build/smoke` **PASS**；`measure-look` **FAIL**（饱和度与中珊瑚微超） |
+| **Round 4**（全门禁收口终版） | `shots/round-4-cmp.png` | 逐区核对 `round-4-cmp.png`、`ocean-star-landscape-844x390.png`、`ocean-star-portrait-390x844.png`：**上方波纹水面、斜向体积光束、鱼群剪影、气泡串、湿沙暖焦散、冷钢蓝洞窟与暖粉晶簇、奶油砂岩阶梯、琥珀橙珊瑚、清晰青色叶纹石碑全部到位且无过曝/无漂浮** | ① 水面穹顶进一步压低红通道并提升体积光柱不透明度（`0.095 → 0.14`），水体青蓝更通透；② 温和回收湿沙/洞窟/砂岩/山脊饱和度，对齐 REF6 干净的钢蓝与暖沙分层；③ 抬高 `coral-orange` 着色 `G/R`（`0.54 → 0.66`）与暖琥珀色偏，彻底消除 ACES 偏红问题；④ 钳位 `stone-emblem` 亮面并收紧叶纹发光掩码（`glow 0.55`），叶纹与石体倒角清晰分明；⑤ 微调 `pitted-cliff` 构图与洞口粉晶尺寸 | `meanLuma = 128.9`（横屏 `132.39`，竖屏 `153.97`；对比 REF5 `129.7` / REF6 `132.6`）；`medSat = 0.534`（`ratio = 1.217 <= 1.250` **PASS**）；5 区色相 Δ（vs REF6 / vs REF5）：`左岩 6.7° / 0.9°`、`中珊瑚 12.6° / 2.2°`、`右台地 8.2° / 0.6°`、`前景湿沙 16.8° / 12.2°`、`上方水面 10.0° / 15.4°`；**5 区平均偏差 `10.8°`**（vs REF5 **`6.3°`**）；`calls=74, tris=481,300, ao=61` | **全量 6 门禁 100% PASS**（`tsc` / `test 20/20` / `build` / `smoke` / `measure-look LOOK OK`） |
+
+---
+
+## 7. 与 REF5 / REF6（及 REF1 版式）的差异清单（最终版）
+
+| 维度 | 目标标准（REF1 版式 + §7 & REF5/REF6 海底观感） | 当前状态 | 已修 / 仍差多少与后续路径 |
+| --- | --- | :---: | --- |
+| **海底世界观与水面穹顶** | 无天空/云/太阳/地平线；上方为从下往上看的动态波纹水面与 Snell 透光带 | **已修** | 彻底移除天空穹顶；实现透视波纹水面底面 + 流动明暗透光 + 青蓝水体纵深，自动化断言锁定 `hasWaterSurfaceDome===true && hasSkyDome===false`。 |
+| **主光、体积光束与青蓝散射** | 自上而下水下主光 + 斜向体积光束（god rays）+ 三层青蓝雾化衰减 | **已修** | 7 道斜向青蓝体积光柱 + 中性暖白穿透直射光 + 青蓝半球/补光 + 18m/46m/92m 三层水下散射雾；远景山脊与拱门自然蓝移。 |
+| **湿沙反光与流动焦散斑** | 暖色湿沙海底（非干燥草原），带湿沙微反光与流动焦散光网 | **已修** | 手绘湿沙波纹贴图 + 双层滚动细丝 Voronoi 焦散（沙地与朝上岩面均有）+ 湿沙菲涅尔反光；`foreground-sand` 色相与亮度均通过门禁。 |
+| **水下氛围元素** | 悬浮微粒、气泡串、鱼群剪影、海草随水流摆动 | **已修** | 140 粒悬浮海洋微粒 + 5 柱 50 粒菲涅尔上升气泡串 + 2 群 16 条游动鱼群剪影 + 海草/珊瑚双频水流摆动（仅增加 3 次 draw call）。 |
+| **配色与饱和度纪律** | 环境以 REF5/REF6 青蓝为基调，暖色仅作地标点缀；`satRatio <= 1.25`，5 区色相 Δ `<= 25°` | **已修** | Round 4 实测 `satRatio = 1.217`、5 区平均色相偏差 `10.8°`（最大 `16.8°`），全部绿灯；橙珊瑚/洞口暖粉晶/砂岩台地/海星/湿沙暖斑形成清晰视觉焦点。 |
+| **零占位加载与后处理工业化** | 零 primitive 占位、21 件加载完一次性 reveal；ACES + 描边 + Bloom + SMAA/FXAA + 三档降级 + 软阴影/AO | **已修** | `e2e/smoke.mjs` 实测首帧即 `express + 20/20 GLBs + 0 primitive`、断网停加载页可重试恢复、`74 calls / 481k tris`、61 枚接触 AO + 1024 PCFSoft 软阴影。 |
+| **单件 GLB 模型几何精细度** | REF5/REF6 级别锐利倒角岩块、独立雕刻石碑与饱满多枝珊瑚 | **部分受限于原资产** | 当前 20 件资产为第二阶段单图 Tripo 生成低中模（`rock-pitted-a.glb` 底部右下角自带一块烘焙石碑残影，`orange-coral.glb` 枝干略粗、`cave-glow.glb` 洞口拱形略宽）。本轮已通过着色器校色、旋转藏影与接触 AO 最大化收口；**根本解决路径**留给第五阶段 `GOAL-QUALITY.md`（按单件高质量参考重出 6 件 hero 高面数资产 + 接入 CC0 岩面细节法线）。 |
+| **移动端真机帧时验证** | 真机 `DPR ≤ 2` 下 p95 帧时 `≤ 22 ms` | **待真机实测** | Headless SwiftShader 软件渲染无法代表真机 GPU 耗时；已在 `postprocess.ts` 完整实现 `high / medium / low` 三档降级（含半分辨率阴影、FXAA 降级、低档关闭实时 ShadowMap 保留接触 AO），上线后于真机补测 p95。 |
+
+---
+
+## 8. 第五阶段：真高度场地形与 CC0 材质 + 150+ 元素密度 + REF1 构图迭代（Round 5–8）
+
+本轮围绕 `GOAL-QUALITY.md` 与 `docs/OCEAN-STAR-REFERENCE.md`（§5 二次元卡通渲染 + §7 海底世界观 + REF5/REF6 立体感与材质分层）在 `os-terrain` 分支落地四项核心升级（严格不触碰 `src/ui/ocean-star/`）：
+
+### 8.1 真高度场地形与 4 层 CC0 PBR 混合材质
+
+- **真高度场**（[src/game/ocean-star.ts](../src/game/ocean-star.ts) `terrainHeightAt` / `terrainSlopeAt` / `terrainMaterialWeightsAt`）：
+  - 采用 4-octave 旋转 2D Quintic FBM 噪声 + 5-tap 高斯平滑 + 蜿蜒湿沙浅槽 + 东北台地缓坡 + 外围自然海床碗壁收口（**零空气墙**），渲染网格 `140 × 128`（`72 × 66 m`，`35,840 tris`）。
+  - 可走性不变量实测：主行走区最大地形坡度 **`5.59°`**（门禁 `≤ 12°`）、台级最大高差 **`0.36 m`**（门禁 `≤ 0.45 m`）、Flood Fill 覆盖率 **`99.65%`**、逃逸格数 **`0`**。
+- **4 套 Poly Haven CC0 PBR 贴图按高度+坡度混合**（均登记于 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)，许可留档 `assets-src/third-party/polyhaven/LICENSE-CC0.txt`）：
+  1. `coast_sand_01`（Rob Tuytel，CC0）：受光暖沙底色 + 双尺度细节法线；
+  2. `coral_ground_02`（Rob Tuytel，CC0）：低洼浅槽与岩边湿沙底色 + 细节法线 + 湿边压暗与湿润高光；
+  3. `mossy_sandstone`（Dimitrios Savva，CC0）：中坡砂岩台地过渡 + 海底苔藓斑块 + 细节法线；
+  4. `coast_land_rocks_01`（Rob Tuytel / Rico Cilliers，CC0）：陡坡与外缘青蓝岩层 + 细节法线。
+- **Macro Variation + Detail Normal + 流动焦散 + 湿边高光**：世界空间 2 阶 macro FBM 打散平铺，叠加双频旋转细节法线扰动；使用周期域扭曲（domain-warped）双层滚动 Voronoi 焦散消除机械裂纹感，湿沙呈暖金奶油光丝、岩面呈青蓝水光，配合受细节法线调制的湿边菲涅尔与日光微闪高光，在 `onBeforeCompile` 中统一走 3 阶卡通 Ramp + 冷靛阴影 + 三层水下青蓝散射雾。
+
+### 8.2 元素密度升级（~20 → 340+ 布局元素 / 300+ 同屏）
+
+全部散布规则写入 [src/game/ocean-star.ts](../src/game/ocean-star.ts)（零渲染层硬编码随机）并由单测与 e2e 断言：
+
+- **20 件 Tripo GLB 多实例**：`coral-pink`、`coral-purple`、`coral-orange`、`coral-blue`、`seaweed-green`、`mushroom-pink`、`crystal`、`rock-pitted-b`、`plateau-a` 等全走 `InstancedMesh` + LoD；
+- **CC0 模型 + 风格化海底生态**：新增 Poly Haven CC0 **`lambis_shell.glb`** 贝壳（Kuutti Siitonen，24 实例，470 KB）、暖橄榄绿草簇（`grass-tuft` ×72）、水流摆动海草带（`seagrass-blade` ×34）、4 种小珊瑚簇（`small-coral` ×28）、潮汐碎石卵石（`pebble` ×76）、7 柱 80 粒上升菲涅尔气泡、20 条远景鱼群剪影、200 粒悬浮微粒；
+- **远景重塑**：`buildRidgeBackdrop` 升级为 36 段 CatmullRom 平滑层理岩脊与圆润倒角礁拱，消除锯齿三角剪影；前景岩块升级为带岩理切面的平滑倒角块面。
+- **预算实测**：`calls = 77–80`（预算 `≤ 400`）、`tris = 1.07M–1.10M`（预算 `≤ 1.5M`）、`public/models/` 总计 `3.56 MB`（预算 `≤ 40 MB`）。
+
+### 8.3 相机对齐 REF1 构图与双机位
+
+- **REF1 复刻机位（`ref1-replica` / `ref4-hero`）**：低机位略仰（`y = 2.48 → 2.74`）、**FOV = `40°`**（`35–40°` 区间）、8 锚点 100% 同屏可见、出生点主角占画面高度 **`~20.2%`**（`18–25%` 区间）；
+- **自由游玩机位（`free-play`）**：默认低机位略仰第三人称跟随（横屏 **FOV = `39°`**，主角占画面高度 **`~22.6%`**；竖屏自适应 FOV `54°`，主角仍保持 `~22.4%`）；支持 `KeyC` 快捷键及 `window.__seer.setCameraMode('ref1-replica' | 'free-play')` 随时切换。
+
+### 8.4 视觉自审迭代记录（Round 5–8，对照 REF5 / REF6）
+
+| 轮次 | 对照产物 | 发现的主要视觉与指标问题 | 本轮具体改动 | 修正后实测数值（`1280×720`） | 门禁结果 |
+| :---: | --- | --- | --- | --- | :---: |
+| **Round 5**（高度场+4层CC0+340密度首帧） | `shots/round-5-cmp.png` | ① GLSL 4 层反照率误按 sRGB 数值直填进 Linear 空间，导致前景湿沙偏灰白（`foreground-sand hue = 228.1°`，Δ `135.1°`）；② `orange-coral` 在窄 FOV 下偏大塞满中景盒（`center-coral Δ 88°`）；③ 水面仰角升高落入高光带，水面饱和度偏浅（`0.222`） | 落地 140×128 真高度场 + 4 套 Poly Haven CC0 PBR 贴图 + 域扭曲有机流动焦散 + CC0 `lambis_shell.glb` + 340+ 布局元素 + 平滑远山脊 + REF1 双机位 | `meanLuma = 136.5`；`satRatio = 1.134` PASS；`left-cliff 9.1° / right-terrace 8.7° / water 8.7°` PASS；`center-coral 88° / sand 135.1°` FAIL；`calls=77, tris=1.07M` | `tsc/test/build` PASS；色相待修 |
+| **Round 6**（Linear 反照率校准 + 水面深化） | `shots/round-6-cmp.png` | ① 湿沙色感立刻变暖金、焦散与贝壳清晰自然，水面饱和度从 `0.222 → 0.371`；② 但 `center-coral` 略低导致上方青水占比偏高（`Δ 30.1°`，距 25° 差 5.1°）；③ 底部 `y=0.80..0.92` 被过近的南缘灰蓝岩块与高饱和青色海草拉偏 `foreground-sand` 环形色相（`225.1°`） | 将 4 层 CC0 地形色板整体转为真 Linear RGB；深化水面穹顶青蓝对比并上移 Snell 核心、提高光束不透明度至 `0.19`；微调 `ref1Replica` 至 `FOV 40°` 露出更多左侧气孔岩与右侧台地；按 REF5/6 比例回缩 `orange-coral` | `meanLuma = 130.4`；`satRatio = 1.235` PASS；`left 8.2° / right 8.8° / water 7.1°` PASS；`center-coral 30.1° / sand 138.1°` FAIL；`calls=77, tris=1.07M` | `tsc/test/build` PASS；继续收敛前景与中景 |
+| **Round 7**（远山靛蓝分离 + 珊瑚黄金比例） | `shots/round-7-cmp.png` | ① `center-coral` 收敛至 `Δ 20.2°` PASS，4/5 分区全绿；② 通过前景湿沙区 HSV 柱状图定位到根因：前景 `grass/seagrass` 偏冷青（`150–210°` 占 `20.9%`，而 REF6 为 `0%`），且底缘灰岩偏蓝偏大压占暖沙面积（`0–60°` 仅 `29.2%` vs REF6 `51.5%`） | 回抬 `orange-coral` 至 `7.2×7.5` 贴合 REF5/6 比例；远山脊渐变调为 REF5/6 正宗深靛蓝（与青绿水面拉开层次）；南缘收口低岩略微外推压低、前景青晶移至右侧岩边；进一步微暖湿沙线性色板 | `meanLuma = 127.8`；`satRatio = 1.238` PASS；4/5 区 PASS（`left 7.4° / center 20.2° / right 7.4° / water 7.0°`）；仅 `sand` 待修 | 4/5 区 PASS；直击前景绿植色相 |
+| **Round 8**（暖橄榄海苔草 + 前景暖沙收口终版） | `shots/round-8-cmp.png` | **与 REF5 / REF6 三栏并排核对**：波纹水面与光束、鱼群、7 柱气泡、平滑深靛远山脊与礁拱、琥珀橙珊瑚、奶油阶梯与冷蓝洞口、暖金湿沙与流动光丝焦散、CC0 贝壳与潮汐卵石、暖橄榄草簇与岩边过渡全部和谐到位；横竖屏主角均占 ~20–23% 高度、零穿模无遮挡 | 将 `grass`/`seagrass` 改为 REF5/6 原生暖橄榄苔藓绿（消除 `150–210°` 假冷青）；前景岩块调为哑光淡紫灰岩并压低底缘岩脊敞开前景暖湿沙；回收左岩饱和度留出 `satRatio` 余量；补充左侧粉珊瑚层次 | `meanLuma = 127.6`（REF5 `129.7` / REF6 `132.6`）；`satRatio = 1.140 <= 1.250` **PASS**；5 区色相 Δ：`左岩 7.1°(vs REF5 1.3°) / 中珊瑚 20.2° / 右台地 7.5°(vs REF5 1.3°) / 前景湿沙 7.9° / 上方水面 7.0°`（**均值 `9.9°`**）；`calls=77–80, tris=1.07M–1.10M, visibleInRef1=300+, slope=5.59°` | **全量 6 门禁 100% PASS** |
+
+---
+
+## 9. 画质路线（优先级 + 理由 + 判据）与渲染深化迭代（Round 9–11）
+
+在 commit `beb4fed` 完成差异点 1–3（真高度场地形、4 层 CC0 PBR 混合、150+ 密度散布、REF1 双机位）之后，针对剩余 6 项差异点（4 水体物理、5 高度雾、6 接触阴影、7 主角动作、8 多层远景剪影、9 方法论仓库制度化），按 **6 阶依赖顺序（L1→L6）与视觉 ROI / 性能代价** 独立判定优先级如下：
+
+### 9.1 画质路线与优先级理由
+
+| 优先级 | 差异项 | 对应阶梯 | 优先级理由（为何按此顺序） | 运行时额外代价 | 机器可验证判据 |
+| :---: | --- | :---: | --- | --- | --- |
+| **P0-1** | **#4 水的物理感**（Snell 窗、反射/折射、4 频波纹叠加、焦散随水深变化） | **L1 + L4** | 海底世界观（§7）的视觉根基：画面顶部 18–22% 是水面底面、前景 35% 是焦散湿沙。原先 2 阶 FBM 水面缺少物理 **Snell 窗（临界角 48.6°, IOR 1.333）与全内反射（TIR）** 的液态水镜对比，焦散也未随水深（`uWaterSurfaceY - worldY`）衰减与色散。零面数零 draw call，ROI 最高。 | `+0 calls`、`+0 tris`、`~0.15ms` 片元 ALU | `waterPhysics.snellWindow && totalInternalReflection && multiFreqRipples && waveOctaves>=4 && depthModulatedCaustics` |
+| **P0-2** | **#8 远景 3–4 层不同距离剪影 + 逐层雾化**（参考 `web3A/distantMountains.ts`） | **L2 + L3** | 目视 `round-8-cmp.png` 确认的**头号画面短板**：中后景 `TubeGeometry` 拱门呈光滑塑料管感且后方水体空洞。重建为 **4 层错落海底山脊剪影（Near / Mid 雕面石拱与岩角 / Far / Abyssal）+ 外围深海盆地（`createUnderwaterAbyssalBasin`）** 并逐层递进雾化，纵深感一次对齐 REF5/REF6。 | `+2 calls`、`+1.3k tris` | `underwater.distantLayers >= 4 && hasAbyssalBasin === true` + 5 区色相 Δ `<= 25°` |
+| **P1-1** | **#5 高度雾**（底床更浓、上方更清，改编 `web3A/fogRig.ts`） | **L3** | 与 4 层远景强耦合：需先锁定近处清澈起雾距（`nearClearDist = 18.5m`，保护前景暖金湿沙不被洗蓝），再在低底床（`y < 5.8m`）叠加海底沉积蓝雾、高水层保持清透，令远景礁基与中景珊瑚自然分层。同时补丁 Three.js 全局 `ShaderChunk.fog_*` 与自定义着色器统一口。 | `+0 calls`、`+0 tris`、`~0.08ms` 片元 ALU | `heightFog.enabled && chunkPatched && seabedDensity > upperDensity && nearClearDist >= 10` |
+| **P1-2** | **#6 接触阴影**（角色与道具脚下软阴影，改编 `web3A/contactShadow.ts`） | **L3** | 复用 `web3A/contactShadow.ts` **严格 2 draw call 双批 InstancedMesh**（`RadialContactShadows` 158 枚 + `LinearContactShadows` 12 条崖壁/砂岩台阶/洞口接缝），升级为按 `terrainHeightAt` 法线贴合曲面地形，并给主角脚下加双层动态深海靛蓝软影，彻底消除斜面浮空。 | `2 calls`（总替换原 1 batch，净 `+1 call`）、`+128 tris`、`ao 106 → 170` | `contactShadowCount >= 140 && radialContactCount >= 120 && linearContactCount >= 10 && contactShadowDrawCalls === 2 && heroContactShadow` |
+| **P2-1** | **#7 主角 idle/walk 动作评估与最小实现** | **L6** | 经实测 `seer-express.glb` 为单网格静态模型（`0 skins / 0 animations`），§0 又禁止替换或退回占位。采用**零资产膨胀 GPU 顶点分区关节着色器 + 显式 `idle / walk / run` 状态机**，在 `seer-express.glb` 上实现左右腿交替迈步/抬脚、双臂反向摆动、待机呼吸与天线晃动（详见 §9.2 代价对比）。 | `+0 calls`、`+0 tris`、`+0 KB` 包体、`~0.05ms` 顶点 ALU | `heroAnimation.articulatedShader === true`、待机 `state==='idle'`、按键行走时 `state==='walk'|'run' && walkWeight > 0.25` |
+| **P2-2** | **#9 LOOK-PROMPTS 6 阶与每轮对照做成仓库强制流程** | **L1–L6 闭环** | 将方法论落地为可执行资产与 CI 门禁，不再靠人记：`docs/templates/LOOK-ROUND-DISPATCH.md`（标准化 6 阶派单模板）+ `scripts/look-round.mjs`（一键同步跑 6 门禁 + 出对照图 + 写 `round-N-metrics.json`）+ `scripts/check-look-workflow.mjs`（CI 强制断言并接入 `verify.sh` 与单测）。 | 构建/CI 耗时 `<0.1s` | `node scripts/check-look-workflow.mjs`（`WORKFLOW CHECK OK`）+ `ocean-star.test.ts` 通过 |
+
+### 9.2 差异点 #7：主角 `idle / walk / run` 动作技术评估、代价与替代方案
+
+对 `public/models/seer-express.glb` 与 `public/models/seer.glb` 做 glTF 二进制结构剖析：
+- `seer-express.glb`（`389.5 KB`，Draco 压缩，§0 强制 `heroSource === 'express'`）：仅含 **1 个合并静态节点/网格**（`nodes: ['material']`、`skins: 0`、`animations: []`），无骨骼、无独立肢体子网格。
+- `seer.glb`（`289.6 KB`）：含 65 个层级子节点（`head` / `antenna` / `leg_L` / `leg_R` / `foot_L` / `foot_R` / `torso_ring`），但同样 `skins: 0 / animations: []`，且造型为早期程序化风格，不如 `seer-express.glb` 精致。
+
+| 候选方案 | 实现方式 | 研发/资产代价 | 渲染/包体代价 | 视觉效果与风险 | 结论 |
+| --- | --- | --- | --- | --- | :---: |
+| **方案 A（本轮落地）：顶点分区关节着色器 + 显式状态机** | 在 `src/render/robot.ts` 读取 `seer-express.glb` 原始包围盒，通过 `MeshStandardMaterial.onBeforeCompile` 按归一化 `(ny, nx)` 平滑权重分区驱动左右腿交替迈步与抬脚、双臂反向摆动、躯干呼吸/扭转、头部天线缓动，配 `idle / walk / run` 显式平滑状态机 | **极低（~2 小时，纯前端代码）**，不改 Draco GLB 管线 | **`+0 calls`、`+0 tris`、`+0 KB`**、`~0.05ms` 顶点着色器 | 远/中距第三人称（主角占屏高 20–23%）下步态、呼吸与奔跑前倾清晰自然，无网格撕裂；100% 满足 §0 `heroSource==='express'` | **采用（最小化落地）** |
+| **方案 B（替代方案 1）：Blender/Mixamo 重绑真骨骼 + 导出 SkinnedMesh GLB** | 对 `seer-express.glb` 重拓扑、补建人形骨骼、手工刷权重、K 帧 `idle/walk/run` 三个 `AnimationClip` 并重走 Draco/Meshopt 压缩 | **高（1–2 人日美术/绑定）**，AI 生成三角面拓扑易在关节处产生权重拉伸瑕疵 | `+1 SkinnedMesh`、骨骼矩阵上传、GLB 增重约 `+150–300 KB` | 极端特写下膝盖/肘部折弯最真实，适合后续立项角色特写动画阶段 | 留作后续高精升级替代方案 |
+| **方案 C（替代方案 2）：改用分部件 `seer.glb` 做层级节点动画** | 切换加载 `seer.glb`，直接旋转 `leg_L/leg_R/head/antenna` 节点 | 低（~0.5 天） | `+15–30 calls`（65 子节点未合并） | 画质退化回旧版程序化机器人外观，且违背 §0 `heroSource==='express'` 契约 | **否决** |
+
+### 9.3 逐项对照迭代记录（Round 9–11，对照 REF5 / REF6）
+
+> 基线对照为 **Round 8**（`calls=77/80`, `tris=1,073,744 / 1,097,746`, `ao=106`, `meanLuma=127.6`, `medSat=0.502 (ratio 1.145)`, 5 区色相 Δ `7.2° / 20.3° / 7.5° / 7.4° / 7.0°`, avg `9.9°`）。
+
+| 轮次 | 对应差异项与阶梯 | 对照产物 | 改动前 → 改动后具体升级 | 实测前后数值（`1280×720` hero / `844×390` 实玩） | 视觉结论与门禁 |
+| :---: | --- | --- | --- | --- | :---: |
+| **Round 9** | **#4 水的物理感**（L1 + L4） | `shots/round-9-cmp.png` | `waterSurfaceDome` 接入改编自 `web3A/pondWater.ts` 的 4 频方向波法线叠加 + 物理 **Snell 窗（IOR 1.333）与全内反射（TIR）** + 临界角闪烁环；水下 PMREM 同步升级 Snell 反射锥；地形/通用卡通/GLB 着色器接入 `uWaterSurfaceY=16.5` **随水深 Beer-Lambert 焦散衰减与沿光照角投影** | `calls: 77→77`（横屏 `80→80`）；`tris: 1,073,744→1,073,744`；`ao: 106→106`；`meanLuma: 127.6→128.4`；`medSat: 0.502→0.477`（**`satRatio 1.145→1.089`** 显著收敛！）；5 区色相 Δ：`左岩 7.1° / 中珊瑚 20.0° / 右台地 7.4° / 湿沙 7.5° / 水面 8.7°`（均值 `10.1°`） | 上方水面波纹折射与边缘 TIR 对比明显增强，浅层湿沙焦散更清亮、深槽自然衰减；全区 PASS（待继续加深 Snell 边缘青蓝） |
+| **Round 10** | **#5 高度雾 + #8 4 层远景剪影**（L2 + L3） | `shots/round-10-cmp.png` | 新增 `fogRig.ts`（改编 `web3A/fogRig.ts` `patchNearClearFogChunk`，底床浓雾 + 高层清透 + 全局 FogExp2 补丁）；重写 `landmarks.ts` 为 **4 层错落海底山脊剪影**（Near 蓝岩 / Mid 雕面石拱与岩角取代塑料管 / Far 雾化山峰 / Abyssal 深海地平山脊 + `createUnderwaterAbyssalBasin`）；加深水面 TIR 对比（`water-surface sat 0.338→0.369`）。*注：首测捕获 `waterDepth` 着色器变量冲突并即时加前缀修复；复测发现 `nearClearDist=12m` 蓝移了沙地远缘（`foreground-sand Δ 41.5°`），进入 Round 11 精调* | `calls: 77→79`（横屏 `80→82`）；`tris: 1,073,744→1,075,016`；`ao: 106→106`；`meanLuma: 128.4→129.0`；`satRatio: 1.089→1.085`；5 区色相 Δ：`左岩 6.7° / 中珊瑚 20.4° / 右台地 7.8° / 湿沙 41.5°(FAIL, 根因 nearClear=12m) / 水面 8.2°` | 背景彻底告别塑料管感，4 层山脊层次大幅逼近 REF5/REF6；定位到高度雾起雾距过近拉偏前景沙地色相 |
+| **Round 11**（终版收口） | **#5 高度雾精调 + #6 双批接触阴影 + #7 主角动作 + #8 远景微抬 + #9 制度化**（L2–L6） | `shots/round-11-cmp.png` | ① 高度雾 `nearClearDist` 调至 `18.5m`（`baseY=-0.4..topY=5.8`, `seabedDensity=0.36 > upperDensity=0.06`），前景湿沙回归暖金、远景底床蓝雾层次饱满；② 略抬远景第 3/4 层中段峰脊令拱窗后 4 层剪影全可见；③ 新增 `contactShadow.ts`（改编 `web3A/contactShadow.ts` **2 draw call 双批 InstancedMesh**：`158` 曲面法线贴合径向 AO + `12` 条崖壁/台阶/洞口接缝条形 AO，覆盖小珊瑚与 CC0 贝壳）+ 主角脚下双层动态软接触影；④ `robot.ts` 落地顶点分区关节着色器 + `idle/walk/run` 状态机；⑤ 落地 `LOOK-ROUND-DISPATCH.md` + `scripts/look-round.mjs` + `scripts/check-look-workflow.mjs` 并接入 CI 与单测 | `calls: 79→80`（横屏 `82→84`，预算 `≤400`）；`tris: 1,075,016→1,075,144`（横屏 `1,099,148`，预算 `≤1.5M`）；**`ao: 106→170`**（`158 radial + 12 linear` 仅 `2 calls` + 主角双层软影）；`meanLuma = 127.9`（横屏 `121.13` / 竖屏 `145.16`，REF5 `129.7` / REF6 `132.6`）；`medSat = 0.480`（**`satRatio = 1.093–1.094 <= 1.250`** PASS）；5 区色相 Δ（vs REF6 / vs REF5）：`左岩 6.6° / 0.8°`、`中珊瑚 20.0°`、`右台地 7.1° / 1.7°`、`前景湿沙 12.6° / 16.4°`（`measure-look` 实测 `11.5°`）、`上方水面 8.2° / 13.8°`（**5 区均值 `10.9°`**）；`public/models` `3.56 MB <= 40 MB` | **全量 7 门禁 100% PASS**（`tsc` / `test 30/30` / `build` / `smoke` / `measure-look LOOK OK` / `look-round` / `check-look-workflow WORKFLOW CHECK OK`） |
+
+---
+
+## 10. 真机线上画质 4 项专项修复与自审迭代（Round 12–16）
+
+针对用户手机真机试玩线上版提出的 4 条画质批评（**① 石头/岩块像纯色低模水晶块、② 水面穹顶像贴天空/云贴图、③ 地面地形单调且焦散呈网格裂纹、④ 台阶之间有空隙/缝隙**），以 Round 11 为基线（`calls=80/84`, `tris=1,075,144`, `ao=170`, `density=302/339`, `slope=5.59°`, `luma=127.9`, `satRatio=1.094`, 5 区色相 Δ `6.6° / 20.0° / 7.1° / 12.6° / 8.2°`, avg `10.9°`），按项逐轮重构并用 `REF5 | REF6 | ROUND N` 并排截图 + 横/竖屏实玩图 + 近景/仰望调试视角完成 5 轮同步闭环验证：
+
+### 10.1 逐项技术方案与视觉验证
+
+1. **石头/岩块质感重构（Round 12 + Round 16 精调）**：
+   - **多原型几何（禁止重复单一凸包）**：`props.ts` 将 `createBoulderGeometry` 升级为 **6 种独立海底岩石原型**（层状海岸岩板 / 斜裂礁石 / 阶梯岩块 / 海蚀圆砾岩 / 双峰裂岩 / 宽厚岩台，细分 `detail=3`）+ `createPebbleGeometry` 升级为 **4 种碎石/砾石/珊瑚礁屑原型**；每件模型焊接顶点并烘焙真实 **1-ring Laplacian 曲率 + 缝隙 AO + 岩层相位 + 高度** 属性（`aRockInfo`）。
+   - **三平面分层岩石着色器（`createStratifiedRockMaterial`）**：接入全部 4 套 Poly Haven CC0 `_arm.webp`（AO / Roughness）贴图，以世界空间三平面投影混合 `coast_land_rocks_01` 与 `mossy_sandstone` 漫反射、双尺度细节法线及倾斜沉积岩层法线；凹陷缝隙与岩层沟槽由曲率 + ARM AO 驱动压暗为深海靛灰，凸起棱边叠加工艺感边缘磨损高光，按实例哈希与岩面微噪驱动同块岩石内的色温、顶面苔藓与粗糙度变化（棱角水磨微光 vs 缝隙哑光）。同时将三平面岩层细节法线、缝隙 AO 与边缘磨损注入全部岩类 Tripo GLB（`rock-pitted-a/b`、`stone-emblem`、`cave-glow`、`plateau-a`、`stairs`）及近/中景山脊（`ridgeNear`/`ridgeMid`）。
+2. **水面穹顶彻底重构（Round 13 + Round 16 精调）**：
+   - **彻底清除云/天空贴图感**：删除易发灰发白的柔和 FBM 云雾涂抹，改为将视线透视投影至上方波动水面底面，叠加 **6 组非谐波方向液态波列 + 光学透镜汇聚（Jacobian 焦散波纹）**，所有折射光带随波法线实时扭曲流动（零静态图案）。
+   - **真 Linear RGB 光学 Snell 窗 + 深海全反射（TIR）压暗**：修正此前 HDR Linear 输出过亮导致的奶白低饱和问题；向上仰望（含新增 `water-lookup` 机位及实玩仰角放开至 `pitch=-0.22`）时清晰呈现中央圆形明亮 **Snell 折射窗** 与波浪击碎的临界角亮环，窗外全内反射区（TIR）大幅压暗为深蓝宝液态镜面，与斜向波面折射亮带及同步流动的体积光束形成强烈水下液态反差；叠加随视角变化的 Beer-Lambert 水柱光学深度吸收渐变。
+3. **地面地形高精度与有机流动焦散斑块（Round 14 + Round 16 精调）**：
+   - **三尺度真高度场 + 顺水流沙纹**：`src/game/ocean-star.ts` 定义海底主水流向量 `SEABED_CURRENT_DIR = (0.34, 0.94)`，高度场叠加**大起伏**（沙洲与河道护岸）+ **中起伏**（潮汐沙脊与冲刷浅槽）+ **细沙纹**（垂直于水流方向的非对称迎水缓/背水陡沙纹），地形网格提至 `168 × 154`（`51,744 tris`），可走最大坡度 `11.05° <= 12°`；片元着色器叠加解析非对称沙纹法线与 CC0 ARM 粗糙度/AO，波峰受光暖亮、波谷湿润偏深并点缀细贝壳砂粒。
+   - **彻底打散网格裂纹焦散**：废弃 `d2 - d1` 多边形 Voronoi 裂纹贴图，重写 512×512 无缝周期域扭曲多波干涉焦散斑块贴图（R 流动有机亮斑 / G 大尺度移动光岛包络 / B 浅水细碎闪烁），通过反向漂移双层采样 + 光岛包络打散成自然流动的斑块，并按 `uWaterSurfaceY - worldY` 做水深聚焦与 Beer-Lambert 强度衰减（浅沙洲暖金清晰、深浅槽柔和偏青）。
+   - **碎石/贝壳/小礁块细节散布**：密度从 `302/339` 增至 **`366/403`**（4 型碎石砾石 112 枚、Poly Haven CC0 `lambis_shell.glb` 贝壳 34 枚、8 处低矮过渡小礁块）。
+4. **台阶/梯级一体成型无缝衔接（Round 15 + Round 16 精调）**：
+   - **一体水密雕刻砂岩台地山体**：以 `buildMonolithicSandstoneTerraceGeometry()`（`landmarks.ts`）彻底取代原先存在明显空气透缝的叠放 `plateau-a.glb` 薄板与脱节 `stairs.glb`；整座 13 级台阶为单一连续水密网格，完整补齐每级**实心垂直踢面（riser）**、**左侧自然收坡护岩**与**右侧深入 `cave-opening` 洞窟岩体的连体山肩**，底部全周深锚至海床以下 `y = -1.65m` 杜绝任何透缝与浮空边；底部 3 级精确对齐可步行 `step-terrace-1/2/3`（`0.42 / 0.78 / 1.14m`）。
+   - **同材质与法线无缝过渡**：`mats.sandstoneTerrace` 与 `mats.caveApron` 共享同一套 `createStratifiedRockMaterial` 三平面岩石法线与岩层着色器，通过接缝处平滑顶点色与曲率 AO 将暖奶油砂岩自然过渡至洞窟冷蓝灰岩；同步补齐 `cave-glow.glb` 洞拱下方的实体基座岩台，彻底消除洞口底部透缝。
+
+### 10.2 逐轮对照截图与前后实测数值（Round 12–16，对照 REF5 / REF6）
+
+| 轮次 | 对应修复项与阶梯 | 对照产物 | 改动要点 | 实测前后数值（`1280×720` hero / `844×390` 横屏） | 视觉结论与门禁 |
+| :---: | --- | --- | --- | --- | :---: |
+| **Round 12** | **(1) 石头/岩块质感**（L4） | `shots/round-12-cmp.png` | 6 种岩石原型 + 4 种碎石原型 + 烘焙 Laplacian 曲率/缝隙 AO + CC0 ARM 加载 + 世界空间三平面分层岩石着色器（覆及岩块/洞台/碎石/近中远山脊/岩类 GLB） | `calls: 80→93`（横屏 `84→97`）；`tris: 1,075,144→1,089,904`；`ao: 170→170`；`luma: 127.9→127.3`；`satRatio: 1.094→1.084`；5 区色相 Δ：`左岩 7.2° / 中珊瑚 18.8° / 右台地 7.8° / 湿沙 5.1° / 水面 8.2°`（**均值 `9.4°`**） | 前景岩块、洞窟岩壁与背景山脊告别低模纯色水晶感，呈现真实岩层、缝隙暗部与边缘磨损高光；全 6 门禁 PASS |
+| **Round 13** | **(2) 水面穹顶重构**（L1 + L6） | `shots/round-13-cmp.png` | 重写 `waterSurfaceDome` 为真 Linear RGB 6 波列液态折射底面 + 圆形俯仰 Snell 窗与深蓝宝全反射（TIR）压暗 + 视角水柱吸收渐变 + 同步流动光束；新增 `water-lookup` 仰望校验与自由仰角 | `calls: 93→93`（横屏 `97→97`）；`tris: 1,089,904→1,089,904`；`luma: 127.3→124.8`；`satRatio: 1.084→1.155`；**水面色相 Δ `8.2°→5.8°`**，水面饱和度 `0.369→0.417`；5 区均值 **`9.1°`** | 彻底消除天空/云贴图感，横竖屏与仰望均明确读作“从水下往上看波光液态水面”且 Snell 窗与 TIR 反差鲜明；全 6 门禁 PASS |
+| **Round 14** | **(3) 地面地形与流动焦散斑块**（L2 + L4） | `shots/round-14-cmp.png` | 3 尺度高度场（大起伏+中起伏+顺水流 `SEABED_CURRENT_DIR` 细沙纹，`168×154` 网格）；废弃 Voronoi 网格裂纹、重写 512×512 周期域扭曲多波干涉流动斑块焦散 + 水深衰减；加密 4 型碎石/34 枚 CC0 贝壳/小礁块 | `calls: 93→93`；`tris: 1,089,904→1,244,224`；**`ao: 170→188`**；**`density: 302/339 → 366/403`**；`slope: 5.59°→11.05° <= 12°`；`luma: 124.8→122.8`；`satRatio: 1.155→1.149`；5 区色相 Δ：`7.0° / 20.1° / 7.9° / 6.3° / 5.8°`（均值 `9.4°`） | 竖屏与横屏前景湿沙网格裂纹感 100% 消除，呈现顺水流立体沙纹、有机流动焦散斑块与丰富碎石贝壳细节；全 6 门禁 PASS |
+| **Round 15** | **(4) 台阶/梯级一体成型无缝重构**（L2 + L4） | `shots/round-15-cmp.png` | 新增 `buildMonolithicSandstoneTerraceGeometry()` 水密一体雕刻砂岩台地（补全实心踢面/双侧护岩/海床深锚/洞窟接缝过渡）+ `mats.sandstoneTerrace` 同三平面岩石法线衔接 + 洞拱底部基座封缝 | `calls: 93→93`；`tris: 1,244,224→1,179,704`（`-64.5k` 更省面！）；`ao: 188`；`luma: 122.8→118.6`；`satRatio: 1.149→1.198`；5 区色相 Δ：`6.9° / 20.1° / 6.6° / 3.4° / 5.9°`（**均值 `8.6°`**） | 近景 `terrace-cave` 与全景核验台阶间及洞口下零透缝、零浮空边，与洞窟岩体无缝融为一体；全 6 门禁 PASS |
+| **Round 16**（终版自审定稿） | **4 项综合视觉精调与终审**（L1–L6） | `shots/round-16-cmp.png` | ① 抬升一体砂岩台地至 13 级（`topY=11.55m`）并提亮奶油砂岩反照率对齐 REF5/REF6 剪影；② 消除岩块近景三角阴影折痕（阻尼屏幕空间曲率噪声 + `normalBias=0.115`）；③ 略提浅沙洲有机焦散斑块对比度；④ 收紧仰望 Snell 窗外缘暗环反差 | `calls: 93/97`（预算 `≤400`）；`tris: 1,184,440`（横屏 `1,208,444`，预算 `≤1.5M`）；`ao: 188`（`176R+12L` 仅 `2 calls`）；`density: 366/403`；`slope: 11.05°`；`luma: 119.6`（横屏 `114.87` / 竖屏 `135.26`）；`satRatio: 1.201 <= 1.250` PASS；5 区色相 Δ：`左岩 6.9° / 中珊瑚 20.2° / 右台地 6.8° / 前景湿沙 0.3° / 上方水面 5.7°`（**5 区均值 `8.0°` 历史最优**） | **全量 7 门禁 100% PASS**；逐一核对横屏、竖屏、全景与 3 组近景/仰望视角，4 项真机批评全部达标认可 |
+
+---
+
+## 11. 水下光照专项升级（`os-light` 车道：自水面斜射体积光柱 + Snell 窗/焦散协同 + 水深衰减）
+
+> 改动严格收敛在渲染光照范围：[src/render/ocean-star.ts](../src/render/ocean-star.ts)（灯光/体积光/雾/画质降级）与 [src/render/assets/ocean-star/materials.ts](../src/render/assets/ocean-star/materials.ts)（光照着色与 GLB 顶面边缘光/水深衰减增强），并与 `os-port` 的三平面岩石细节/曲率 AO、Snell+TIR 水面穹顶、多尺度地形及一体砂岩台阶完整合并保留。
+
+### 11.1 核心实现要点
+
+1. **8 道自水面斜射体积光柱（God Rays，单次 `InstancedMesh` Draw Call）**：
+   - 采用开放锥形圆柱（`CylinderGeometry(0.52, 1.35)`）+ 径向法线菲涅尔柔和衰减（`pow(dot(N, V), 1.9)`），任意相机角度均无硬边折痕；总渲染开销从旧版 7 次 draw call 反而**降至 1 次 draw call**（全场景 `74 → 65 calls`）。
+   - 顶点着色器按每道光柱独立相位随水面波纹轻微摆动；按近中远分层配置 `depthWeight` 与相机距离衰减，实现**近亮远淡**；开启 `depthTest: true, depthWrite: false` 置于前景 `pitted-cliff`、`orange-coral`、`sandstone-terrace` 之后与远景山脊之前，**被岩体/珊瑚遮挡处自然断开**。
+2. **线性空间水面 Snell 窗 / 波光与底床焦散协同**：
+   - 修正 `waterSurfaceDome` 线性 HDR 色值，周边水体恢复 REF5/REF6 饱满深海青蓝，顶部中央形成高对比度的动态波纹 Snell 透光亮斑。
+   - 通过共享 uniform（`uSunDirWorld`、`uSnellCenterXZ`、`uWaterSurfaceY`）将水面波光与光柱落区投影至底床与朝上岩面，驱动双层滚动 Voronoi 焦散与中央亮区/外缘阴影的明暗节律。
+3. **明确自上而下方向感（顶面 > 侧面 > 底面）**：
+   - 主直射光自上而下倾斜投射（`(-6.0, 30.0, 9.5)`），半球光底部改为深海青靛（`0x163c6e`），PMREM 环境贴图同步压暗底面、提亮顶部 Snell 窗；3 阶卡通梯度阶跃重标定为 `0.30 / 0.68 / 0.98`，并通过 `enhanceGlbUnderwaterLighting` 为所有 20 件 GLB 岩体/珊瑚与程序化材质统一叠加**顶面亮边/边缘光 + 底面深蓝压暗**。
+4. **物理水深衰减与移动端三档降级**：
+   - 按 `uwDepth = (uWaterSurfaceY - worldPos.y) / uWaterSurfaceY` 叠加 Beer-Lambert 垂直亮度衰减与深水青化吸收（越深越暗越青，高处岩脊与珊瑚冠明亮、深处底床与阴影过渡更深更青）。
+   - `applyQualityTier` 支持三档平滑降级：`high`（8 道光柱 + 4 阶 FBM 水面 + 双层焦散 + 1024 软阴影）、`medium`（7 道光柱 + 2 阶水面 + 512 阴影）、`low`（6 道光柱 + 解析波纹水面 + 单采样焦散 + 关闭实时 ShadowMap 保留 61 枚接触 AO）。
+
+### 11.2 REF5 / REF6 并排对照图
+
+![REF5 | REF6 | OS-LIGHT 水下光照三栏并排对照](./reference/oceanstar/shots/ocean-star-light-cmp.png)
+
+- 并排对照产物：`docs/reference/oceanstar/shots/ocean-star-light-cmp.png`（左 `REF5` ｜ 中 `REF6` ｜ 右 `OS-LIGHT`，`2880×540` 等比 16:9）
+- 单图高清截图：`docs/reference/oceanstar/shots/ocean-star-light-hero.png`（`1280×720`）
+
+### 11.3 自动化机器判据实测（`node scripts/verify-underwater-light.mjs`）
+
+| 判据维度 | 目标要求 | 实测结果 | 结论 |
+| --- | --- | --- | :---: |
+| **自上而下亮度单调递减**（5 段垂直分带，去极值均值允许局部焦散高光） | `Band0 > Band1 > Band2 > Band3 > Band4`，总落差 `>= 25` | `trimmedMean`: `173.78 > 156.20 > 114.89 > 112.48 > 97.00`（落差 `76.78`）；`median`: `171.65 > 155.27 > 112.22 > 105.25 > 90.19` | **PASS** |
+| **底床非均匀焦散对比** | 底床区域亮度标准差 `>= 14`（禁止均匀一片亮） | `seabed luma std = 41.23` | **PASS** |
+| **可见光柱数量（像素检出）** | 截图中像素峰值检出 `>= 6` 道 | 原始像素高通检出 **9** 峰；光柱差分检出 **8** 峰（对应 8 道实体光柱） | **PASS** |
+| **光柱近亮远淡 / 遮挡断开 / 波纹摆动** | 近处光柱峰均值 > 远处；前景橙珊瑚像素几乎无穿透；帧间温和摆动 | `nearAvg 32.90 > farAvg 22.99`；橙珊瑚穿透 `3.10` vs 光柱峰 `36.35`（遮挡率 >91%）；`T1→T2` 帧差 `9.92` | **PASS** |
+| **顶面 > 侧面 > 底面亮度**（真实岩体与珊瑚可见像素按世界法线分类） | `top > side + 8` 且 `side > bot + 8` | `top = 142.90 (n=515) > side = 129.54 (n=1031) > bot = 105.98 (n=483)` | **PASS** |
+| **移动端降级档与渲染预算** | `high / medium / low` 降级正常，`calls <= 320, tris <= 700k` | `high(8 rays, 65 calls, 458,052 tris)` / `medium(7 rays)` / `low(6 rays, shadow=false)` | **PASS** |
+| **REF5 / REF6 色彩门禁** | `satRatio <= 1.25`，5 区色相 Δ 均 `<= 25°` | `satRatio = 1.129`，5 区平均 Δ `13.0°`（水面 `3.1°` / 湿沙 `14.0°` / 左岩 `14.7°` / 右台地 `14.9°` / 中珊瑚 `18.5°`） | **PASS** |
+
+---
+
+## 12. 主角行走 / Idle 动画平滑化修复记录（`os-anim`）
+
+针对线上手机真机反馈的 **“人物行走不能是抽搐抖动”** 问题，严格限定改动范围为 [src/render/robot.ts](../src/render/robot.ts) 与 [src/render/ocean-star.ts](../src/render/ocean-star.ts) 中的主角更新与第三人称镜头跟随逻辑（与 `os-port` 的多尺度地形/三平面岩石/Snell+TIR 水面/一体台阶及 `os-light` 的 8 道体积光柱完整合并保留），并把 6s 连续行走防抖断言纳入 [e2e/smoke.mjs](../e2e/smoke.mjs)。
+
+### 12.1 根因定位
+
+1. **相位频率混叠（抽搐主因）**：原 `OceanStarWalker` 以 `walkSpeed = 4.8 m/s` 累加 `walkPhase += moved * 2.6`，`robot.ts` 再套用 `a = (phase / 0.55) * π`，导致角频率高达 `71.3 rad/s`（60fps 下 `1.19 rad/帧`，30fps 手机端 `2.38 rad/帧`，触发奈奎斯特混叠与左右倾角逐帧正负翻转）；叠加 `Math.abs(Math.sin(a))` 的 `C⁰` 尖点，产生 22–35 Hz 高频上下抽动。
+2. **二值起停与零阻尼 snapping**：原实现起停瞬间速度由 `0 → 4.8 m/s` 跳变，`gait` 与 `idleK` 单帧切换，`robotView.group.position/rotation` 与第三人称 `camera.position/lookAt` 每帧硬拷贝无阻尼，180° 急转首帧转向可达 `36°/帧`（30fps 达 `72°/帧`）。
+
+### 12.2 修复方案
+
+- **连续速度驱动步频与摆幅**（`src/render/robot.ts`）：移除 `(phase / 0.55) * π` 放大换算，改为由指数阻尼后的 `smoothSpeed` 连续驱动 `gait`、`run`（`smoothstep` 连续过渡，非二值切换）与角频率 `strideOmega`，单调积分 `stridePhase`（单帧增量硬上限 `0.32 rad ≤ 0.35 rad`），跨步/起停零相位跳变，起停过渡 `≤ 0.2 s`。
+- **缓动上下起伏与错相四肢摆动**（`src/render/robot.ts`）：垂直起伏改用 `C^∞` 缓动波 `smoothstep(0.5 - 0.5·cos(2φ))` 并加独立阻尼；针对 `seer-express.glb` 单网格通过 `uHeroToRig / uHeroFromRig` 归一化空间在 `onBeforeCompile` 注入柔和的左右脚/左右臂顶点击摆变形，四肢采用反相 + 错相滞后（`0.24 rad`）与差异化时间常数（腿 `42/46 ms`、臂 `58/62 ms`），避免四肢同帧突变。
+- **主角位移/转向阻尼与临界阻尼镜头跟随**（`src/render/ocean-star.ts`）：输入向量与奔跑权重做 `τ = 48–65 ms` 平滑并匹配 1 m 赛尔体型的步行速度（`2.15 m/s`）；主角视觉位移 XZ/Y 分别阻尼平滑，朝向采用指数阻尼 + `7.2°/帧` 速率限幅（急转与起停均 `≤ 8°/帧` 且 `≤ 0.2 s` 过渡）；第三人称相机位置、观察目标与视角拖拽全部改为二阶临界阻尼弹簧 `smoothDampScalar`（无超调、无速度尖峰）。
+
+### 12.3 修复前后 6s 连续行走量化对比与 12 帧序列自查
+
+- **12 帧连续行走截图序列对照**（33 ms/帧，模拟 30fps 手机端真实步态）：
+  - 修复前 12 帧：[docs/reference/oceanstar/shots/walk-seq-before-12f.png](./reference/oceanstar/shots/walk-seq-before-12f.png) — 逐帧滚转角在 `-2.8° → +2.4° → -0.7° → -1.4° → +2.8° → -2.5°` 剧烈翻转，高度在 `3.9 cm ↔ 1.0 cm` 跳变，肉眼呈明显抽搐。
+  - 修复后 12 帧：[docs/reference/oceanstar/shots/walk-seq-after-12f.png](./reference/oceanstar/shots/walk-seq-after-12f.png) — 连续 12 帧高度平滑过渡 `2.3 → 2.3 → 2.3 → 1.9 → 1.3 → 0.7 → 0.3 → 0.1 → 0.1 → 0.2 → 0.6 → 1.2 cm`，滚转平滑摆动 `+1.9° → +2.0° → … → 0.0° → -1.3°`，双脚交替迈步自然无撕裂。
+  - 上下并排对照总览：[docs/reference/oceanstar/shots/walk-seq-before-after-cmp.png](./reference/oceanstar/shots/walk-seq-before-after-cmp.png)
+
+| 指标（6s / 360 帧 @ 60fps 连续行走采样） | 修复前（BEFORE） | 修复后（AFTER） | 门禁阈值（`e2e/smoke.mjs`） | 结论 |
+| --- | ---: | ---: | :---: | :---: |
+| 相邻帧最大位移 `maxDisp` | `10.66 cm` | **`3.58 cm`** | `≤ 4.00 cm` | **PASS**（-66.4%） |
+| 相邻帧最大朝向变化 `maxHead`（含 90°/180° 急转） | `36.00°`（180° 急转） | **`7.17°`** | `≤ 8.00°/帧` | **PASS**（-80.1%） |
+| 相邻帧动画相位差 `maxΔφ` | `1.188 rad` | **`0.115 rad`** | `≤ 0.350 rad` | **PASS**（-90.3%） |
+| 垂直起伏单帧最大变化 `bobΔ` | `37.11 mm` | **`3.29 mm`** | `≤ 8.00 mm` | **PASS**（-91.1%） |
+| 四肢摆动单帧最大变化 `limbΔ` | 无缓动/突变 | **`0.095`** | `≤ 0.180` | **PASS** |
+| 镜头速度尖峰比 `maxCamSpeed / meanCamSpeed` | `1.32×`（无阻尼硬跟） | **`1.09×`** | `≤ 3.00×` | **PASS** |
+| 半速摇杆连续性 & 起停过渡 `≤ 0.2 s` | 二值跳变 | 连续响应 + `≤ 0.20 s` 平滑起停 | 自动化断言 | **PASS** |

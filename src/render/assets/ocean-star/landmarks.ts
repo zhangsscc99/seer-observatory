@@ -1,612 +1,665 @@
-// The 8 hero landmarks of Ocean Star · Coral Shoal (海洋星 · 珊瑚浅滩),
-// sculpted procedurally to match docs/reference/oceanstar/ref4-coast-MAIN.jpg 1:1.
+// Multi-layered 4-distance distant sculpted underwater reef silhouettes (`ridge-backdrop`)
+// + seamless abyssal seabed basin adapted from `web3A/distantMountains.ts` (`createMountainBasin`, A24).
+// Matches REF1 layout & REF5/REF6 smooth-beveled geological strata, rocky sweeping reef arch,
+// progressive layer-by-layer underwater fogging, and unobstructed upper Snell water window.
 import * as THREE from 'three';
-import { mulberry32 } from '../../../game/rng.ts';
 import type { OceanStarMaterials } from './materials.ts';
-import {
-  createBranchCoralGeometry,
-  createCrystalClusterGeometry,
-  makeCoralArm,
-  paintVerticalGradient,
-  safeMerge,
-} from './props.ts';
+import { bakeRockCurvatureAttributes, paintVerticalGradient, safeMerge } from './props.ts';
 
-/**
- * 1. `pitted-cliff`
- * Leaning blue-azure stylized rock dome/fin on the left of the clearing, studded with
- * warm terracotta-rimmed hollow barnacle pores and topped with bright pink corals.
- */
-export function buildPittedCliff(mats: OceanStarMaterials): THREE.Group {
-  const group = new THREE.Group();
-  const rng = mulberry32(7101);
-
-  // Main leaning dome/fin body
-  const raw = new THREE.SphereGeometry(5.8, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62);
-  const pos = raw.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    let x = pos.getX(i);
-    let y = pos.getY(i);
-    let z = pos.getZ(i);
-
-    // Elongate along Z (north-south) and rise tall into a leaning fin crest on -X
-    z *= 1.24;
-    y *= 1.85;
-    // Lean slightly toward +X as it rises, giving ref4's curved overhanging dome profile
-    const hFrac = Math.max(0, y / 10.8);
-    x += -1.8 * hFrac * hFrac + Math.sin(z * 0.25) * 0.45;
-    // Faceted rock organic displacement (deterministic from quantized coords)
-    const n =
-      0.26 * Math.sin(x * 0.7 + y * 0.5) +
-      0.22 * Math.cos(z * 0.65 - y * 0.45) +
-      0.16 * Math.sin((x + z) * 1.1);
-    x += n;
-    y += n * 0.6;
-    z += n * 0.7;
-
-    pos.setXYZ(i, x, Math.max(-0.6, y), z);
-  }
-  const cliffGeo = paintVerticalGradient(raw.toNonIndexed(), 0x5c7eb8, 0xdcf0ff, 0, 10.5);
-  cliffGeo.computeVertexNormals();
-  const cliffMesh = new THREE.Mesh(cliffGeo, mats.pittedCliff);
-  group.add(cliffMesh);
-
-  // Place 24 raised circular barnacle/pore craters across the visible east/front slope (+X, +Z)
-  const rimParts: THREE.BufferGeometry[] = [];
-  const darkParts: THREE.BufferGeometry[] = [];
-  const up = new THREE.Vector3(0, 1, 0);
-  const q = new THREE.Quaternion();
-  const mat4 = new THREE.Matrix4();
-
-  const poreSpecs: Array<[number, number, number]> = [];
-  for (let row = 0; row < 5; row++) {
-    const phi = 0.28 + row * 0.22; // elevation from crest down to base
-    const count = 4 + (row % 2);
-    for (let k = 0; k < count; k++) {
-      // Azimuth focused on the clearing-facing +X / +Z side (-55° to +75°)
-      const theta = -0.95 + (k / Math.max(1, count - 1)) * 2.15 + (rng() - 0.5) * 0.16;
-      const r = 0.28 + rng() * 0.22;
-      poreSpecs.push([phi, theta, r]);
-    }
-  }
-
-  for (const [phi, theta, radius] of poreSpecs) {
-    // Evaluate approximate point & outward normal on the deformed dome
-    const sx = Math.sin(phi) * Math.cos(theta) * 5.8;
-    const sy = Math.cos(phi) * 5.8 * 1.85;
-    const sz = Math.sin(phi) * Math.sin(theta) * 5.8 * 1.24;
-    const hFrac = Math.max(0, sy / 10.8);
-    const px = sx - 1.8 * hFrac * hFrac + Math.sin(sz * 0.25) * 0.45;
-    const py = sy;
-    const pz = sz;
-
-    const normal = new THREE.Vector3(sx / 5.8, sy / 10.8, sz / 7.2).normalize();
-    q.setFromUnitVectors(up, normal);
-    mat4.compose(
-      new THREE.Vector3(px + normal.x * 0.08, py + normal.y * 0.08, pz + normal.z * 0.08),
-      q,
-      new THREE.Vector3(1, 1, 1),
-    );
-
-    // Raised volcano-like crater rim (truncated cone)
-    const rim = new THREE.CylinderGeometry(radius * 0.78, radius * 1.15, radius * 0.72, 9, 1, false);
-    rim.applyMatrix4(mat4);
-    rimParts.push(rim);
-
-    // Dark recessed pore interior disc
-    const hole = new THREE.CylinderGeometry(radius * 0.56, radius * 0.52, radius * 0.78, 8);
-    hole.applyMatrix4(mat4);
-    darkParts.push(hole);
-  }
-
-  const mergedRims = safeMerge(rimParts, false);
-  const mergedDarks = safeMerge(darkParts, false);
-  for (const g of [...rimParts, ...darkParts]) g.dispose();
-  group.add(new THREE.Mesh(mergedRims, mats.poreRim));
-  group.add(new THREE.Mesh(mergedDarks, mats.poreDark));
-
-  // Bright pink branching corals crowning the upper-right crest of the pitted cliff (ref4 upper-left!)
-  const crestCorals: Array<[number, number, number, number, number]> = [
-    [1.6, 8.2, -1.8, 1.55, 0.3],
-    [2.8, 6.6, -0.4, 1.35, -0.4],
-    [3.8, 4.6, 1.8, 1.25, 0.5],
-    [0.2, 9.5, -2.6, 1.4, -0.2],
-  ];
-  const coralParts: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < crestCorals.length; i++) {
-    const [cx, cy, cz, sc, ry] = crestCorals[i];
-    const g = createBranchCoralGeometry(i % 2);
-    g.scale(sc, sc, sc);
-    g.rotateY(ry);
-    g.rotateZ(-0.35);
-    g.translate(cx, cy, cz);
-    coralParts.push(g);
-  }
-  const mergedCrest = safeMerge(coralParts, true);
-  for (const g of coralParts) g.dispose();
-  group.add(new THREE.Mesh(mergedCrest, mats.pinkCoral));
-
-  return group;
+export interface DistantBackdropMeta {
+  layerCount: number;
+  layerNames: string[];
+  hasAbyssalBasin: boolean;
 }
 
 /**
- * 2. `emblem-slab`
- * Tall faceted pale-lavender upright stone stele on the left foreground with a glowing
- * cyan-turquoise stylized leaf rune carved into its front face.
+ * Build a high-resolution smooth-beveled 3D seabed ridge massif along CatmullRom crest points,
+ * with sculpted stepped rock strata shoulders (NO jagged paper-cut triangles!).
  */
-export function buildEmblemSlab(mats: OceanStarMaterials): THREE.Group {
-  const group = new THREE.Group();
-
-  // Sculpted 5-sided beveled upright monolith shape (extruded with chamfered bevels)
-  const shape = new THREE.Shape();
-  shape.moveTo(-0.92, 0.0);
-  shape.lineTo(0.95, 0.0);
-  shape.lineTo(0.84, 2.05);
-  shape.lineTo(0.18, 3.12);
-  shape.lineTo(-0.32, 3.05);
-  shape.lineTo(-0.88, 1.92);
-  shape.closePath();
-
-  const bodyGeo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.72,
-    bevelEnabled: true,
-    bevelThickness: 0.22,
-    bevelSize: 0.16,
-    bevelSegments: 2,
-  });
-  bodyGeo.translate(0, 0, -0.36);
-  const paintedBody = paintVerticalGradient(bodyGeo.toNonIndexed(), 0x8d97b6, 0xf2f6ff, 0, 3.2);
-  paintedBody.computeVertexNormals();
-  group.add(new THREE.Mesh(paintedBody, mats.emblemStone));
-
-  // Front inscribed rune decal (transparent overlay flush on the +Z bevel of the stele, zero seam!)
-  const faceGeo = new THREE.PlaneGeometry(1.42, 2.25);
-  faceGeo.translate(0.0, 1.48, 0.60);
-  const faceMesh = new THREE.Mesh(faceGeo, mats.emblemFace);
-  group.add(faceMesh);
-
-  return group;
-}
-
-/**
- * 3. `orange-coral`
- * Bold centerpiece burnt-orange multi-branched coral tree rising in the center-back
- * where the sandy clearing meets the sandstone terrace and purple ridges.
- */
-export function buildOrangeCoral(mats: OceanStarMaterials): THREE.Group {
-  const group = new THREE.Group();
-  const parts: THREE.BufferGeometry[] = [];
-
-  // Sturdy sculptural base trunk
-  parts.push(
-    makeCoralArm(
-      [
-        [0, -0.2, 0],
-        [0.05, 0.9, 0.04],
-        [0.1, 1.85, 0.0],
-      ],
-      0.88,
-      0.56,
-      8,
-      8,
-    ),
+function buildSculptedRidgeStrip(
+  controlPoints: Array<[number, number, number]>,
+  frontSpreadZ: number,
+  backSpreadZ: number,
+  baseY: number,
+  seedOffset: number,
+  subdivisions = 40,
+): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(
+    controlPoints.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
   );
+  const cols = subdivisions + 1;
+  const rows = 6; // base-front -> lower-terrace -> mid-strata -> upper-shoulder -> crest -> back-toe
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
 
-  // 9 bold curved upward-reaching coral branches matching ref4's iconic antler-like silhouette
-  const branches: Array<{ pts: Array<[number, number, number]>; r0: number; r1: number }> = [
-    // Tall central-right primary spire
-    {
-      pts: [
-        [0.12, 1.4, 0.0],
-        [0.45, 3.2, 0.12],
-        [0.72, 5.1, 0.05],
-        [0.58, 6.75, -0.05],
-      ],
-      r0: 0.52,
-      r1: 0.28,
-    },
-    // Tall left-center primary spire
-    {
-      pts: [
-        [-0.18, 1.3, 0.05],
-        [-0.78, 3.0, 0.15],
-        [-1.12, 4.75, 0.08],
-        [-1.24, 6.1, -0.04],
-      ],
-      r0: 0.5,
-      r1: 0.26,
-    },
-    // Sweeping right outer arm
-    {
-      pts: [
-        [0.32, 1.2, 0.05],
-        [1.35, 2.35, 0.22],
-        [2.15, 3.4, 0.25],
-        [2.58, 4.35, 0.12],
-      ],
-      r0: 0.44,
-      r1: 0.24,
-    },
-    // Sweeping left outer arm
-    {
-      pts: [
-        [-0.35, 1.0, 0.08],
-        [-1.42, 2.05, 0.28],
-        [-2.15, 3.15, 0.22],
-        [-2.42, 4.1, 0.08],
-      ],
-      r0: 0.44,
-      r1: 0.23,
-    },
-    // Mid-right secondary fork
-    {
-      pts: [
-        [0.52, 2.8, 0.1],
-        [1.25, 3.85, -0.15],
-        [1.72, 4.85, -0.25],
-      ],
-      r0: 0.34,
-      r1: 0.2,
-    },
-    // Mid-left secondary fork
-    {
-      pts: [
-        [-0.78, 2.7, 0.12],
-        [-1.58, 3.65, -0.1],
-        [-2.02, 4.55, -0.22],
-      ],
-      r0: 0.32,
-      r1: 0.19,
-    },
-    // Front-center shorter branch for 3D depth
-    {
-      pts: [
-        [0.0, 1.1, 0.28],
-        [-0.18, 2.35, 0.75],
-        [-0.32, 3.45, 0.92],
-      ],
-      r0: 0.36,
-      r1: 0.2,
-    },
-    // Back-left balancing branch
-    {
-      pts: [
-        [-0.12, 1.6, -0.22],
-        [-0.52, 3.15, -0.78],
-        [-0.72, 4.55, -0.95],
-      ],
-      r0: 0.34,
-      r1: 0.19,
-    },
-    // Lower-left stubby spur
-    {
-      pts: [
-        [-0.65, 0.85, 0.24],
-        [-1.52, 1.35, 0.55],
-        [-2.05, 1.95, 0.62],
-      ],
-      r0: 0.3,
-      r1: 0.18,
-    },
-  ];
+  const pt = new THREE.Vector3();
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const frac = c / subdivisions;
+      curve.getPointAt(frac, pt);
+      const cx = pt.x;
+      const cy = pt.y;
+      const cz = pt.z;
 
-  for (const b of branches) {
-    parts.push(makeCoralArm(b.pts, b.r0, b.r1, 10, 7));
-  }
+      const waveA = Math.sin(frac * Math.PI * 6.0 + seedOffset) * 0.78;
+      const waveB = Math.cos(frac * Math.PI * 11.5 - seedOffset * 0.7) * 0.42;
+      const ridgeFacet = Math.sin(frac * Math.PI * 19.0 + seedOffset * 1.3) * 0.18;
+      const strata = waveA + waveB + ridgeFacet;
 
-  const merged = safeMerge(parts, true);
-  for (const p of parts) p.dispose();
-  const painted = paintVerticalGradient(merged, 0xb86844, 0xfff0d0, 0, 6.8);
-  group.add(new THREE.Mesh(painted, mats.orangeCoral));
-  return group;
-}
+      let x = cx;
+      let y = cy;
+      let z = cz;
 
-/**
- * 4. `sandstone-terrace`
- * Warm cream-buff stepped sandstone formation rising diagonally on the right-center.
- * Lower 3 tiers match world.steps (walkable!), upper tiers rise cleanly into scenic strata.
- */
-export function buildSandstoneTerrace(mats: OceanStarMaterials): THREE.Group {
-  const group = new THREE.Group();
-  const sandParts: THREE.BufferGeometry[] = [];
-  const greyParts: THREE.BufferGeometry[] = [];
-
-  // Build 11 stepped sedimentary sandstone tiers in local space (rotated by placement rotY = -0.44)
-  // First 3 tiers sit around local z = +3.3, +1.9, +0.5 with exact walkable heights 0.36, 0.70, 1.04
-  const tiers: Array<{ w: number; h: number; d: number; x: number; y: number; z: number }> = [
-    // Walkable lower 3 tiers (matching world.steps!)
-    { w: 5.4, h: 0.56, d: 2.8, x: -0.6, y: 0.08, z: 3.4 },
-    { w: 5.2, h: 0.90, d: 2.6, x: -0.5, y: 0.25, z: 1.85 },
-    { w: 5.0, h: 1.24, d: 2.6, x: -0.4, y: 0.42, z: 0.3 },
-    // Rising scenic sandstone staircase tiers ascending up-right (ref4 iconic cream steps!)
-    { w: 5.4, h: 1.75, d: 2.1, x: -0.2, y: 0.88, z: -1.1 },
-    { w: 5.6, h: 2.35, d: 1.9, x: 0.0, y: 1.18, z: -2.2 },
-    { w: 5.8, h: 3.05, d: 1.8, x: 0.2, y: 1.52, z: -3.2 },
-    { w: 6.0, h: 3.85, d: 1.8, x: 0.4, y: 1.92, z: -4.2 },
-    { w: 6.2, h: 4.65, d: 1.9, x: 0.7, y: 2.32, z: -5.2 },
-    { w: 6.0, h: 5.45, d: 2.0, x: 1.1, y: 2.72, z: -6.2 },
-    { w: 5.4, h: 6.15, d: 2.2, x: 1.6, y: 3.08, z: -7.2 },
-  ];
-
-  const rng = mulberry32(4411);
-  for (const t of tiers) {
-    const box = new THREE.BoxGeometry(t.w, t.h, t.d, 3, 1, 2);
-    const pos = box.attributes.position;
-    // Slight organic bevel/chamfer on outer edges while keeping top walkable surface flat!
-    for (let i = 0; i < pos.count; i++) {
-      let x = pos.getX(i);
-      let y = pos.getY(i);
-      let z = pos.getZ(i);
-      if (y > t.h * 0.42) {
-        x *= 0.96;
-        z *= 0.96;
+      if (r === 0) {
+        x = cx + strata * 0.35;
+        y = baseY;
+        z = cz + frontSpreadZ + waveA * 0.95;
+      } else if (r === 1) {
+        x = cx + strata * 0.44;
+        y = baseY + (cy - baseY) * (0.28 + 0.045 * waveA);
+        z = cz + frontSpreadZ * 0.74 + strata * 0.58;
+      } else if (r === 2) {
+        x = cx + strata * 0.48;
+        y = baseY + (cy - baseY) * (0.56 + 0.055 * waveB);
+        z = cz + frontSpreadZ * 0.44 + strata * 0.52;
+      } else if (r === 3) {
+        x = cx + strata * 0.28;
+        y = baseY + (cy - baseY) * (0.85 + 0.03 * waveA);
+        z = cz + frontSpreadZ * 0.18 + strata * 0.24;
+      } else if (r === 4) {
+        x = cx;
+        y = cy + ridgeFacet * 0.45;
+        z = cz;
       } else {
-        x += (rng() - 0.5) * 0.14;
-        z += (rng() - 0.5) * 0.14;
+        x = cx;
+        y = baseY;
+        z = cz - backSpreadZ;
       }
-      pos.setXYZ(i, x, y, z);
+
+      positions.push(x, y, z);
+      uvs.push(frac * 5.0, r / (rows - 1));
     }
-    box.translate(t.x, t.y, t.z);
-    sandParts.push(box);
   }
 
-  // Cool blue-grey faceted transition slabs hugging the lower-right side of the sandstone stairs
-  const sideSlabs: Array<[number, number, number, number, number, number, number]> = [
-    [3.1, 0.55, 1.4, 2.8, 1.2, 3.2, 0.15],
-    [3.4, 1.35, -1.2, 3.0, 2.2, 3.6, -0.1],
-    [3.8, 2.4, -4.0, 3.4, 3.6, 4.2, 0.08],
-  ];
-  for (const [x, y, z, w, h, d, ry] of sideSlabs) {
-    const b = new THREE.BoxGeometry(w, h, d, 2, 1, 2);
-    b.rotateY(ry);
-    b.translate(x, y, z);
-    greyParts.push(b);
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const a = r * cols + c;
+      const b = r * cols + (c + 1);
+      const d = (r + 1) * cols + c;
+      const e = (r + 1) * cols + (c + 1);
+      indices.push(a, b, e, a, e, d);
+    }
   }
 
-  const sandMerged = paintVerticalGradient(safeMerge(sandParts, true), 0xd8c49a, 0xfff8e8, 0, 6.2);
-  const greyMerged = paintVerticalGradient(safeMerge(greyParts, true), 0x7c8aa8, 0xd8e4fa, 0, 4.5);
-  for (const g of [...sandParts, ...greyParts]) g.dispose();
-
-  const sandMesh = new THREE.Mesh(sandMerged, mats.sandstone);
-  sandMesh.name = 'sandstone-terrace-steps';
-  group.add(sandMesh);
-  group.add(new THREE.Mesh(greyMerged, mats.caveRock));
-
-  return group;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**
- * 5. `cave-opening`
- * Cool pale blue-grey faceted rock massif on the right with a recessed dark arched cave mouth,
- * glowing pink crystal cluster inside the entrance, and a walkable mossy apron in front.
+ * Sculpt a faceted geological underwater rock arch or horn along a 3D spline.
+ * Replaces smooth "plastic pipe" TubeGeometry with beveled angular reef rock ribs,
+ * grounded buttress feet, and organic craggy crest variation (REF5/REF6!).
  */
-export function buildCaveOpening(mats: OceanStarMaterials): THREE.Group {
-  const group = new THREE.Group();
-  const rockParts: THREE.BufferGeometry[] = [];
+function buildSculptedRockArch(
+  points: THREE.Vector3[],
+  opts: {
+    tubularSegs: number;
+    radialSegs: number;
+    baseRadiusX: number;
+    baseRadiusY: number;
+    midThinning: number;
+    taperEnd?: number;
+    cragSeed: number;
+  },
+): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const tube = new THREE.TubeGeometry(curve, opts.tubularSegs, 1.0, opts.radialSegs, false);
+  const pos = tube.attributes.position;
+  const center = new THREE.Vector3();
+  const v = new THREE.Vector3();
+  const cols = opts.radialSegs + 1;
 
-  // Left & right chunky faceted rock shoulders framing the arched cave opening (facing -X!)
-  const pushRock = (sx: number, sy: number, sz: number, tx: number, ty: number, tz: number, ry = 0) => {
-    const g = new THREE.DodecahedronGeometry(1.0, 1);
-    g.scale(sx, sy, sz);
-    g.rotateY(ry);
-    g.translate(tx, ty, tz);
-    rockParts.push(g);
-  };
+  for (let i = 0; i <= opts.tubularSegs; i++) {
+    const t = i / opts.tubularSegs;
+    curve.getPointAt(t, center);
 
-  // Arch shoulders & back massif
-  pushRock(2.6, 3.2, 2.8, 0.6, 2.1, -2.5, 0.25); // North-side pillar
-  pushRock(2.6, 3.0, 2.8, 0.8, 1.9, 2.5, -0.3); // South-side pillar
-  pushRock(3.2, 2.4, 4.4, 1.2, 4.1, 0.0, 0.1); // Thick faceted arch roof / brow
-  pushRock(3.0, 3.8, 5.2, 2.8, 2.5, 0.0, -0.15); // Solid rock mountain behind cave
-  pushRock(2.2, 1.6, 2.4, -0.4, 3.4, -1.6, 0.4); // Beveled arch stone left
-  pushRock(2.2, 1.5, 2.2, -0.3, 3.3, 1.6, -0.4); // Beveled arch stone right
+    // Wide grounded footings at arch roots, graceful sculpted span at crown
+    const archSpan = Math.sin(t * Math.PI);
+    const taper = opts.taperEnd !== undefined ? Math.pow(1.0 - t * opts.taperEnd, 1.12) : 1.0;
+    const footFlare = 1.0 + Math.pow(1.0 - archSpan, 3.0) * 0.65;
+    const rx = (opts.baseRadiusX - archSpan * opts.midThinning) * taper * footFlare;
+    const ry = (opts.baseRadiusY - archSpan * opts.midThinning * 0.82) * taper * (0.92 + footFlare * 0.12);
+    const cragT =
+      Math.sin(t * Math.PI * 7.0 + opts.cragSeed) * 0.14 +
+      Math.cos(t * Math.PI * 13.0 - opts.cragSeed * 0.6) * 0.08;
 
-  // Walkable flat-topped rock apron shelf extending toward -X (clearing side)
-  const apron = new THREE.BoxGeometry(4.4, 0.65, 5.2, 2, 1, 2);
-  apron.translate(-3.4, 0.02, 0.2);
-  rockParts.push(apron);
+    for (let j = 0; j < cols; j++) {
+      const idx = i * cols + j;
+      const theta = (j / opts.radialSegs) * Math.PI * 2;
+      v.fromBufferAttribute(pos, idx).sub(center);
 
-  const rockMerged = paintVerticalGradient(safeMerge(rockParts, true), 0x7686a6, 0xe8f0ff, 0, 5.6);
-  for (const g of rockParts) g.dispose();
-  group.add(new THREE.Mesh(rockMerged, mats.caveRock));
+      // Sculpted hexagonal-beveled rock cleavage instead of circular pipe cross-section!
+      const facet = 0.86 + 0.18 * Math.cos(theta * 3.0 + t * 5.0 + opts.cragSeed);
+      const dorsalFin = Math.max(0, Math.sin(theta)) * (0.22 + 0.14 * Math.sin(t * Math.PI * 9.0));
+      const flatBelly = v.y < 0 ? 0.78 : 1.0 + dorsalFin;
+      const scaleMod = (1.0 + cragT) * facet;
 
-  // Recessed dark arched cave interior alcove (facing -X toward the clearing)
-  const archGeo = new THREE.CylinderGeometry(1.55, 1.65, 2.8, 12, 1, false, 0, Math.PI);
-  archGeo.rotateZ(Math.PI / 2);
-  archGeo.rotateY(Math.PI / 2);
-  archGeo.scale(1.0, 1.15, 1.0);
-  archGeo.translate(-0.2, 0.65, 0.0);
-  const darkBack = new THREE.BoxGeometry(2.6, 2.2, 3.1);
-  darkBack.translate(0.4, 1.1, 0.0);
-  const caveDark = safeMerge([archGeo, darkBack], false);
-  archGeo.dispose();
-  darkBack.dispose();
-  group.add(new THREE.Mesh(caveDark, mats.caveInterior));
-
-  // Glowing pink crystal cluster right inside the cave mouth (ref4 iconic detail!)
-  const pinkGeo = createCrystalClusterGeometry(1.38);
-  pinkGeo.translate(-1.35, 0.35, 0.12);
-  group.add(new THREE.Mesh(pinkGeo, mats.pinkCrystal));
-
-  // Subtle warm pink local glow inside cave mouth
-  const caveGlow = new THREE.PointLight(0xff74c4, 3.5, 9.5, 1.6);
-  caveGlow.position.set(-1.3, 1.2, 0.15);
-  group.add(caveGlow);
-
-  return group;
-}
-
-/**
- * 6. `blob-coral`
- * Plump bright lime-green dome coral with big creamy-white oval spots + smaller daughter bulb,
- * sitting in the lower-right foreground just like ref4-coast-MAIN.jpg.
- */
-export function buildBlobCoral(mats: OceanStarMaterials): THREE.Group {
-  const group = new THREE.Group();
-
-  // Main plump organic egg-dome
-  const mainGeo = new THREE.SphereGeometry(1.12, 18, 14);
-  mainGeo.scale(1.02, 1.06, 0.96);
-  mainGeo.translate(0, 0.96, 0);
-  group.add(new THREE.Mesh(mainGeo, mats.blobCoral));
-
-  // Smaller daughter green bulb nestled at lower-right base
-  const subGeo = new THREE.SphereGeometry(0.48, 14, 10);
-  subGeo.scale(1.08, 0.88, 1.0);
-  subGeo.translate(0.72, 0.38, 0.62);
-  group.add(new THREE.Mesh(subGeo, mats.blobCoral));
-
-  return group;
-}
-
-/**
- * 7. `starfish`
- * Stylized plump bright coral-orange 5-armed starfish resting on the sunlit golden sand path.
- */
-export function buildStarfish(mats: OceanStarMaterials): THREE.Group {
-  const group = new THREE.Group();
-  const parts: THREE.BufferGeometry[] = [];
-
-  // Central plump disc
-  const center = new THREE.SphereGeometry(0.24, 10, 8);
-  center.scale(1.0, 0.45, 1.0);
-  center.translate(0, 0.08, 0);
-  parts.push(center);
-
-  // 5 tapered plump arms
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    const arm = new THREE.ConeGeometry(0.16, 0.56, 7);
-    arm.rotateX(Math.PI / 2);
-    arm.scale(1.0, 0.48, 1.0);
-    arm.translate(0, 0.08, 0.34);
-    arm.rotateY(a);
-    parts.push(arm);
+      v.set(
+        v.x * rx * scaleMod,
+        v.y * ry * scaleMod * flatBelly,
+        v.z * (rx * 0.85) * scaleMod,
+      ).add(center);
+      pos.setXYZ(idx, v.x, v.y, v.z);
+    }
   }
 
-  const merged = paintVerticalGradient(safeMerge(parts, true), 0xd04e1c, 0xffb878, 0, 0.22);
-  for (const p of parts) p.dispose();
-  group.add(new THREE.Mesh(merged, mats.starfish));
-  return group;
+  tube.computeVertexNormals();
+  return tube;
+}
+
+/**
+ * Seamless outer abyssal seabed basin floor extending beyond the 72x66m playable heightfield
+ * out to 155m radius, adapted from `web3A/distantMountains.ts` (`createMountainBasin`, A24).
+ * Fades smoothly into benthic height fog so no horizon seam or void ever shows.
+ */
+function createUnderwaterAbyssalBasin(mats: OceanStarMaterials): THREE.Mesh {
+  const segments = 96;
+  const innerRadius = 31.0;
+  const outerRadius = 155.0;
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segments; i++) {
+    const angle = (i / segments) * Math.PI * 2;
+    const cx = Math.sin(angle);
+    const cz = -Math.cos(angle);
+    positions.push(cx * innerRadius, -2.4, cz * innerRadius + 24.5);
+    positions.push(cx * outerRadius, -4.6, cz * outerRadius + 24.5);
+  }
+  for (let i = 0; i < segments; i++) {
+    const a = i * 2;
+    const b = a + 1;
+    const c = a + 2;
+    const d = a + 3;
+    indices.push(a, c, b, b, c, d);
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+
+  const material = new THREE.ShaderMaterial({
+    vertexShader: /* glsl */ `
+      varying vec3 vWorldPoint;
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorldPoint = world.xyz;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec3 vWorldPoint;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uBasinColor;
+      uniform float uNearClear;
+      void main() {
+        float dist = length(vWorldPoint - cameraPosition);
+        float depth = 0.0175 * max(0.0, dist - uNearClear);
+        float mistFactor = 1.0 - exp(-depth * depth);
+        gl_FragColor = vec4(mix(uBasinColor, uHorizonColor, clamp(mistFactor, 0.0, 1.0)), 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+    uniforms: {
+      uHorizonColor: { value: mats.shared.uFogFarColor.value.clone() },
+      uBasinColor: { value: new THREE.Color(0x123e8c) },
+      uNearClear: mats.shared.uHeightFogNearClear,
+    },
+    fog: false,
+    depthWrite: true,
+  });
+
+  const basin = new THREE.Mesh(geometry, material);
+  basin.name = 'ridge-abyssal-basin';
+  basin.renderOrder = 0;
+  return basin;
 }
 
 /**
  * 8. `ridge-backdrop`
- * Panoramic sweeping indigo-purple mountain ridges along the far back horizon,
- * featuring the iconic curved horn/arch ridge silhouette in the center-back + distant orange coral.
+ * 4-layer staggered distant underwater reef silhouettes + sculpted rock arch + abyssal seabed basin
+ * with progressive layer-by-layer underwater fogging (REF1/REF2/REF5/REF6 + web3A/distantMountains.ts).
  */
 export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
   const group = new THREE.Group();
-  const ridgeParts: THREE.BufferGeometry[] = [];
+  const layerNames: string[] = [];
 
-  // Helper to build a stylized faceted ridge spire/wall along the horizon
-  const addRidgeWall = (
-    pts: Array<[number, number]>,
-    depth: number,
-    zOff: number,
-    xOff = 0,
-  ) => {
-    const shape = new THREE.Shape();
-    shape.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i][0], pts[i][1]);
-    shape.closePath();
-    const g = new THREE.ExtrudeGeometry(shape, {
-      depth,
-      bevelEnabled: true,
-      bevelThickness: 0.9,
-      bevelSize: 0.7,
-      bevelSegments: 1,
-    });
-    g.translate(xOff, 0, zOff - depth * 0.5);
-    ridgeParts.push(g);
-  };
+  // ── Layer 1 (Near-mid, z_local +2..+5, world z ~ -21..-24, fogScale 0.45): Flanking sculpted sapphire reef massifs ──
+  {
+    const nearParts: THREE.BufferGeometry[] = [];
+    nearParts.push(
+      buildSculptedRidgeStrip(
+        [
+          [-42, 18.8, 2.2],
+          [-32, 20.2, 2.8],
+          [-23.5, 17.0, 3.6],
+          [-16.8, 13.8, 4.4],
+          [-11.8, 9.8, 4.8],
+          [-7.6, 6.4, 4.6],
+          [-3.0, 4.6, 4.0],
+          [2.0, 5.8, 3.6],
+          [6.8, 8.6, 3.0],
+        ],
+        6.2,
+        4.6,
+        -2.4,
+        1.2,
+        40,
+      ),
+    );
+    nearParts.push(
+      buildSculptedRidgeStrip(
+        [
+          [-3.0, 4.4, 1.8],
+          [1.8, 6.0, 2.2],
+          [6.5, 9.0, 2.5],
+          [11.2, 12.8, 2.7],
+          [15.6, 15.6, 2.5],
+          [20.8, 14.2, 2.6],
+          [26.5, 16.8, 2.2],
+          [33.0, 18.6, 1.8],
+          [42.0, 15.2, 1.4],
+        ],
+        5.8,
+        4.8,
+        -2.4,
+        3.7,
+        40,
+      ),
+    );
 
-  // Left dramatic sweeping purple ridge descending into the valley
-  addRidgeWall(
-    [
-      [-38, -2],
-      [-36, 20],
-      [-24, 21],
-      [-15, 13.5],
-      [-8, 7.2],
-      [-2, 5.4],
-      [4, 6.2],
-      [8, -2],
-    ],
-    6.5,
-    4.5,
-  );
-
-  // Right dramatic sweeping purple ridge rising behind the sandstone terrace
-  addRidgeWall(
-    [
-      [-2, -2],
-      [4, 6.8],
-      [11, 12.8],
-      [18, 19.5],
-      [29, 23.5],
-      [38, 22.0],
-      [38, -2],
-    ],
-    6.5,
-    3.5,
-  );
-
-  // Far back-center sweeping curved horn/arch ridge silhouetted against the sky & clouds (ref4!)
-  const archCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-12, 4.5, -3.5),
-    new THREE.Vector3(-5.5, 10.5, -4.0),
-    new THREE.Vector3(1.5, 14.8, -4.2),
-    new THREE.Vector3(7.5, 12.2, -3.8),
-    new THREE.Vector3(11.5, 6.5, -3.0),
-  ]);
-  const archTube = new THREE.TubeGeometry(archCurve, 18, 1.55, 6, false);
-  const pos = archTube.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    // Slightly flatten depth so it reads like a crisp sculpted rock arch
-    pos.setZ(i, pos.getZ(i) * 0.72);
+    const nearMerged = paintVerticalGradient(safeMerge(nearParts, true), 0x162b78, 0x3a5cc2, -1.5, 19.5);
+    for (const g of nearParts) g.dispose();
+    const nearMesh = new THREE.Mesh(nearMerged, mats.ridgeNear);
+    nearMesh.name = 'ridge-layer-1-near';
+    nearMesh.receiveShadow = false;
+    group.add(nearMesh);
+    layerNames.push(nearMesh.name);
   }
-  archTube.computeVertexNormals();
-  ridgeParts.push(archTube);
 
-  // Distant sharp horn peak sweeping left of the arch (tapered to a crisp stylized point!)
-  const hornCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-18, 4.0, -5.0),
-    new THREE.Vector3(-10.5, 9.8, -5.2),
-    new THREE.Vector3(-3.5, 14.5, -5.5),
-    new THREE.Vector3(3.2, 18.8, -5.8),
-  ]);
-  const hornTube = new THREE.TubeGeometry(hornCurve, 14, 1.0, 6, false);
-  const hPos = hornTube.attributes.position;
-  const hCenter = new THREE.Vector3();
-  const hV = new THREE.Vector3();
-  for (let i = 0; i <= 14; i++) {
-    const t = i / 14;
-    hornCurve.getPointAt(t, hCenter);
-    const r = 1.45 * (1 - t * 0.92);
-    for (let j = 0; j <= 6; j++) {
-      const idx = i * 7 + j;
-      hV.fromBufferAttribute(hPos, idx).sub(hCenter).multiplyScalar(r).add(hCenter);
-      hPos.setXYZ(idx, hV.x, hV.y, hV.z);
-    }
+  // ── Layer 2 (Mid-far, z_local -3..-7, world z ~ -30..-34, fogScale 0.68): Sculpted geological reef arch + sweeping rock horn ──
+  {
+    const midParts: THREE.BufferGeometry[] = [];
+
+    // Grounded sculpted stone reef arch (faceted rocky cross-section, NOT a smooth uniform pipe!)
+    midParts.push(
+      buildSculptedRockArch(
+        [
+          new THREE.Vector3(-14.2, 1.8, -2.4),
+          new THREE.Vector3(-8.8, 8.2, -3.4),
+          new THREE.Vector3(-2.4, 11.4, -4.0),
+          new THREE.Vector3(4.2, 9.8, -3.5),
+          new THREE.Vector3(10.8, 4.2, -2.6),
+        ],
+        {
+          tubularSegs: 42,
+          radialSegs: 10,
+          baseRadiusX: 1.95,
+          baseRadiusY: 1.65,
+          midThinning: 0.62,
+          cragSeed: 1.4,
+        },
+      ),
+    );
+
+    // Sweeping sculpted rocky ridge horn rising gently behind the arch toward upper-right (REF5/REF6!)
+    midParts.push(
+      buildSculptedRockArch(
+        [
+          new THREE.Vector3(-9.4, 5.2, -5.6),
+          new THREE.Vector3(-3.0, 10.2, -6.2),
+          new THREE.Vector3(3.6, 13.0, -6.4),
+          new THREE.Vector3(10.6, 15.2, -6.2),
+        ],
+        {
+          tubularSegs: 34,
+          radialSegs: 10,
+          baseRadiusX: 2.15,
+          baseRadiusY: 1.85,
+          midThinning: 0.28,
+          taperEnd: 0.72,
+          cragSeed: 3.9,
+        },
+      ),
+    );
+
+    // Mid-distance flanking sculpted rock shoulder linking arch roots to seabed
+    midParts.push(
+      buildSculptedRidgeStrip(
+        [
+          [-38, 16.0, -6.0],
+          [-24, 14.4, -6.8],
+          [-14, 9.6, -6.4],
+          [-6, 6.2, -6.2],
+          [4, 6.8, -6.4],
+          [15, 11.8, -6.6],
+          [28, 16.4, -6.0],
+          [42, 14.0, -5.6],
+        ],
+        5.5,
+        4.6,
+        -2.6,
+        2.5,
+        36,
+      ),
+    );
+
+    const midMerged = paintVerticalGradient(safeMerge(midParts, true), 0x1e388c, 0x466fd0, 1.0, 17.5);
+    for (const g of midParts) g.dispose();
+    const midMesh = new THREE.Mesh(midMerged, mats.ridgeMid);
+    midMesh.name = 'ridge-layer-2-mid';
+    group.add(midMesh);
+    layerNames.push(midMesh.name);
   }
-  hornTube.computeVertexNormals();
-  ridgeParts.push(hornTube);
 
-  const mergedRidges = paintVerticalGradient(safeMerge(ridgeParts, true), 0x4b4894, 0x8d88d8, 0, 22);
-  for (const g of ridgeParts) g.dispose();
-  group.add(new THREE.Mesh(mergedRidges, mats.ridgePurple));
+  // ── Layer 3 (Far, z_local -16..-20, world z ~ -42..-46, fogScale 0.88): Misty distant cerulean reef peaks ──
+  {
+    const farParts: THREE.BufferGeometry[] = [];
+    farParts.push(
+      buildSculptedRidgeStrip(
+        [
+          [-54, 16.5, -16.0],
+          [-38, 20.4, -17.5],
+          [-24, 17.6, -18.2],
+          [-13, 15.6, -18.8],
+          [-4.5, 16.4, -19.0],
+          [4.0, 14.8, -18.6],
+          [13.5, 18.0, -18.0],
+          [26.0, 21.0, -17.0],
+          [46.0, 17.4, -15.8],
+        ],
+        6.6,
+        5.2,
+        -3.0,
+        6.4,
+        36,
+      ),
+    );
 
-  // Secondary distant orange coral peeking over the left-center purple ridge (iconic ref4 detail!)
-  const distCoralParts: THREE.BufferGeometry[] = [
-    makeCoralArm([[-11.5, 7.2, 2.0], [-12.6, 10.8, 2.0], [-13.2, 13.8, 1.8]], 0.55, 0.3, 7, 6),
-    makeCoralArm([[-11.2, 7.2, 2.0], [-11.0, 11.4, 2.0], [-10.8, 14.6, 1.9]], 0.58, 0.3, 7, 6),
-    makeCoralArm([[-10.8, 7.2, 2.0], [-9.4, 10.2, 2.1], [-8.8, 12.8, 2.0]], 0.48, 0.26, 7, 6),
-  ];
-  const distCoral = paintVerticalGradient(safeMerge(distCoralParts, true), 0xb85824, 0xf8b054, 7, 15);
-  for (const g of distCoralParts) g.dispose();
-  const distCoralMesh = new THREE.Mesh(distCoral, mats.orangeCoral);
-  distCoralMesh.name = 'ridge-distant-orange-coral-proc';
-  group.add(distCoralMesh);
+    const farMerged = paintVerticalGradient(safeMerge(farParts, true), 0x1e4a9e, 0x4282d6, -1.0, 20.5);
+    for (const g of farParts) g.dispose();
+    const farMesh = new THREE.Mesh(farMerged, mats.ridgeFar);
+    farMesh.name = 'ridge-layer-3-far';
+    group.add(farMesh);
+    layerNames.push(farMesh.name);
+  }
+
+  // ── Layer 4 (Ultra-far abyssal horizon, z_local -34..-40, world z ~ -60..-66, fogScale 1.0): Deep sea-mountain mist silhouettes ──
+  {
+    const abyssParts: THREE.BufferGeometry[] = [];
+    abyssParts.push(
+      buildSculptedRidgeStrip(
+        [
+          [-78, 21.5, -34.0],
+          [-56, 26.8, -36.5],
+          [-36, 23.2, -38.0],
+          [-18, 21.4, -39.0],
+          [-2, 19.6, -39.5],
+          [14, 21.8, -38.5],
+          [32, 25.8, -37.0],
+          [54, 22.8, -35.5],
+          [78, 19.6, -33.5],
+        ],
+        8.5,
+        6.0,
+        -4.2,
+        9.1,
+        32,
+      ),
+    );
+
+    const abyssMerged = paintVerticalGradient(safeMerge(abyssParts, true), 0x164ea4, 0x2f7dd4, -2.0, 24.0);
+    for (const g of abyssParts) g.dispose();
+    const abyssMesh = new THREE.Mesh(abyssMerged, mats.ridgeAbyss);
+    abyssMesh.name = 'ridge-layer-4-abyss';
+    group.add(abyssMesh);
+    layerNames.push(abyssMesh.name);
+  }
+
+  // Seamless outer abyssal seabed floor basin (adapted from web3A/distantMountains.ts)
+  const basin = createUnderwaterAbyssalBasin(mats);
+  group.add(basin);
+
+  group.userData.distantBackdrop = {
+    layerCount: layerNames.length,
+    layerNames,
+    hasAbyssalBasin: true,
+  } satisfies DistantBackdropMeta;
 
   return group;
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function sstep(e0: number, e1: number, x: number): number {
+  const t = clamp01((x - e0) / Math.max(1e-6, e1 - e0));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Monolithic, watertight carved sandstone terrace staircase massif (ZERO gaps, ZERO floating slabs!).
+ * Built as a single continuous sculpted geological rock volume with:
+ * - Solid beveled treads (踏面) + full closed vertical risers (踢面) with subtle chiselled rock joints
+ * - Solid flaring left buttress rock flank anchored below seabed (y = -1.6)
+ * - Solid right retaining shoulder fusing seamlessly into the adjacent `cave-opening` slate massif
+ * - Lower 3 steps aligned cleanly with walkable `step-terrace-1/2/3` (topY = 0.42, 0.78, 1.14)
+ * - Upper 8 ascending tiers matching REF5/REF6's grand diagonal stepped sandstone silhouette
+ * - Smooth per-vertex sandstone-to-reef-rock seam color transition + baked Laplacian curvature & crevice AO (`aRockInfo`).
+ */
+export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry {
+  // Grid dimensions: u across stair width + left/right rock flanks, v ascending along staircase depth
+  const cols = 68;
+  const rows = 104;
+
+  // Step definitions along local ascending axis `s` (from front toe s=0 to high upper-right crest s=17.4)
+  // Lower 3 steps match walkable step-terrace-1/2/3 elevations (0.42, 0.78, 1.14m);
+  // Upper 10 tiers sweep gracefully up toward upper-right matching REF5/REF6's sunlit sandstone silhouette!
+  const tiers: Array<{ sStart: number; sEnd: number; topY: number; halfWidthL: number; halfWidthR: number }> = [
+    { sStart: 0.0, sEnd: 1.55, topY: 0.42, halfWidthL: 2.55, halfWidthR: 3.60 },
+    { sStart: 1.55, sEnd: 3.05, topY: 0.78, halfWidthL: 2.50, halfWidthR: 3.85 },
+    { sStart: 3.05, sEnd: 4.50, topY: 1.14, halfWidthL: 2.45, halfWidthR: 4.10 },
+    { sStart: 4.50, sEnd: 5.75, topY: 1.92, halfWidthL: 2.45, halfWidthR: 4.35 },
+    { sStart: 5.75, sEnd: 6.95, topY: 2.82, halfWidthL: 2.44, halfWidthR: 4.55 },
+    { sStart: 6.95, sEnd: 8.15, topY: 3.80, halfWidthL: 2.42, halfWidthR: 4.75 },
+    { sStart: 8.15, sEnd: 9.35, topY: 4.84, halfWidthL: 2.40, halfWidthR: 4.90 },
+    { sStart: 9.35, sEnd: 10.55, topY: 5.92, halfWidthL: 2.38, halfWidthR: 5.05 },
+    { sStart: 10.55, sEnd: 11.75, topY: 7.04, halfWidthL: 2.36, halfWidthR: 5.20 },
+    { sStart: 11.75, sEnd: 12.95, topY: 8.18, halfWidthL: 2.34, halfWidthR: 5.30 },
+    { sStart: 12.95, sEnd: 14.20, topY: 9.34, halfWidthL: 2.30, halfWidthR: 5.38 },
+    { sStart: 14.20, sEnd: 15.50, topY: 10.48, halfWidthL: 2.25, halfWidthR: 5.42 },
+    { sStart: 15.50, sEnd: 17.20, topY: 11.55, halfWidthL: 2.20, halfWidthR: 5.45 },
+  ];
+
+  const evalStepHeightAndWidth = (s: number): { h: number; wL: number; wR: number; riserMask: number; tierIdx: number } => {
+    const baseY = -1.35;
+    if (s <= -0.9) return { h: baseY, wL: 2.65, wR: 3.55, riserMask: 0, tierIdx: 0 };
+
+    let h = baseY;
+    let wL = tiers[0].halfWidthL;
+    let wR = tiers[0].halfWidthR;
+    let riserMask = 0;
+    let tierIdx = 0;
+
+    // Smooth entry riser from seabed apron up onto Step 1 (solid sloped rock toe, zero floating lip!)
+    const toeBlend = sstep(-0.85, 0.12, s);
+    h = baseY + (tiers[0].topY - baseY) * toeBlend;
+    riserMask = Math.max(riserMask, 4 * toeBlend * (1 - toeBlend));
+
+    for (let i = 1; i < tiers.length; i++) {
+      const prev = tiers[i - 1];
+      const cur = tiers[i];
+      // Crisp natural bevel riser zone (~0.24m transition -> steep solid vertical riser with chamfered nosing)
+      const t = sstep(cur.sStart - 0.14, cur.sStart + 0.14, s);
+      h += (cur.topY - prev.topY) * t;
+      wL += (cur.halfWidthL - prev.halfWidthL) * t;
+      wR += (cur.halfWidthR - prev.halfWidthR) * t;
+      riserMask = Math.max(riserMask, 4 * t * (1 - t));
+      if (t > 0.5) tierIdx = i;
+    }
+
+    // Back descent behind final crest so the massif is 100% closed and watertight from behind
+    if (s > 17.1) {
+      const backT = sstep(17.1, 19.0, s);
+      h = h * (1 - backT) + baseY * backT;
+    }
+
+    return { h, wL, wR, riserMask, tierIdx };
+  };
+
+  // Evaluate organic sculpted rock surface height and local coordinates for grid (c, r)
+  // Local space is oriented inside `sandstone-terrace` container (`pos=(7.4,0,-9.8), rotY=-0.44`):
+  //   - Ascending direction climbs along local (-Z) and slightly (+X) matching REF5/REF6 diagonal steps!
+  const positions: number[] = [];
+  const seamBlendPerVert: number[] = [];
+  const indices: number[] = [];
+
+  const sMin = -1.15;
+  const sMax = 19.1;
+  const uMin = -5.4;
+  const uMax = 8.4;
+
+  for (let r = 0; r <= rows; r++) {
+    const vf = r / rows;
+    const s = sMin + (sMax - sMin) * vf;
+    const st = evalStepHeightAndWidth(s);
+
+    // Gentle diagonal sweep matching REF5/REF6: lower steps sit further left/front, upper steps curve right-back
+    const centerU = -2.85 + s * 0.44 + Math.sin(s * 0.26) * 0.24;
+    // Slight natural curving of step edges (carved geological blocks, NOT ruler-straight concrete!)
+    for (let c = 0; c <= cols; c++) {
+      const uf = c / cols;
+      const u = uMin + (uMax - uMin) * uf;
+      const relU = u - centerU;
+
+      // Subtle organic rock-block offset along step front & carved stone joints
+      const blockWiggle = Math.sin(u * 0.95 + st.tierIdx * 1.7) * 0.12 + Math.cos(u * 2.1 - st.tierIdx * 0.9) * 0.05;
+      const sWarp = s + blockWiggle * (1 - sstep(16.6, 18.6, s));
+      const stLocal = evalStepHeightAndWidth(sWarp);
+
+      let y = stLocal.h;
+
+      // Side rock buttress flanks (monolithic solid walls descending cleanly into seabed & fusing into cave!)
+      const floorY = -1.65;
+      let flankFactor = 1.0;
+      let seamToSlate = 0.0;
+
+      if (relU < -stLocal.wL) {
+        // Left flank facing central clearing: natural stepped rock shoulder descending smoothly to seabed
+        const distOut = -relU - stLocal.wL;
+        const shoulderSlope = 1.0 - sstep(0.0, 2.35, distOut);
+        // Subtle natural rocky sub-ledge along the left retaining wall
+        const rockStep = Math.sin(distOut * 2.8 + s * 0.5) * 0.08 * shoulderSlope;
+        flankFactor = clamp01(shoulderSlope + rockStep);
+        y = floorY + (y - floorY) * Math.pow(flankFactor, 0.82);
+        // Transition subtly toward weathered reef rock right at the lower seabed apron
+        seamToSlate = Math.max(seamToSlate, sstep(0.55, 2.1, distOut) * (1 - sstep(2.2, 5.5, y)) * 0.48);
+      } else if (relU > stLocal.wR) {
+        // Right flank fusing directly INTO the `cave-opening` blue-slate massif!
+        const distOut = relU - stLocal.wR;
+        const rightSlope = 1.0 - sstep(0.0, 2.15, distOut);
+        flankFactor = clamp01(rightSlope);
+        y = floorY + (y - floorY) * Math.pow(flankFactor, 0.88);
+        seamToSlate = Math.max(seamToSlate, sstep(-0.4, 1.4, distOut) * 0.85);
+      } else {
+        // Inside main stepped staircase: smooth seam blend on the far-right shoulder approaching cave-opening
+        const rightShoulderT = sstep(stLocal.wR - 1.9, stLocal.wR + 0.1, relU);
+        seamToSlate = Math.max(seamToSlate, rightShoulderT * 0.62);
+      }
+
+      // Subtle weathered rock surface relief on treads & carved vertical stone block seams on risers
+      const jointSeam = Math.pow(Math.max(0, 1 - Math.abs(Math.sin(u * 1.15 + stLocal.tierIdx * 2.1))), 8.0);
+      const treadMicro =
+        (Math.sin(u * 1.8 + s * 1.4) * 0.028 + Math.cos(u * 3.7 - s * 2.9) * 0.016) *
+        (1 - stLocal.riserMask * 0.5) *
+        sstep(-0.5, 0.5, y);
+      // Keep lower 3 walkable treads flat enough for smooth walking while giving upper tiers richer geological carving
+      const reliefAmp = stLocal.tierIdx < 3 ? 0.45 : 1.0;
+      y += (treadMicro - jointSeam * 0.045 * (0.4 + 0.6 * stLocal.riserMask)) * reliefAmp * flankFactor;
+
+      // Ground skirt blend near seabed level
+      seamToSlate = Math.max(seamToSlate, (1 - sstep(-0.35, 0.35, y)) * 0.38);
+
+      // Anchor outer grid boundary cleanly below seabed (-1.65m) so ZERO gaps or floating rims can exist!
+      if (r === 0 || r === rows || c === 0 || c === cols) {
+        y = floorY;
+      }
+
+      // Map (u, s) to container local (x, y, z):
+      // s=0 sits near local z=+2.6 (front of walkable step 1), s=14 ascends to local z=-11.4!
+      const lx = u;
+      const lz = 2.65 - s;
+
+      positions.push(lx, y, lz);
+      seamBlendPerVert.push(clamp01(seamToSlate));
+    }
+  }
+
+  const stride = cols + 1;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const a = r * stride + c;
+      const b = a + 1;
+      const d = (r + 1) * stride + c;
+      const e = d + 1;
+      indices.push(a, b, e, a, e, d);
+    }
+  }
+
+  const rawGeo = new THREE.BufferGeometry();
+  rawGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  rawGeo.setIndex(indices);
+
+  // Bake Laplacian curvature, crevice AO & smooth welded normals (step corners get crisp AO, step nosings get edge wear!)
+  const baked = bakeRockCurvatureAttributes(rawGeo, {
+    botHex: 0xb6a48e,
+    topHex: 0xfaf0dc,
+    strataFreq: 3.1,
+    strataTiltX: 0.08,
+    strataTiltZ: -0.06,
+    seed: 73.1,
+  });
+
+  // Modulate vertex color cleanly across the right/bottom seam from luminous warm travertine sandstone
+  // into cool slate-periwinkle reef rock so the staircase fuses seamlessly into the cave massif & seabed!
+  const posAttr = baked.attributes.position;
+  const colAttr = baked.attributes.color;
+  const warmSandstone = new THREE.Color(0xf6ead2);
+  const coolSeamRock = new THREE.Color(0x889ec4);
+  const tmpC = new THREE.Color();
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const lx = posAttr.getX(i);
+    const ly = posAttr.getY(i);
+    const lz = posAttr.getZ(i);
+    const sApprox = 2.65 - lz;
+    const centerU = -2.85 + sApprox * 0.42 + Math.sin(sApprox * 0.28) * 0.22;
+    const relU = lx - centerU;
+    // Right shoulder smoothly blends to cool slate reef rock right where it enters `cave-opening`
+    const rightBlend = sstep(2.4, 4.7, relU) * 0.86;
+    const baseBlend = (1 - sstep(-0.35, 0.45, ly)) * 0.42;
+    const seamT = clamp01(Math.max(rightBlend, baseBlend));
+    tmpC.setRGB(colAttr.getX(i), colAttr.getY(i), colAttr.getZ(i));
+    tmpC.multiply(warmSandstone).lerp(coolSeamRock, seamT);
+    colAttr.setXYZ(i, tmpC.r, tmpC.g, tmpC.b);
+  }
+  colAttr.needsUpdate = true;
+
+  return baked;
 }

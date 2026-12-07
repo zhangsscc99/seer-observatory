@@ -9,6 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "bash scripts/build-tests.sh && node --test src/game/",
     "look": "node scripts/measure-look.mjs",
+    "look:round": "node scripts/look-round.mjs",
+    "check:workflow": "node scripts/check-look-workflow.mjs",
     "verify": "bash scripts/verify.sh",
     "deploy": "bash scripts/ci-deploy.sh"
   },

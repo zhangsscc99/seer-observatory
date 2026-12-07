@@ -1,12 +1,25 @@
-// Composition root: boots directly into Ocean Star · Coral Shoal with the
-// Seer hero model, standalone Ocean Star UI, unified controls, and WebAudio.
-// Both `/` and `?scene=ocean-star` land directly in playable Ocean Star.
+// Composition root for Ocean Star · Coral Shoal (海洋星 · 珊瑚浅滩).
+// Strict §0 boot contract + unified white glassmorphism HUD (C5 / §5.5):
+//   - Displays a full-screen Ocean Star loading screen with live percentage progress.
+//   - Loads seer-express.glb + all 20 oceanstar GLBs in parallel (zero visible placeholders).
+//   - Only once ALL 21 assets succeed does it reveal the scene & HUD, render the complete
+//     first frame through EffectComposer (ACES + Outline + Bloom + SMAA/FXAA), and dispatch
+//     `ocean-star:ready` on window.
+//   - On any load failure, stays on the loading screen with a Retry button (never reveals partial state).
+//   - On WebGLRenderer init failure or context loss, shows the glassmorphism OceanStarHud error alert.
 import * as THREE from 'three';
 import { Sfx } from './audio/sfx.ts';
+import { OCEAN_STAR_CAMERAS, type CameraMode } from './game/ocean-star.ts';
 import { Controls } from './input/controls.ts';
 import { OceanStarController, type OceanStarCameraState } from './render/ocean-star.ts';
+import {
+  detectDefaultQualityTier,
+  OceanStarPostPipeline,
+  type PostProcessStatus,
+  type QualityTier,
+} from './render/postprocess.ts';
 import { buildRobot } from './render/robot.ts';
-import { OceanStarHud } from './ui/ocean-star/index.ts';
+import { LoadingScreen, OceanStarHud } from './ui/ocean-star/index.ts';
 
 declare global {
   interface Window {
@@ -18,44 +31,72 @@ declare global {
 const bootStart = performance.now();
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
-const renderer = new THREE.WebGLRenderer({
-  canvas,
-  antialias: true,
-  powerPreference: 'high-performance',
-});
+const hudMount = document.getElementById('ocean-star-hud') as HTMLElement;
+const loadingRoot = document.getElementById('ocean-star-loading-root') as HTMLElement;
+const sfx = new Sfx();
+
+const initialQuality = detectDefaultQualityTier();
+
+let renderer: THREE.WebGLRenderer;
+try {
+  renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    powerPreference: 'high-performance',
+  });
+} catch {
+  hudMount.classList.add('is-ready');
+  const fallbackHud = new OceanStarHud({
+    mount: hudMount,
+    muted: sfx.muted,
+    onToggleMute: () => sfx.muted,
+    onReset: () => {},
+    onSprintHold: () => {},
+  });
+  fallbackHud.showError({
+    title: '无法初始化 3D 画面',
+    detail: '当前设备或浏览器暂不支持 WebGL，请检查图形设置或刷新重试。',
+  });
+  throw new Error('WebGLRenderer initialization failed');
+}
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+renderer.toneMappingExposure = 1.07;
+renderer.shadowMap.enabled = initialQuality !== 'low';
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(58, 1, 0.12, 320);
+const camera = new THREE.PerspectiveCamera(OCEAN_STAR_CAMERAS.freePlay.fovLandscape, 1, 0.12, 320);
 scene.add(camera);
 
-const sfx = new Sfx();
+const post = new OceanStarPostPipeline(renderer, scene, camera, initialQuality);
 const controls = new Controls(canvas);
 const robotView = buildRobot();
 const oceanStar = new OceanStarController();
-const cam: OceanStarCameraState = { yaw: 0.0, pitch: 0.22, zoom: 1.0 };
+const cam: OceanStarCameraState = { yaw: 0.0, pitch: OCEAN_STAR_CAMERAS.freePlay.defaultPitch, zoom: 1.0 };
 
-oceanStar.mount(scene, renderer, robotView, () => ({
-  calls: renderer.info.render.calls,
-  triangles: renderer.info.render.triangles,
-}));
+oceanStar.mount(scene, renderer, robotView, {
+  getRenderInfo: () => post.getSceneRenderInfo(),
+  getPostStatus: () => post.getStatus(),
+  getLodScale: () => post.getLodScale(),
+});
+oceanStar.applyQualityTier(initialQuality);
 
-const hudMount = document.getElementById('ocean-star-hud') as HTMLElement;
 const hud = new OceanStarHud({
   mount: hudMount,
   muted: sfx.muted,
   onToggleMute() {
     sfx.unlock();
     sfx.setMuted(!sfx.muted);
+    hud.showToast(sfx.muted ? '已静音' : '声音已开启');
     return sfx.muted;
   },
   onReset() {
     sfx.unlock();
     oceanStar.resetToSpawn(cam);
     sfx.play('confirm');
+    hud.showToast('已回到起点');
   },
   onSprintHold(down) {
     controls.runBtn = down;
@@ -63,41 +104,86 @@ const hud = new OceanStarHud({
   },
 });
 
+// ── WebGL context loss/restore wiring (unified glassmorphism overlays) ─────
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  hud.showError({
+    title: '画面渲染已中断',
+    detail: '图形上下文丢失，请重新加载页面以恢复海洋星场景。',
+  });
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  hud.hideError();
+  hud.showToast('画面已恢复');
+});
+
 controls.onAnyGesture = () => {
   sfx.unlock();
 };
 controls.onReset = () => {
+  if (!isReady) return;
   oceanStar.resetToSpawn(cam);
   sfx.play('confirm');
+  hud.showToast('已回到起点');
 };
 window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') {
     sfx.unlock();
     sfx.setMuted(!sfx.muted);
     hud.setMuted(sfx.muted);
+    hud.showToast(sfx.muted ? '已静音' : '声音已开启');
+  } else if (e.code === 'KeyC' && isReady) {
+    sfx.unlock();
+    const nextMode = oceanStar.toggleCameraMode();
+    sfx.play('confirm');
+    hud.showToast(nextMode === 'ref1-replica' ? '已切换：REF1 复刻机位' : '已切换：自由游玩机位');
   }
 });
 
-// ── Responsive resize (DPR strictly capped at <= 2) ─────────────────────────
+// ── Responsive resize (DPR strictly capped at <= 2 via quality tier) ────────
 function resize(): void {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(w, h, false);
   camera.aspect = w / Math.max(1, h);
   camera.updateProjectionMatrix();
+  post.setSize(w, h);
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', resize);
 resize();
 
-// ── Main loop ───────────────────────────────────────────────────────────────
+// ── Unified Load-Then-Reveal Gate (§0) ──────────────────────────────────────
+let isReady = false;
+let readyMs: number | null = null;
+let lastLoadError: string | null = null;
+let resolveReadyPromise!: () => void;
+const readyPromise = new Promise<void>((res) => {
+  resolveReadyPromise = res;
+});
+
+const TOTAL_ASSETS = 21; // 1 hero (seer-express.glb) + 20 ocean-star GLBs
+let heroWeight = 0;
+let sceneWeight = 0;
+let loadAttemptRunning = false;
+
+const loadingScreen = new LoadingScreen({
+  mount: loadingRoot,
+  onRetry: () => {
+    void runAssetLoad();
+  },
+});
+
+function updateLoadingProgress(): void {
+  loadingScreen.setProgress(heroWeight + sceneWeight, TOTAL_ASSETS);
+}
+
+// ── Render Loop (renders visible 3D scene only after full asset reveal) ─────
 let last = performance.now();
 let time = 0;
-let firstFrameMs: number | null = null;
+let rafStarted = false;
 window.__frames = 0;
 
-function frame(now: number): void {
+function renderOneFrame(now: number): void {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
   last = now;
   time += dt;
@@ -106,15 +192,91 @@ function frame(now: number): void {
   oceanStar.update(time, dt, camera, controls, cam, sfx, (zone) => hud.setZone(zone));
   hud.setRunning(controls.run);
 
-  renderer.render(scene, camera);
-  if (firstFrameMs === null) {
-    firstFrameMs = Math.round(performance.now() - bootStart);
-  }
+  post.render();
   window.__frames++;
-  requestAnimationFrame(frame);
 }
-// Render frame 1 immediately without waiting for an extra rAF tick
-frame(performance.now());
+
+function loop(now: number): void {
+  if (isReady) {
+    renderOneFrame(now);
+  }
+  requestAnimationFrame(loop);
+}
+
+async function runAssetLoad(): Promise<void> {
+  if (isReady || loadAttemptRunning) return;
+  loadAttemptRunning = true;
+  lastLoadError = null;
+  loadingScreen.clearError();
+  updateLoadingProgress();
+
+  const [heroRes, sceneRes] = await Promise.allSettled([
+    robotView.load((r) => {
+      heroWeight = r;
+      updateLoadingProgress();
+    }),
+    oceanStar.loadAndAssemble((loadedW) => {
+      sceneWeight = loadedW;
+      updateLoadingProgress();
+    }),
+  ]);
+
+  loadAttemptRunning = false;
+
+  if (heroRes.status === 'rejected' || sceneRes.status === 'rejected') {
+    const msgs: string[] = [];
+    if (heroRes.status === 'rejected') {
+      msgs.push(heroRes.reason instanceof Error ? heroRes.reason.message : String(heroRes.reason));
+    }
+    if (sceneRes.status === 'rejected') {
+      msgs.push(sceneRes.reason instanceof Error ? sceneRes.reason.message : String(sceneRes.reason));
+    }
+    lastLoadError = msgs.join('；');
+    loadingScreen.setError(lastLoadError);
+    window.dispatchEvent(new CustomEvent('ocean-star:error', { detail: { message: lastLoadError } }));
+    return;
+  }
+
+  // All 21 assets succeeded: reveal scene & HUD atomically, render first complete frame, hide overlay!
+  heroWeight = 1;
+  sceneWeight = 20;
+  updateLoadingProgress();
+
+  oceanStar.reveal();
+  hud.hideLoading(true);
+  canvas.classList.add('is-ready');
+  hudMount.classList.add('is-ready');
+
+  last = performance.now();
+  renderOneFrame(last);
+
+  loadingScreen.hide();
+  isReady = true;
+  readyMs = Math.round(performance.now() - bootStart);
+  resolveReadyPromise();
+
+  if (!rafStarted) {
+    rafStarted = true;
+    requestAnimationFrame(loop);
+  }
+
+  window.dispatchEvent(
+    new CustomEvent('ocean-star:ready', {
+      detail: {
+        readyMs,
+        heroSource: robotView.source,
+        assets: oceanStar.getAssetSummary(),
+      },
+    }),
+  );
+}
+
+function setQuality(tier: QualityTier): PostProcessStatus {
+  post.applyTier(tier);
+  oceanStar.applyQualityTier(tier);
+  resize();
+  return post.getStatus();
+}
 
 // ── Runtime hooks for e2e & visual verification ─────────────────────────────
 window.__seer = {
@@ -125,12 +287,31 @@ window.__seer = {
   controls,
   sfx,
   hud,
+  loadingScreen,
+  post,
   cam,
-  get firstFrameMs() {
-    return firstFrameMs;
+  ready: readyPromise,
+  retryLoad: () => runAssetLoad(),
+  setQuality,
+  setCameraMode: (mode: CameraMode, opts?: { showHero?: boolean }) => oceanStar.setCameraMode(mode, opts),
+  toggleCameraMode: () => oceanStar.toggleCameraMode(),
+  get isReady() {
+    return isReady;
+  },
+  get readyMs() {
+    return readyMs;
+  },
+  get lastLoadError() {
+    return lastLoadError;
+  },
+  get quality() {
+    return post.getStatus();
   },
   get dpr() {
     return renderer.getPixelRatio();
   },
-  info: () => renderer.info.render,
+  info: () => post.getSceneRenderInfo(),
 };
+
+// Start loading all 21 assets immediately
+void runAssetLoad();

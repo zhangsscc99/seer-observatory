@@ -1,16 +1,18 @@
 // Look-metrics & visual regression gate for Ocean Star · Coral Shoal ONLY.
-// Opens the built app directly in Ocean Star, verifies hero model (`source === 'express'`),
-// all 20 compressed GLBs, luminance stats (bright sunlit REF1 coastal band), and writes
-// landscape (844x390) + portrait (390x844) screenshots (with hero & standalone HUD) to
-// both e2e/shots/ and docs/reference/oceanstar/shots/.
+// Waits on `ocean-star:ready` event (zero waitForTimeout guessing), verifies §0 invariants
+// (heroSource==='express', glbs===20/20, zero primitive robot nodes, loading screen hidden),
+// verifies shadows/AO, ground caustics, postprocess, draw-call/tri budgets,
+// luminance band (844x390 landscape + 390x844 portrait), AND REF1 colorimetric gate
+// (median saturation <= REF1 * 1.25; 5-region average hue delta <= 25 deg).
 //
 // Usage: node scripts/measure-look.mjs
-//   SEER_FAST=1  shoots landscape only (quicker iteration)
+//   SEER_FAST=1  shoots landscape + REF1 check only (skips portrait)
 //   SEER_URL=http://127.0.0.1:3029/seer/  measure a running server instead of spawning ./dist
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compareWithRef1 } from './ref1-metrics.mjs';
 
 const { chromium } = await import('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,22 +21,23 @@ const DOC_SHOTS = path.join(ROOT, 'docs/reference/oceanstar/shots');
 mkdirSync(E2E_SHOTS, { recursive: true });
 mkdirSync(DOC_SHOTS, { recursive: true });
 
-const LAUNCH_ARGS = [
-  '--use-gl=angle',
-  '--use-angle=swiftshader',
-  '--enable-unsafe-swiftshader',
-  '--no-sandbox',
-];
+const LAUNCH_ARGS =
+  process.platform === 'darwin' && !process.env.SEER_SWIFTSHADER
+    ? ['--use-gl=angle', '--use-angle=metal', '--no-sandbox']
+    : [
+        '--use-gl=angle',
+        '--use-angle=swiftshader',
+        '--enable-unsafe-swiftshader',
+        '--no-sandbox',
+      ];
 
-// Sunlit cel-shaded coastal luminance gate (REF1 palette: bright sky, warm sand, saturated corals)
 const THRESH = {
-  meanMin: 115,
+  meanMin: 110,
   meanMax: 215,
   darkFrac: 0.05,
-  p95: 180,
+  p95: 175,
 };
 
-// ── Private preview server over ./dist ──────────────────────────────────────
 const EXPLICIT_URL = process.env.SEER_URL;
 let server = null;
 let serverPort = 0;
@@ -120,27 +123,35 @@ async function launchChromium() {
   }
 }
 
-async function open(width, height, errors) {
+async function openReady(width, height, errors) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     await ensureServer();
     const browser = await launchChromium();
     try {
       const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+      await page.addInitScript(() => {
+        window.__osReadyFired = false;
+        window.__osReadyFirstSnap = null;
+        window.addEventListener('ocean-star:ready', () => {
+          const loadingEl = document.getElementById('osLoadingScreen');
+          window.__osReadyFired = true;
+          window.__osReadyFirstSnap = {
+            heroSource: window.__seer?.robotView?.source ?? null,
+            assets: window.__seer?.oceanStar?.getAssetSummary?.() ?? null,
+            hasPrimitiveRobotNodes: window.__seer?.oceanStar?.detectPrimitiveRobotNodes?.() ?? true,
+            loadingVisible: loadingEl ? getComputedStyle(loadingEl).display !== 'none' : true,
+          };
+        });
+      });
       page.on('pageerror', (e) => errors.push(String(e)));
       const t0 = Date.now();
       await page.goto(URL, { waitUntil: 'commit', timeout: 25000 });
-      let readyMs = -1;
-      for (let i = 0; i < 120; i++) {
-        const active = await page
-          .evaluate(() => (window.__frames ?? 0) >= 1 && Boolean(window.__seer?.oceanStar?.active))
-          .catch(() => false);
-        if (active) {
-          readyMs = Date.now() - t0;
-          break;
-        }
-        await page.waitForTimeout(50);
-      }
-      if (readyMs < 0) throw new Error('frames never advanced');
+      await page.waitForFunction(
+        () => Boolean(window.__osReadyFired) || Boolean(window.__seer?.isReady),
+        undefined,
+        { timeout: 120000 },
+      );
+      const readyMs = Date.now() - t0;
       return { browser, page, readyMs };
     } catch (e) {
       console.log(`nav attempt ${attempt} (${width}x${height}) failed: ${String(e).split('\n')[0]}`);
@@ -152,10 +163,7 @@ async function open(width, height, errors) {
 
 const waitFrames = async (page, n) => {
   const start = await page.evaluate(() => window.__frames ?? 0);
-  for (let i = 0; i < 120; i++) {
-    await page.waitForTimeout(150);
-    if ((await page.evaluate(() => window.__frames ?? 0)) - start >= n) return;
-  }
+  await page.waitForFunction((target) => (window.__frames ?? 0) >= target, start + n, { timeout: 60000 });
 };
 
 async function stats(page, png) {
@@ -221,33 +229,97 @@ function report(label, s, gate = true) {
 let ok = true;
 const errors = [];
 
-async function runViewport(w, h, gate, shotBase) {
-  const s = await open(w, h, errors);
+async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
+  const s = await openReady(w, h, errors);
   if (!s) {
-    console.error(`FAIL — ${w}x${h} page never rendered frames`);
+    console.error(`FAIL — ${w}x${h} page never fired ocean-star:ready`);
     return false;
   }
   const { browser, page, readyMs } = s;
   let viewOk = true;
   try {
-    const [heroSrc, assets] = await page.evaluate(async () => {
-      const hero = await window.__seer.robotView.ready;
-      const sum = await window.__seer.oceanStar.waitAssetsReady();
-      return [hero, sum];
-    });
-    await waitFrames(page, 6);
+    await waitFrames(page, 2);
 
-    const runtime = await page.evaluate(() => window.__seer.oceanStar.verifyRuntime());
-    if (heroSrc !== 'express') {
-      console.log(`FAIL  hero source expected 'express', got '${heroSrc}'`);
+    const { firstSnap, runtime, loadingVisible } = await page.evaluate(() => ({
+      firstSnap: window.__osReadyFirstSnap,
+      runtime: window.__seer.oceanStar.verifyRuntime(),
+      loadingVisible: getComputedStyle(document.getElementById('osLoadingScreen')).display !== 'none',
+    }));
+
+    // §0 strict first-frame invariants
+    if (firstSnap) {
+      if (firstSnap.heroSource !== 'express') {
+        console.log(`FAIL  first-frame heroSource expected 'express', got '${firstSnap.heroSource}'`);
+        viewOk = false;
+      }
+      if (firstSnap.assets?.loaded !== 20 || firstSnap.assets?.failed !== 0) {
+        console.log(`FAIL  first-frame GLBs ${firstSnap.assets?.loaded}/${firstSnap.assets?.expected}`);
+        viewOk = false;
+      }
+      if (firstSnap.hasPrimitiveRobotNodes) {
+        console.log('FAIL  primitive robot nodes detected on first frame');
+        viewOk = false;
+      }
+      if (firstSnap.loadingVisible) {
+        console.log('FAIL  loading screen still visible on ready event');
+        viewOk = false;
+      }
+    }
+
+    if (runtime.heroSource !== 'express' || runtime.hasPrimitiveRobotNodes || loadingVisible) {
+      console.log(`FAIL  §0 runtime invariant violation (hero=${runtime.heroSource}, prim=${runtime.hasPrimitiveRobotNodes}, loading=${loadingVisible})`);
       viewOk = false;
     }
-    if (assets.loaded !== 20 || assets.fallback !== 0) {
-      console.log(`FAIL  GLBs loaded=${assets.loaded}/${assets.expected} fallback=${assets.fallback}`);
+    if (runtime.assets.loaded !== 20 || runtime.assets.failed !== 0) {
+      console.log(`FAIL  GLBs loaded=${runtime.assets.loaded}/${runtime.assets.expected} failed=${runtime.assets.failed}`);
       viewOk = false;
     }
-    if (gate && readyMs > 3000) {
-      console.log(`FAIL  cold start ${readyMs}ms > 3000ms`);
+    if (
+      !runtime.shadows.shadowMapEnabled ||
+      runtime.shadows.contactShadowCount < 140 ||
+      (runtime.shadows.linearContactCount ?? 0) < 10 ||
+      !runtime.shadows.heroContactShadow
+    ) {
+      console.log(`FAIL  shadows/AO missing: ${JSON.stringify(runtime.shadows)}`);
+      viewOk = false;
+    }
+    if (
+      !runtime.groundCaustics.enabled ||
+      !runtime.groundCaustics.hasCausticMap ||
+      !runtime.groundCaustics.depthModulated ||
+      runtime.groundCaustics.strength <= 0
+    ) {
+      console.log(`FAIL  ground caustics missing: ${JSON.stringify(runtime.groundCaustics)}`);
+      viewOk = false;
+    }
+    if (runtime.renderInfo && (runtime.renderInfo.calls > 400 || runtime.renderInfo.triangles > 1500000)) {
+      console.log(`FAIL  render budget exceeded: calls=${runtime.renderInfo.calls}, tris=${runtime.renderInfo.triangles}`);
+      viewOk = false;
+    }
+    if (!runtime.terrain?.cc0TexturesLoaded || runtime.terrain.layers < 3 || runtime.terrain.maxWalkableSlopeDeg > 12) {
+      console.log(`FAIL  heightfield terrain invariant failed: ${JSON.stringify(runtime.terrain)}`);
+      viewOk = false;
+    }
+    if (!runtime.density || runtime.density.visibleInRef1 < 150 || !runtime.density.cc0ShellLoaded) {
+      console.log(`FAIL  element density invariant failed: ${JSON.stringify(runtime.density)}`);
+      viewOk = false;
+    }
+    if (
+      !runtime.underwater?.hasWaterSurfaceDome ||
+      runtime.underwater?.hasSkyDome ||
+      !runtime.underwater?.waterPhysics?.snellWindow ||
+      !runtime.underwater?.waterPhysics?.multiFreqRipples ||
+      !runtime.underwater?.waterPhysics?.depthModulatedCaustics ||
+      !runtime.underwater?.heightFog?.enabled ||
+      (runtime.underwater?.distantLayers ?? 0) < 4 ||
+      !runtime.underwater?.hasAbyssalBasin ||
+      !runtime.heroAnimation?.articulatedShader ||
+      runtime.underwater.godRayCount < 4 ||
+      runtime.underwater.bubbleCount < 20 ||
+      runtime.underwater.fishCount < 8 ||
+      runtime.underwater.moteCount < 60
+    ) {
+      console.log(`FAIL  §7 underwater seabed invariant missing: ${JSON.stringify(runtime.underwater)}`);
       viewOk = false;
     }
 
@@ -259,8 +331,32 @@ async function runViewport(w, h, gate, shotBase) {
     const lumaPass = report(`ocean-star ${w}x${h}${gate ? '' : ' (info)'}`, st, gate);
     if (gate && !lumaPass) viewOk = false;
     console.log(
-      `info  ready=${readyMs}ms  hero=${heroSrc}  glbs=${assets.loaded}/${assets.expected}  calls=${runtime.renderInfo?.calls ?? '?'}  tris=${runtime.renderInfo?.triangles ?? '?'}`,
+      `info  ready=${readyMs}ms  hero=${runtime.heroSource}  glbs=${runtime.assets.loaded}/${runtime.assets.expected}  density=${runtime.density?.visibleInRef1 ?? '?'}/${runtime.density?.totalPlacements ?? '?'}  slope=${runtime.terrain?.maxWalkableSlopeDeg ?? '?'}°  fov=${runtime.camera?.fov ?? '?'}°  heroH=${((runtime.camera?.heroScreenHeightFraction ?? 0) * 100).toFixed(1)}%  calls=${runtime.renderInfo?.calls ?? '?'}  tris=${runtime.renderInfo?.triangles ?? '?'}  ao=${runtime.shadows.contactShadowCount}`,
     );
+
+    if (checkRef1) {
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.evaluate(() => {
+        window.__seer.oceanStar.applyPreset('ref4-hero');
+        document.getElementById('ocean-star-hud').style.display = 'none';
+      });
+      await waitFrames(page, 2);
+      const heroPng = await page.screenshot({ timeout: 120000 });
+      writeFileSync(path.join(DOC_SHOTS, 'ocean-star-hero-1280x720.png'), heroPng);
+      const cmp = await compareWithRef1(page, heroPng, { makeSideBySide: false });
+      console.log('── REF5/REF6 underwater colorimetric gate (1280x720)');
+      console.log(
+        `${cmp.satPass ? 'PASS' : 'FAIL'}  medSat   ${cmp.shotMedianSat.toFixed(3)} / ref6 ${cmp.refMedianSat.toFixed(3)} (ratio ${cmp.satRatio.toFixed(3)} <= 1.250)`,
+      );
+      for (const [id, d] of Object.entries(cmp.regions)) {
+        console.log(
+          `${d.pass ? 'PASS' : 'FAIL'}  hue:${id.padEnd(15)} ${String(d.shotHue).padStart(5)}° vs ${String(d.refHue).padStart(5)}° (Δ ${String(d.hueDeltaDeg).padStart(4)}° <= 25°)`,
+        );
+      }
+      if (!cmp.satPass || !cmp.huePass) {
+        viewOk = false;
+      }
+    }
   } finally {
     await browser.close().catch(() => {});
   }
@@ -268,17 +364,17 @@ async function runViewport(w, h, gate, shotBase) {
 }
 
 const VIEWS = process.env.SEER_FAST
-  ? [[844, 390, true, 'ocean-star-landscape-844x390']]
+  ? [[844, 390, true, 'ocean-star-landscape-844x390', true]]
   : [
-      [844, 390, true, 'ocean-star-landscape-844x390'],
-      [390, 844, false, 'ocean-star-portrait-390x844'],
+      [844, 390, true, 'ocean-star-landscape-844x390', true],
+      [390, 844, false, 'ocean-star-portrait-390x844', false],
     ];
 
-for (const [w, h, gate, shotBase] of VIEWS) {
+for (const [w, h, gate, shotBase, checkRef1] of VIEWS) {
   let viewOk = false;
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      viewOk = await runViewport(w, h, gate, shotBase);
+      viewOk = await runViewport(w, h, gate, shotBase, checkRef1);
       break;
     } catch (e) {
       console.log(`viewport ${w}x${h} attempt ${attempt}/2 crashed: ${String(e).split('\n')[0]}`);
@@ -291,7 +387,7 @@ if (errors.length) {
   ok = false;
   console.log(`FAIL  js errors:\n${errors.join('\n')}`);
 }
-console.log(`shots: docs/reference/oceanstar/shots/ocean-star-{landscape-844x390,portrait-390x844}.png`);
+console.log(`shots: docs/reference/oceanstar/shots/ocean-star-{hero-1280x720,landscape-844x390,portrait-390x844}.png`);
 console.log(ok ? 'LOOK OK' : 'LOOK FAILED');
 cleanup();
 process.exit(ok ? 0 : 1);

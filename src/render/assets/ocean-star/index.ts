@@ -1,5 +1,13 @@
-export { getOceanStarMaterials, type OceanStarMaterials } from './materials.ts';
 export {
+  getOceanStarMaterials,
+  stylizeGenshinToon,
+  type GenshinSharedUniforms,
+  type OceanStarMaterials,
+  type TerrainPbrTextures,
+} from './materials.ts';
+export {
+  initGlbLoaders,
+  loadCc0ShellAsset,
   OCEAN_STAR_GLB_CATALOG,
   OCEAN_STAR_GLB_COUNT,
   OceanStarGlbBank,
@@ -10,21 +18,33 @@ export {
   type OceanStarGlbId,
 } from './glb-loader.ts';
 export {
-  buildBlobCoral,
-  buildCaveOpening,
-  buildEmblemSlab,
-  buildOrangeCoral,
-  buildPittedCliff,
+  buildMonolithicSandstoneTerraceGeometry,
   buildRidgeBackdrop,
-  buildSandstoneTerrace,
-  buildStarfish,
+  type DistantBackdropMeta,
 } from './landmarks.ts';
 export {
-  createAgaveTuftGeometry,
+  getHeightFogSnapshot,
+  HEIGHT_FOG_DEFAULTS,
+  isUnderwaterFogChunkPatched,
+  patchUnderwaterHeightFogChunk,
+  type HeightFogConfigSnapshot,
+  type UnderwaterHeightFogUniforms,
+} from './fogRig.ts';
+export {
+  buildDefaultOceanStarLinearSeams,
+  createOceanStarContactShadows,
+  type LinearContactSpec,
+  type OceanStarContactShadowResult,
+  type RadialContactSpec,
+} from './contactShadow.ts';
+export {
   createBoulderGeometry,
-  createBranchCoralGeometry,
-  createCrystalClusterGeometry,
+  createFishSilhouetteGeometry,
   createGrassTuftGeometry,
-  createMushroomClusterGeometries,
-  createSpikyTuftGeometry,
+  createPebbleGeometry,
+  createSeagrassBladeGeometry,
+  createSeashellFallbackGeometry,
+  createSmallCoralGeometry,
+  paintVerticalGradient,
+  safeMerge,
 } from './props.ts';
