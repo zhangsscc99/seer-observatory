@@ -9,20 +9,21 @@
 - 形态：只有一个场景 `ocean-star`，主角 `seer-express.glb`，20 件 Tripo 资产，独立 UI
 - 部署校验：`/seer/` HTTP 200；`/seer/models/oceanstar/*.glb` 200；`server/dist/models/oceanstar` 21 个文件
 
-## 门禁（Mac 侧 Round 4 复验，2026-12-07）
+## 门禁（Mac 侧 Round 8 · `os-terrain` 复验，2026-12-07）
 
 - `npx tsc --noEmit` 通过
-- `bash scripts/build-tests.sh && node --test src/game/` 20/20 通过
-- `npm run build` 通过（`dist/assets/index-*.js` 945 kB，gzip 283 kB）
-- `node e2e/smoke.mjs` **SMOKE OK**（首帧即 `heroSource=express` + `20/20 glbs` + `0` primitive 占位 + 加载页隐藏 + 断网重试恢复 + 8 锚点各 1 + 可走 213㎡ 99.6% + `calls=74 / tris=481k` + 软阴影/61 AO + 焦散 + 水面穹顶/7光柱/50气泡/16鱼群/140微粒 + 后处理三档切换 + 竖屏零滚动/DPR≤2/按钮≥48px）
-- `node scripts/measure-look.mjs` **LOOK OK**（横屏 `mean=132.39`, `p95=218.60`, `darkFrac=0.00`；REF5/REF6 水下取色门禁：`medSat ratio=1.217 <= 1.250`，5 区色相偏差 `6.7° / 12.6° / 8.2° / 16.8° / 10.0°`，均值 `10.8°` 全绿）
-- `src/` 内无 `space / cabin / dock / ocean-deep` 及占位逻辑残留
+- `bash scripts/build-tests.sh && node --test src/game/` 28/28 通过（含高度场坡度≤12°、4 层混合、同屏密度≥150、REF1/自由双机位 FOV 35–40° & 主角占比 18–25%、CC0 资产与 `THIRD_PARTY_NOTICES.md` 断言）
+- `npm run build` 通过（`dist/assets/index-*.js` 986 kB，gzip 295 kB）
+- `node e2e/smoke.mjs` **SMOKE OK**（首帧即 `heroSource=express` + `20/20 glbs` + `0` primitive 占位 + 加载页隐藏 + 断网重试恢复 + 8 锚点各 1 + 可走 227㎡ / 坡度 5.59° + 同屏密度 `302/339` 含 CC0 纹理与 `lambis_shell.glb` + `calls=80 / tris=1.10M` + 软阴影/106 AO + 流动焦散 + 水面穹顶/7光柱/80气泡/20鱼群/200微粒 + 双机位切换 `ref1-replica fov=40° heroH=19.7% ↔ free-play fov=39° heroH=22.4%` + 后处理三档切换 + 竖屏零滚动/DPR≤2/按钮≥48px）
+- `node scripts/measure-look.mjs` **LOOK OK**（横屏 `mean=121.30`, `p95=203.07`, `darkFrac=0.00`, `heroH=22.4%`；竖屏 `mean=144.99`, `heroH=22.8%`；REF5/REF6 水下取色门禁：`medSat ratio=1.145 <= 1.250`，5 区色相偏差 `7.2° / 20.3° / 7.5° / 7.5° / 7.0°`，均值 `9.9°` 全绿）
+- `src/` 内无 `space / cabin / dock / ocean-deep` 及占位逻辑残留；`src/ui/ocean-star/` 零改动
 
 ## 进行中的车道
 
 | 车道 | 机器 | 模型 | 干什么 | 状态 |
 | --- | --- | --- | --- | --- |
-| `lane-iterate2` | Mac `~/wb-oceanstar` | agy `gemini-4-neon-high` | 删占位 + 技术自评 + 海底重构（§7）+ Round 1–4 对照 REF5/REF6 迭代 + `OCEAN-STAR-LOOK-PROMPTS.md` | **已完成**（待合并部署；6 项门禁 100% 全绿） |
+| `lane-iterate2` | Mac `~/wb-oceanstar` | agy `gemini-4-neon-high` | 删占位 + 技术自评 + 海底重构（§7）+ Round 1–4 对照 REF5/REF6 迭代 + `OCEAN-STAR-LOOK-PROMPTS.md` | **已完成**（已合并部署） |
+| `os-terrain` | Mac `~/wb-os-terrain` | agy `gemini-4-neon-high` | 真高度场地形 + 4 层 Poly Haven CC0 PBR 贴图 + 流动焦散/湿边高光 + CC0 贝壳与 150+ 元素密度 + REF1/自由双机位（FOV 39–40°、主角 20–23%）+ Round 5–8 对照迭代 | **已完成**（待合并部署；6 项门禁 100% 全绿） |
 
 ## 下一步（按 DIRECTIVES 排）
 

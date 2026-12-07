@@ -1,65 +1,75 @@
 // Multi-layered distant sculpted underwater sapphire-cerulean ridge backdrop (`ridge-backdrop`)
-// matching REF1 layout & REF5/REF6 underwater blue rock volume, reef arch & water-column depth.
-// (All 7 other hero landmarks are built directly from their compressed Tripo GLB assets — zero placeholders.)
+// matching REF1 layout & REF5/REF6 smooth-beveled geological strata, sweeping reef arch & depth.
 import * as THREE from 'three';
 import type { OceanStarMaterials } from './materials.ts';
 import { paintVerticalGradient, safeMerge } from './props.ts';
 
 /**
- * Build a faceted 3D mountain ridge strip along an array of (x, crestY, z) control points,
- * with sculpted front-facing rock planes, crisp beveled crest, and subtle strata variation.
+ * Build a high-resolution smooth-beveled 3D seabed ridge massif along CatmullRom crest points,
+ * with sculpted stepped rock strata shoulders (NO jagged paper-cut triangles!).
  */
 function buildSculptedRidgeStrip(
-  crestPoints: Array<[number, number, number]>,
+  controlPoints: Array<[number, number, number]>,
   frontSpreadZ: number,
   backSpreadZ: number,
   baseY: number,
   seedOffset: number,
+  subdivisions = 36,
 ): THREE.BufferGeometry {
-  const segs = crestPoints.length - 1;
-  const rows = 4; // base-front -> mid-front -> crest -> back
-  const cols = segs + 1;
+  const curve = new THREE.CatmullRomCurve3(
+    controlPoints.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
+  );
+  const cols = subdivisions + 1;
+  const rows = 6; // base-front -> lower-terrace -> mid-strata -> upper-shoulder -> crest -> back-toe
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
+  const pt = new THREE.Vector3();
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const [cx, cy, cz] = crestPoints[c];
-      const frac = c / Math.max(1, segs);
-      // Deterministic faceted geological ridges (no smooth rubbery tubes!)
-      const facetNoise =
-        Math.sin(c * 2.15 + seedOffset) * 0.95 +
-        Math.cos(c * 3.7 - seedOffset * 0.6) * 0.55;
+      const frac = c / subdivisions;
+      curve.getPointAt(frac, pt);
+      const cx = pt.x;
+      const cy = pt.y;
+      const cz = pt.z;
+
+      const waveA = Math.sin(frac * Math.PI * 6.0 + seedOffset) * 0.72;
+      const waveB = Math.cos(frac * Math.PI * 11.0 - seedOffset * 0.7) * 0.36;
+      const strata = waveA + waveB;
 
       let x = cx;
       let y = cy;
       let z = cz;
 
       if (r === 0) {
-        // Front toe grounded firmly below horizon
-        x = cx + facetNoise * 0.45;
+        x = cx + strata * 0.35;
         y = baseY;
-        z = cz + frontSpreadZ + Math.sin(c * 1.8 + seedOffset) * 1.1;
+        z = cz + frontSpreadZ + waveA * 0.9;
       } else if (r === 1) {
-        // Mid-slope stepped shoulder facet (catches directional sunlight like REF1's rock planes)
-        x = cx + facetNoise * 0.6;
-        y = baseY + (cy - baseY) * (0.54 + 0.08 * Math.sin(c * 2.9 + seedOffset));
-        z = cz + frontSpreadZ * 0.46 + facetNoise * 0.7;
+        x = cx + strata * 0.42;
+        y = baseY + (cy - baseY) * (0.28 + 0.04 * waveA);
+        z = cz + frontSpreadZ * 0.72 + strata * 0.55;
       } else if (r === 2) {
-        // Sharp sunlit crest line
+        x = cx + strata * 0.45;
+        y = baseY + (cy - baseY) * (0.56 + 0.05 * waveB);
+        z = cz + frontSpreadZ * 0.44 + strata * 0.48;
+      } else if (r === 3) {
+        x = cx + strata * 0.25;
+        y = baseY + (cy - baseY) * (0.84 + 0.03 * waveA);
+        z = cz + frontSpreadZ * 0.18 + strata * 0.22;
+      } else if (r === 4) {
         x = cx;
         y = cy;
         z = cz;
       } else {
-        // Back slope descending behind crest
         x = cx;
         y = baseY;
         z = cz - backSpreadZ;
       }
 
       positions.push(x, y, z);
-      uvs.push(frac * 4.0, r / (rows - 1));
+      uvs.push(frac * 5.0, r / (rows - 1));
     }
   }
 
@@ -77,155 +87,151 @@ function buildSculptedRidgeStrip(
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
-  const flat = geo.toNonIndexed();
-  flat.computeVertexNormals();
-  return flat;
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**
  * 8. `ridge-backdrop`
- * Multi-layered panoramic indigo-violet mountain ridges + sculpted arch & sweeping horn peak
- * calibrated to REF1 (left-to-right valley dip, arched sky aperture, right sweeping crest) + REF2 depth.
+ * Multi-layered panoramic sapphire-indigo underwater mountain ridges + smooth-sweeping reef arch & horn
+ * calibrated to REF1 layout + REF5/REF6 sculptural smoothness & water-column depth.
  */
 export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
   const group = new THREE.Group();
 
-  // ── Layer 1: Near-mid sculpted faceted indigo-violet cliff massif (organic peaks, NO flat wedge!) ──
+  // ── Layer 1: Near-mid sculpted sapphire-blue reef cliff massif ──
   const nearParts: THREE.BufferGeometry[] = [];
 
-  // Left sculpted ridge massif descending organically behind pitted-cliff into the central valley
   nearParts.push(
     buildSculptedRidgeStrip(
       [
-        [-38, 19.5, 2.5],
-        [-30, 21.8, 3.0],
-        [-23, 18.2, 3.8],
-        [-17, 15.8, 4.6],
-        [-12, 11.4, 5.0],
-        [-7.5, 7.6, 4.8],
-        [-3.0, 6.0, 4.2],
-        [2.0, 7.4, 3.8],
-        [7.0, 9.8, 3.2],
+        [-40, 19.2, 2.5],
+        [-31, 20.6, 3.0],
+        [-23, 17.6, 3.8],
+        [-16.5, 14.8, 4.5],
+        [-11.5, 10.6, 4.9],
+        [-7.2, 7.2, 4.8],
+        [-2.8, 5.8, 4.2],
+        [2.2, 7.0, 3.8],
+        [7.2, 9.6, 3.2],
       ],
-      6.0,
+      6.4,
       4.5,
-      -2.0,
+      -2.2,
       1.2,
+      36,
     ),
   );
 
-  // Right sculpted multi-peak indigo-violet range sweeping gracefully behind orange-coral & sandstone-terrace
   nearParts.push(
     buildSculptedRidgeStrip(
       [
-        [-3.5, 5.6, 2.0],
-        [1.5, 7.4, 2.3],
-        [6.0, 10.4, 2.6],
-        [10.5, 13.8, 2.8],
-        [14.5, 15.6, 2.6],
-        [19.0, 13.4, 2.8],
-        [24.5, 16.8, 2.4],
-        [31.0, 18.6, 2.0],
-        [39.0, 15.2, 1.5],
+        [-3.5, 5.4, 2.0],
+        [1.5, 7.0, 2.3],
+        [6.2, 9.8, 2.6],
+        [10.8, 13.4, 2.8],
+        [15.2, 15.8, 2.6],
+        [20.2, 14.4, 2.7],
+        [26.0, 17.0, 2.3],
+        [32.5, 18.8, 1.9],
+        [40.0, 15.4, 1.5],
       ],
-      5.4,
+      5.8,
       4.8,
-      -2.0,
+      -2.2,
       3.7,
+      36,
     ),
   );
 
-  const nearMerged = paintVerticalGradient(safeMerge(nearParts, true), 0x204286, 0x427ec8, -1, 21);
+  const nearMerged = paintVerticalGradient(safeMerge(nearParts, true), 0x1c327c, 0x3e62be, -1, 20);
   for (const g of nearParts) g.dispose();
   const nearMesh = new THREE.Mesh(nearMerged, mats.ridgeNear);
   nearMesh.name = 'ridge-layer-near';
   nearMesh.receiveShadow = false;
   group.add(nearMesh);
 
-  // ── Layer 2: Mid-far iconic REF1 broad sweeping indigo-violet reef arch & layered crest ──
+  // ── Layer 2: Mid-far iconic REF1/REF5/REF6 smooth-sweeping reef arch & curved horn ──
   const midParts: THREE.BufferGeometry[] = [];
 
-  // Sweeping underwater reef arch spanning the central valley (lowered slightly so the water surface & god rays shine above!)
   const archCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-12.5, 5.2, -2.8),
-    new THREE.Vector3(-7.0, 9.8, -3.4),
-    new THREE.Vector3(-1.2, 12.6, -3.8),
-    new THREE.Vector3(4.6, 11.4, -3.4),
-    new THREE.Vector3(10.2, 8.0, -2.6),
+    new THREE.Vector3(-12.5, 4.8, -2.8),
+    new THREE.Vector3(-6.8, 9.4, -3.4),
+    new THREE.Vector3(-1.0, 12.0, -3.8),
+    new THREE.Vector3(4.8, 10.8, -3.4),
+    new THREE.Vector3(10.5, 7.2, -2.6),
   ]);
-  const archTube = new THREE.TubeGeometry(archCurve, 22, 1.0, 6, false);
+  const archTube = new THREE.TubeGeometry(archCurve, 34, 1.0, 10, false);
   const aPos = archTube.attributes.position;
   const aCenter = new THREE.Vector3();
   const aV = new THREE.Vector3();
-  for (let i = 0; i <= 22; i++) {
-    const t = i / 22;
+  for (let i = 0; i <= 34; i++) {
+    const t = i / 34;
     archCurve.getPointAt(t, aCenter);
-    const rx = 2.15 - Math.sin(t * Math.PI) * 0.58;
-    const ry = 1.85 - Math.sin(t * Math.PI) * 0.52;
-    for (let j = 0; j <= 6; j++) {
-      const idx = i * 7 + j;
+    const rx = 2.05 - Math.sin(t * Math.PI) * 0.56;
+    const ry = 1.72 - Math.sin(t * Math.PI) * 0.48;
+    for (let j = 0; j <= 10; j++) {
+      const idx = i * 11 + j;
       aV.fromBufferAttribute(aPos, idx).sub(aCenter);
       aV.set(aV.x * rx, aV.y * ry, aV.z * 1.15).add(aCenter);
       aPos.setXYZ(idx, aV.x, aV.y, aV.z);
     }
   }
-  const archFlat = archTube.toNonIndexed();
-  archFlat.computeVertexNormals();
-  midParts.push(archFlat);
+  archTube.computeVertexNormals();
+  midParts.push(archTube);
 
-  // Broad sweeping organic secondary reef-horn curving up to upper-right (REF1/REF5/REF6 signature silhouette)
   const hornCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-8.5, 7.6, -4.6),
-    new THREE.Vector3(-2.4, 11.6, -4.8),
-    new THREE.Vector3(3.8, 14.4, -5.0),
-    new THREE.Vector3(11.4, 17.2, -5.0),
+    new THREE.Vector3(-8.2, 7.2, -4.6),
+    new THREE.Vector3(-2.0, 11.2, -4.8),
+    new THREE.Vector3(4.2, 13.8, -5.0),
+    new THREE.Vector3(11.8, 16.6, -5.0),
   ]);
-  const hornTube = new THREE.TubeGeometry(hornCurve, 18, 1.0, 6, false);
+  const hornTube = new THREE.TubeGeometry(hornCurve, 28, 1.0, 10, false);
   const hPos = hornTube.attributes.position;
   const hCenter = new THREE.Vector3();
   const hV = new THREE.Vector3();
-  for (let i = 0; i <= 18; i++) {
-    const t = i / 18;
+  for (let i = 0; i <= 28; i++) {
+    const t = i / 28;
     hornCurve.getPointAt(t, hCenter);
-    const r = 2.15 * Math.pow(1 - t * 0.72, 1.05);
-    for (let j = 0; j <= 6; j++) {
-      const idx = i * 7 + j;
+    const r = 2.05 * Math.pow(1 - t * 0.72, 1.08);
+    for (let j = 0; j <= 10; j++) {
+      const idx = i * 11 + j;
       hV.fromBufferAttribute(hPos, idx).sub(hCenter).multiplyScalar(r).add(hCenter);
       hPos.setXYZ(idx, hV.x, hV.y, hV.z);
     }
   }
-  const hornFlat = hornTube.toNonIndexed();
-  hornFlat.computeVertexNormals();
-  midParts.push(hornFlat);
+  hornTube.computeVertexNormals();
+  midParts.push(hornTube);
 
-  const midMerged = paintVerticalGradient(safeMerge(midParts, true), 0x224c98, 0x4a8cd4, 4, 19);
+  const midMerged = paintVerticalGradient(safeMerge(midParts, true), 0x223c8e, 0x4670c8, 4, 18);
   for (const g of midParts) g.dispose();
   const midMesh = new THREE.Mesh(midMerged, mats.ridgeMid);
   midMesh.name = 'ridge-layer-arch';
   group.add(midMesh);
 
-  // ── Layer 3: Far underwater blue-mist ridge silhouette (deep cyan-blue water column attenuation) ──
+  // ── Layer 3: Far underwater blue-mist ridge silhouette ──
   const farParts: THREE.BufferGeometry[] = [];
   farParts.push(
     buildSculptedRidgeStrip(
       [
-        [-48, 14.5, -13.5],
-        [-35, 17.5, -15.0],
-        [-22, 13.2, -15.8],
-        [-11, 10.2, -16.2],
-        [-3, 11.4, -16.0],
-        [5, 10.6, -16.2],
-        [14, 14.2, -15.4],
-        [26, 17.8, -14.5],
-        [44, 14.8, -13.5],
+        [-48, 14.2, -13.5],
+        [-35, 16.8, -15.0],
+        [-22, 12.8, -15.8],
+        [-11, 9.8, -16.2],
+        [-3, 10.8, -16.0],
+        [5, 10.2, -16.2],
+        [14, 13.8, -15.4],
+        [26, 17.2, -14.5],
+        [44, 14.5, -13.5],
       ],
-      6.0,
+      6.2,
       5.0,
-      -2.0,
+      -2.2,
       6.4,
+      32,
     ),
   );
-  const farMerged = paintVerticalGradient(safeMerge(farParts, true), 0x2456a4, 0x4e98dc, 0, 19);
+  const farMerged = paintVerticalGradient(safeMerge(farParts, true), 0x24469a, 0x4c82d4, 0, 18);
   for (const g of farParts) g.dispose();
   const farMesh = new THREE.Mesh(farMerged, mats.ridgeFar);
   farMesh.name = 'ridge-layer-far';

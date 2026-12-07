@@ -82,8 +82,8 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       baseRotY: -Math.PI / 2,
       // REF5/REF6 ocean-cerulean pitted cliff dome + bronze-rimmed dark pits + fine aqua caustics (calibrated sat)
-      tint: 0x5ca8f4,
-      satBoost: 0.9,
+      tint: 0x62a8ee,
+      satBoost: 0.84,
       brightness: 0.96,
       colorMode: 'pitted-cerulean',
       rimColor: 0x88eeff,
@@ -976,3 +976,56 @@ export class OceanStarGlbBank {
 }
 
 export const oceanStarGlbBank = new OceanStarGlbBank();
+
+let cc0ShellCache: LoadedGlbAsset | null = null;
+let cc0ShellPromise: Promise<LoadedGlbAsset | null> | null = null;
+
+/**
+ * Loads the Poly Haven CC0 `lambis_shell.glb` model (`public/models/cc0/lambis_shell.glb`)
+ * and normalizes it with Genshin underwater toon shading for instanced seabed seashell scatter.
+ */
+export function loadCc0ShellAsset(mats: OceanStarMaterials): Promise<LoadedGlbAsset | null> {
+  if (cc0ShellCache) return Promise.resolve(cc0ShellCache);
+  if (cc0ShellPromise) return cc0ShellPromise;
+
+  const base = import.meta.env.BASE_URL;
+  const url = `${base}models/cc0/lambis_shell.glb`;
+  const shellCal: GlbCalibration = {
+    baseRotY: 0,
+    tint: 0xffe8d2,
+    satBoost: 0.92,
+    brightness: 1.06,
+    albedoFloor: 0.16,
+    rimColor: 0xb8f6ff,
+    rimStrength: 0.24,
+    coolShadowStrength: 0.42,
+    specStrength: 0.18,
+    causticStrength: 0.14,
+    normalScale: 0.45,
+  };
+
+  cc0ShellPromise = new Promise<LoadedGlbAsset | null>((resolve) => {
+    initGlbLoaders().load(
+      url,
+      (gltf) => {
+        try {
+          const asset = normalizeTripoGlb('starfish', gltf.scene, shellCal, mats);
+          if (asset) {
+            cc0ShellCache = asset;
+          }
+          resolve(asset);
+        } catch {
+          cc0ShellPromise = null;
+          resolve(null);
+        }
+      },
+      undefined,
+      () => {
+        cc0ShellPromise = null;
+        resolve(null);
+      },
+    );
+  });
+
+  return cc0ShellPromise;
+}

@@ -279,8 +279,16 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
       console.log(`FAIL  ground caustics missing: ${JSON.stringify(runtime.groundCaustics)}`);
       viewOk = false;
     }
-    if (runtime.renderInfo && (runtime.renderInfo.calls > 320 || runtime.renderInfo.triangles > 700000)) {
+    if (runtime.renderInfo && (runtime.renderInfo.calls > 400 || runtime.renderInfo.triangles > 1500000)) {
       console.log(`FAIL  render budget exceeded: calls=${runtime.renderInfo.calls}, tris=${runtime.renderInfo.triangles}`);
+      viewOk = false;
+    }
+    if (!runtime.terrain?.cc0TexturesLoaded || runtime.terrain.layers < 3 || runtime.terrain.maxWalkableSlopeDeg > 12) {
+      console.log(`FAIL  heightfield terrain invariant failed: ${JSON.stringify(runtime.terrain)}`);
+      viewOk = false;
+    }
+    if (!runtime.density || runtime.density.visibleInRef1 < 150 || !runtime.density.cc0ShellLoaded) {
+      console.log(`FAIL  element density invariant failed: ${JSON.stringify(runtime.density)}`);
       viewOk = false;
     }
     if (
@@ -303,7 +311,7 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
     const lumaPass = report(`ocean-star ${w}x${h}${gate ? '' : ' (info)'}`, st, gate);
     if (gate && !lumaPass) viewOk = false;
     console.log(
-      `info  ready=${readyMs}ms  hero=${runtime.heroSource}  glbs=${runtime.assets.loaded}/${runtime.assets.expected}  calls=${runtime.renderInfo?.calls ?? '?'}  tris=${runtime.renderInfo?.triangles ?? '?'}  ao=${runtime.shadows.contactShadowCount}`,
+      `info  ready=${readyMs}ms  hero=${runtime.heroSource}  glbs=${runtime.assets.loaded}/${runtime.assets.expected}  density=${runtime.density?.visibleInRef1 ?? '?'}/${runtime.density?.totalPlacements ?? '?'}  slope=${runtime.terrain?.maxWalkableSlopeDeg ?? '?'}°  fov=${runtime.camera?.fov ?? '?'}°  heroH=${((runtime.camera?.heroScreenHeightFraction ?? 0) * 100).toFixed(1)}%  calls=${runtime.renderInfo?.calls ?? '?'}  tris=${runtime.renderInfo?.triangles ?? '?'}  ao=${runtime.shadows.contactShadowCount}`,
     );
 
     if (checkRef1) {

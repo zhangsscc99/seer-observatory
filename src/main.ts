@@ -9,6 +9,7 @@
 //   - On WebGLRenderer init failure or context loss, shows the glassmorphism OceanStarHud error alert.
 import * as THREE from 'three';
 import { Sfx } from './audio/sfx.ts';
+import { OCEAN_STAR_CAMERAS, type CameraMode } from './game/ocean-star.ts';
 import { Controls } from './input/controls.ts';
 import { OceanStarController, type OceanStarCameraState } from './render/ocean-star.ts';
 import {
@@ -66,14 +67,14 @@ renderer.shadowMap.enabled = initialQuality !== 'low';
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(58, 1, 0.12, 320);
+const camera = new THREE.PerspectiveCamera(OCEAN_STAR_CAMERAS.freePlay.fovLandscape, 1, 0.12, 320);
 scene.add(camera);
 
 const post = new OceanStarPostPipeline(renderer, scene, camera, initialQuality);
 const controls = new Controls(canvas);
 const robotView = buildRobot();
 const oceanStar = new OceanStarController();
-const cam: OceanStarCameraState = { yaw: 0.0, pitch: 0.22, zoom: 1.0 };
+const cam: OceanStarCameraState = { yaw: 0.0, pitch: OCEAN_STAR_CAMERAS.freePlay.defaultPitch, zoom: 1.0 };
 
 oceanStar.mount(scene, renderer, robotView, {
   getRenderInfo: () => post.getSceneRenderInfo(),
@@ -131,6 +132,11 @@ window.addEventListener('keydown', (e) => {
     sfx.setMuted(!sfx.muted);
     hud.setMuted(sfx.muted);
     hud.showToast(sfx.muted ? '已静音' : '声音已开启');
+  } else if (e.code === 'KeyC' && isReady) {
+    sfx.unlock();
+    const nextMode = oceanStar.toggleCameraMode();
+    sfx.play('confirm');
+    hud.showToast(nextMode === 'ref1-replica' ? '已切换：REF1 复刻机位' : '已切换：自由游玩机位');
   }
 });
 
@@ -287,6 +293,8 @@ window.__seer = {
   ready: readyPromise,
   retryLoad: () => runAssetLoad(),
   setQuality,
+  setCameraMode: (mode: CameraMode, opts?: { showHero?: boolean }) => oceanStar.setCameraMode(mode, opts),
+  toggleCameraMode: () => oceanStar.toggleCameraMode(),
   get isReady() {
     return isReady;
   },
