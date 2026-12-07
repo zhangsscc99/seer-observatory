@@ -1,7 +1,12 @@
 // Post-processing pipeline for Ocean Star · Coral Shoal (海洋星 · 珊瑚浅滩):
-// EffectComposer -> RenderPass (HDR + DepthTexture) -> ScreenSpaceOutlinePass (Sobel depth/luma)
-// -> UnrealBloomPass (subtle emissive/cloud bloom) -> SMAAPass (linear AA) -> OutputPass (ACES + sRGB)
-// with automatic quality-tier degradation (high / medium / low) for mobile DPR <= 2.
+// EffectComposer -> RenderPass (HDR + DepthTexture)
+// -> DepthAwareOutlineAndDofPass (Sobel depth/luma ink + subtle near/far depth-of-field)
+// -> UnrealBloomPass (fine-tuned threshold for Snell glints, runes & cave crystals)
+// -> SMAAPass (high-tier linear AA)
+// -> OutputPass (ACES Filmic + sRGB)
+// -> ColorGradeVignettePass (cyan-violet shadows / warm highlights split-toning + 8% vignette)
+// -> FXAAShader (medium-tier display AA)
+// with automatic 3-tier quality degradation (high / medium / low) for mobile DPR <= 2.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -18,24 +23,54 @@ export interface PostProcessStatus {
   tier: QualityTier;
   aces: boolean;
   bloom: boolean;
+  bloomThreshold: number;
+  bloomStrength: number;
   outline: boolean;
+  dof: boolean;
+  dofMode: 'full' | 'lite' | 'off';
+  vignette: boolean;
+  vignetteStrength: number;
+  colorGrade: boolean;
   aa: 'smaa' | 'fxaa' | 'msaa';
   dprCap: number;
   shadowMapSize: number;
   lodScale: number;
 }
 
-const ScreenSpaceOutlineShader = {
-  name: 'OceanStarOutlineShader',
+export const POST_PROCESS_DEFAULTS = {
+  bloomThresholdHigh: 0.96,
+  bloomThresholdMedium: 0.99,
+  bloomStrengthHigh: 0.16,
+  bloomStrengthMedium: 0.12,
+  bloomRadiusHigh: 0.42,
+  bloomRadiusMedium: 0.36,
+  vignetteStrength: 0.08,
+  dofNearStart: 6.2,
+  dofNearEnd: 2.2,
+  dofFarStart: 32.0,
+  dofFarEnd: 92.0,
+  dofMaxRadiusHigh: 2.15,
+  dofMaxRadiusMedium: 1.25,
+} as const;
+
+const ScreenSpaceOutlineAndDofShader = {
+  name: 'OceanStarOutlineAndDofShader',
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     tDepth: { value: null as THREE.Texture | null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
     uCameraNear: { value: 0.12 },
-    uCameraFar: { value: 320.0 },
+    uCameraFar: { value: 480.0 },
     uOutlineColor: { value: new THREE.Color(0x1b3872) },
     uDepthStrength: { value: 0.24 },
     uLumaStrength: { value: 0.08 },
+    // Subtle near/far DOF controls (0 = off, 1 = lite 4-tap, 2 = full 8-tap)
+    uDofQuality: { value: 2.0 },
+    uDofNearStart: { value: POST_PROCESS_DEFAULTS.dofNearStart },
+    uDofNearEnd: { value: POST_PROCESS_DEFAULTS.dofNearEnd },
+    uDofFarStart: { value: POST_PROCESS_DEFAULTS.dofFarStart },
+    uDofFarEnd: { value: POST_PROCESS_DEFAULTS.dofFarEnd },
+    uDofMaxRadius: { value: POST_PROCESS_DEFAULTS.dofMaxRadiusHigh },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -54,63 +89,180 @@ const ScreenSpaceOutlineShader = {
     uniform vec3 uOutlineColor;
     uniform float uDepthStrength;
     uniform float uLumaStrength;
+    uniform float uDofQuality;
+    uniform float uDofNearStart;
+    uniform float uDofNearEnd;
+    uniform float uDofFarStart;
+    uniform float uDofFarEnd;
+    uniform float uDofMaxRadius;
     varying vec2 vUv;
 
     float getViewZ(vec2 uv) {
-      float fragCoordZ = texture2D(tDepth, uv).x;
+      float fragCoordZ = texture2D(tDepth, clamp(uv, vec2(0.001), vec2(0.999))).x;
       return -perspectiveDepthToViewZ(fragCoordZ, uCameraNear, uCameraFar);
     }
 
     float getLuma(vec2 uv) {
-      vec3 c = texture2D(tDiffuse, uv).rgb;
+      vec3 c = texture2D(tDiffuse, clamp(uv, vec2(0.001), vec2(0.999))).rgb;
       return dot(c, vec3(0.299, 0.587, 0.114));
+    }
+
+    float computeCoc(float z) {
+      float nearCoc = smoothstep(uDofNearStart, uDofNearEnd, z) * 0.92;
+      float farCoc = smoothstep(uDofFarStart, uDofFarEnd, z) * 0.88;
+      return clamp(max(nearCoc, farCoc), 0.0, 1.0);
     }
 
     void main() {
       vec4 base = texture2D(tDiffuse, vUv);
       vec2 texel = 1.0 / max(uResolution, vec2(1.0));
-
       float zC = getViewZ(vUv);
-      // Do not draw ink lines on distant sky dome; fade gently across far atmospheric ridges
-      float distFade = 1.0 - smoothstep(14.0, 42.0, zC);
-      if (distFade <= 0.001) {
-        gl_FragColor = base;
-        return;
+
+      vec3 col = base.rgb;
+
+      // 1) Subtle depth-aware near/far DOF (keeps 6.2m..32m hero & midground razor sharp)
+      if (uDofQuality > 0.5) {
+        float cocC = computeCoc(zC);
+        float blurPx = cocC * uDofMaxRadius;
+        if (blurPx > 0.12) {
+          vec3 accum = col;
+          float wSum = 1.0;
+          if (uDofQuality > 1.5) {
+            // 8-tap rotated golden-angle bokeh disk (high tier)
+            vec2 offs[8];
+            offs[0] = vec2( 0.965,  0.259);
+            offs[1] = vec2( 0.259,  0.965);
+            offs[2] = vec2(-0.707,  0.707);
+            offs[3] = vec2(-0.965, -0.259);
+            offs[4] = vec2(-0.259, -0.965);
+            offs[5] = vec2( 0.707, -0.707);
+            offs[6] = vec2( 0.500, -0.320);
+            offs[7] = vec2(-0.500,  0.320);
+            for (int i = 0; i < 8; i++) {
+              float ring = (i >= 6) ? 0.55 : 1.0;
+              vec2 sUv = clamp(vUv + offs[i] * texel * blurPx * ring, vec2(0.001), vec2(0.999));
+              float zS = getViewZ(sUv);
+              // Prevent crisp midground foreground edges from bleeding into far background bokeh
+              float cocS = computeCoc(zS);
+              float depthAccept = (zS < zC - 1.5) ? cocS : 1.0;
+              float w = mix(0.25, 1.0, depthAccept);
+              accum += texture2D(tDiffuse, sUv).rgb * w;
+              wSum += w;
+            }
+          } else {
+            // 4-tap lightweight diamond bokeh (medium tier)
+            vec2 offs4[4];
+            offs4[0] = vec2( 0.866,  0.500);
+            offs4[1] = vec2(-0.500,  0.866);
+            offs4[2] = vec2(-0.866, -0.500);
+            offs4[3] = vec2( 0.500, -0.866);
+            for (int i = 0; i < 4; i++) {
+              vec2 sUv = clamp(vUv + offs4[i] * texel * blurPx, vec2(0.001), vec2(0.999));
+              float zS = getViewZ(sUv);
+              float cocS = computeCoc(zS);
+              float w = mix(0.3, 1.0, (zS < zC - 1.5) ? cocS : 1.0);
+              accum += texture2D(tDiffuse, sUv).rgb * w;
+              wSum += w;
+            }
+          }
+          col = mix(col, accum / wSum, clamp(cocC * 0.78, 0.0, 0.78));
+        }
       }
 
-      // 4-tap Roberts/Sobel depth discontinuity (relative to view depth so thin lines stay crisp)
-      float zL = getViewZ(vUv + vec2(-texel.x, 0.0));
-      float zR = getViewZ(vUv + vec2( texel.x, 0.0));
-      float zU = getViewZ(vUv + vec2(0.0,  texel.y));
-      float zD = getViewZ(vUv + vec2(0.0, -texel.y));
+      // 2) Screen-space Sobel depth/luma cel-shaded ink outline (fades gently across far atmospheric ridges)
+      float distFade = 1.0 - smoothstep(14.0, 42.0, zC);
+      if (distFade > 0.001) {
+        float zL = getViewZ(vUv + vec2(-texel.x, 0.0));
+        float zR = getViewZ(vUv + vec2( texel.x, 0.0));
+        float zU = getViewZ(vUv + vec2(0.0,  texel.y));
+        float zD = getViewZ(vUv + vec2(0.0, -texel.y));
 
-      float dzX = abs(zR - zL);
-      float dzY = abs(zU - zD);
-      float relDepthEdge = (dzX + dzY) / max(zC * 0.12, 0.25);
-      float depthEdge = smoothstep(0.45, 1.55, relDepthEdge) * uDepthStrength;
+        float dzX = abs(zR - zL);
+        float dzY = abs(zU - zD);
+        float relDepthEdge = (dzX + dzY) / max(zC * 0.12, 0.25);
+        float depthEdge = smoothstep(0.45, 1.55, relDepthEdge) * uDepthStrength;
 
-      // Subtle luminance-edge crease detection for stylized cel-shaded interior rock planes
-      float lL = getLuma(vUv + vec2(-texel.x, 0.0));
-      float lR = getLuma(vUv + vec2( texel.x, 0.0));
-      float lU = getLuma(vUv + vec2(0.0,  texel.y));
-      float lD = getLuma(vUv + vec2(0.0, -texel.y));
-      float lumaGrad = abs(lR - lL) + abs(lU - lD);
-      float lumaEdge = smoothstep(0.18, 0.48, lumaGrad) * uLumaStrength;
+        float lL = getLuma(vUv + vec2(-texel.x, 0.0));
+        float lR = getLuma(vUv + vec2( texel.x, 0.0));
+        float lU = getLuma(vUv + vec2(0.0,  texel.y));
+        float lD = getLuma(vUv + vec2(0.0, -texel.y));
+        float lumaGrad = abs(lR - lL) + abs(lU - lD);
+        float lumaEdge = smoothstep(0.18, 0.48, lumaGrad) * uLumaStrength;
 
-      float edge = clamp(max(depthEdge, lumaEdge) * distFade, 0.0, 0.48);
+        float edge = clamp(max(depthEdge, lumaEdge) * distFade, 0.0, 0.48);
+        vec3 ink = mix(uOutlineColor * 0.65, col * uOutlineColor * 1.15, 0.55);
+        col = mix(col, ink, edge);
+      }
 
-      // Tint outline relative to underlying hue darkened toward cool indigo-violet (Genshin-style ink)
-      vec3 ink = mix(uOutlineColor * 0.65, base.rgb * uOutlineColor * 1.15, 0.55);
-      gl_FragColor = vec4(mix(base.rgb, ink, edge), base.a);
+      gl_FragColor = vec4(col, base.a);
     }
   `,
 };
 
-class DepthAwareOutlinePass extends ShaderPass {
+/**
+ * A38 ⑦ Display-space Split-Toning Color Grading + 8% Vignette:
+ *  - Shadows shifted gently toward cool cyan-violet (preserving deep crevices l < 0.03)
+ *  - Highlights shifted gently toward warm sunlit golden-cream
+ *  - Smooth 8% radial elliptical vignette framing the viewport
+ */
+const ColorGradeVignetteShader = {
+  name: 'OceanStarColorGradeVignetteShader',
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uVignetteStrength: { value: POST_PROCESS_DEFAULTS.vignetteStrength },
+    uShadowGradeStrength: { value: 1.0 },
+    uHighlightGradeStrength: { value: 1.0 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uVignetteStrength;
+    uniform float uShadowGradeStrength;
+    uniform float uHighlightGradeStrength;
+    varying vec2 vUv;
+
+    void main() {
+      vec4 base = texture2D(tDiffuse, vUv);
+      vec3 c = base.rgb;
+
+      float luma = dot(c, vec3(0.299, 0.587, 0.114));
+
+      // Split-toning color grading:
+      // 1) Cool cyan-violet shadows (guarded near 0 so deep framing darks stay crisp)
+      float shMask = pow(1.0 - smoothstep(0.05, 0.50, luma), 1.35) * uShadowGradeStrength;
+      float deepGuard = smoothstep(0.065, 0.20, luma);
+      vec3 shadowMul = mix(vec3(1.0), vec3(0.958, 0.960, 1.076), shMask * deepGuard);
+      vec3 shadowTint = vec3(0.005, 0.001, 0.014) * shMask * deepGuard;
+      c = c * shadowMul + shadowTint;
+
+      // 2) Warm sunlit highlights (golden-cream lift on warm/neutral highlights without turning cyan water green)
+      float hiMask = pow(smoothstep(0.48, 0.92, luma), 1.25) * uHighlightGradeStrength;
+      float warmBias = smoothstep(-0.22, 0.14, c.r - c.b);
+      vec3 hiTint = mix(vec3(1.022, 1.006, 0.980), vec3(1.052, 1.018, 0.934), warmBias);
+      c *= mix(vec3(1.0), hiTint, hiMask);
+
+      // 3) Subtle 8% elliptical corner vignette framing the scene
+      vec2 centered = (vUv - vec2(0.5)) * vec2(1.0, 0.92);
+      float rad = length(centered);
+      float vigMask = smoothstep(0.32, 0.84, rad);
+      c *= (1.0 - vigMask * uVignetteStrength);
+
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), base.a);
+    }
+  `,
+};
+
+class DepthAwareOutlineAndDofPass extends ShaderPass {
   private readonly camera: THREE.PerspectiveCamera;
 
   constructor(camera: THREE.PerspectiveCamera) {
-    super(ScreenSpaceOutlineShader);
+    super(ScreenSpaceOutlineAndDofShader);
     this.camera = camera;
   }
 
@@ -152,10 +304,11 @@ export class OceanStarPostPipeline {
   private composer: EffectComposer;
   private renderTarget: THREE.WebGLRenderTarget;
   private renderPass: RenderPass;
-  private outlinePass: DepthAwareOutlinePass;
+  private outlineDofPass: DepthAwareOutlineAndDofPass;
   private bloomPass: UnrealBloomPass;
   private smaaPass: SMAAPass;
   private outputPass: OutputPass;
+  private gradeVignettePass: ShaderPass;
   private fxaaPass: ShaderPass;
   private width = 1280;
   private height = 720;
@@ -188,7 +341,7 @@ export class OceanStarPostPipeline {
 
     this.composer = new EffectComposer(renderer, this.renderTarget);
     // Give renderTarget2 its own independent DepthTexture to prevent WebGL2 feedback loops
-    // when DepthAwareOutlinePass samples readBuffer.depthTexture while writing to writeBuffer.
+    // when DepthAwareOutlineAndDofPass samples readBuffer.depthTexture while writing to writeBuffer.
     const depthTexture2 = new THREE.DepthTexture(1, 1);
     depthTexture2.format = THREE.DepthFormat;
     depthTexture2.type = isWebGL2 ? THREE.UnsignedIntType : THREE.UnsignedShortType;
@@ -202,17 +355,24 @@ export class OceanStarPostPipeline {
       this.lastSceneInfo.calls = r.info.render.calls;
       this.lastSceneInfo.triangles = r.info.render.triangles;
     };
-    this.outlinePass = new DepthAwareOutlinePass(camera);
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.14, 0.36, 1.05);
+    this.outlineDofPass = new DepthAwareOutlineAndDofPass(camera);
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(1, 1),
+      POST_PROCESS_DEFAULTS.bloomStrengthHigh,
+      POST_PROCESS_DEFAULTS.bloomRadiusHigh,
+      POST_PROCESS_DEFAULTS.bloomThresholdHigh,
+    );
     this.smaaPass = new SMAAPass();
     this.outputPass = new OutputPass();
+    this.gradeVignettePass = new ShaderPass(ColorGradeVignetteShader);
     this.fxaaPass = new ShaderPass(FXAAShader);
 
     this.composer.addPass(this.renderPass);
-    this.composer.addPass(this.outlinePass);
+    this.composer.addPass(this.outlineDofPass);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(this.smaaPass);
     this.composer.addPass(this.outputPass);
+    this.composer.addPass(this.gradeVignettePass);
     this.composer.addPass(this.fxaaPass);
 
     this.applyTier(initialTier);
@@ -243,13 +403,23 @@ export class OceanStarPostPipeline {
   applyTier(tier: QualityTier): void {
     this.tier = tier;
     const useComposer = tier !== 'low';
-    this.outlinePass.enabled = useComposer;
+    this.outlineDofPass.enabled = useComposer;
+    this.outlineDofPass.uniforms.uDofQuality.value = tier === 'high' ? 2.0 : tier === 'medium' ? 1.0 : 0.0;
+    this.outlineDofPass.uniforms.uDofMaxRadius.value =
+      tier === 'high' ? POST_PROCESS_DEFAULTS.dofMaxRadiusHigh : POST_PROCESS_DEFAULTS.dofMaxRadiusMedium;
+
     this.bloomPass.enabled = useComposer;
-    this.bloomPass.strength = tier === 'high' ? 0.14 : 0.11;
-    this.bloomPass.threshold = 1.05;
-    this.bloomPass.radius = 0.36;
+    this.bloomPass.strength =
+      tier === 'high' ? POST_PROCESS_DEFAULTS.bloomStrengthHigh : POST_PROCESS_DEFAULTS.bloomStrengthMedium;
+    this.bloomPass.threshold =
+      tier === 'high' ? POST_PROCESS_DEFAULTS.bloomThresholdHigh : POST_PROCESS_DEFAULTS.bloomThresholdMedium;
+    this.bloomPass.radius =
+      tier === 'high' ? POST_PROCESS_DEFAULTS.bloomRadiusHigh : POST_PROCESS_DEFAULTS.bloomRadiusMedium;
+
     this.smaaPass.enabled = tier === 'high';
     this.outputPass.enabled = useComposer;
+    this.gradeVignettePass.enabled = useComposer;
+    this.gradeVignettePass.uniforms.uVignetteStrength.value = POST_PROCESS_DEFAULTS.vignetteStrength;
     this.fxaaPass.enabled = tier === 'medium';
 
     // Re-sync DPR cap & render target dimensions immediately
@@ -290,12 +460,21 @@ export class OceanStarPostPipeline {
   }
 
   getStatus(): PostProcessStatus {
+    const enabled = this.tier !== 'low';
+    const dofMode: 'full' | 'lite' | 'off' = this.tier === 'high' ? 'full' : this.tier === 'medium' ? 'lite' : 'off';
     return {
-      enabled: this.tier !== 'low',
+      enabled,
       tier: this.tier,
       aces: this.renderer.toneMapping === THREE.ACESFilmicToneMapping,
-      bloom: this.tier !== 'low' && this.bloomPass.enabled,
-      outline: this.tier !== 'low' && this.outlinePass.enabled,
+      bloom: enabled && this.bloomPass.enabled,
+      bloomThreshold: this.bloomPass.threshold,
+      bloomStrength: this.bloomPass.strength,
+      outline: enabled && this.outlineDofPass.enabled,
+      dof: enabled && this.outlineDofPass.enabled && dofMode !== 'off',
+      dofMode,
+      vignette: enabled && this.gradeVignettePass.enabled,
+      vignetteStrength: enabled ? POST_PROCESS_DEFAULTS.vignetteStrength : 0,
+      colorGrade: enabled && this.gradeVignettePass.enabled,
       aa: this.tier === 'high' ? 'smaa' : this.tier === 'medium' ? 'fxaa' : 'msaa',
       dprCap: this.getDprCap(),
       shadowMapSize: this.getShadowMapSize(),

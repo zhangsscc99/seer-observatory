@@ -4201,3 +4201,130 @@ export function analyzeBiomeMetrics(world: OceanStarWorld, cellSize = 0.5): Biom
     minPairwiseLumaDiff: Number(minPairwiseLumaDiff.toFixed(2)),
   };
 }
+
+/**
+ * A38 ③ Material Classification Presets (pure data source shared by `materials.ts` & unit tests;
+ * strictly zero `three` imports in `src/game/**`).
+ * Each of the 5 surface classes owns distinct roughness, metalness, rim light, specular,
+ * and class-specific underwater optical response:
+ *   - coral:    matte + warm subsurface scattering translucency
+ *   - shell:    iridescent nacre + low roughness + micro-metallic glint
+ *   - rock:     high roughness + deep crevice AO + mineral bevel wear
+ *   - sand:     quartz micro-grain sparkle + wet-zone low-roughness specular highlight
+ *   - seagrass: double-sided + backlit leaf translucency + downstream current sway
+ */
+export type MaterialClassId = 'coral' | 'shell' | 'rock' | 'sand' | 'seagrass';
+
+export const MATERIAL_CLASS_IDS: readonly MaterialClassId[] = [
+  'coral',
+  'shell',
+  'rock',
+  'sand',
+  'seagrass',
+] as const;
+
+export interface MaterialClassPresetSpec {
+  id: MaterialClassId;
+  label: string;
+  roughness: number;
+  metalness: number;
+  rimColor: number;
+  rimStrength: number;
+  rimPower: number;
+  specStrength: number;
+  subsurfaceStrength: number;
+  iridescenceStrength: number;
+  creviceAoStrength: number;
+  wetSpecStrength: number;
+  grainStrength: number;
+  doubleSided: boolean;
+  translucencyStrength: number;
+}
+
+export const OCEAN_STAR_MATERIAL_CLASSES: Record<MaterialClassId, MaterialClassPresetSpec> = {
+  coral: {
+    id: 'coral',
+    label: '珊瑚（哑光+次表面透光）',
+    roughness: 0.82,
+    metalness: 0.02,
+    rimColor: 0xffd6cc,
+    rimStrength: 0.36,
+    rimPower: 2.6,
+    specStrength: 0.06,
+    subsurfaceStrength: 0.44,
+    iridescenceStrength: 0.0,
+    creviceAoStrength: 0.22,
+    wetSpecStrength: 0.0,
+    grainStrength: 0.04,
+    doubleSided: false,
+    translucencyStrength: 0.38,
+  },
+  shell: {
+    id: 'shell',
+    label: '贝壳（虹彩+低粗糙）',
+    roughness: 0.18,
+    metalness: 0.28,
+    rimColor: 0xd8f8ff,
+    rimStrength: 0.48,
+    rimPower: 4.2,
+    specStrength: 0.46,
+    subsurfaceStrength: 0.08,
+    iridescenceStrength: 0.54,
+    creviceAoStrength: 0.16,
+    wetSpecStrength: 0.36,
+    grainStrength: 0.01,
+    doubleSided: false,
+    translucencyStrength: 0.06,
+  },
+  rock: {
+    id: 'rock',
+    label: '岩体（高粗糙+缝隙AO）',
+    roughness: 0.90,
+    metalness: 0.00,
+    rimColor: 0x8ee2ff,
+    rimStrength: 0.18,
+    rimPower: 3.4,
+    specStrength: 0.10,
+    subsurfaceStrength: 0.0,
+    iridescenceStrength: 0.0,
+    creviceAoStrength: 0.64,
+    wetSpecStrength: 0.08,
+    grainStrength: 0.09,
+    doubleSided: false,
+    translucencyStrength: 0.0,
+  },
+  sand: {
+    id: 'sand',
+    label: '沙地（颗粒+湿区高光）',
+    roughness: 0.62,
+    metalness: 0.05,
+    rimColor: 0xffe6b8,
+    rimStrength: 0.12,
+    rimPower: 3.0,
+    specStrength: 0.28,
+    subsurfaceStrength: 0.04,
+    iridescenceStrength: 0.0,
+    creviceAoStrength: 0.28,
+    wetSpecStrength: 0.44,
+    grainStrength: 0.24,
+    doubleSided: false,
+    translucencyStrength: 0.0,
+  },
+  seagrass: {
+    id: 'seagrass',
+    label: '海草（双面透光）',
+    roughness: 0.46,
+    metalness: 0.08,
+    rimColor: 0xb8f694,
+    rimStrength: 0.42,
+    rimPower: 2.1,
+    specStrength: 0.16,
+    subsurfaceStrength: 0.30,
+    iridescenceStrength: 0.0,
+    creviceAoStrength: 0.12,
+    wetSpecStrength: 0.14,
+    grainStrength: 0.02,
+    doubleSided: true,
+    translucencyStrength: 0.56,
+  },
+};

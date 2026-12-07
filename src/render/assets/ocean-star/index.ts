@@ -1,7 +1,11 @@
 export {
   getOceanStarMaterials,
+  MATERIAL_CLASS_IDS,
+  MATERIAL_CLASS_PRESETS,
   stylizeGenshinToon,
   type GenshinSharedUniforms,
+  type MaterialClassId,
+  type MaterialClassPresetSpec,
   type OceanStarMaterials,
   type TerrainPbrTextures,
 } from './materials.ts';

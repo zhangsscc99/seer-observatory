@@ -219,6 +219,29 @@ try {
   assert.equal(report.postProcess?.aces, true, 'ACES tone mapping must be enabled');
   assert.equal(report.postProcess?.bloom, true, 'UnrealBloomPass must be enabled');
   assert.equal(report.postProcess?.outline, true, 'screen-space outline pass must be enabled');
+  assert.equal(report.postProcess?.dof, true, 'A38 subtle DOF must be enabled on high tier');
+  assert.equal(report.postProcess?.dofMode, 'full', 'high tier DOF mode must be full');
+  assert.equal(report.postProcess?.vignette, true, 'A38 vignette must be enabled on high tier');
+  assert.equal(report.postProcess?.vignetteStrength, 0.08, 'A38 vignette strength must be 8% (0.08)');
+  assert.equal(report.postProcess?.colorGrade, true, 'A38 color grading must be enabled on high tier');
+  // A38 ③ live runtime material classification assertions
+  assert.ok(report.materialClasses?.classCount === 5, `expected 5 material classes, got ${report.materialClasses?.classCount}`);
+  {
+    const presets = Object.values(report.materialClasses.presets);
+    assert.equal(new Set(presets.map((p) => p.roughness)).size, 5, 'runtime material roughness must be pairwise distinct');
+    assert.equal(new Set(presets.map((p) => p.metalness)).size, 5, 'runtime material metalness must be pairwise distinct');
+    assert.equal(new Set(presets.map((p) => p.rimStrength)).size, 5, 'runtime material rimStrength must be pairwise distinct');
+    for (const cls of ['coral', 'shell', 'rock', 'sand', 'seagrass']) {
+      assert.ok(
+        (report.materialClasses.sceneClassCounts?.[cls] ?? 0) > 0,
+        `material class '${cls}' has 0 active meshes in scene`,
+      );
+    }
+  }
+  assert.ok(
+    (report.valueHierarchy?.fgFrameRockCount ?? 0) >= 6 && (report.valueHierarchy?.fgFrameSeagrassCount ?? 0) >= 10,
+    `A38 ② foreground framing props missing: ${JSON.stringify(report.valueHierarchy)}`,
+  );
   assert.ok(report.lod.managedBatches >= 3, `LoD managed batches ${report.lod.managedBatches} < 3`);
   assert.equal(report.underwater?.hasWaterSurfaceDome, true, 'underwater-surface-dome must be present (§7)');
   assert.equal(report.underwater?.hasSkyDome, false, 'terrestrial ocean-star-sky dome must be removed (§7)');
@@ -347,17 +370,116 @@ try {
     `camera mode toggle ok (ref1-replica fov=${refCamCheck.fov}°, heroH=${(refCamCheck.heroScreenHeightFraction * 100).toFixed(1)}% -> free-play)`,
   );
 
-  // Quality tier switching smoke (high -> medium -> low -> high)
-  const tiers = await E(() => {
-    const m = window.__seer.setQuality('medium');
-    const l = window.__seer.setQuality('low');
-    const h = window.__seer.setQuality('high');
-    return { m, l, h };
-  });
-  assert.equal(tiers.m.aa, 'fxaa');
-  assert.equal(tiers.l.enabled, false);
-  assert.equal(tiers.h.aa, 'smaa');
-  step('quality tier degradation (high/medium/low) verified');
+  // Quality tier switching smoke (high -> medium -> low -> high) with real rendered frames & zero errors (A38 ⑦)
+  {
+    const errCountBefore = errors.length;
+    const tierStates = {};
+    for (const tier of ['medium', 'low', 'high']) {
+      tierStates[tier] = await page.evaluate((t) => window.__seer.setQuality(t), tier);
+      const tf = await E(() => window.__frames);
+      await page.waitForFunction((target) => window.__frames >= target, tf + 2, { timeout: 15000 });
+    }
+    assert.equal(errors.length, errCountBefore, `quality tier switching emitted errors: ${errors.slice(errCountBefore).join('; ')}`);
+    assert.equal(tierStates.medium.aa, 'fxaa');
+    assert.equal(tierStates.medium.dof, true);
+    assert.equal(tierStates.medium.dofMode, 'lite');
+    assert.equal(tierStates.medium.vignetteStrength, 0.08);
+    assert.equal(tierStates.medium.colorGrade, true);
+    assert.equal(tierStates.low.enabled, false);
+    assert.equal(tierStates.low.dof, false);
+    assert.equal(tierStates.low.dofMode, 'off');
+    assert.equal(tierStates.low.vignette, false);
+    assert.equal(tierStates.low.colorGrade, false);
+    assert.equal(tierStates.high.aa, 'smaa');
+    assert.equal(tierStates.high.dof, true);
+    assert.equal(tierStates.high.dofMode, 'full');
+    assert.equal(tierStates.high.vignetteStrength, 0.08);
+    assert.equal(tierStates.high.colorGrade, true);
+    step('A38 ⑦ quality tier degradation (high/medium/low -> high, DOF/vignette/grading/bloom, 0 errors) verified');
+  }
+
+  // A38 ② Value hierarchy pixel gate on 1280x720 ref4-hero (darkFrac 2-6%, foreground >=12% darker than midground, meanLuma 110-215)
+  {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await E(() => {
+      window.__seer.oceanStar.applyPreset('ref4-hero');
+      const hud = document.getElementById('ocean-star-hud');
+      if (hud) hud.style.display = 'none';
+    });
+    const vf = await E(() => window.__frames);
+    await page.waitForFunction((target) => window.__frames >= target, vf + 2, { timeout: 15000 });
+    const heroPng = await page.screenshot({ timeout: 120000 });
+    const valMetrics = await page.evaluate(async (b64) => {
+      const img = new Image();
+      await new Promise((res, rej) => {
+        img.onload = res;
+        img.onerror = rej;
+        img.src = `data:image/png;base64,${b64}`;
+      });
+      const W = img.naturalWidth;
+      const H = img.naturalHeight;
+      const c = document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, W, H).data;
+      let sum = 0;
+      let dark = 0;
+      let midSum = 0;
+      let midCnt = 0;
+      let fgSum = 0;
+      let fgCnt = 0;
+      for (let y = 0; y < H; y++) {
+        const ny = y / H;
+        for (let x = 0; x < W; x++) {
+          const nx = x / W;
+          const i = (y * W + x) * 4;
+          const l = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+          sum += l;
+          if (l < 10) dark++;
+          if (ny >= 0.28 && ny < 0.68 && nx >= 0.15 && nx <= 0.85) {
+            midSum += l;
+            midCnt++;
+          }
+          if (ny >= 0.76) {
+            fgSum += l;
+            fgCnt++;
+          }
+        }
+      }
+      const n = W * H;
+      const meanLuma = sum / n;
+      const darkFrac = dark / n;
+      const midLuma = midSum / Math.max(1, midCnt);
+      const fgLuma = fgSum / Math.max(1, fgCnt);
+      const fgDropPct = ((midLuma - fgLuma) / Math.max(1e-3, midLuma)) * 100;
+      return { meanLuma, darkFrac, midLuma, fgLuma, fgDropPct };
+    }, heroPng.toString('base64'));
+    assert.ok(
+      valMetrics.meanLuma >= 110 && valMetrics.meanLuma <= 215,
+      `A38 ② meanLuma ${valMetrics.meanLuma.toFixed(2)} outside 110..215`,
+    );
+    assert.ok(
+      valMetrics.darkFrac >= 0.02 && valMetrics.darkFrac <= 0.06,
+      `A38 ② darkFrac ${(valMetrics.darkFrac * 100).toFixed(2)}% outside 2..6%`,
+    );
+    assert.ok(
+      valMetrics.fgDropPct >= 12.0,
+      `A38 ② foreground avg luma (${valMetrics.fgLuma.toFixed(1)}) must be >=12% darker than midground (${valMetrics.midLuma.toFixed(1)}), got ${valMetrics.fgDropPct.toFixed(2)}%`,
+    );
+    await E(() => {
+      const hud = document.getElementById('ocean-star-hud');
+      if (hud) hud.style.display = '';
+      window.__seer.oceanStar.clearCamera();
+    });
+    await page.setViewportSize({ width: 844, height: 390 });
+    const rf = await E(() => window.__frames);
+    await page.waitForFunction((target) => window.__frames >= target, rf + 2, { timeout: 15000 });
+    step(
+      `A38 ② value hierarchy ok (1280x720 meanLuma=${valMetrics.meanLuma.toFixed(1)}, darkFrac=${(valMetrics.darkFrac * 100).toFixed(2)}% in 2-6%, fg=${valMetrics.fgLuma.toFixed(1)} vs mid=${valMetrics.midLuma.toFixed(1)} [-${valMetrics.fgDropPct.toFixed(1)}% >= 12%])`,
+    );
+  }
 
   // World Expansion 8-direction 360° horizon gate + Proximity-LOD silhouette->real geometry gate
   {

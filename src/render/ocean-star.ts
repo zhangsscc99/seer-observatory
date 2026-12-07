@@ -71,6 +71,8 @@ import {
   getOceanStarMaterials,
   initGlbLoaders,
   loadCc0ShellAsset,
+  MATERIAL_CLASS_IDS,
+  MATERIAL_CLASS_PRESETS,
   oceanStarGlbBank,
   type ChunkedTerrainStats,
   type ChunkedTerrainSystem,
@@ -79,6 +81,8 @@ import {
   type GlbLoadSummary,
   type HeightFogConfigSnapshot,
   type LoadedGlbAsset,
+  type MaterialClassId,
+  type MaterialClassPresetSpec,
   type OceanStarContactShadowResult,
   type OceanStarGlbId,
   type OceanStarMaterials,
@@ -1157,6 +1161,16 @@ export interface OceanStarRuntimeReport {
     coralBreathRange: [number, number];
     waterDepthBands: number;
   };
+  valueHierarchy: {
+    tiers: readonly string[];
+    fgFrameRockCount: number;
+    fgFrameSeagrassCount: number;
+  };
+  materialClasses: {
+    classCount: number;
+    presets: Record<MaterialClassId, MaterialClassPresetSpec>;
+    sceneClassCounts: Record<MaterialClassId, number>;
+  };
 }
 
 export class OceanStarController {
@@ -1936,12 +1950,14 @@ export class OceanStarController {
       }
     }
 
-    // Sculpted stratified seabed boulders (6 distinct rock archetypes with varied slope tilts)
+    // Sculpted stratified seabed boulders (6 distinct rock archetypes with varied slope tilts;
+    // foreground-margin rocks z > 7.2 use darkened fgFrameRock for A38 ② 3-tier value framing!)
     for (let v = 0; v < 6; v++) {
       const greyList = byKindNonFar('boulder-grey', v);
       if (!greyList.length) continue;
       const geo = createBoulderGeometry(v);
-      const nearGrey = greyList.filter((p) => p.tier === 'near');
+      const nearGrey = greyList.filter((p) => p.tier === 'near' && p.pos.z <= 7.2);
+      const fgGrey = greyList.filter((p) => p.tier === 'near' && p.pos.z > 7.2);
       const midGrey = greyList.filter((p) => p.tier === 'mid');
       if (nearGrey.length) {
         const transforms: InstanceTransform[] = nearGrey.map((p, idx) => ({
@@ -1961,6 +1977,25 @@ export class OceanStarController {
           lodDist: 64,
         });
         for (const p of nearGrey) addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.85, p.scale.z * 1.75);
+      }
+      if (fgGrey.length) {
+        const transforms: InstanceTransform[] = fgGrey.map((p, idx) => ({
+          x: p.pos.x,
+          y: p.pos.y - 0.10,
+          z: p.pos.z,
+          rotY: p.rotY,
+          rotX: Math.sin(idx * 2.17 + v * 1.3) * 0.09,
+          rotZ: Math.cos(idx * 1.73 - v * 0.9) * 0.09,
+          sx: p.scale.x,
+          sy: p.scale.y,
+          sz: p.scale.z,
+        }));
+        addInstancedBatch(`boulder-fg-v${v}`, geo, this.mats.fgFrameRock, transforms, {
+          castShadow: false,
+          receiveShadow: true,
+          lodDist: 56,
+        });
+        for (const p of fgGrey) addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.85, p.scale.z * 1.75);
       }
       if (midGrey.length) {
         const transforms: InstanceTransform[] = midGrey.map((p, idx) => ({
@@ -2336,7 +2371,7 @@ export class OceanStarController {
         sz: p.scale.z * (cc0Shell ? 0.34 : 1.0),
       }));
       const shellGeo = cc0Shell ? cc0Shell.geometry : createSeashellFallbackGeometry();
-      const shellMat = cc0Shell ? cc0Shell.material : this.mats.pebble;
+      const shellMat = cc0Shell ? cc0Shell.material : this.mats.shell;
       addInstancedBatch('cc0-seashells-instanced', shellGeo, shellMat, transforms, {
         castShadow: false,
         receiveShadow: true,
@@ -2348,6 +2383,88 @@ export class OceanStarController {
           addContactShadow(p.pos.x, p.pos.z, sx * 2.1, sx * 1.9, 0.014, p.rotY);
         }
       }
+    }
+
+    // ── 3B. A38 ② DARKENED FOREGROUND FRAMING SILHOUETTE (Reef Rocks + Swaying Kelp/Seagrass) ──
+    // Frames the lower-left, lower-right, and bottom edge of the REF1 & free-play views without
+    // obstructing the central walkable sand corridor, hero visibility, or camera clearance ray.
+    {
+      const fgRockSpecs: Array<[number, number, number, number, number, number, number]> = [
+        // [x, z, sx, sy, sz, rotY, yOffset]
+        // Lower-left framing reef rock wing
+        [-3.45, 9.65, 1.72, 1.12, 1.35, 0.42, -0.18],
+        [-2.52, 10.45, 1.54, 0.96, 1.24, 1.18, -0.22],
+        [-4.55, 8.75, 1.98, 1.46, 1.50, -0.35, -0.15],
+        [-1.82, 11.20, 1.32, 0.86, 1.10, 2.05, -0.20],
+        // Lower-right framing reef rock wing
+        [3.62, 9.55, 1.78, 1.14, 1.38, -0.54, -0.18],
+        [2.68, 10.48, 1.58, 0.98, 1.24, -1.25, -0.20],
+        [4.72, 8.65, 2.02, 1.48, 1.52, 0.62, -0.14],
+        [2.02, 11.15, 1.38, 0.90, 1.14, -2.12, -0.18],
+        // Subtle low dark foreground sill rocks flanking the very bottom edge (center open for hero & sand)
+        [-1.06, 11.55, 1.18, 0.72, 0.96, 0.82, -0.22],
+        [1.22, 11.50, 1.22, 0.74, 0.98, -0.95, -0.22],
+      ];
+      const fgRockTransforms: InstanceTransform[] = fgRockSpecs.map(([x, z, sx, sy, sz, rotY, yOff], i) => ({
+        x,
+        y: terrainHeightAt(x, z) + yOff,
+        z,
+        rotY,
+        rotX: Math.sin(i * 1.7) * 0.10,
+        rotZ: Math.cos(i * 1.3) * 0.08,
+        sx,
+        sy,
+        sz,
+      }));
+      addInstancedBatch('fg-frame-rocks-instanced', createBoulderGeometry(1), this.mats.fgFrameRock, fgRockTransforms, {
+        castShadow: false,
+        receiveShadow: true,
+        lodDist: 48,
+      });
+
+      const fgSeagrassSpecs: Array<[number, number, number, number, number]> = [
+        // [x, z, scaleXZ, scaleY, rotY] — left wing tall silhouetted kelp/seagrass
+        [-3.85, 9.20, 1.45, 1.95, 0.25],
+        [-3.15, 9.85, 1.35, 1.72, 1.12],
+        [-2.42, 10.55, 1.22, 1.48, 2.04],
+        [-4.30, 8.55, 1.55, 2.15, -0.45],
+        [-2.85, 9.35, 1.28, 1.55, 0.78],
+        [-1.92, 10.95, 1.15, 1.26, 1.65],
+        [-1.45, 11.35, 1.05, 1.08, 2.45],
+        [-3.55, 10.25, 1.38, 1.68, -1.02],
+        // right wing tall silhouetted kelp/seagrass
+        [3.95, 9.15, 1.48, 1.98, -0.35],
+        [3.25, 9.80, 1.36, 1.75, -1.18],
+        [2.52, 10.52, 1.24, 1.50, -2.02],
+        [4.42, 8.50, 1.58, 2.20, 0.55],
+        [2.95, 9.25, 1.30, 1.58, -0.82],
+        [2.02, 10.92, 1.16, 1.28, -1.58],
+        [1.55, 11.30, 1.06, 1.10, -2.38],
+        [3.62, 10.22, 1.40, 1.72, 1.05],
+        // subtle bottom-edge dark fronds framing lower margin
+        [-0.85, 11.55, 0.96, 0.92, 0.44],
+        [0.98, 11.52, 0.98, 0.94, -0.62],
+      ];
+      const fgSeagrassTransforms: InstanceTransform[] = fgSeagrassSpecs.map(([x, z, sXZ, sY, rotY]) => ({
+        x,
+        y: terrainHeightAt(x, z) - 0.08,
+        z,
+        rotY,
+        sx: sXZ,
+        sy: sY,
+        sz: sXZ,
+      }));
+      addInstancedBatch(
+        'fg-frame-seagrass-instanced',
+        createSeagrassBladeGeometry(),
+        this.mats.fgFrameSeagrass,
+        fgSeagrassTransforms,
+        {
+          castShadow: false,
+          receiveShadow: false,
+          lodDist: 48,
+        },
+      );
     }
 
     // ── 4. REF2 (25%) & REF4 (10%) DISTANT SCENIC REEF LAYERS (all 5 distant GLBs) ──
@@ -4385,6 +4502,36 @@ export class OceanStarController {
         coralBreathRange: [CORAL_PULSE_SPEC.minIntensity, CORAL_PULSE_SPEC.maxIntensity],
         waterDepthBands: WATER_DEPTH_BANDS.length,
       },
+      valueHierarchy: {
+        tiers: ['foreground-dark', 'midground-midtone', 'background-bright-mist'],
+        fgFrameRockCount:
+          ((this.group.getObjectByName('fg-frame-rocks-instanced') as THREE.InstancedMesh | undefined)?.count ?? 0),
+        fgFrameSeagrassCount:
+          ((this.group.getObjectByName('fg-frame-seagrass-instanced') as THREE.InstancedMesh | undefined)?.count ?? 0),
+      },
+      materialClasses: (() => {
+        const sceneClassCounts: Record<MaterialClassId, number> = {
+          coral: 0,
+          shell: 0,
+          rock: 0,
+          sand: 0,
+          seagrass: 0,
+        };
+        this.group.traverse((o) => {
+          if (o instanceof THREE.Mesh) {
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            for (const m of mats) {
+              const cls = m?.userData?.materialClass as MaterialClassId | undefined;
+              if (cls && cls in sceneClassCounts) sceneClassCounts[cls]++;
+            }
+          }
+        });
+        return {
+          classCount: MATERIAL_CLASS_IDS.length,
+          presets: { ...MATERIAL_CLASS_PRESETS },
+          sceneClassCounts,
+        };
+      })(),
     };
   }
 }

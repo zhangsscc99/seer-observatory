@@ -367,7 +367,7 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
       ),
     );
 
-    const midMerged = paintVerticalGradient(safeMerge(midParts, true), 0x1e388c, 0x466fd0, 1.0, 17.5);
+    const midMerged = paintVerticalGradient(safeMerge(midParts, true), 0x2c52b2, 0x6292ee, 1.0, 17.5);
     for (const g of midParts) g.dispose();
     const midMesh = new THREE.Mesh(midMerged, mats.ridgeMid);
     midMesh.name = 'ridge-layer-2-mid';
@@ -399,7 +399,7 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
       ),
     );
 
-    const farMerged = paintVerticalGradient(safeMerge(farParts, true), 0x1e4a9e, 0x4282d6, -1.0, 20.5);
+    const farMerged = paintVerticalGradient(safeMerge(farParts, true), 0x3c76d6, 0x76b8f8, -1.0, 20.5);
     for (const g of farParts) g.dispose();
     const farMesh = new THREE.Mesh(farMerged, mats.ridgeFar);
     farMesh.name = 'ridge-layer-3-far';
@@ -431,7 +431,7 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
       ),
     );
 
-    const abyssMerged = paintVerticalGradient(safeMerge(abyssParts, true), 0x164ea4, 0x2f7dd4, -2.0, 24.0);
+    const abyssMerged = paintVerticalGradient(safeMerge(abyssParts, true), 0x3678d8, 0x6ebaf8, -2.0, 24.0);
     for (const g of abyssParts) g.dispose();
     const abyssMesh = new THREE.Mesh(abyssMerged, mats.ridgeAbyss);
     abyssMesh.name = 'ridge-layer-4-abyss';

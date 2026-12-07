@@ -34,7 +34,9 @@ const LAUNCH_ARGS =
 const THRESH = {
   meanMin: 110,
   meanMax: 215,
-  darkFrac: 0.05,
+  darkFracMin: 0.02,
+  darkFracMax: 0.06,
+  fgDropMinPct: 12.0,
   p95: 175,
 };
 
@@ -186,22 +188,42 @@ async function stats(page, png) {
     let sum = 0;
     let topSum = 0;
     let dark = 0;
+    let midSum = 0;
+    let midCnt = 0;
+    let fgSum = 0;
+    let fgCnt = 0;
     for (let y = 0; y < height; y++) {
+      const ny = y / height;
       for (let x = 0; x < width; x++) {
+        const nx = x / width;
         const i = (y * width + x) * 4;
         const l = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
         luma[y * width + x] = l;
         sum += l;
         if (y < topRows) topSum += l;
         if (l < 10) dark++;
+        if (ny >= 0.28 && ny < 0.68 && nx >= 0.15 && nx <= 0.85) {
+          midSum += l;
+          midCnt++;
+        }
+        if (ny >= 0.76) {
+          fgSum += l;
+          fgCnt++;
+        }
       }
     }
     luma.sort();
+    const midLuma = midSum / Math.max(1, midCnt);
+    const fgLuma = fgSum / Math.max(1, fgCnt);
+    const fgDropPct = ((midLuma - fgLuma) / Math.max(1e-3, midLuma)) * 100;
     return {
       mean: sum / n,
       top30: topSum / (topRows * width),
       darkFrac: dark / n,
       p95: luma[Math.floor(0.95 * (n - 1))],
+      midLuma,
+      fgLuma,
+      fgDropPct,
     };
   }, png.toString('base64'));
 }
@@ -211,7 +233,12 @@ function report(label, s, gate = true) {
     ['mean', s.mean, `${THRESH.meanMin}..${THRESH.meanMax}`, s.mean >= THRESH.meanMin && s.mean <= THRESH.meanMax],
     ['top30', s.top30, 'info', true],
     ['p95', s.p95, `>= ${THRESH.p95}`, s.p95 >= THRESH.p95],
-    ['darkFrac', s.darkFrac, `<= ${THRESH.darkFrac}`, s.darkFrac <= THRESH.darkFrac],
+    [
+      'darkFrac',
+      s.darkFrac,
+      `${THRESH.darkFracMin}..${THRESH.darkFracMax}`,
+      s.darkFrac >= THRESH.darkFracMin && s.darkFrac <= THRESH.darkFracMax,
+    ],
   ];
   let ok = true;
   console.log(`── ${label}`);
@@ -343,6 +370,19 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
       await waitFrames(page, 2);
       const heroPng = await page.screenshot({ timeout: 120000 });
       writeFileSync(path.join(DOC_SHOTS, 'ocean-star-hero-1280x720.png'), heroPng);
+      const heroSt = await stats(page, heroPng);
+      const heroDarkPass = heroSt.darkFrac >= THRESH.darkFracMin && heroSt.darkFrac <= THRESH.darkFracMax;
+      const heroFgPass = heroSt.fgDropPct >= THRESH.fgDropMinPct;
+      const heroMeanPass = heroSt.mean >= THRESH.meanMin && heroSt.mean <= THRESH.meanMax;
+      console.log('── A38 ② value hierarchy gate (1280x720)');
+      console.log(`${heroMeanPass ? 'PASS' : 'FAIL'}  meanLuma ${heroSt.mean.toFixed(2).padStart(7)}  ${THRESH.meanMin}..${THRESH.meanMax}`);
+      console.log(`${heroDarkPass ? 'PASS' : 'FAIL'}  darkFrac ${heroSt.darkFrac.toFixed(4).padStart(7)}  ${THRESH.darkFracMin}..${THRESH.darkFracMax}`);
+      console.log(
+        `${heroFgPass ? 'PASS' : 'FAIL'}  fg<mid   ${heroSt.fgDropPct.toFixed(2).padStart(6)}%  >= ${THRESH.fgDropMinPct}% (fg=${heroSt.fgLuma.toFixed(1)}, mid=${heroSt.midLuma.toFixed(1)})`,
+      );
+      if (!heroMeanPass || !heroDarkPass || !heroFgPass) {
+        viewOk = false;
+      }
       const cmp = await compareWithRef1(page, heroPng, { makeSideBySide: false });
       console.log('── REF5/REF6 underwater colorimetric gate (1280x720)');
       console.log(
