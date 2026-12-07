@@ -1,0 +1,132 @@
+{
+  "stage": "1-values",
+  "heroShot": "os-post-1-values-1280x720.png",
+  "cmpShot": "os-post-cmp-values.png",
+  "hero1280x720": {
+    "width": 1280,
+    "height": 720,
+    "meanLuma": 122.6,
+    "darkFrac": 0.0372,
+    "p05": 12.9,
+    "p50": 133.2,
+    "p95": 213.1,
+    "bgLuma": 162.07,
+    "midLuma": 110.93,
+    "fgBandLuma": 95.14,
+    "fgFrameLuma": 102.97,
+    "fgBandDropPct": 14.23,
+    "fgFrameDropPct": 7.18
+  },
+  "landscape844x390": {
+    "meanLuma": 120.02,
+    "darkFrac": 0.0212,
+    "p95": 208.6,
+    "bgLuma": 151.33,
+    "midLuma": 110.59,
+    "fgBandLuma": 101.99,
+    "fgBandDropPct": 7.78
+  },
+  "refColorimetry": {
+    "shotMedianSat": 0.5023,
+    "refMedianSat": 0.4386,
+    "satRatio": 1.145,
+    "satPass": true,
+    "avgHueDeltaDeg": 13.5,
+    "maxHueDeltaDeg": 23.1,
+    "huePass": true,
+    "regions": {
+      "left-cliff": {
+        "shotHue": 218.6,
+        "refHue": 228.9,
+        "delta": 10.3,
+        "pass": true
+      },
+      "center-coral": {
+        "shotHue": 217.2,
+        "refHue": 240.3,
+        "delta": 23.1,
+        "pass": true
+      },
+      "right-terrace": {
+        "shotHue": 218.7,
+        "refHue": 226.2,
+        "delta": 7.5,
+        "pass": true
+      },
+      "foreground-sand": {
+        "shotHue": 345,
+        "refHue": 3.2,
+        "delta": 18.2,
+        "pass": true
+      },
+      "water-surface": {
+        "shotHue": 190.3,
+        "refHue": 198.7,
+        "delta": 8.5,
+        "pass": true
+      }
+    }
+  },
+  "renderInfo": {
+    "calls": 127,
+    "triangles": 1324210
+  },
+  "postProcess": {
+    "enabled": true,
+    "tier": "high",
+    "aces": true,
+    "bloom": true,
+    "outline": true,
+    "aa": "smaa",
+    "dprCap": 2,
+    "shadowMapSize": 1024,
+    "lodScale": 1
+  },
+  "tierResults": [
+    {
+      "enabled": true,
+      "tier": "high",
+      "aces": true,
+      "bloom": true,
+      "outline": true,
+      "aa": "smaa",
+      "dprCap": 2,
+      "shadowMapSize": 1024,
+      "lodScale": 1
+    },
+    {
+      "enabled": true,
+      "tier": "medium",
+      "aces": true,
+      "bloom": true,
+      "outline": true,
+      "aa": "fxaa",
+      "dprCap": 1.5,
+      "shadowMapSize": 512,
+      "lodScale": 0.8
+    },
+    {
+      "enabled": false,
+      "tier": "low",
+      "aces": true,
+      "bloom": false,
+      "outline": false,
+      "aa": "msaa",
+      "dprCap": 1,
+      "shadowMapSize": 0,
+      "lodScale": 0.65
+    },
+    {
+      "enabled": true,
+      "tier": "high",
+      "aces": true,
+      "bloom": true,
+      "outline": true,
+      "aa": "smaa",
+      "dprCap": 2,
+      "shadowMapSize": 1024,
+      "lodScale": 1
+    }
+  ],
+  "errors": []
+}

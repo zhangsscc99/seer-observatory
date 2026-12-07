@@ -1,0 +1,167 @@
+{
+  "stage": "3-post",
+  "heroShot": "os-post-3-post-1280x720.png",
+  "cmpShot": "os-post-cmp-post.png",
+  "hero1280x720": {
+    "width": 1280,
+    "height": 720,
+    "meanLuma": 124.21,
+    "darkFrac": 0.0403,
+    "p05": 13.5,
+    "p50": 136,
+    "p95": 214,
+    "bgLuma": 162.6,
+    "midLuma": 114.57,
+    "fgBandLuma": 92.9,
+    "fgFrameLuma": 102.34,
+    "fgBandDropPct": 18.91,
+    "fgFrameDropPct": 10.67
+  },
+  "landscape844x390": {
+    "meanLuma": 122.43,
+    "darkFrac": 0.0217,
+    "p95": 211,
+    "bgLuma": 152.58,
+    "midLuma": 115.15,
+    "fgBandLuma": 101.85,
+    "fgBandDropPct": 11.55
+  },
+  "refColorimetry": {
+    "shotMedianSat": 0.4826,
+    "refMedianSat": 0.4386,
+    "satRatio": 1.1,
+    "satPass": true,
+    "avgHueDeltaDeg": 11.8,
+    "maxHueDeltaDeg": 23.8,
+    "huePass": true,
+    "regions": {
+      "left-cliff": {
+        "shotHue": 218,
+        "refHue": 228.9,
+        "delta": 10.8,
+        "pass": true
+      },
+      "center-coral": {
+        "shotHue": 216.6,
+        "refHue": 240.3,
+        "delta": 23.8,
+        "pass": true
+      },
+      "right-terrace": {
+        "shotHue": 218.2,
+        "refHue": 226.2,
+        "delta": 8,
+        "pass": true
+      },
+      "foreground-sand": {
+        "shotHue": 6.2,
+        "refHue": 3.2,
+        "delta": 3,
+        "pass": true
+      },
+      "water-surface": {
+        "shotHue": 185.3,
+        "refHue": 198.7,
+        "delta": 13.4,
+        "pass": true
+      }
+    }
+  },
+  "renderInfo": {
+    "calls": 127,
+    "triangles": 1324210
+  },
+  "postProcess": {
+    "enabled": true,
+    "tier": "high",
+    "aces": true,
+    "bloom": true,
+    "bloomThreshold": 0.96,
+    "bloomStrength": 0.16,
+    "outline": true,
+    "dof": true,
+    "dofMode": "full",
+    "vignette": true,
+    "vignetteStrength": 0.08,
+    "colorGrade": true,
+    "aa": "smaa",
+    "dprCap": 2,
+    "shadowMapSize": 1024,
+    "lodScale": 1
+  },
+  "tierResults": [
+    {
+      "enabled": true,
+      "tier": "high",
+      "aces": true,
+      "bloom": true,
+      "bloomThreshold": 0.96,
+      "bloomStrength": 0.16,
+      "outline": true,
+      "dof": true,
+      "dofMode": "full",
+      "vignette": true,
+      "vignetteStrength": 0.08,
+      "colorGrade": true,
+      "aa": "smaa",
+      "dprCap": 2,
+      "shadowMapSize": 1024,
+      "lodScale": 1
+    },
+    {
+      "enabled": true,
+      "tier": "medium",
+      "aces": true,
+      "bloom": true,
+      "bloomThreshold": 0.99,
+      "bloomStrength": 0.12,
+      "outline": true,
+      "dof": true,
+      "dofMode": "lite",
+      "vignette": true,
+      "vignetteStrength": 0.08,
+      "colorGrade": true,
+      "aa": "fxaa",
+      "dprCap": 1.5,
+      "shadowMapSize": 512,
+      "lodScale": 0.8
+    },
+    {
+      "enabled": false,
+      "tier": "low",
+      "aces": true,
+      "bloom": false,
+      "bloomThreshold": 0.99,
+      "bloomStrength": 0.12,
+      "outline": false,
+      "dof": false,
+      "dofMode": "off",
+      "vignette": false,
+      "vignetteStrength": 0,
+      "colorGrade": false,
+      "aa": "msaa",
+      "dprCap": 1,
+      "shadowMapSize": 0,
+      "lodScale": 0.65
+    },
+    {
+      "enabled": true,
+      "tier": "high",
+      "aces": true,
+      "bloom": true,
+      "bloomThreshold": 0.96,
+      "bloomStrength": 0.16,
+      "outline": true,
+      "dof": true,
+      "dofMode": "full",
+      "vignette": true,
+      "vignetteStrength": 0.08,
+      "colorGrade": true,
+      "aa": "smaa",
+      "dprCap": 2,
+      "shadowMapSize": 1024,
+      "lodScale": 1
+    }
+  ],
+  "errors": []
+}

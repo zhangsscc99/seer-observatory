@@ -3258,6 +3258,100 @@ function analyzeBiomeMetrics(world2, cellSize = 0.5) {
     minPairwiseLumaDiff: Number(minPairwiseLumaDiff.toFixed(2))
   };
 }
+var MATERIAL_CLASS_IDS = [
+  "coral",
+  "shell",
+  "rock",
+  "sand",
+  "seagrass"
+];
+var OCEAN_STAR_MATERIAL_CLASSES = {
+  coral: {
+    id: "coral",
+    label: "\u73CA\u745A\uFF08\u54D1\u5149+\u6B21\u8868\u9762\u900F\u5149\uFF09",
+    roughness: 0.82,
+    metalness: 0.02,
+    rimColor: 16766668,
+    rimStrength: 0.36,
+    rimPower: 2.6,
+    specStrength: 0.06,
+    subsurfaceStrength: 0.44,
+    iridescenceStrength: 0,
+    creviceAoStrength: 0.22,
+    wetSpecStrength: 0,
+    grainStrength: 0.04,
+    doubleSided: false,
+    translucencyStrength: 0.38
+  },
+  shell: {
+    id: "shell",
+    label: "\u8D1D\u58F3\uFF08\u8679\u5F69+\u4F4E\u7C97\u7CD9\uFF09",
+    roughness: 0.18,
+    metalness: 0.28,
+    rimColor: 14219519,
+    rimStrength: 0.48,
+    rimPower: 4.2,
+    specStrength: 0.46,
+    subsurfaceStrength: 0.08,
+    iridescenceStrength: 0.54,
+    creviceAoStrength: 0.16,
+    wetSpecStrength: 0.36,
+    grainStrength: 0.01,
+    doubleSided: false,
+    translucencyStrength: 0.06
+  },
+  rock: {
+    id: "rock",
+    label: "\u5CA9\u4F53\uFF08\u9AD8\u7C97\u7CD9+\u7F1D\u9699AO\uFF09",
+    roughness: 0.9,
+    metalness: 0,
+    rimColor: 9364223,
+    rimStrength: 0.18,
+    rimPower: 3.4,
+    specStrength: 0.1,
+    subsurfaceStrength: 0,
+    iridescenceStrength: 0,
+    creviceAoStrength: 0.64,
+    wetSpecStrength: 0.08,
+    grainStrength: 0.09,
+    doubleSided: false,
+    translucencyStrength: 0
+  },
+  sand: {
+    id: "sand",
+    label: "\u6C99\u5730\uFF08\u9897\u7C92+\u6E7F\u533A\u9AD8\u5149\uFF09",
+    roughness: 0.62,
+    metalness: 0.05,
+    rimColor: 16770744,
+    rimStrength: 0.12,
+    rimPower: 3,
+    specStrength: 0.28,
+    subsurfaceStrength: 0.04,
+    iridescenceStrength: 0,
+    creviceAoStrength: 0.28,
+    wetSpecStrength: 0.44,
+    grainStrength: 0.24,
+    doubleSided: false,
+    translucencyStrength: 0
+  },
+  seagrass: {
+    id: "seagrass",
+    label: "\u6D77\u8349\uFF08\u53CC\u9762\u900F\u5149\uFF09",
+    roughness: 0.46,
+    metalness: 0.08,
+    rimColor: 12121748,
+    rimStrength: 0.42,
+    rimPower: 2.1,
+    specStrength: 0.16,
+    subsurfaceStrength: 0.3,
+    iridescenceStrength: 0,
+    creviceAoStrength: 0.12,
+    wetSpecStrength: 0.14,
+    grainStrength: 0.02,
+    doubleSided: true,
+    translucencyStrength: 0.56
+  }
+};
 
 // src/game/ocean-star.test.ts
 var world = buildOceanStarWorld();
@@ -4239,4 +4333,42 @@ test("A35+A37 high ledges via ascend-then-descend (0.48-0.58m), auto-step <=0.35
   }
   assert.ok(wallSlideDist >= 2.2, `failed to slide along angled wall: dist=${wallSlideDist.toFixed(2)}m`);
   assert.ok(Math.abs(wallW.x - 6) >= 0.8, `did not slide laterally along wall: x=${wallW.x.toFixed(2)}`);
+});
+test("A38 \u2461\u2462\u2466 material class presets are pairwise distinct and postprocess/value-hierarchy wiring is intact", () => {
+  assert.deepEqual([...MATERIAL_CLASS_IDS], ["coral", "shell", "rock", "sand", "seagrass"]);
+  const classes = MATERIAL_CLASS_IDS.map((id) => OCEAN_STAR_MATERIAL_CLASSES[id]);
+  assert.equal(new Set(classes.map((c) => c.roughness)).size, 5, "roughness must differ across all 5 classes");
+  assert.equal(new Set(classes.map((c) => c.metalness)).size, 5, "metalness must differ across all 5 classes");
+  assert.equal(new Set(classes.map((c) => c.rimStrength)).size, 5, "rimStrength must differ across all 5 classes");
+  assert.equal(new Set(classes.map((c) => c.rimPower)).size, 5, "rimPower must differ across all 5 classes");
+  assert.equal(new Set(classes.map((c) => c.specStrength)).size, 5, "specStrength must differ across all 5 classes");
+  const { coral, shell, rock, sand, seagrass } = OCEAN_STAR_MATERIAL_CLASSES;
+  assert.ok(coral.roughness >= 0.75 && coral.subsurfaceStrength >= 0.3, "coral must be matte + subsurface translucent");
+  assert.ok(
+    shell.roughness <= 0.25 && shell.iridescenceStrength >= 0.4 && shell.metalness > rock.metalness,
+    "shell must be iridescent + low roughness"
+  );
+  assert.ok(
+    rock.roughness >= 0.85 && rock.creviceAoStrength >= 0.55,
+    "rock must be high roughness + strong crevice AO"
+  );
+  assert.ok(
+    sand.grainStrength >= 0.18 && sand.wetSpecStrength >= 0.35,
+    "sand must have quartz grain sparkle + wet-zone specular"
+  );
+  assert.ok(
+    seagrass.doubleSided === true && seagrass.translucencyStrength >= 0.45,
+    "seagrass must be double-sided + translucent"
+  );
+  const root = process.cwd();
+  const matSrc = readFileSync(path.resolve(root, "src/render/assets/ocean-star/materials.ts"), "utf8");
+  const glbSrc = readFileSync(path.resolve(root, "src/render/assets/ocean-star/glb-loader.ts"), "utf8");
+  const postSrc = readFileSync(path.resolve(root, "src/render/postprocess.ts"), "utf8");
+  assert.ok(matSrc.includes("export const MATERIAL_CLASS_PRESETS"), "materials.ts must export MATERIAL_CLASS_PRESETS");
+  assert.ok(matSrc.includes("fgFrameRock") && matSrc.includes("fgFrameSeagrass"), "materials.ts must define darkened foreground framing materials");
+  assert.ok(matSrc.includes("uSubsurfaceStr") && matSrc.includes("uIridescenceStr") && matSrc.includes("uTranslucencyStr"), "materials.ts must render SSS, iridescence, and double-sided translucency");
+  assert.ok(glbSrc.includes("MATERIAL_CLASS_PRESETS") && glbSrc.includes("GLB_MATERIAL_CLASS_MAP"), "glb-loader.ts must classify GLB materials via MATERIAL_CLASS_PRESETS");
+  assert.ok(postSrc.includes("vignetteStrength: 0.08"), "postprocess.ts must configure 8% vignette");
+  assert.ok(postSrc.includes("uDofQuality") && postSrc.includes("computeCoc"), "postprocess.ts must implement depth-aware near/far DOF");
+  assert.ok(postSrc.includes("ColorGradeVignetteShader"), "postprocess.ts must implement cyan-violet shadow / warm highlight split-toning");
 });

@@ -773,3 +773,59 @@
 | **竖屏悬浮 (`390×844`)** | [os-swim-hover-390x844.png](./reference/oceanstar/shots/os-swim-hover-390x844.png) | 离地 **`+3.928 m`**（`vy = 0.000 m/s`、`hoverBobY = +7.1 cm`）、`9` 粒微气泡、左上 `水中悬浮 · +3.9m`、`calls = 102` | **PASS** |
 | **竖屏下沉落地 (`390×844`)** | [os-swim-descend-land-390x844.png](./reference/oceanstar/shots/os-swim-descend-land-390x844.png) | 稳落海床（`y = 0.113 m`，误差 **`0.00 cm`**、`grounded = true`）、`10` 团沙尘 + `27` 粒气泡尾迹、自动恢复地面行走 | **PASS** |
 | **全门禁总验** | — | `tsc --noEmit`、`build-tests.sh`、`52/52` 单测、`npm run build`、`e2e/smoke.mjs`（`SMOKE OK`）、`measure-look.mjs`（`LOOK OK`）全绿 | **PASS** |
+
+---
+
+## 23. A38 画质精修三项：② 明暗层次 · ③ 材质分类 · ⑦ 后期（`os-post` 车道）
+
+按 `docs/DIRECTIVES.md` A38 要求，在同一机位（`ref4-hero`，`1280×720` 无 HUD）下逐项落地 **② 明暗层次**、**③ 材质分类**、**⑦ 后期**，每项均留存前后并排对照截图与实测像素/色彩数值，并同步写入单测、`e2e/smoke.mjs` 与 `scripts/measure-look.mjs` 机器断言。
+
+### 23.1 三项落地明细
+
+1. **② 明暗层次（远景提亮+雾化 · 中景中调 · 前景压暗框架）**：
+   - **远景提亮与雾化**（[fogRig.ts](../src/render/assets/ocean-star/fogRig.ts)、[landmarks.ts](../src/render/assets/ocean-star/landmarks.ts)、[materials.ts](../src/render/assets/ocean-star/materials.ts)）：抬升远景青紫蓝散射雾（`fogMidColor: 0x4298ee`、`fogFarColor: 0x4c94ea`）与第 2–4 层远山脊（`ridgeMid` / `ridgeFar` / `ridgeAbyss`）垂直渐变与雾化倍率（`fogScale 1.24 / 1.52`），拉开远景空气透视。
+   - **中景中调**：保留中央珊瑚浅滩（`orange-coral`、`sandstone-terrace`、`emblem-slab` 与湿沙中景池）清晰受光与 Snell 亮池，`midLuma` 稳定在 `114.6`。
+   - **前景压暗框架与深部暗位**（[materials.ts](../src/render/assets/ocean-star/materials.ts) `fgFrameRock` / `fgFrameSeagrass`、[ocean-star.ts](../src/render/ocean-star.ts)、[glb-loader.ts](../src/render/assets/ocean-star/glb-loader.ts)）：新增压暗前景礁岩与摇曳前景海草框架实例（`fg-frame-rocks-instanced` ×10 + `fg-frame-seagrass-instanced` ×18 + 南缘前景岩转暗，仅 `+4 calls`、零阻挡主通道与相机射线）、海床近景顶部礁檐阴影衰减，以及放开 `cave-glow` 洞口深部暗底（`albedoFloor: 0.012`），令 `darkFrac` 从 `0.00%` 升至 **`4.03%`**（目标 `2–6%`）、前景区域平均亮度较中景低 **`18.92% ≥ 12%`**，整体 `meanLuma = 124.22` 保持在 `110–215`。
+2. **③ 材质分类（5 类独立预设 + 着色器真实现）**：
+   - 在 [materials.ts](../src/render/assets/ocean-star/materials.ts) 建立并导出 `MATERIAL_CLASS_PRESETS`（纯数据定义同步在 [src/game/ocean-star.ts](../src/game/ocean-star.ts) `OCEAN_STAR_MATERIAL_CLASSES` 供无 `three` 依赖单测直接断言），同时接入所有程序化材质与全部 20 件 Tripo GLB + CC0 贝壳（[glb-loader.ts](../src/render/assets/ocean-star/glb-loader.ts)）：
+
+| 材质类别 (`id`) | 粗糙度 `roughness` | 金属度 `metalness` | 边缘光 `rimStrength` / `rimPower` | 高光 `specStrength` | 专属光学着色器实现 | 覆盖资产 |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| **`coral`（珊瑚）** | `0.82` | `0.02` | `0.36` / `2.6` | `0.06` | 哑光漫反射 + 暖色背光/包裹次表面透光（`subsurfaceStrength = 0.44`） | `smallCoral*`、`coral-orange/pink/purple/blue`、`blob-green`、`mushroom-pink`、`starfish` |
+| **`shell`（贝壳）** | `0.18` | `0.28` | `0.48` / `4.2` | `0.46` | 低粗糙珍珠母高光 + 视角薄膜虹彩干涉（`iridescenceStrength = 0.54`） | CC0 `lambis_shell.glb`、`mats.shell`、`crystal.glb` |
+| **`rock`（岩体）** | `0.90` | `0.00` | `0.18` / `3.4` | `0.10` | 高粗糙岩石微面 + 曲率/ARM 缝隙 AO 强化（`creviceAoStrength = 0.64`）+ 棱边磨损 | `boulder*`、`pebble`、`fgFrameRock`、`sandstoneTerrace`、`caveApron`、`rock-pitted-*`、`stone-emblem`、`cave-glow`、`plateau-*`、`stairs`、`arch-*` |
+| **`sand`（沙地）** | `0.62` | `0.05` | `0.12` / `3.0` | `0.28` | 高频视角石英沙粒闪点（`grainStrength = 0.24`）+ 湿区低粗糙高光与菲涅尔（`wetSpecStrength = 0.44`） | 4 层高度场海床地形 `ground` |
+| **`seagrass`（海草）** | `0.46` | `0.08` | `0.42` / `2.1` | `0.16` | `THREE.DoubleSide` 双面翻转法线 + 强烈背光叶片透光（`translucencyStrength = 0.56`）+ 顺流摆动 | `grass`、`seagrass`、`fgFrameSeagrass`、`seaweed-green.glb` |
+
+3. **⑦ 后期管线升级（DOF + 8% 暗角 + 分离色调色彩分级 + Bloom 阈值微调 + 三档降级）**：
+   - 在 [src/render/postprocess.ts](../src/render/postprocess.ts) 升级 `OceanStarPostPipeline`：
+     - **轻微近/远景 DOF**：集成在深度感知通道 `DepthAwareOutlineAndDofPass` 中（复用场景 `DepthTexture`，零 WebGL2 反馈环），中景焦平面 `6.2–32.0 m` 保持 100% 锐利，近景 `< 6.2 m` 与远景 `> 32.0 m` 柔和散景（`high` 8-tap 黄金角散景 `2.15 px` / `medium` 4-tap `1.25 px` / `low` 关闭）。
+     - **Bloom 阈值微调**：`high` 档微调至 `threshold = 0.96 / strength = 0.16 / radius = 0.42`（`medium` 档 `0.99 / 0.12 / 0.36`），精准点亮水面 Snell 窗高光、青色符文与洞口粉晶且不洗白中调。
+     - **阴影偏青紫 + 高光偏暖色彩分级 & 8% 暗角**：新增 `ColorGradeVignetteShader`（紧随 `OutputPass` 之后），暗部引入青紫冷调偏移（并保护极暗缝隙不发灰）、暖/中性高光叠加金色暖调（不使青蓝水面发绿），并叠加平滑椭圆 **8% 暗角**（`vignetteStrength = 0.08`）。
+     - **三档画质降级无报错**：`high`（Outline + Full DOF + Bloom + SMAA + ACES + Grade/8% Vignette，`DPR ≤ 2`、`Shadow 1024`）↔ `medium`（Outline + Lite DOF + Bloom + ACES + Grade/8% Vignette + FXAA，`DPR ≤ 1.5`、`Shadow 512`）↔ `low`（直出渲染 + ACES，`DPR ≤ 1`、关闭后处理与实时 ShadowMap 保留接触 AO），实时切换零 JS/WebGL 报错。
+
+### 23.2 逐项前后对照截图（同一机位 `ref4-hero`，`1280×720`）
+
+- **总前后对照（Baseline → A38 ②+③+⑦ Final）**：
+  ![Baseline vs Final A38 ②+③+⑦](./reference/oceanstar/shots/os-post-cmp-overall.png)
+- **分项 1：② 明暗层次（Baseline → After ② Values）**：
+  ![Before vs After ② 明暗层次](./reference/oceanstar/shots/os-post-cmp-values.png)
+- **分项 2：③ 材质分类（After ② Values → After ②+③ Materials）**：
+  ![Before vs After ③ 材质分类](./reference/oceanstar/shots/os-post-cmp-materials.png)
+- **分项 3：⑦ 后期（After ②+③ Materials → After ②+③+⑦ Post）**：
+  ![Before vs After ⑦ 后期](./reference/oceanstar/shots/os-post-cmp-post.png)
+
+### 23.3 逐阶段实测数值对照表（同机位 `1280×720` + 实玩横屏 `844×390`）
+
+| 阶段 | 单帧存档 (`1280×720`) | `meanLuma` (`110–215`) | `darkFrac` (`2–6%`) | 远/中/前亮度 (`bg / mid / fg`) | 前景低于中景 (`≥12%`) | 饱和度 `medSat` (`ratio ≤1.25`) | 5 区色相 Δ vs REF6（左岩 / 中珊瑚 / 右台地 / 湿沙 / 水面，均 `≤25°`） | `844×390` (`mean / darkFrac`) | `calls / tris` |
+| --- | --- | ---: | ---: | :---: | ---: | :---: | --- | :---: | :---: |
+| **0. 基线（Before）** | [os-post-0-baseline-1280x720.png](./reference/oceanstar/shots/os-post-0-baseline-1280x720.png) | `134.23` | `0.00%` (FAIL) | `160.9 / 111.5 / 140.7` | `-26.25%` (FAIL) | `0.455` (`1.038`) | `10.9° / 23.9° / 9.1° / 14.9° / 8.5°` (均值 `13.5°`) | `128.39 / 0.01%` | `123 / 1,322k` |
+| **1. After ② 明暗层次** | [os-post-1-values-1280x720.png](./reference/oceanstar/shots/os-post-1-values-1280x720.png) | `122.60` | **`3.72%`** | `162.1 / 110.9 / 95.1` | **`+14.23%`** | `0.502` (`1.145`) | `10.3° / 23.1° / 7.5° / 18.2° / 8.5°` (均值 `13.5°`) | `120.02 / 2.12%` | `127 / 1,324k` |
+| **2. After ③ 材质分类** | [os-post-2-materials-1280x720.png](./reference/oceanstar/shots/os-post-2-materials-1280x720.png) | `124.65` | **`3.84%`** | `162.3 / 112.4 / 98.5` | **`+12.37%`** | `0.491` (`1.120`) | `11.0° / 23.9° / 8.8° / 3.4° / 8.5°` (均值 `11.1°`) | `122.22 / 2.08%` | `127 / 1,324k` |
+| **3. After ⑦ 后期（终版）** | [os-post-3-post-1280x720.png](./reference/oceanstar/shots/os-post-3-post-1280x720.png) | **`124.22`** | **`4.03%`** | **`162.6 / 114.6 / 92.9`** | **`+18.92%`** | **`0.483` (`1.100`)** | **`10.8° / 23.8° / 8.0° / 3.1° / 13.4°`** (均值 **`11.8°`**) | **`122.45 / 2.17%`** | **`127 / 1,324k`** |
+
+### 23.4 自动化断言与全门禁验收
+
+- **单测**（[src/game/ocean-star.test.ts](../src/game/ocean-star.test.ts)）：断言 5 类材质预设（`coral / shell / rock / sand / seagrass`）的 `roughness`、`metalness`、`rimStrength`、`rimPower`、`specStrength` 全部两两互不相同，且各自专属光学属性（珊瑚次表面透光、贝壳虹彩低粗糙、岩体高粗糙+缝隙 AO、沙地颗粒+湿区高光、海草双面透光）及后处理/前景框架布线完整。
+- **E2E 冒烟**（[e2e/smoke.mjs](../e2e/smoke.mjs)）：实测 `1280×720` 同机位 `meanLuma ∈ [110, 215]`、`darkFrac ∈ [2%, 6%]`、前景平均亮度低于中景 `≥ 12%`；实测运行时 5 类材质预设参数互不相同且全部覆盖场景网格；实测 `high → medium → low → high` 三档后处理切换真渲染帧零报错。
+- **外观门禁**（[scripts/measure-look.mjs](../scripts/measure-look.mjs)）：`844×390` 与 `1280×720` 双视口均校验 `mean ∈ [110, 215]`、`darkFrac ∈ [0.02, 0.06]`、`fg < mid ≥ 12%`、`satRatio ≤ 1.25`、5 区色相 Δ `≤ 25°`。

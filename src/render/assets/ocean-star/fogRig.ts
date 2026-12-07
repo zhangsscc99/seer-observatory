@@ -38,12 +38,13 @@ export const HEIGHT_FOG_DEFAULTS = {
   topY: 5.8,
   seabedDensity: 0.36,
   upperDensity: 0.06,
-  fogMidColor: 0x1e74d0,
-  fogFarColor: 0x164ea8,
-  heightFogColor: 0x1557b8,
-  fogNearStart: 18.0,
-  fogMidEnd: 48.0,
-  fogFarEnd: 118.0,
+  // A38 ②: brighter luminous cerulean-periwinkle pelagic mist lifts background value tier above midground
+  fogMidColor: 0x4298ee,
+  fogFarColor: 0x4c94ea,
+  heightFogColor: 0x2a76d8,
+  fogNearStart: 17.5,
+  fogMidEnd: 46.0,
+  fogFarEnd: 112.0,
 } as const;
 
 /**
