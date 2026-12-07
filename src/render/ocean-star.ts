@@ -1209,6 +1209,7 @@ export interface OceanStarRuntimeReport {
     shadowMapEnabled: boolean;
     shadowLightEnabled: boolean;
     shadowMapType: string;
+    shadowMapSize: number;
     shadowRadius: number;
     contactShadowCount: number;
     radialContactCount: number;
@@ -1230,6 +1231,12 @@ export interface OceanStarRuntimeReport {
     strength: number;
     depthModulated: boolean;
     waterSurfaceY: number;
+    spec: {
+      type: string;
+      resolution: number;
+      chromaticDispersion: boolean;
+      maxBoost: number;
+    };
   };
   postProcess: PostProcessStatus | null;
   lod: {
@@ -1275,6 +1282,39 @@ export interface OceanStarRuntimeReport {
     cc0TexturesLoaded: boolean;
     maxWalkableSlopeDeg: number;
     vertexCount: number;
+    sandRipples: {
+      scaleCount: number;
+      scales: string[];
+      domainWarped: boolean;
+      singleSine: boolean;
+    };
+  };
+  materials: {
+    coralSss: {
+      enabled: boolean;
+      viewDependent: boolean;
+      coralCount: number;
+      maxStrength: number;
+    };
+    shellIridescence: {
+      enabled: boolean;
+      strength: number;
+      ior: number;
+      thicknessNm: number;
+      sandBurial: boolean;
+    };
+    sandstoneMasonry: {
+      interlockingSlabs: boolean;
+      hasMortarJoints: boolean;
+      hasMossCrevices: boolean;
+    };
+    hiAssets: {
+      required: string[];
+      loadedCount: number;
+      minTriangles: number;
+      trianglesById: Record<string, number>;
+      allHighPoly: boolean;
+    };
   };
   density: {
     totalPlacements: number;
@@ -1459,6 +1499,8 @@ export class OceanStarController {
   private distantBackdropMeta: DistantBackdropMeta = { layerCount: 0, layerNames: [], hasAbyssalBasin: false };
   private instancedElementsCount = 0;
   private cc0ShellLoaded = false;
+  private cc0ShellMat: THREE.Material | null = null;
+  private sandstoneMasonryMeta = { interlockingSlabs: false, hasMortarJoints: false, hasMossCrevices: false };
   private assembled = false;
   private assembledGroup: THREE.Group | null = null;
 
@@ -1546,30 +1588,30 @@ export class OceanStarController {
     const hemi = new THREE.HemisphereLight(
       OCEAN_STAR_COLOR_SPEC.lighting.hemiSkyHex,
       OCEAN_STAR_COLOR_SPEC.lighting.hemiGroundHex,
-      0.86,
+      0.70,
     );
     hemi.position.set(0, 32, 0);
     this.group.add(hemi);
     this.hemiLight = hemi;
 
-    const sun = new THREE.DirectionalLight(0xffcf8f, 2.55);
+    const sun = new THREE.DirectionalLight(0xffcf8f, 2.70);
     sun.position.set(-7.5, 29.0, 9.0);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.near = 4;
-    sun.shadow.camera.far = 76;
-    sun.shadow.camera.left = -20;
-    sun.shadow.camera.right = 20;
-    sun.shadow.camera.top = 20;
-    sun.shadow.camera.bottom = -18;
-    sun.shadow.bias = -0.0007;
-    sun.shadow.normalBias = 0.085;
-    sun.shadow.radius = 4.5;
+    sun.shadow.camera.far = 84;
+    sun.shadow.camera.left = -26;
+    sun.shadow.camera.right = 26;
+    sun.shadow.camera.top = 26;
+    sun.shadow.camera.bottom = -24;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.065;
+    sun.shadow.radius = 3.8;
     this.group.add(sun);
     this.sunLight = sun;
     this.mats.shared.uSunDirWorld.value.copy(sun.position).normalize();
 
-    const scatterFill = new THREE.DirectionalLight(OCEAN_STAR_COLOR_SPEC.lighting.scatterFillHex, 0.34);
+    const scatterFill = new THREE.DirectionalLight(OCEAN_STAR_COLOR_SPEC.lighting.scatterFillHex, 0.24);
     scatterFill.position.set(12, 14, -15);
     this.group.add(scatterFill);
     this.scatterFill = scatterFill;
@@ -2048,6 +2090,13 @@ export class OceanStarController {
     {
       const grp = makeAnchorContainer('sandstone-terrace');
       const monolithicGeo = buildMonolithicSandstoneTerraceGeometry();
+      if (monolithicGeo.userData?.masonryBlocks) {
+        this.sandstoneMasonryMeta = {
+          interlockingSlabs: Boolean(monolithicGeo.userData.masonryBlocks.interlockingSlabs),
+          hasMortarJoints: Boolean(monolithicGeo.userData.masonryBlocks.hasMortarJoints),
+          hasMossCrevices: Boolean(monolithicGeo.userData.masonryBlocks.hasMossCrevices),
+        };
+      }
       const terraceMesh = new THREE.Mesh(monolithicGeo, this.mats.sandstoneTerrace);
       terraceMesh.name = 'sandstone-terrace-monolithic';
       terraceMesh.castShadow = true;
@@ -2640,12 +2689,12 @@ export class OceanStarController {
       });
     }
 
-    // Poly Haven CC0 Seashells (`lambis_shell.glb`)
+    // Poly Haven CC0 Seashells (`lambis_shell.glb`) — nestled half-buried in sand with nacreous iridescence (#04)
     {
       const shells = byKindNonFar('seashell');
       const transforms: InstanceTransform[] = shells.map((p, idx) => ({
         x: p.pos.x,
-        y: p.pos.y,
+        y: p.pos.y - 0.035,
         z: p.pos.z,
         rotY: p.rotY,
         rotX: Math.sin(idx * 2.13) * 0.14,
@@ -2656,6 +2705,7 @@ export class OceanStarController {
       }));
       const shellGeo = cc0Shell ? cc0Shell.geometry : createSeashellFallbackGeometry();
       const shellMat = cc0Shell ? cc0Shell.material : this.mats.pebble;
+      this.cc0ShellMat = cc0Shell ? cc0Shell.material : null;
       addInstancedBatch('cc0-seashells-instanced', shellGeo, shellMat, transforms, {
         castShadow: false,
         receiveShadow: true,
@@ -3242,20 +3292,20 @@ export class OceanStarController {
     // Warm golden sunlight (#ffcf8f: golden hue at low saturation) as dominant color source in core & south
     const coreGoldenSunHex = 0xffcf8f;
     const southGoldenSunHex = 0xffd296;
-    this.sunLight.intensity = 2.55 * normLightMul * depthSunMul;
+    this.sunLight.intensity = 2.70 * normLightMul * depthSunMul;
     mixColor(this.sunLight.color, coreGoldenSunHex, north.sunColorHex, east.sunColorHex, southGoldenSunHex);
     this.mats.shared.uSunColor.value.copy(this.sunLight.color);
 
-    // Subdued low-saturation cool blue-slate ambient ratio in core so golden sun dominates lit areas while shadows stay cool
-    const coreHemiIntensity = 0.84;
+    // Sculpted cool blue-indigo ambient ratio in core so golden sun & shadows separate cleanly (#09/#10)
+    const coreHemiIntensity = 0.70;
     const coreHemiSkyHex = OCEAN_STAR_COLOR_SPEC.lighting.hemiSkyHex;
-    const coreHemiGroundHex = 0x5c6d88;
+    const coreHemiGroundHex = 0x526888;
     this.hemiLight.intensity =
-      wc * coreHemiIntensity + wn * north.hemiIntensity * 0.85 + we * east.hemiIntensity + ws * south.hemiIntensity * 0.78;
+      wc * coreHemiIntensity + wn * north.hemiIntensity * 0.80 + we * east.hemiIntensity + ws * south.hemiIntensity * 0.72;
     mixColor(this.hemiLight.color, coreHemiSkyHex, north.hemiSkyHex, east.hemiSkyHex, south.hemiSkyHex);
     mixColor(this.hemiLight.groundColor, coreHemiGroundHex, north.hemiGroundHex, east.hemiGroundHex, south.hemiGroundHex);
 
-    this.scatterFill.intensity = 0.34 * (wc * 1.0 + wn * 0.72 + we * 0.48 + ws * 0.88);
+    this.scatterFill.intensity = 0.24 * (wc * 1.0 + wn * 0.72 + we * 0.48 + ws * 0.88);
 
     // Unified fog colors & density shift per biome (A40 low-sat misty slate-cerulean so distance desat stays monotonic!)
     const fogDensityMul =
@@ -3277,7 +3327,7 @@ export class OceanStarController {
         this.sceneRef.fog.density = 0.0046 * fogDensityMul;
       }
       if (this.sceneRef.background instanceof THREE.Color) {
-        mixColor(this.tmpColorB, 0x788a9c, 0x766480, 0x364460, 0x7c9092);
+        mixColor(this.tmpColorB, 0x4b87ae, 0x6b5c7e, 0x2c3c5a, 0x5d8d94);
         this.sceneRef.background.copy(this.tmpColorB);
       }
     }
@@ -4893,6 +4943,7 @@ export class OceanStarController {
           (this.rendererRef?.shadowMap.type === THREE.PCFShadowMap && this.sunLight.shadow.radius >= 2.0)
             ? 'PCFSoftShadowMap'
             : String(this.rendererRef?.shadowMap.type ?? 'none'),
+        shadowMapSize: this.sunLight.shadow.mapSize.x,
         shadowRadius: this.sunLight.shadow.radius,
         contactShadowCount: this.contactShadowCount,
         radialContactCount: this.contactShadowResult?.radialCount ?? 0,
@@ -4914,6 +4965,12 @@ export class OceanStarController {
         strength: cStr,
         depthModulated: Boolean(gMat.userData?.depthModulatedCaustics),
         waterSurfaceY: this.mats.shared.uWaterSurfaceY.value,
+        spec: {
+          type: String(gMat.userData?.causticSpec?.type ?? 'unknown'),
+          resolution: Number(gMat.userData?.causticSpec?.resolution ?? 0),
+          chromaticDispersion: Boolean(gMat.userData?.causticSpec?.chromaticDispersion),
+          maxBoost: Number(gMat.userData?.causticSpec?.maxBoost ?? 1),
+        },
       },
       postProcess: this.getPostStatus?.() ?? null,
       lod: {
@@ -4961,7 +5018,80 @@ export class OceanStarController {
         cc0TexturesLoaded: this.mats.terrainTextures.loaded,
         maxWalkableSlopeDeg: Number(walkability.maxWalkableSlopeDeg.toFixed(2)),
         vertexCount: terrainChunks.activeVertexCount,
+        sandRipples: {
+          scaleCount: Number(gMat.userData?.sandRipples?.scaleCount ?? 0),
+          scales: Array.isArray(gMat.userData?.sandRipples?.scales)
+            ? [...(gMat.userData.sandRipples.scales as string[])]
+            : [],
+          domainWarped: Boolean(gMat.userData?.sandRipples?.domainWarped),
+          singleSine: Boolean(gMat.userData?.sandRipples?.singleSine ?? true),
+        },
       },
+      materials: (() => {
+        const coralMats: THREE.Material[] = [
+          this.mats.smallCoralPink,
+          this.mats.smallCoralPurple,
+          this.mats.smallCoralOrange,
+          this.mats.smallCoralCyan,
+        ];
+        for (const id of ['coral-orange', 'coral-pink', 'coral-purple', 'coral-blue', 'blob-green', 'starfish', 'mushroom-pink'] as const) {
+          const a = oceanStarGlbBank.getCached(id);
+          if (a) coralMats.push(a.material);
+        }
+        let coralCount = 0;
+        let viewDepAll = true;
+        let maxStr = 0;
+        for (const m of coralMats) {
+          const sss = m.userData?.subsurfaceScattering as { enabled?: boolean; viewDependent?: boolean; strength?: number } | undefined;
+          if (sss?.enabled) {
+            coralCount++;
+            if (!sss.viewDependent) viewDepAll = false;
+            if ((sss.strength ?? 0) > maxStr) maxStr = sss.strength ?? 0;
+          }
+        }
+        const irid = (this.cc0ShellMat?.userData?.iridescence ?? {}) as {
+          enabled?: boolean;
+          strength?: number;
+          ior?: number;
+          thicknessNm?: number;
+          sandBurial?: boolean;
+        };
+        const hiIds = ['rock-pitted-a', 'coral-orange', 'stone-emblem', 'plateau-a', 'cave-glow', 'stairs'] as const;
+        const trianglesById: Record<string, number> = {};
+        let minTriangles = Infinity;
+        let loadedCount = 0;
+        for (const id of hiIds) {
+          const a = oceanStarGlbBank.getCached(id);
+          const tris = a?.triangles ?? 0;
+          trianglesById[id] = tris;
+          if (a) loadedCount++;
+          if (tris < minTriangles) minTriangles = tris;
+        }
+        if (!Number.isFinite(minTriangles)) minTriangles = 0;
+        return {
+          coralSss: {
+            enabled: coralCount >= 8,
+            viewDependent: coralCount >= 8 && viewDepAll,
+            coralCount,
+            maxStrength: Number(maxStr.toFixed(3)),
+          },
+          shellIridescence: {
+            enabled: Boolean(irid.enabled),
+            strength: Number((irid.strength ?? 0).toFixed(3)),
+            ior: Number((irid.ior ?? 0).toFixed(3)),
+            thicknessNm: Number(irid.thicknessNm ?? 0),
+            sandBurial: Boolean(irid.sandBurial),
+          },
+          sandstoneMasonry: { ...this.sandstoneMasonryMeta },
+          hiAssets: {
+            required: [...hiIds],
+            loadedCount,
+            minTriangles,
+            trianglesById,
+            allHighPoly: loadedCount === 6 && minTriangles >= 11000,
+          },
+        };
+      })(),
       density: {
         totalPlacements: this.world.placements.length,
         visibleInRef1: visRef1.visibleCount,

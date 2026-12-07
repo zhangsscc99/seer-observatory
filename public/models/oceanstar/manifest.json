@@ -1,127 +1,188 @@
 {
   "count": 20,
-  "totalSrcBytes": 48474348,
-  "totalOutBytes": 2515164,
+  "hiPolyCount": 6,
+  "totalSrcBytes": 51489212,
+  "totalOutBytes": 3721972,
   "assets": [
     {
       "file": "arch-large.glb",
       "srcBytes": 2911976,
       "outBytes": 178392,
-      "ratio": "93.9"
+      "ratio": "93.9",
+      "triangles": 7846,
+      "hiRes": false,
+      "source": "oceanstar"
     },
     {
       "file": "arch-small.glb",
       "srcBytes": 2445556,
       "outBytes": 122604,
-      "ratio": "95.0"
+      "ratio": "95.0",
+      "triangles": 5900,
+      "hiRes": false,
+      "source": "oceanstar"
     },
     {
       "file": "blob-green.glb",
       "srcBytes": 2409880,
       "outBytes": 122920,
-      "ratio": "94.9"
+      "ratio": "94.9",
+      "triangles": 2386,
+      "hiRes": false,
+      "source": "oceanstar"
     },
     {
       "file": "cave-crystal.glb",
       "srcBytes": 2091576,
       "outBytes": 125072,
-      "ratio": "94.0"
+      "ratio": "94.0",
+      "triangles": 7732,
+      "hiRes": false,
+      "source": "oceanstar"
     },
     {
       "file": "cave-glow.glb",
-      "srcBytes": 2131848,
-      "outBytes": 127392,
-      "ratio": "94.0"
+      "srcBytes": 2655528,
+      "outBytes": 303988,
+      "ratio": "88.6",
+      "triangles": 22944,
+      "hiRes": true,
+      "source": "pn-subdiv-hi"
     },
     {
       "file": "coral-blue.glb",
       "srcBytes": 2772588,
       "outBytes": 154956,
-      "ratio": "94.4"
+      "ratio": "94.4",
+      "triangles": 2834,
+      "hiRes": false,
+      "source": "oceanstar"
     },
     {
       "file": "coral-orange.glb",
-      "srcBytes": 2488044,
-      "outBytes": 141088,
-      "ratio": "94.3"
+      "srcBytes": 2936924,
+      "outBytes": 335544,
+      "ratio": "88.6",
+      "triangles": 19872,
+      "hiRes": true,
+      "source": "pn-subdiv-hi"
     },
     {
       "file": "coral-pink.glb",
       "srcBytes": 2129296,
       "outBytes": 98516,
-      "ratio": "95.4"
+      "ratio": "95.4",
+      "triangles": 3848,
+      "hiRes": false,
+      "source": "oceanstar"
     },
     {
       "file": "coral-purple.glb",
       "srcBytes": 2600744,
       "outBytes": 115088,
-      "ratio": "95.6"
+      "ratio": "95.6",
+      "triangles": 3860,
+      "hiRes": false,
+      "source": "oceanstar"
     },
     {
       "file": "crystal.glb",
       "srcBytes": 1853384,
       "outBytes": 72140,
-      "ratio": "96.1"
+      "ratio": "96.1",
+      "triangles": 1900,
+      "hiRes": false,
+      "source": "oceanstar"
     },
     {
       "file": "gate-ruin.glb",
       "srcBytes": 2913628,
       "outBytes": 145908,
-      "ratio": "95.0"
+      "ratio": "95.0",
+      "triangles": 5898,
+      "hiRes": false,
+      "source": "oceanstar"
     },
     {
       "file": "mushroom-pink.glb",
       "srcBytes": 1972888,
       "outBytes": 87584,
-      "ratio": "95.6"
+      "ratio": "95.6",
+      "triangles": 2238,
+      "hiRes": false,
+      "source": "oceanstar"
     },
     {
       "file": "plateau-a.glb",
-      "srcBytes": 2316860,
-      "outBytes": 111376,
-      "ratio": "95.2"
+      "srcBytes": 2834300,
+      "outBytes": 283476,
+      "ratio": "90.0",
+      "triangles": 22728,
+      "hiRes": true,
+      "source": "pn-subdiv-hi"
     },
     {
       "file": "plateau-round.glb",
       "srcBytes": 2429908,
       "outBytes": 147464,
-      "ratio": "93.9"
+      "ratio": "93.9",
+      "triangles": 5890,
+      "hiRes": false,
+      "source": "oceanstar"
     },
     {
       "file": "rock-pitted-a.glb",
-      "srcBytes": 2857932,
-      "outBytes": 162176,
-      "ratio": "94.3"
+      "srcBytes": 3574832,
+      "outBytes": 414824,
+      "ratio": "88.4",
+      "triangles": 31032,
+      "hiRes": true,
+      "source": "pn-subdiv-hi"
     },
     {
       "file": "rock-pitted-b.glb",
       "srcBytes": 2241852,
       "outBytes": 141212,
-      "ratio": "93.7"
+      "ratio": "93.7",
+      "triangles": 5822,
+      "hiRes": false,
+      "source": "oceanstar"
     },
     {
       "file": "seaweed-green.glb",
       "srcBytes": 2840356,
       "outBytes": 124872,
-      "ratio": "95.6"
+      "ratio": "95.6",
+      "triangles": 1410,
+      "hiRes": false,
+      "source": "oceanstar"
     },
     {
       "file": "stairs.glb",
-      "srcBytes": 2463560,
-      "outBytes": 127360,
-      "ratio": "94.8"
+      "srcBytes": 3002160,
+      "outBytes": 328112,
+      "ratio": "89.1",
+      "triangles": 23448,
+      "hiRes": true,
+      "source": "pn-subdiv-hi"
     },
     {
       "file": "starfish.glb",
       "srcBytes": 1908240,
       "outBytes": 74712,
-      "ratio": "96.1"
+      "ratio": "96.1",
+      "triangles": 1478,
+      "hiRes": false,
+      "source": "oceanstar"
     },
     {
       "file": "stone-emblem.glb",
-      "srcBytes": 2694232,
-      "outBytes": 134332,
-      "ratio": "95.0"
+      "srcBytes": 2963596,
+      "outBytes": 344588,
+      "ratio": "88.4",
+      "triangles": 11800,
+      "hiRes": true,
+      "source": "pn-subdiv-hi"
     }
   ]
 }

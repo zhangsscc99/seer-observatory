@@ -472,27 +472,37 @@ function sstep(e0: number, e1: number, x: number): number {
  * - Smooth per-vertex sandstone-to-reef-rock seam color transition + baked Laplacian curvature & crevice AO (`aRockInfo`).
  */
 export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry {
-  // Grid dimensions: u across stair width + left/right rock flanks, v ascending along staircase depth
-  const cols = 68;
-  const rows = 156;
+  // #02 High-detail interlocking weathered sandstone block-masonry staircase (A44 quality-first):
+  // - 88x176 grid resolves individual beveled stone slabs, staggered vertical mortar joints,
+  //   chipped nosings, riser-foot mossy crevices, and sculpted flanking buttress blocks
+  //   while maintaining exact 1:1 walkable physics alignment with `SANDSTONE_TERRACE_TIERS`.
+  const cols = 88;
+  const rows = 176;
 
-  // Single source of truth shared 1:1 with `src/game/ocean-star.ts` (`SANDSTONE_TERRACE_TIERS`):
-  // 16 continuous walkable steps (single rise <= 0.33m <= 0.35m, climbing >5.0m to summit landing)
-  // + 5 upper decorative sandstone crest tiers matching REF5/REF6's sunlit sandstone silhouette!
   const tiers = SANDSTONE_TERRACE_TIERS;
 
-  const evalStepHeightAndWidth = (s: number): { h: number; wL: number; wR: number; riserMask: number; tierIdx: number; walkable: boolean } => {
+  const evalStepHeightAndWidth = (s: number): {
+    h: number;
+    wL: number;
+    wR: number;
+    riserMask: number;
+    treadInnerCrevice: number;
+    tierIdx: number;
+    walkable: boolean;
+  } => {
     const baseY = -1.35;
-    if (s <= -0.9) return { h: baseY, wL: 2.65, wR: 3.55, riserMask: 0, tierIdx: 0, walkable: true };
+    if (s <= -0.9) {
+      return { h: baseY, wL: 2.65, wR: 3.55, riserMask: 0, treadInnerCrevice: 0, tierIdx: 0, walkable: true };
+    }
 
     let h = baseY;
     let wL = tiers[0].halfWidthL;
     let wR = tiers[0].halfWidthR;
     let riserMask = 0;
+    let treadInnerCrevice = 0;
     let tierIdx = 0;
     let walkable = tiers[0].walkable;
 
-    // Smooth entry riser from seabed apron up onto Step 1 (solid sloped rock toe, zero floating lip!)
     const toeBlend = sstep(-0.85, 0.12, s);
     h = baseY + (tiers[0].topY - baseY) * toeBlend;
     riserMask = Math.max(riserMask, 4 * toeBlend * (1 - toeBlend));
@@ -500,33 +510,55 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     for (let i = 1; i < tiers.length; i++) {
       const prev = tiers[i - 1];
       const cur = tiers[i];
-      // Crisp chamfered riser nosing (0.09m half-width on walkable steps for flat clean treads, 0.14m on upper crest)
-      const bevel = cur.walkable ? 0.09 : 0.14;
+      // Hand-chiselled stone bevel on riser nosing (crisp slab profile, never smooth extruded plastic)
+      const bevel = cur.walkable ? 0.085 : 0.13;
       const t = sstep(cur.sStart - bevel, cur.sStart + bevel, s);
       h += (cur.topY - prev.topY) * t;
       wL += (cur.halfWidthL - prev.halfWidthL) * t;
       wR += (cur.halfWidthR - prev.halfWidthR) * t;
       riserMask = Math.max(riserMask, 4 * t * (1 - t));
+      // Inner concave corner where tread meets the foot of the next riser (traps silt & seabed moss)
+      const dFoot = Math.abs(s - (cur.sStart - bevel * 1.15));
+      treadInnerCrevice = Math.max(treadInnerCrevice, Math.max(0, 1 - dFoot / 0.22));
       if (t > 0.5) {
         tierIdx = i;
         walkable = cur.walkable;
       }
     }
 
-    // Back descent behind final crest so the massif is 100% closed and watertight from behind
     if (s > 17.1) {
       const backT = sstep(17.1, 19.0, s);
       h = h * (1 - backT) + baseY * backT;
     }
 
-    return { h, wL, wR, riserMask, tierIdx, walkable };
+    return { h, wL, wR, riserMask, treadInnerCrevice, tierIdx, walkable };
   };
 
-  // Evaluate organic sculpted rock surface height and local coordinates for grid (c, r)
-  // Local space is oriented inside `sandstone-terrace` container (`pos=(7.4,0,-9.8), rotY=-0.44`):
-  //   - Ascending direction climbs along local (-Z) and slightly (+X) matching REF5/REF6 diagonal steps!
+  // Deterministic per-tier staggered sandstone block partitioning (3-5 interlocking slabs per step)
+  const evalStoneBlock = (
+    relU: number,
+    tierIdx: number,
+  ): { blockId: number; blockHash: number; jointGroove: number; edgeBevel: number } => {
+    const stagger = ((tierIdx * 0.6180339887) % 1) * 1.55;
+    const slabWidth = 1.48 + 0.18 * Math.sin(tierIdx * 2.13);
+    const uShifted = relU + stagger + 12.0;
+    const blockIdx = Math.floor(uShifted / slabWidth);
+    const localF = uShifted / slabWidth - blockIdx; // 0..1 across individual stone block
+    // Distance from nearest vertical mortar joint (0 at joint center, 0.5 at block middle)
+    const distEdge = Math.min(localF, 1 - localF);
+    // Sharp 4-6cm recessed mortar seam + gentle hand-beveled slab shoulder
+    const jointGroove = Math.pow(1 - sstep(0.0, 0.085, distEdge), 2.1);
+    const edgeBevel = 1 - sstep(0.05, 0.20, distEdge);
+    const hRaw = Math.sin(blockIdx * 127.1 + tierIdx * 311.7) * 43758.5453123;
+    const blockHash = hRaw - Math.floor(hRaw);
+    return { blockId: blockIdx + tierIdx * 17, blockHash, jointGroove, edgeBevel };
+  };
+
   const positions: number[] = [];
   const seamBlendPerVert: number[] = [];
+  const blockHashPerVert: number[] = [];
+  const jointMaskPerVert: number[] = [];
+  const mossCrevicePerVert: number[] = [];
   const indices: number[] = [];
 
   const sMin = -1.15;
@@ -538,77 +570,87 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     const vf = r / rows;
     const s = sMin + (sMax - sMin) * vf;
     const st = evalStepHeightAndWidth(s);
-
-    // Gentle diagonal sweep matching REF5/REF6: lower steps sit further left/front, upper steps curve right-back
     const centerU = sandstoneTerraceCenterU(s);
-    // Slight natural curving of step edges (carved geological blocks, NOT ruler-straight concrete!)
+
     for (let c = 0; c <= cols; c++) {
       const uf = c / cols;
       const u = uMin + (uMax - uMin) * uf;
       const relU = u - centerU;
 
-      // Subtle organic rock-block offset along step front (kept compact on walkable treads for 1:1 physics match)
-      const wiggleAmp = st.walkable ? 0.36 : 1.0;
-      const blockWiggle =
-        (Math.sin(u * 0.95 + st.tierIdx * 1.7) * 0.12 + Math.cos(u * 2.1 - st.tierIdx * 0.9) * 0.05) * wiggleAmp;
-      const sWarp = s + blockWiggle * (1 - sstep(16.6, 18.6, s));
+      // Per-block staggered step-front jitter (weathered interlocking stone slabs, not a flat plastic ribbon)
+      const blkPre = evalStoneBlock(relU, st.tierIdx);
+      const wiggleAmp = st.walkable ? 0.42 : 1.0;
+      const slabStepOff = (blkPre.blockHash - 0.5) * 0.14 * wiggleAmp;
+      const nosingChip =
+        (Math.sin(u * 1.15 + st.tierIdx * 1.7) * 0.09 + Math.cos(u * 2.6 - st.tierIdx * 0.9) * 0.045) * wiggleAmp;
+      const sWarp = s + (slabStepOff + nosingChip) * (1 - sstep(16.6, 18.6, s));
       const stLocal = evalStepHeightAndWidth(sWarp);
+      const blk = evalStoneBlock(relU, stLocal.tierIdx);
 
       let y = stLocal.h;
 
-      // Side rock buttress flanks (monolithic solid walls descending cleanly into seabed & fusing into cave!)
       const floorY = -1.65;
       let flankFactor = 1.0;
       let seamToSlate = 0.0;
 
       if (relU < -stLocal.wL) {
-        // Left flank facing central clearing: natural stepped rock shoulder descending smoothly to seabed
         const distOut = -relU - stLocal.wL;
         const shoulderSlope = 1.0 - sstep(0.0, 2.35, distOut);
-        // Subtle natural rocky sub-ledge along the left retaining wall
-        const rockStep = Math.sin(distOut * 2.8 + s * 0.5) * 0.08 * shoulderSlope;
-        flankFactor = clamp01(shoulderSlope + rockStep);
-        y = floorY + (y - floorY) * Math.pow(flankFactor, 0.82);
-        // Transition subtly toward weathered reef rock right at the lower seabed apron
-        seamToSlate = Math.max(seamToSlate, sstep(0.55, 2.1, distOut) * (1 - sstep(2.2, 5.5, y)) * 0.48);
+        // Sculpted stepped stone retaining buttress along left flank
+        const buttressStep = Math.floor(distOut * 1.6) * 0.04 + Math.sin(distOut * 3.1 + s * 0.55) * 0.10;
+        flankFactor = clamp01(shoulderSlope + buttressStep * shoulderSlope);
+        y = floorY + (y - floorY) * Math.pow(flankFactor, 0.80);
+        seamToSlate = Math.max(seamToSlate, sstep(0.55, 2.1, distOut) * (1 - sstep(2.2, 5.5, y)) * 0.52);
       } else if (relU > stLocal.wR) {
-        // Right flank fusing directly INTO the `cave-opening` blue-slate massif!
+        // Right flank sculpted with rocky buttress stepping so no flat pale polygon wedge meets cave-opening
         const distOut = relU - stLocal.wR;
-        const rightSlope = 1.0 - sstep(0.0, 2.15, distOut);
-        flankFactor = clamp01(rightSlope);
-        y = floorY + (y - floorY) * Math.pow(flankFactor, 0.88);
-        seamToSlate = Math.max(seamToSlate, sstep(-0.4, 1.4, distOut) * 0.85);
+        const rightSlope = 1.0 - sstep(0.0, 2.25, distOut);
+        const cragLedge = Math.sin(s * 1.1 + distOut * 2.4) * 0.09 * rightSlope;
+        flankFactor = clamp01(rightSlope + cragLedge);
+        y = floorY + (y - floorY) * Math.pow(flankFactor, 0.86);
+        seamToSlate = Math.max(seamToSlate, sstep(-0.35, 1.35, distOut) * 0.88);
       } else {
-        // Inside main stepped staircase: smooth seam blend on the far-right shoulder approaching cave-opening
         const rightShoulderT = sstep(stLocal.wR - 1.9, stLocal.wR + 0.1, relU);
-        seamToSlate = Math.max(seamToSlate, rightShoulderT * 0.62);
+        seamToSlate = Math.max(seamToSlate, rightShoulderT * 0.64);
       }
 
-      // Subtle weathered rock surface relief on treads & carved vertical stone block seams on risers
-      const jointSeam = Math.pow(Math.max(0, 1 - Math.abs(Math.sin(u * 1.15 + stLocal.tierIdx * 2.1))), 8.0);
+      // Interlocking stone slab relief:
+      // 1) Subtle per-block height offset (±1.2cm on walkable treads so hero climbs effortlessly, ±3.6cm on upper crest)
+      // 2) Recessed vertical mortar joints (4-6cm deep on risers, 2cm bevelled groove on treads)
+      // 3) Natural weathered tread micro-dishing & stone grain
+      const reliefAmp = stLocal.walkable ? 0.42 : 1.0;
+      const slabHeightJitter = (blk.blockHash - 0.5) * (stLocal.walkable ? 0.024 : 0.072);
+      const mortarRecess = blk.jointGroove * (0.042 + 0.055 * stLocal.riserMask) * (stLocal.walkable ? 0.58 : 1.0);
+      const bevelDrop = blk.edgeBevel * 0.014 * reliefAmp;
       const treadMicro =
-        (Math.sin(u * 1.8 + s * 1.4) * 0.028 + Math.cos(u * 3.7 - s * 2.9) * 0.016) *
-        (1 - stLocal.riserMask * 0.5) *
-        sstep(-0.5, 0.5, y);
-      // Keep walkable treads flat enough for smooth walking while giving upper crest richer geological carving
-      const reliefAmp = stLocal.walkable ? 0.35 : 1.0;
-      y += (treadMicro - jointSeam * 0.045 * (0.4 + 0.6 * stLocal.riserMask)) * reliefAmp * flankFactor;
+        (Math.sin(u * 2.1 + s * 1.6) * 0.022 + Math.cos(u * 4.3 - s * 3.1) * 0.014) *
+        (1 - stLocal.riserMask * 0.45) *
+        sstep(-0.5, 0.5, y) *
+        reliefAmp;
+      y += (slabHeightJitter + treadMicro - mortarRecess - bevelDrop) * flankFactor;
 
-      // Ground skirt blend near seabed level
-      seamToSlate = Math.max(seamToSlate, (1 - sstep(-0.35, 0.35, y)) * 0.38);
+      seamToSlate = Math.max(seamToSlate, (1 - sstep(-0.35, 0.35, y)) * 0.42);
 
-      // Anchor outer grid boundary cleanly below seabed (-1.65m) so ZERO gaps or floating rims can exist!
+      // Moss & silt accumulation mask in mortar joints, inner tread corners, and flank crevices
+      const mossNoise = 0.5 + 0.5 * Math.sin(u * 1.9 + s * 1.3) * Math.cos(u * 0.85 - s * 2.1);
+      const mossCrevice = clamp01(
+        (stLocal.treadInnerCrevice * 0.72 + blk.jointGroove * 0.65 + (1 - flankFactor) * 0.45) *
+          (0.45 + 0.55 * mossNoise) *
+          sstep(-0.2, 0.8, y),
+      );
+
       if (r === 0 || r === rows || c === 0 || c === cols) {
         y = floorY;
       }
 
-      // Map (u, s) to container local (x, y, z):
-      // s=0 sits near local z=+2.65 (front of walkable step 1), s=14 ascends to local z=-11.35!
       const lx = u;
       const lz = SANDSTONE_TERRACE_SPEC.localZOrigin - s;
 
       positions.push(lx, y, lz);
       seamBlendPerVert.push(clamp01(seamToSlate));
+      blockHashPerVert.push(blk.blockHash);
+      jointMaskPerVert.push(clamp01(blk.jointGroove * 0.85 + stLocal.treadInnerCrevice * 0.55));
+      mossCrevicePerVert.push(mossCrevice);
     }
   }
 
@@ -627,22 +669,24 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
   rawGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   rawGeo.setIndex(indices);
 
-  // Bake Laplacian curvature, crevice AO & smooth welded normals (step corners get crisp AO, step nosings get edge wear!)
+  // Bake Laplacian curvature, crevice AO & smooth welded normals
   const baked = bakeRockCurvatureAttributes(rawGeo, {
-    botHex: 0xb6a48e,
-    topHex: 0xfaf0dc,
-    strataFreq: 3.1,
+    botHex: 0xa4927c,
+    topHex: 0xf6ebd4,
+    strataFreq: 3.4,
     strataTiltX: 0.08,
     strataTiltZ: -0.06,
     seed: 73.1,
   });
 
-  // Modulate vertex color cleanly across the right/bottom seam from luminous warm travertine sandstone
-  // into cool slate-periwinkle reef rock so the staircase fuses seamlessly into the cave massif & seabed!
+  // Paint per-block travertine warmth variation, recessed mortar joint AO, mossy crevices,
+  // and smooth sandstone-to-slate seam blending into vertex color & aRockInfo.
   const posAttr = baked.attributes.position;
   const colAttr = baked.attributes.color;
-  const warmSandstone = new THREE.Color(0xf0e7d8);
-  const coolSeamRock = new THREE.Color(0x94a2b8);
+  const rockInfoAttr = baked.attributes.aRockInfo;
+  const warmSandstone = new THREE.Color(0xefe4d0);
+  const coolSeamRock = new THREE.Color(0x8898b0);
+  const mossTint = new THREE.Color(0x637e58);
   const tmpC = new THREE.Color();
 
   for (let i = 0; i < posAttr.count; i++) {
@@ -652,15 +696,41 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     const sApprox = 2.65 - lz;
     const centerU = -2.85 + sApprox * 0.42 + Math.sin(sApprox * 0.28) * 0.22;
     const relU = lx - centerU;
-    // Right shoulder smoothly blends to cool slate reef rock right where it enters `cave-opening`
-    const rightBlend = sstep(2.4, 4.7, relU) * 0.86;
-    const baseBlend = (1 - sstep(-0.35, 0.45, ly)) * 0.42;
-    const seamT = clamp01(Math.max(rightBlend, baseBlend));
+    const rightBlend = sstep(2.4, 4.7, relU) * 0.88;
+    const baseBlend = (1 - sstep(-0.35, 0.45, ly)) * 0.44;
+    const seamT = clamp01(Math.max(rightBlend, baseBlend, seamBlendPerVert[i] ?? 0));
+    const bHash = blockHashPerVert[i] ?? 0.5;
+    const jMask = jointMaskPerVert[i] ?? 0;
+    const mMask = mossCrevicePerVert[i] ?? 0;
+
+    // Subtle per-slab warm/cool mineral variation (±7%) + recessed joint darkening
+    const slabShift = (bHash - 0.5) * 0.14;
     tmpC.setRGB(colAttr.getX(i), colAttr.getY(i), colAttr.getZ(i));
-    tmpC.multiply(warmSandstone).lerp(coolSeamRock, seamT);
+    tmpC.multiply(warmSandstone);
+    tmpC.r = clamp01(tmpC.r * (1 + slabShift * 0.65));
+    tmpC.g = clamp01(tmpC.g * (1 + slabShift * 0.30));
+    tmpC.b = clamp01(tmpC.b * (1 - slabShift * 0.45));
+    tmpC.multiplyScalar(1 - jMask * 0.34);
+    tmpC.lerp(mossTint, mMask * 0.42 * (1 - seamT * 0.6));
+    tmpC.lerp(coolSeamRock, seamT);
     colAttr.setXYZ(i, tmpC.r, tmpC.g, tmpC.b);
+
+    if (rockInfoAttr) {
+      // Deepen crevice AO inside stone mortar joints & riser corners so sandstone shader shades real masonry depth
+      const origAo = rockInfoAttr.getY(i);
+      rockInfoAttr.setY(i, clamp01(origAo * (1 - jMask * 0.48)));
+    }
   }
   colAttr.needsUpdate = true;
+  if (rockInfoAttr) rockInfoAttr.needsUpdate = true;
+
+  baked.userData.masonryBlocks = {
+    interlockingSlabs: true,
+    slabsPerStep: '3-5',
+    hasMortarJoints: true,
+    hasMossCrevices: true,
+    grid: [cols, rows],
+  };
 
   return baked;
 }
