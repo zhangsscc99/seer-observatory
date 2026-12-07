@@ -15,14 +15,24 @@ export interface OceanStarHudOptions extends TouchPadHandlers {
   glassFallback?: boolean;
 }
 
+export interface HudMoveState {
+  running: boolean;
+  sprintBlend: number;
+  airborne: boolean;
+  jumpHeld: boolean;
+}
+
 export class OceanStarHud {
   readonly banner: ZoneBanner;
   readonly hint: ControlsHint;
   readonly touchPad: TouchPad;
+  readonly moveStatusEl: HTMLDivElement;
   readonly loading: LoadingOverlay;
   readonly toast: ToastBar;
   readonly errorAlert: ErrorAlert;
   private readonly mount: HTMLElement;
+  private readonly moveStatusDot: HTMLSpanElement;
+  private readonly moveStatusText: HTMLSpanElement;
 
   constructor(opts: OceanStarHudOptions) {
     this.mount = opts.mount;
@@ -38,6 +48,8 @@ export class OceanStarHud {
         onToggleMute: opts.onToggleMute,
         onReset: opts.onReset,
         onSprintHold: opts.onSprintHold,
+        onJumpPress: opts.onJumpPress,
+        onJumpRelease: opts.onJumpRelease,
       },
       opts.muted,
     );
@@ -46,10 +58,24 @@ export class OceanStarHud {
     this.loading = new LoadingOverlay();
     this.errorAlert = new ErrorAlert();
 
+    this.moveStatusEl = document.createElement('div');
+    this.moveStatusEl.id = 'osMoveStatus';
+    this.moveStatusEl.className = 'os-move-status os-glass is-hidden';
+    this.moveStatusEl.setAttribute('role', 'status');
+    this.moveStatusEl.setAttribute('aria-live', 'polite');
+    this.moveStatusEl.dataset.mode = 'idle';
+    this.moveStatusDot = document.createElement('span');
+    this.moveStatusDot.className = 'os-move-status-dot';
+    this.moveStatusDot.setAttribute('aria-hidden', 'true');
+    this.moveStatusText = document.createElement('span');
+    this.moveStatusText.className = 'os-move-status-text';
+    this.moveStatusEl.append(this.moveStatusDot, this.moveStatusText);
+
     this.mount.replaceChildren(
       this.banner.el,
+      this.moveStatusEl,
       this.touchPad.topCluster,
-      this.touchPad.sprintBtn,
+      this.touchPad.bottomCluster,
       this.hint.el,
       this.toast.el,
       this.loading.el,
@@ -67,6 +93,26 @@ export class OceanStarHud {
 
   setRunning(active: boolean): void {
     this.touchPad.setRunning(active);
+  }
+
+  setMoveState(state: HudMoveState): void {
+    const sprinting = state.running || state.sprintBlend > 0.15;
+    this.touchPad.setRunning(sprinting);
+    this.touchPad.setJumpState(state.jumpHeld, state.airborne);
+
+    if (state.airborne) {
+      this.moveStatusEl.classList.remove('is-hidden');
+      this.moveStatusEl.dataset.mode = 'jump';
+      this.moveStatusText.textContent = sprinting ? '冲刺跃起' : '跳跃中';
+    } else if (sprinting) {
+      const mult = (1 + 0.9 * Math.max(0, Math.min(1, state.sprintBlend))).toFixed(1);
+      this.moveStatusEl.classList.remove('is-hidden');
+      this.moveStatusEl.dataset.mode = 'sprint';
+      this.moveStatusText.textContent = `奔跑中 · ${mult}×`;
+    } else {
+      this.moveStatusEl.classList.add('is-hidden');
+      this.moveStatusEl.dataset.mode = 'idle';
+    }
   }
 
   setLoading(progress: number, status?: string, detail?: string): void {

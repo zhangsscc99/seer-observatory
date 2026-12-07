@@ -188,7 +188,13 @@ export const OCEAN_STAR = {
   /** Scaled visible hero mesh height in Ocean Star (matches playerHeight & 18–25% REF1 framing) */
   heroVisualHeight: 1.28,
   walkSpeed: 4.8,
-  runSpeed: 7.4,
+  runSpeed: 9.12,
+  sprintMultiplier: 1.9,
+  sprintRiseTau: 0.06,
+  sprintFallTau: 0.065,
+  gravity: 20.0,
+  jumpVelocity: 7.0,
+  landCrouchDuration: 0.24,
   maxStepHeight: 0.45,
   maxWalkableSlopeDeg: 12.0,
   minSafeY: -0.3,
@@ -1438,6 +1444,10 @@ export interface WalkerInput {
   moveY: number;
   run: boolean;
   camYaw: number;
+  /** Rising-edge jump request (Space or touch jump button); ignored while airborne. */
+  jump?: boolean;
+  /** Optional base walk speed override (m/s); defaults to OCEAN_STAR.walkSpeed. */
+  baseWalkSpeed?: number;
 }
 
 export class OceanStarWalker {
@@ -1446,16 +1456,33 @@ export class OceanStarWalker {
   z: number;
   heading: number;
   speed = 0;
+  vy = 0;
+  grounded = true;
+  /** Smooth 0..1 sprint blend (rises on hold, decays smoothly <= 0.3s on release). */
+  sprintBlend = 0;
+  airTime = 0;
+  lastAirTime = 0;
+  jumpStartY = 0;
+  jumpPeakY = 0;
+  lastJumpHeight = 0;
+  jumpCount = 0;
+  justJumped = false;
+  justLanded = false;
+  /** 1..0 landing crouch cushion envelope triggered on touchdown. */
+  landCrouch = 0;
   walkPhase = 0;
   steps = 0;
   zone: ZoneId = 'center-path';
   private stepAccum = 0;
+  private prevJumpInput = false;
 
   constructor(spawn: { x: number; y: number; z: number; heading: number }) {
     this.x = spawn.x;
     this.y = spawn.y;
     this.z = spawn.z;
     this.heading = spawn.heading;
+    this.jumpStartY = spawn.y;
+    this.jumpPeakY = spawn.y;
     this.zone = zoneAt(this.x, this.z);
   }
 
@@ -1465,60 +1492,142 @@ export class OceanStarWalker {
     this.z = pos.z;
     this.heading = heading;
     this.speed = 0;
+    this.vy = 0;
+    this.grounded = true;
+    this.sprintBlend = 0;
+    this.airTime = 0;
+    this.lastAirTime = 0;
+    this.jumpStartY = pos.y;
+    this.jumpPeakY = pos.y;
+    this.lastJumpHeight = 0;
+    this.jumpCount = 0;
+    this.justJumped = false;
+    this.justLanded = false;
+    this.landCrouch = 0;
     this.walkPhase = 0;
     this.stepAccum = 0;
+    this.prevJumpInput = false;
     this.zone = zoneAt(this.x, this.z);
   }
 
   update(dt: number, input: WalkerInput, world: OceanStarWorld): void {
-    const mag = Math.hypot(input.moveX, input.moveY);
-    const maxSpeed = input.run ? OCEAN_STAR.runSpeed : OCEAN_STAR.walkSpeed;
+    const safeDt = Math.max(0, dt);
 
+    // 1) Rising-edge jump takeoff (strictly grounded — zero mid-air double jump)
+    this.justJumped = false;
+    this.justLanded = false;
+    const jumpNow = Boolean(input.jump);
+    const jumpEdge = jumpNow && !this.prevJumpInput;
+    this.prevJumpInput = jumpNow;
+
+    if (jumpEdge && this.grounded) {
+      this.grounded = false;
+      this.vy = OCEAN_STAR.jumpVelocity;
+      this.airTime = 0;
+      this.jumpStartY = this.y;
+      this.jumpPeakY = this.y;
+      this.jumpCount++;
+      this.justJumped = true;
+      this.landCrouch = 0;
+    }
+
+    // 2) Smooth sprint blend (rises on hold, smoothly decays <= 0.3s on release)
+    const mag = Math.hypot(input.moveX, input.moveY);
+    const wantsRun = Boolean(input.run) && mag > 0.05;
+    const sprintTau = wantsRun ? OCEAN_STAR.sprintRiseTau : OCEAN_STAR.sprintFallTau;
+    const sprintAlpha = safeDt > 0 ? 1 - Math.exp(-safeDt / Math.max(1e-4, sprintTau)) : 0;
+    this.sprintBlend += ((wantsRun ? 1 : 0) - this.sprintBlend) * sprintAlpha;
+    if (!wantsRun && this.sprintBlend < 0.002) this.sprintBlend = 0;
+    if (wantsRun && this.sprintBlend > 0.998) this.sprintBlend = 1;
+
+    const baseWalk = input.baseWalkSpeed ?? OCEAN_STAR.walkSpeed;
+    const maxSpeed = baseWalk * (1 + (OCEAN_STAR.sprintMultiplier - 1) * this.sprintBlend);
+
+    // 3) Horizontal locomotion (grounded with step-climb, or airborne with collider guard)
     if (mag > 0.05) {
-      const ix = input.moveX / Math.max(1, mag);
-      const iy = input.moveY / Math.max(1, mag);
+      const ix = input.moveX / mag;
+      const iy = input.moveY / mag;
       const sy = Math.sin(input.camYaw);
       const cy = Math.cos(input.camYaw);
       const wx = ix * cy - iy * sy;
       const wz = -ix * sy - iy * cy;
       const moveSpeed = maxSpeed * Math.min(1, mag);
-      const nx = this.x + wx * moveSpeed * dt;
-      const nz = this.z + wz * moveSpeed * dt;
+      const nx = this.x + wx * moveSpeed * safeDt;
+      const nz = this.z + wz * moveSpeed * safeDt;
 
-      const nextY = supportHeightAt(nx, nz, world);
-      const canStep = nextY - this.y <= OCEAN_STAR.maxStepHeight;
+      if (this.grounded) {
+        const nextY = supportHeightAt(nx, nz, world);
+        const canStep = nextY - this.y <= OCEAN_STAR.maxStepHeight;
 
-      if (canStep) {
-        const res = resolveCollisions(nx, nz, this.y, OCEAN_STAR.playerRadius, world);
-        const resY = supportHeightAt(res.x, res.z, world);
-        if (resY - this.y <= OCEAN_STAR.maxStepHeight) {
-          const moved = Math.hypot(res.x - this.x, res.z - this.z);
-          this.x = res.x;
-          this.z = res.z;
-          this.y += (resY - this.y) * Math.min(1, dt * 14);
-          this.speed = moved / Math.max(dt, 1e-4);
-          this.stepAccum += moved;
-          if (this.stepAccum >= 1.35) {
-            this.stepAccum -= 1.35;
-            this.steps++;
+        if (canStep) {
+          const res = resolveCollisions(nx, nz, this.y, OCEAN_STAR.playerRadius, world);
+          const resY = supportHeightAt(res.x, res.z, world);
+          if (resY - this.y <= OCEAN_STAR.maxStepHeight) {
+            const moved = Math.hypot(res.x - this.x, res.z - this.z);
+            this.x = res.x;
+            this.z = res.z;
+            this.y += (resY - this.y) * Math.min(1, safeDt * 14);
+            this.speed = moved / Math.max(safeDt, 1e-4);
+            this.stepAccum += moved;
+            const strideLen = 1.35 * (1 - 0.14 * this.sprintBlend);
+            if (this.stepAccum >= strideLen) {
+              this.stepAccum -= strideLen;
+              this.steps++;
+            }
+            this.walkPhase += moved * 2.6;
+          } else {
+            this.speed = 0;
           }
-          this.walkPhase += moved * 2.6;
         } else {
           this.speed = 0;
         }
       } else {
-        this.speed = 0;
+        const res = resolveCollisions(nx, nz, this.y, OCEAN_STAR.playerRadius, world);
+        const resY = supportHeightAt(res.x, res.z, world);
+        if (resY <= this.y + OCEAN_STAR.maxStepHeight) {
+          const moved = Math.hypot(res.x - this.x, res.z - this.z);
+          this.x = res.x;
+          this.z = res.z;
+          this.speed = moved / Math.max(safeDt, 1e-4);
+        } else {
+          this.speed = 0;
+        }
       }
 
       const targetHeading = Math.atan2(wx, wz);
       let diff = targetHeading - this.heading;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.heading += diff * Math.min(1, dt * 12);
+      this.heading += diff * Math.min(1, safeDt * 12);
     } else {
-      this.speed = Math.max(0, this.speed - dt * 18);
+      this.speed = Math.max(0, this.speed - safeDt * 18);
+      if (this.grounded) {
+        const groundY = supportHeightAt(this.x, this.z, world);
+        this.y += (groundY - this.y) * Math.min(1, safeDt * 12);
+      }
+    }
+
+    // 4) Ballistic gravity integration & ground touchdown detection
+    if (!this.grounded) {
+      this.airTime += safeDt;
+      const prevVy = this.vy;
+      const nextVy = prevVy - OCEAN_STAR.gravity * safeDt;
+      this.y += 0.5 * (prevVy + nextVy) * safeDt;
+      this.vy = nextVy;
+      if (this.y > this.jumpPeakY) this.jumpPeakY = this.y;
+
       const groundY = supportHeightAt(this.x, this.z, world);
-      this.y += (groundY - this.y) * Math.min(1, dt * 12);
+      if (this.vy <= 0 && this.y <= groundY) {
+        this.y = groundY;
+        this.vy = 0;
+        this.grounded = true;
+        this.justLanded = true;
+        this.lastAirTime = this.airTime;
+        this.lastJumpHeight = Math.max(0, this.jumpPeakY - this.jumpStartY);
+        this.landCrouch = 1.0;
+      }
+    } else if (this.landCrouch > 0) {
+      this.landCrouch = Math.max(0, this.landCrouch - safeDt / OCEAN_STAR.landCrouchDuration);
     }
 
     this.zone = zoneAt(this.x, this.z);

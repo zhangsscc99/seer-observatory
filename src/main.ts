@@ -102,6 +102,13 @@ const hud = new OceanStarHud({
     controls.runBtn = down;
     if (down) sfx.unlock();
   },
+  onJumpPress() {
+    sfx.unlock();
+    controls.triggerJump();
+  },
+  onJumpRelease() {
+    controls.releaseJump();
+  },
 });
 
 // ── WebGL context loss/restore wiring (unified glassmorphism overlays) ─────
@@ -190,7 +197,12 @@ function renderOneFrame(now: number): void {
 
   controls.poll();
   oceanStar.update(time, dt, camera, controls, cam, sfx, (zone) => hud.setZone(zone));
-  hud.setRunning(controls.run);
+  hud.setMoveState({
+    running: controls.run,
+    sprintBlend: oceanStar.walker.sprintBlend,
+    airborne: !oceanStar.walker.grounded,
+    jumpHeld: controls.jumpHeld,
+  });
 
   post.render();
   window.__frames++;

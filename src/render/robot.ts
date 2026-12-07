@@ -33,6 +33,14 @@ export interface RobotLimbState {
   rightArm: number;
 }
 
+export interface RobotMotionHint {
+  grounded?: boolean;
+  vy?: number;
+  airHeight?: number;
+  landCrouch?: number;
+  sprintBlend?: number;
+}
+
 export interface RobotAnimState {
   smoothSpeed: number;
   gait: number;
@@ -43,6 +51,9 @@ export interface RobotAnimState {
   leanX: number;
   yawY: number;
   rollZ: number;
+  airborne: boolean;
+  crouch: number;
+  scaleY: number;
   limbs: RobotLimbState;
 }
 
@@ -57,7 +68,7 @@ export interface RobotView {
   /** Starts or retries loading seer-express.glb. Rejects on failure (no visible placeholder fallback). */
   load(onProgress?: (ratio: number) => void): Promise<'express'>;
   /** phase: metres walked (legacy param, stride integrates smoothly from speed); speed: m/s; t: seconds; dt: seconds */
-  animate(phase: number, speed: number, t: number, dt: number): void;
+  animate(phase: number, speed: number, t: number, dt: number, motion?: RobotMotionHint): void;
   /** tuck and float slightly */
   setHover(on: boolean): void;
   /** Live animation state machine snapshot for runtime telemetry & e2e assertions. */
@@ -175,14 +186,14 @@ function buildExpressRig(model: THREE.Object3D): ExpressRig | null {
               float footBand = 1.0 - smoothstep(0.05, 0.22, pRig.y);
               float leftFootM = footBand * smoothstep(-0.02, -0.11, pRig.x);
               float rightFootM = footBand * smoothstep(0.02, 0.11, pRig.x);
-              pRig.z += (leftFootM * uHeroLimbs.x + rightFootM * uHeroLimbs.y) * 0.062;
-              pRig.y += (leftFootM * max(0.0, uHeroLimbs.x) + rightFootM * max(0.0, uHeroLimbs.y)) * 0.024;
+              pRig.z += (leftFootM * uHeroLimbs.x + rightFootM * uHeroLimbs.y) * 0.068;
+              pRig.y += (leftFootM * max(0.0, uHeroLimbs.x) + rightFootM * max(0.0, uHeroLimbs.y)) * 0.028;
               // 2) Counter-swinging side arms with staggered follow-through
               float armBand = smoothstep(0.24, 0.34, pRig.y) * (1.0 - smoothstep(0.46, 0.58, pRig.y));
               float leftArmM = armBand * smoothstep(-0.20, -0.30, pRig.x);
               float rightArmM = armBand * smoothstep(0.20, 0.30, pRig.x);
-              pRig.z += (leftArmM * uHeroLimbs.z + rightArmM * uHeroLimbs.w) * 0.052;
-              pRig.y += (leftArmM * abs(uHeroLimbs.z) + rightArmM * abs(uHeroLimbs.w)) * 0.010;
+              pRig.z += (leftArmM * uHeroLimbs.z + rightArmM * uHeroLimbs.w) * 0.058;
+              pRig.y += (leftArmM * abs(uHeroLimbs.z) + rightArmM * abs(uHeroLimbs.w)) * 0.012;
               // 3) Subtle idle chest breathing & antenna sway
               float torsoMask = smoothstep(0.24, 0.40, pRig.y) * smoothstep(0.74, 0.56, pRig.y);
               float breath = sin(uHeroTime * 2.4) * 0.008 * idleW;
@@ -265,6 +276,9 @@ export function buildRobot(): RobotView {
   let rightLeg = 0;
   let leftArm = 0;
   let rightArm = 0;
+  let airborne = false;
+  let crouch = 0;
+  let scaleY = 1;
 
   let hover = false;
   let hoverK = 0;
@@ -344,14 +358,20 @@ export function buildRobot(): RobotView {
     rightLeg = 0;
     leftArm = 0;
     rightArm = 0;
+    airborne = false;
+    crouch = 0;
+    scaleY = 1;
     walkWeight = 0;
     runWeight = 0;
     animState = 'idle';
     lastStridePhase = 0;
     hoverK = hover ? 1 : 0;
+    shadowCore.position.y = 0.016;
+    shadowPenumbra.position.y = 0.013;
     if (rig) {
       rig.body.position.set(0, 0, 0);
       rig.body.rotation.set(0, 0, 0);
+      rig.body.scale.set(1, 1, 1);
       rig.limbUniform.value.set(0, 0, 0, 0);
       rig.gaitUniform.value = 0;
     }
@@ -393,12 +413,21 @@ export function buildRobot(): RobotView {
         leanX,
         yawY,
         rollZ,
+        airborne,
+        crouch,
+        scaleY,
         limbs: { leftLeg, rightLeg, leftArm, rightArm },
       };
     },
-    animate(_phase, speed, t, dt) {
+    animate(_phase, speed, t, dt, motion) {
       const safeDt = Math.min(0.05, Math.max(0, Number.isFinite(dt) ? dt : 0));
       const rawSpeed = Number.isFinite(speed) ? Math.max(0, speed) : 0;
+      const grounded = motion?.grounded ?? true;
+      const vy = Number.isFinite(motion?.vy) ? (motion!.vy as number) : 0;
+      const airHeight = Math.max(0, Number.isFinite(motion?.airHeight) ? (motion!.airHeight as number) : 0);
+      const landCrouch = clamp01(motion?.landCrouch ?? 0);
+      const explicitSprint = motion?.sprintBlend !== undefined ? clamp01(motion.sprintBlend) : undefined;
+      airborne = !grounded;
 
       // 1) Continuous speed-driven gait & run weights (settle <= 0.2s, never binary)
       smoothSpeed += (rawSpeed - smoothSpeed) * expAlpha(safeDt, 0.032);
@@ -406,7 +435,8 @@ export function buildRobot(): RobotView {
       const targetGait = smoothstep(0.02, 1.0, speedNorm);
       gait += (targetGait - gait) * expAlpha(safeDt, 0.028);
 
-      const targetRun = smoothstep(0.0, 1.0, (smoothSpeed - 2.3) / 1.35);
+      const speedRun = smoothstep(0.0, 1.0, (smoothSpeed - 2.3) / 1.35);
+      const targetRun = explicitSprint !== undefined ? Math.max(speedRun, explicitSprint * smoothstep(0.08, 0.4, speedNorm)) : speedRun;
       run += (targetRun - run) * expAlpha(safeDt, 0.045);
 
       hoverK += ((hover ? 1 : 0) - hoverK) * expAlpha(safeDt, 0.16);
@@ -419,53 +449,81 @@ export function buildRobot(): RobotView {
       else animState = 'idle';
 
       // 2) Continuous stride frequency driven by speed; monotonic phase with zero stride-wrap jumps.
-      // At walk ~2.15 m/s -> ~6.95 rad/s (~2.2 steps/s, ~0.116 rad/frame @ 60fps, <= 0.23 rad @ 30fps).
-      const targetOmega = smoothSpeed > 0.015 ? 1.55 * gait + 2.5 * smoothSpeed : 0;
+      // At walk ~2.15 m/s -> ~6.93 rad/s; at sprint ~4.08 m/s -> ~11.75 rad/s (1.7x stride frequency!).
+      const targetOmega = grounded && smoothSpeed > 0.015 ? 1.55 * gait + 2.5 * smoothSpeed : 0;
       strideOmega += (targetOmega - strideOmega) * expAlpha(safeDt, 0.04);
       const dPhase = Math.min(0.32, Math.max(0, strideOmega * safeDt));
       stridePhase += dPhase;
       lastStridePhase = stridePhase;
 
-      // Ground contact shadow responds smoothly to hover & subtle step lift
-      const activeWalk = gait * (1 - hoverK);
-      const idleK = (1 - gait) * (1 - hoverK);
+      // Ground contact shadow responds smoothly to hover, jump height & landing crouch
+      const activeWalk = grounded ? gait * (1 - hoverK) : 0;
+      const idleK = grounded ? (1 - gait) * (1 - hoverK) : 0;
+
+      // Landing crouch squash & jump takeoff stretch (feet stay anchored at local y=0)
+      const wantCrouch = grounded ? Math.sin(landCrouch * Math.PI) : 0;
+      crouch += (wantCrouch - crouch) * expAlpha(safeDt, 0.022);
+      const airStretch = !grounded ? Math.max(-0.035, Math.min(0.08, (vy / 7.0) * 0.075)) : 0;
+      scaleY = 1 - crouch * 0.16 + airStretch;
+      const scaleXZ = 1 + crouch * 0.10 - airStretch * 0.45;
 
       // 3) Smooth C-infinity vertical bob (no sharp |sin| cusp) + gentle idle breathing
       const stepWave = 0.5 - 0.5 * Math.cos(2 * stridePhase);
       const easedLift = stepWave * stepWave * (3 - 2 * stepWave);
-      const walkBobAmp = (0.024 + 0.01 * run) * activeWalk;
+      const walkBobAmp = (0.024 + 0.018 * run) * activeWalk;
       const idleBreath = (0.5 + 0.5 * Math.sin(t * 2.1)) * 0.008 * idleK;
       const wantBobY = easedLift * walkBobAmp + idleBreath + hoverK * 0.15;
       bobY += (wantBobY - bobY) * expAlpha(safeDt, 0.038);
 
-      // Dynamic dual-layer underwater indigo contact shadow (tight core + ambient penumbra)
-      shadowCore.scale.setScalar(1 + hoverK * 0.24 + bobY * 0.72);
-      shadowCoreMat.opacity = 0.62 * (1 - hoverK * 0.45) * (1 - Math.min(0.18, bobY * 2.2));
-      shadowPenumbra.scale.setScalar(1 + hoverK * 0.36 + bobY * 0.95);
-      shadowPenumbraMat.opacity = 0.34 * (1 - hoverK * 0.35);
+      // Keep dual-layer contact shadow anchored on seabed beneath hero during jumps
+      const invScaleY = 1 / Math.max(0.01, group.scale.y || 1);
+      shadowCore.position.y = 0.016 - airHeight * invScaleY;
+      shadowPenumbra.position.y = 0.013 - airHeight * invScaleY;
+      const airFade = clamp01(1 - airHeight * 0.30);
+      shadowCore.scale.setScalar(1 + hoverK * 0.24 + airHeight * 0.22 + bobY * 0.72 + crouch * 0.14);
+      shadowCoreMat.opacity = 0.62 * (1 - hoverK * 0.45) * airFade * (1 - Math.min(0.18, bobY * 2.2));
+      shadowPenumbra.scale.setScalar(1 + hoverK * 0.36 + airHeight * 0.42 + bobY * 0.95 + crouch * 0.20);
+      shadowPenumbraMat.opacity = 0.34 * (1 - hoverK * 0.35) * airFade;
 
-      // 4) Eased body pitch, lateral hip roll & counter-yaw with staggered lag
+      // 4) Eased body pitch, lateral hip roll & counter-yaw with staggered lag + jump/crouch tilt
       const walkPitchNod = Math.cos(2 * stridePhase - 0.25) * 0.012 * activeWalk;
-      const wantLeanX = (((2.8 + run * 2.6) * Math.PI) / 180) * activeWalk + walkPitchNod;
+      const jumpPitch = !grounded ? Math.max(-0.14, Math.min(0.11, (-vy / 7.0) * 0.12)) : 0;
+      const wantLeanX =
+        (((2.8 + run * 7.6) * Math.PI) / 180) * activeWalk +
+        walkPitchNod +
+        jumpPitch +
+        crouch * 0.13;
       leanX += (wantLeanX - leanX) * expAlpha(safeDt, 0.065);
 
-      const wantRollZ = easeLimbSwing(Math.sin(stridePhase)) * (0.036 + 0.012 * run) * activeWalk;
+      const wantRollZ = easeLimbSwing(Math.sin(stridePhase)) * (0.036 + 0.022 * run) * activeWalk;
       rollZ += (wantRollZ - rollZ) * expAlpha(safeDt, 0.052);
 
-      const walkCounterYaw = easeLimbSwing(Math.sin(stridePhase - 0.32)) * (0.052 + 0.018 * run) * activeWalk;
+      const walkCounterYaw = easeLimbSwing(Math.sin(stridePhase - 0.32)) * (0.052 + 0.026 * run) * activeWalk;
       const idleLookYaw = Math.sin(t * 0.52) * 0.055 * idleK;
       const wantYawY = walkCounterYaw + idleLookYaw;
       yawY += (wantYawY - yawY) * expAlpha(safeDt, 0.072);
 
-      // 5) Staggered & individually damped limb swings (prevents all 4 limbs mutating in lockstep)
-      const legAmp = (0.78 + 0.22 * run) * activeWalk;
-      const armAmp = (0.68 + 0.28 * run) * activeWalk;
+      // 5) Staggered & individually damped limb swings (boosted amplitude on sprint; dynamic pose in air)
+      const legAmp = (0.78 + 0.44 * run) * activeWalk;
+      const armAmp = (0.68 + 0.48 * run) * activeWalk;
       const idleArmSway = Math.sin(t * 1.45) * 0.04 * idleK;
 
-      const wantLeftLeg = easeLimbSwing(Math.sin(stridePhase)) * legAmp;
-      const wantRightLeg = easeLimbSwing(Math.sin(stridePhase + Math.PI)) * legAmp;
-      const wantLeftArm = easeLimbSwing(Math.sin(stridePhase + Math.PI - 0.24)) * armAmp + idleArmSway;
-      const wantRightArm = easeLimbSwing(Math.sin(stridePhase - 0.24)) * armAmp - idleArmSway;
+      let wantLeftLeg: number;
+      let wantRightLeg: number;
+      let wantLeftArm: number;
+      let wantRightArm: number;
+      if (!grounded) {
+        const riseK = clamp01((vy + 2.0) / 9.0);
+        wantLeftLeg = -0.25 + riseK * 0.9;
+        wantRightLeg = 0.35 - riseK * 0.78;
+        wantLeftArm = 0.42 + riseK * 0.48;
+        wantRightArm = 0.38 + riseK * 0.44;
+      } else {
+        wantLeftLeg = easeLimbSwing(Math.sin(stridePhase)) * legAmp;
+        wantRightLeg = easeLimbSwing(Math.sin(stridePhase + Math.PI)) * legAmp;
+        wantLeftArm = easeLimbSwing(Math.sin(stridePhase + Math.PI - 0.24)) * armAmp + idleArmSway;
+        wantRightArm = easeLimbSwing(Math.sin(stridePhase - 0.24)) * armAmp - idleArmSway;
+      }
 
       // Slightly staggered damping constants between legs & arms for organic follow-through
       leftLeg += (wantLeftLeg - leftLeg) * expAlpha(safeDt, 0.042);
@@ -478,9 +536,10 @@ export function buildRobot(): RobotView {
       rig.body.rotation.x = leanX;
       rig.body.rotation.z = rollZ;
       rig.body.rotation.y = yawY;
+      rig.body.scale.set(scaleXZ, scaleY, scaleXZ);
       rig.limbUniform.value.set(leftLeg, rightLeg, leftArm, rightArm);
       rig.timeUniform.value = t;
-      rig.gaitUniform.value = activeWalk;
+      rig.gaitUniform.value = grounded ? activeWalk : 1.0;
     },
   };
 }

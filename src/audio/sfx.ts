@@ -1,7 +1,7 @@
 // Procedural WebAudio for Ocean Star — zero audio files.
 // Footstep taps on coral sand, gentle UI chimes, and persisted mute toggle.
 
-export type SfxName = 'footstep' | 'prompt' | 'confirm';
+export type SfxName = 'footstep' | 'prompt' | 'confirm' | 'jump' | 'land';
 
 const MUTE_KEY = 'oceanstar.muted';
 
@@ -124,6 +124,14 @@ export class Sfx {
       case 'confirm':
         this.tone('triangle', 587, 587, 0.08, 0.16);
         this.tone('triangle', 880, 880, 0.14, 0.15, 0.06);
+        break;
+      case 'jump':
+        this.tone('sine', 240, 520, 0.14, 0.16);
+        this.burst('bandpass', 920, 1480, 0.09, 0.14, 2.2);
+        break;
+      case 'land':
+        this.burst('bandpass', 460, 180, 0.10, 0.24, 1.4);
+        this.tone('sine', 145, 78, 0.09, 0.15);
         break;
     }
   }
