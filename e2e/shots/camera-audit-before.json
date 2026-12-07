@@ -1,0 +1,201 @@
+{
+  "tag": "before",
+  "walkPortrait": {
+    "label": "portrait",
+    "frameCount": 1260,
+    "durationSec": 20.96,
+    "minClearance": -0.429,
+    "minClearanceSource": "prop:pink-coral-1",
+    "minClearanceAtSec": 16.81,
+    "minTerrainClearance": 1.911,
+    "minColliderClearance": -0.102,
+    "minPropClearance": -0.429,
+    "clipFrames": 249,
+    "undergroundFrames": 0,
+    "maxDeltaY": 0.006,
+    "maxDeltaYRate": 1.412,
+    "maxDeltaPos": 0.0597,
+    "maxDirDeltaDeg": 0.6,
+    "maxDirDeltaDegNoDrag": 0.6,
+    "minDistXZ": 5.275,
+    "maxDistXZ": 5.851,
+    "minUnoccludedRatio": 0,
+    "minEffVisHeight": 0,
+    "meanCamSpeed": 2.215,
+    "maxCamSpeed": 13.797,
+    "stopErrAt400ms": 0.0127,
+    "stopConvergeSec": 0.228,
+    "atStopPos": {
+      "x": 1.01,
+      "y": 2.43,
+      "z": 3.62
+    },
+    "finalPos": {
+      "x": 1.5,
+      "y": 2.53,
+      "z": 3.44
+    }
+  },
+  "walkLandscape": {
+    "label": "landscape",
+    "frameCount": 1249,
+    "durationSec": 20.97,
+    "minClearance": -0.149,
+    "minClearanceSource": "collider:col-cyl-25",
+    "minClearanceAtSec": 17.26,
+    "minTerrainClearance": 2.166,
+    "minColliderClearance": -0.149,
+    "minPropClearance": -0.048,
+    "clipFrames": 398,
+    "undergroundFrames": 0,
+    "maxDeltaY": 0.0082,
+    "maxDeltaYRate": 0.977,
+    "maxDeltaPos": 0.1421,
+    "maxDirDeltaDeg": 0.58,
+    "maxDirDeltaDegNoDrag": 0.56,
+    "minDistXZ": 7.796,
+    "maxDistXZ": 8.379,
+    "minUnoccludedRatio": 0,
+    "minEffVisHeight": 0,
+    "meanCamSpeed": 2.428,
+    "maxCamSpeed": 18.076,
+    "stopErrAt400ms": 0.0131,
+    "stopConvergeSec": 0.222,
+    "atStopPos": {
+      "x": 0.13,
+      "y": 2.83,
+      "z": 6.05
+    },
+    "finalPos": {
+      "x": 0.62,
+      "y": 2.92,
+      "z": 5.88
+    }
+  },
+  "occlusionCases": [
+    {
+      "name": "behind-blob-coral",
+      "distXZ": 8.12,
+      "minClearance": -0.444,
+      "minClearanceSource": "collider:col-cyl-21",
+      "unoccludedRayRatio": 0,
+      "visibleHeroPx": 0,
+      "totalHeroPx": 4541,
+      "heroUnoccludedPixelRatio": 0,
+      "visibleHeroHeightFrac": 0
+    },
+    {
+      "name": "behind-emblem-slab",
+      "distXZ": 8.12,
+      "minClearance": -0.39,
+      "minClearanceSource": "collider:col-cyl-25",
+      "unoccludedRayRatio": 0,
+      "visibleHeroPx": 0,
+      "totalHeroPx": 4542,
+      "heroUnoccludedPixelRatio": 0,
+      "visibleHeroHeightFrac": 0
+    },
+    {
+      "name": "behind-fg-rock",
+      "distXZ": 8.12,
+      "minClearance": 0.225,
+      "minClearanceSource": "collider:col-cyl-23",
+      "unoccludedRayRatio": 0,
+      "visibleHeroPx": 4947,
+      "totalHeroPx": 4543,
+      "heroUnoccludedPixelRatio": 1.089,
+      "visibleHeroHeightFrac": 0.256
+    },
+    {
+      "name": "into-pitted-cliff",
+      "distXZ": 8.09,
+      "minClearance": -1.717,
+      "minClearanceSource": "collider:col-cyl-2",
+      "unoccludedRayRatio": 0,
+      "visibleHeroPx": 605,
+      "totalHeroPx": 4856,
+      "heroUnoccludedPixelRatio": 0.125,
+      "visibleHeroHeightFrac": 0.185
+    }
+  ],
+  "modeSwitchChecks": {
+    "ref1Mode": "ref1-replica",
+    "ref1Pos": [
+      0.22,
+      2.48,
+      14.95
+    ],
+    "afterToggleMode": "free-play",
+    "camMovedAfterRef1": 2.061,
+    "heroVisInCustom": false,
+    "modeAfterToggleFromCustom": "ref1-replica",
+    "heroVisAfterEscape": true,
+    "camMovedAfterCustom": 0,
+    "heroVisAfterRef4": true,
+    "camMovedAfterRef4": 1.786,
+    "camMovedAfterOverview": 1.786,
+    "queryScene": {
+      "mode": "free-play",
+      "camMoved": 1.831,
+      "minClearance": 0.203
+    }
+  },
+  "orientationChecks": {
+    "portraitInit": {
+      "fov": 54,
+      "heroH": 0.2284,
+      "mode": "free-play"
+    },
+    "landscapeInit": {
+      "fov": 39,
+      "heroH": 0.2237,
+      "mode": "free-play"
+    },
+    "switchTransition": {
+      "sampleCount": 101,
+      "maxFovJump": 15,
+      "maxPosJump": 0.239,
+      "portraitSettled": {
+        "fov": 54,
+        "aspectErr": 0,
+        "heroH": 0.2284
+      },
+      "landscapeSettled": {
+        "fov": 39,
+        "aspectErr": 0,
+        "heroH": 0.2237
+      },
+      "movedAfterOrient": 1.675
+    }
+  },
+  "stairClimbCheck": {
+    "startY": 0.42,
+    "peakHeroY": 0.78,
+    "maxStepCamDY": 0.0169,
+    "maxStepCamDirDeg": 0.02,
+    "minStepClearance": 2.651,
+    "minStepClearanceSrc": "terrain",
+    "errAt04s": 0.0492,
+    "speedAt04s": 0.394,
+    "baseDist": 8.117,
+    "minOrbitDist": 7.79,
+    "maxOrbitDist": 8.117,
+    "orbitDistShrink": 0.327,
+    "maxOrbitDirDeg": 3.01
+  },
+  "failures": [
+    "[① Portrait No-Clip] minClearance=-0.429m (>=0.35m, src=prop:pink-coral-1 @16.81s, clipFrames=249, under=0)",
+    "[① Landscape No-Clip] minClearance=-0.149m (>=0.35m, src=collider:col-cyl-25 @17.26s, clipFrames=398, under=0)",
+    "[①+③ Occlusion behind-blob-coral] minClearance=-0.444m (>=0.35m, src=collider:col-cyl-21)",
+    "[③ Occlusion behind-blob-coral] heroUnoccludedPx=0.0% (>=50%), visHeight=0.0% (>=12%), dist=8.12m",
+    "[①+③ Occlusion behind-emblem-slab] minClearance=-0.39m (>=0.35m, src=collider:col-cyl-25)",
+    "[③ Occlusion behind-emblem-slab] heroUnoccludedPx=0.0% (>=50%), visHeight=0.0% (>=12%), dist=8.12m",
+    "[①+③ Occlusion behind-fg-rock] minClearance=0.225m (>=0.35m, src=collider:col-cyl-23)",
+    "[①+③ Occlusion into-pitted-cliff] minClearance=-1.717m (>=0.35m, src=collider:col-cyl-2)",
+    "[③ Occlusion into-pitted-cliff] heroUnoccludedPx=12.5% (>=50%), visHeight=18.5% (>=12%), dist=8.09m",
+    "[④ Stop <=0.4s] err@0.4s=0.0492m (<=0.06m), speed@0.4s=0.394m/s (<=0.18)",
+    "[⑤ setCamera->toggle] mode=ref1-replica (must be free-play, NOT locked!), heroVis=true, camMoved=0m (>=1.5m)",
+    "[⑥ Orientation No-Jump] maxFovJump=15.00° (<=4.5°), maxPosJump=0.239m (<=0.65m)",
+    "[⑤ ?scene=ocean-star] mode=free-play, camMoved=1.83m (>=0.8m), clearance=0.203m"
+  ]
+}

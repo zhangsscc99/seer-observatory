@@ -7,18 +7,24 @@
 import * as THREE from 'three';
 import {
   analyzeOceanStarWalkability,
+  buildCameraObstacles,
   buildOceanStarWorld,
+  CAMERA_COLLISION,
   countPlacementsInFrustum,
+  enforceCameraClearance,
   estimateHeroScreenHeightFraction,
+  evaluateCameraClearance,
   OCEAN_STAR,
   OCEAN_STAR_CAMERAS,
   OceanStarWalker,
   REQUIRED_ANCHORS,
   supportHeightAt,
+  solveCameraArmOcclusion,
   terrainHeightAt,
   terrainMaterialWeightsAt,
   type AnchorName,
   type CameraMode,
+  type CameraObstacleVolume,
   type OceanStarWorld,
   type Placement,
   type WalkabilityReport,
@@ -812,15 +818,20 @@ const HERO_WALK_SPEED = 2.15; // m/s (~3.58 cm/frame @ 60fps <= 4cm; matches 1m 
 const HERO_RUN_SPEED = HERO_WALK_SPEED * OCEAN_STAR.sprintMultiplier; // ~4.085 m/s (1.90x walk >= 1.8x)
 const HERO_MOVE_TAU = 0.048; // s (start/stop/turn input transition <= 0.2s)
 const HERO_POS_XZ_TAU = 0.015; // s (damped tracking within <4cm of physics walker)
-const HERO_POS_Y_TAU = 0.085; // s (smooth vertical step/slope glide on ground)
+const HERO_POS_Y_TAU = 0.065; // s (smooth vertical step/slope glide with <= 0.4s settle)
 const HERO_HEADING_TAU = 0.055; // s (smooth turn <= 0.2s)
 const HERO_MAX_TURN_RAD_PER_FRAME = (7.2 * Math.PI) / 180; // <= 8 deg/frame hard bound
 const HERO_MAX_TURN_RAD_PER_SEC = (430 * Math.PI) / 180;
-const CAM_POS_XZ_SMOOTH = 0.13; // s (critically damped spring; tightens on sprint)
-const CAM_POS_Y_SMOOTH = 0.17; // s
-const CAM_LOOK_SMOOTH = 0.10; // s
-const CAM_ANGLE_SMOOTH = 0.075; // s
-const CAM_FOV_SMOOTH = 0.075; // s (smooth sprint FOV push-in & <=0.3s release fallback)
+const CAM_PIVOT_XZ_SMOOTH = 0.072; // s (critically damped pivot — converges < 0.01m & < 0.1m/s within 0.4s)
+const CAM_PIVOT_Y_SMOOTH = 0.095; // s (critically damped vertical glide on steps/slopes)
+const CAM_LOOK_SMOOTH = 0.082; // s (critically damped continuous lookAt)
+const CAM_ANGLE_SMOOTH = 0.060; // s (critically damped orbit yaw/pitch)
+const CAM_ARM_PULL_SMOOTH = 0.075; // s (smooth critically damped occlusion pull-in, zero 1-frame teleport)
+const CAM_ARM_RECOVER_SMOOTH = 0.125; // s (graceful distance recovery & portrait<->landscape blend, settles <= 0.4s)
+const CAM_LIFT_UP_SMOOTH = 0.095; // s (smooth upward glide over low rocks)
+const CAM_LIFT_DOWN_SMOOTH = 0.16; // s (smooth settle back down)
+const CAM_FOV_ORIENT_SMOOTH = 0.14; // s (critically damped portrait<->landscape FOV transition, zero jump)
+const CAM_FOV_SPRINT_SMOOTH = 0.075; // s (smooth sprint FOV push-in & <=0.3s release fallback)
 const CAM_FOV_SPRINT_DELTA_LANDSCAPE = -3.4; // 39° -> 35.6° slight FOV push-in while sprinting
 const CAM_FOV_SPRINT_DELTA_PORTRAIT = -4.0; // 54° -> 50.0° slight FOV push-in while sprinting
 const CAM_DIST_SPRINT_PULL = 0.055; // 5.5% slight camera follow pull-in during sprint
@@ -874,23 +885,41 @@ function wrapAngleRad(angle: number): number {
   return a;
 }
 
-/** Critically damped spring (zero overshoot, C1 continuous velocity — eliminates camera spikes). */
+/** Critically damped spring (zero overshoot, C1 continuous velocity, optional maxSpeed clamp). */
 function smoothDampScalar(
   current: number,
   target: number,
   vel: { v: number },
   smoothTime: number,
   dt: number,
+  maxSpeed = Infinity,
 ): number {
   if (dt <= 0) return current;
   const st = Math.max(0.0001, smoothTime);
   const omega = 2 / st;
   const x = omega * dt;
   const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
-  const change = current - target;
+  let change = current - target;
+  if (Number.isFinite(maxSpeed)) {
+    const maxChange = maxSpeed * st;
+    change = clamp(change, -maxChange, maxChange);
+  }
+  const clampedTarget = current - change;
   const temp = (vel.v + omega * change) * dt;
   vel.v = (vel.v - omega * temp) * exp;
-  return target + (change + temp) * exp;
+  return clampedTarget + (change + temp) * exp;
+}
+
+/** Critically damped angular spring using shortest wrapped arc (never spins 360°). */
+function smoothDampAngle(
+  current: number,
+  target: number,
+  vel: { v: number },
+  smoothTime: number,
+  dt: number,
+): number {
+  const delta = wrapAngleRad(target - current);
+  return smoothDampScalar(current, current + delta, vel, smoothTime, dt);
 }
 
 // ── RUNTIME REPORT & CONTROLLER ──────────────────────────────────────────────────────
@@ -1038,32 +1067,57 @@ export class OceanStarController {
   private readonly tmpFoot = new THREE.Vector3();
   private readonly tmpHead = new THREE.Vector3();
 
-  // Damped protagonist input, visual transform, and third-person camera follow state
+  // Damped protagonist input, visual transform, and third-person spring-arm camera state
+  private readonly camObstacles: CameraObstacleVolume[];
+  private readonly camOccluderEntries: Array<{ mesh: THREE.Object3D; box: THREE.Box3 }> = [];
+  private readonly camRaycaster = new THREE.Raycaster();
+  private readonly camRayOrigin = new THREE.Vector3();
+  private readonly camRayDir = new THREE.Vector3();
   private smoothMoveX = 0;
   private smoothMoveY = 0;
   private smoothRun = 0;
   private readonly heroPos = new THREE.Vector3();
   private heroHeading = Math.PI;
   private heroInitialized = false;
+  private readonly camPivot = new THREE.Vector3();
   private readonly camCurPos = new THREE.Vector3();
   private readonly camCurLook = new THREE.Vector3();
-  private readonly camPosVelX = { v: 0 };
-  private readonly camPosVelY = { v: 0 };
-  private readonly camPosVelZ = { v: 0 };
+  private readonly camPivotVelX = { v: 0 };
+  private readonly camPivotVelY = { v: 0 };
+  private readonly camPivotVelZ = { v: 0 };
   private readonly camLookVelX = { v: 0 };
   private readonly camLookVelY = { v: 0 };
   private readonly camLookVelZ = { v: 0 };
   private camYawSmooth = 0;
-  private camPitchSmooth = 0.22;
+  private camPitchSmooth = 0.09;
   private camYawVel = { v: 0 };
   private camPitchVel = { v: 0 };
-  private camCurFov = OCEAN_STAR_CAMERAS.freePlay.fovLandscape;
-  private readonly camFovVel = { v: 0 };
-  private camFovInitialized = false;
+  private camArmDistSmooth = OCEAN_STAR_CAMERAS.freePlay.distLandscape;
+  private camArmDistVel = { v: 0 };
+  private camLiftSmooth = 0;
+  private camLiftVel = { v: 0 };
+  private camEyeHeightSmooth = OCEAN_STAR_CAMERAS.freePlay.eyeHeightOffset;
+  private camEyeHeightVel = { v: 0 };
+  private camFovSmooth = OCEAN_STAR_CAMERAS.freePlay.fovLandscape;
+  private camFovVel = { v: 0 };
+  private readonly camSidestep = new THREE.Vector3();
+  private readonly camSidestepVelX = { v: 0 };
+  private readonly camSidestepVelY = { v: 0 };
+  private readonly camSidestepVelZ = { v: 0 };
   private camInitialized = false;
+  private camLastDiag = {
+    occluded: false,
+    hitId: '',
+    nominalDist: OCEAN_STAR_CAMERAS.freePlay.distLandscape,
+    armDist: OCEAN_STAR_CAMERAS.freePlay.distLandscape,
+    extraLift: 0,
+    minClearance: 1,
+    minClearanceSource: 'none',
+  };
 
   constructor() {
     this.world = buildOceanStarWorld();
+    this.camObstacles = buildCameraObstacles(this.world);
     this.walker = new OceanStarWalker(this.world.spawn);
     this.lastSteps = this.walker.steps;
     this.mats = getOceanStarMaterials();
@@ -1990,6 +2044,26 @@ export class OceanStarController {
     }
 
     this.group.add(root);
+
+    // Cache static hero-landmark solid meshes with world AABBs for fast secondary raycast occlusion
+    this.group.updateMatrixWorld(true);
+    this.camOccluderEntries.length = 0;
+    const occluderNames = new Set([
+      'pitted-cliff-glb',
+      'emblem-slab-glb',
+      'orange-coral-glb',
+      'sandstone-terrace-monolithic',
+      'cave-opening-glb',
+      'blob-coral-glb',
+    ]);
+    root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh && occluderNames.has(obj.name)) {
+        const box = new THREE.Box3().setFromObject(obj);
+        if (!box.isEmpty()) {
+          this.camOccluderEntries.push({ mesh: obj, box });
+        }
+      }
+    });
   }
 
   private animateUnderwaterLife(time: number): void {
@@ -2305,12 +2379,65 @@ export class OceanStarController {
       lastJumpHeight: this.walker.lastJumpHeight,
       jumpCount: this.walker.jumpCount,
       landCrouch: this.walker.landCrouch,
-      cameraFov: this.lastCameraRef?.fov ?? this.camCurFov,
+      cameraFov: this.lastCameraRef?.fov ?? this.camFovSmooth,
       activeDustCount: this.activeDustCount,
       activeBubbleCount: this.activeBubbleCount,
       totalDustSpawned: this.totalDustSpawned,
       totalBubblesSpawned: this.totalBubblesSpawned,
     };
+  }
+
+  private resetCameraSprings(): void {
+    this.camPivotVelX.v = 0;
+    this.camPivotVelY.v = 0;
+    this.camPivotVelZ.v = 0;
+    this.camLookVelX.v = 0;
+    this.camLookVelY.v = 0;
+    this.camLookVelZ.v = 0;
+    this.camYawVel.v = 0;
+    this.camPitchVel.v = 0;
+    this.camArmDistVel.v = 0;
+    this.camLiftVel.v = 0;
+    this.camEyeHeightVel.v = 0;
+    this.camFovVel.v = 0;
+    this.camSidestep.set(0, 0, 0);
+    this.camSidestepVelX.v = 0;
+    this.camSidestepVelY.v = 0;
+    this.camSidestepVelZ.v = 0;
+  }
+
+  /** Secondary visual-mesh raycast check (AABB broadphase) against major hero rock/coral/terrace GLBs. */
+  private raycastLandmarkOcclusion(
+    ox: number,
+    oy: number,
+    oz: number,
+    tx: number,
+    ty: number,
+    tz: number,
+    nearSkip = 0.68,
+  ): { hit: boolean; dist: number; name: string } {
+    if (!this.camOccluderEntries.length) return { hit: false, dist: Infinity, name: '' };
+    this.camRayOrigin.set(ox, oy, oz);
+    this.camRayDir.set(tx - ox, ty - oy, tz - oz);
+    const len = this.camRayDir.length();
+    if (len < nearSkip + 0.1) return { hit: false, dist: Infinity, name: '' };
+    this.camRayDir.divideScalar(len);
+    this.camRaycaster.set(this.camRayOrigin, this.camRayDir);
+    this.camRaycaster.near = nearSkip;
+    this.camRaycaster.far = len;
+
+    let bestDist = Infinity;
+    let bestName = '';
+    for (let i = 0; i < this.camOccluderEntries.length; i++) {
+      const entry = this.camOccluderEntries[i];
+      if (!this.camRaycaster.ray.intersectsBox(entry.box)) continue;
+      const hits = this.camRaycaster.intersectObject(entry.mesh, false);
+      if (hits.length > 0 && hits[0].distance < bestDist) {
+        bestDist = hits[0].distance;
+        bestName = entry.mesh.name;
+      }
+    }
+    return bestDist < len ? { hit: true, dist: bestDist, name: bestName } : { hit: false, dist: Infinity, name: '' };
   }
 
   resetToSpawn(camState?: OceanStarCameraState): void {
@@ -2321,22 +2448,14 @@ export class OceanStarController {
     this.smoothMoveX = 0;
     this.smoothMoveY = 0;
     this.smoothRun = 0;
-    this.camFovVel.v = 0;
-    this.camFovInitialized = false;
     this.clearFootParticles();
     this.heroPos.set(this.walker.x, this.walker.y, this.walker.z);
     this.heroHeading = this.walker.heading;
     this.heroInitialized = true;
     this.camInitialized = false;
-    this.camPosVelX.v = 0;
-    this.camPosVelY.v = 0;
-    this.camPosVelZ.v = 0;
-    this.camLookVelX.v = 0;
-    this.camLookVelY.v = 0;
-    this.camLookVelZ.v = 0;
-    this.camYawVel.v = 0;
-    this.camPitchVel.v = 0;
+    this.resetCameraSprings();
     if (this.robotView) {
+      this.robotView.group.visible = this.revealed;
       this.robotView.group.position.copy(this.heroPos);
       this.robotView.group.rotation.y = this.heroHeading;
       this.robotView.resetAnim();
@@ -2352,6 +2471,7 @@ export class OceanStarController {
 
   /** Switch between REF1 replica camera (`ref1-replica`) and third-person free-play camera (`free-play`). */
   setCameraMode(mode: CameraMode, opts: { showHero?: boolean } = {}): CameraMode {
+    const wasOverridden = this.camOverride !== null;
     this.cameraMode = mode;
     if (mode === 'ref1-replica') {
       const c = OCEAN_STAR_CAMERAS.ref1Replica;
@@ -2363,16 +2483,52 @@ export class OceanStarController {
       };
     } else {
       this.camOverride = null;
+      if (this.robotView && this.revealed) {
+        this.robotView.group.visible = true;
+      }
+      if (wasOverridden) {
+        // Resync cleanly to hero on exit from any fixed/preset override (zero stale velocity whip!)
+        this.resetCameraSprings();
+        this.camInitialized = false;
+      }
     }
     return this.cameraMode;
   }
 
   toggleCameraMode(): CameraMode {
-    return this.setCameraMode(this.cameraMode === 'ref1-replica' ? 'free-play' : 'ref1-replica');
+    // Any active camOverride (including custom setCamera/presets) MUST escape cleanly to free-play!
+    if (this.camOverride !== null || this.cameraMode === 'ref1-replica') {
+      return this.setCameraMode('free-play');
+    }
+    return this.setCameraMode('ref1-replica');
   }
 
   getCameraMode(): CameraMode {
     return this.cameraMode;
+  }
+
+  isCameraOverridden(): boolean {
+    return this.camOverride !== null;
+  }
+
+  getCameraDiagnostics(): {
+    mode: CameraMode;
+    overridden: boolean;
+    fov: number;
+    nominalDist: number;
+    armDist: number;
+    extraLift: number;
+    occluded: boolean;
+    hitId: string;
+    minClearance: number;
+    minClearanceSource: string;
+  } {
+    return {
+      mode: this.cameraMode,
+      overridden: this.camOverride !== null,
+      fov: this.lastCameraRef?.fov ?? this.camFovSmooth,
+      ...this.camLastDiag,
+    };
   }
 
   setCamera(
@@ -2381,6 +2537,7 @@ export class OceanStarController {
     fov = REF1_CAM.fov,
     showHero = false,
   ): void {
+    this.cameraMode = 'ref1-replica';
     this.camOverride = {
       pos: new THREE.Vector3(pos[0], pos[1], pos[2]),
       lookAt: new THREE.Vector3(lookAt[0], lookAt[1], lookAt[2]),
@@ -2397,20 +2554,16 @@ export class OceanStarController {
     const p = OCEAN_STAR_CAMERA_PRESETS.find((c) => c.name === name);
     if (!p) return false;
     if (name === 'ref1-replica') {
-      this.cameraMode = 'ref1-replica';
       this.setCamera(p.pos, p.lookAt, p.fov, opts.showHero ?? true);
     } else {
       // ref4-hero hides hero by default for pure REF5/REF6 colorimetric comparison
-      this.cameraMode = 'ref1-replica';
       this.setCamera(p.pos, p.lookAt, p.fov, opts.showHero ?? false);
     }
     return true;
   }
 
   clearCamera(): void {
-    this.cameraMode = 'free-play';
-    this.camOverride = null;
-    this.camInitialized = false;
+    this.setCameraMode('free-play');
   }
 
   getAssetSummary(): GlbLoadSummary {
@@ -2448,8 +2601,10 @@ export class OceanStarController {
 
     if (this.revealed) {
       const lookDrag = controls.consumeLook();
-      camState.yaw -= lookDrag.dx * 0.0055;
-      camState.pitch = clamp(camState.pitch + lookDrag.dy * 0.004, -0.22, 0.85);
+      if (!this.camOverride) {
+        camState.yaw -= lookDrag.dx * 0.0055;
+        camState.pitch = clamp(camState.pitch + lookDrag.dy * 0.004, -0.22, 0.85);
+      }
 
       // Smooth movement vector so start/stop/turn have <= 0.2s continuous transition
       const rawMag = Math.hypot(controls.moveX, controls.moveY);
@@ -2587,71 +2742,293 @@ export class OceanStarController {
       camera.lookAt(this.camOverride.lookAt);
       const aspect = camera.aspect || 1;
       wantFov = aspect < 1 ? clamp(this.camOverride.fov + 16, this.camOverride.fov, 64) : this.camOverride.fov;
+      this.camFovSmooth = wantFov;
+      this.camFovVel.v = 0;
+      const cl = evaluateCameraClearance(
+        camera.position.x,
+        camera.position.y,
+        camera.position.z,
+        this.world,
+        this.camObstacles,
+      );
+      this.camLastDiag = {
+        occluded: false,
+        hitId: '',
+        nominalDist: camera.position.distanceTo(this.heroPos),
+        armDist: camera.position.distanceTo(this.heroPos),
+        extraLift: 0,
+        minClearance: cl.minClearance,
+        minClearanceSource: cl.source,
+      };
     } else {
       const fp = OCEAN_STAR_CAMERAS.freePlay;
       const portrait = (camera.aspect || 1) < 1;
-      const dist =
+      const nominalDist =
         (portrait ? fp.distPortrait : fp.distLandscape) *
-        (camState.zoom || 1) *
+        clamp(camState.zoom || 1, 0.5, 1.5) *
         (1 - CAM_DIST_SPRINT_PULL * this.smoothRun);
+      const baseFov = portrait ? fp.fovPortrait : fp.fovLandscape;
+      const sprintFovDelta = portrait ? CAM_FOV_SPRINT_DELTA_PORTRAIT : CAM_FOV_SPRINT_DELTA_LANDSCAPE;
+      const targetFov = baseFov + sprintFovDelta * this.smoothRun;
       const targetPitch = clamp(camState.pitch, -0.22, 0.85);
+
       if (!this.camInitialized) {
+        this.camPivot.copy(this.heroPos);
         this.camYawSmooth = camState.yaw;
         this.camPitchSmooth = targetPitch;
-        this.camYawVel.v = 0;
-        this.camPitchVel.v = 0;
+        this.camFovSmooth = targetFov;
+        this.resetCameraSprings();
       } else {
-        this.camYawSmooth = smoothDampScalar(
-          this.camYawSmooth,
-          camState.yaw,
-          this.camYawVel,
-          CAM_ANGLE_SMOOTH,
-          safeDt,
+        // Critically damped pivot in XZ & Y (zero overshoot, converges <= 0.4s on stop, tightens on sprint)
+        const pivotXZSmooth = CAM_PIVOT_XZ_SMOOTH * (1 - 0.28 * this.smoothRun);
+        this.camPivot.x = smoothDampScalar(this.camPivot.x, this.heroPos.x, this.camPivotVelX, pivotXZSmooth, safeDt);
+        this.camPivot.y = smoothDampScalar(this.camPivot.y, this.heroPos.y, this.camPivotVelY, CAM_PIVOT_Y_SMOOTH, safeDt);
+        this.camPivot.z = smoothDampScalar(this.camPivot.z, this.heroPos.z, this.camPivotVelZ, pivotXZSmooth, safeDt);
+        // Critically damped shortest-arc orbit angles (no chord-cutting, no tail-whip)
+        this.camYawSmooth = smoothDampAngle(this.camYawSmooth, camState.yaw, this.camYawVel, CAM_ANGLE_SMOOTH, safeDt);
+        this.camPitchSmooth = smoothDampScalar(this.camPitchSmooth, targetPitch, this.camPitchVel, CAM_ANGLE_SMOOTH, safeDt);
+        // Critically damped FOV transition: fast <=0.3s sprint push/return, smooth non-jumping portrait<->landscape blend
+        const fovSmooth = Math.abs(targetFov - this.camFovSmooth) > 5.0 ? CAM_FOV_ORIENT_SMOOTH : CAM_FOV_SPRINT_SMOOTH;
+        this.camFovSmooth = smoothDampScalar(this.camFovSmooth, targetFov, this.camFovVel, fovSmooth, safeDt, 75);
+      }
+
+      // C1-smooth orbit pitch floor & look-up transition (no C0 derivative kink at pitch=0.02)
+      const pitchBelow = Math.max(0, 0.06 - this.camPitchSmooth);
+      const orbitPitch = Math.max(0.02, this.camPitchSmooth + (0.25 * pitchBelow * pitchBelow) / 0.08);
+      const cp = Math.cos(orbitPitch);
+      const orbitDirX = Math.sin(this.camYawSmooth) * cp;
+      const orbitDirY = Math.sin(orbitPitch);
+      const orbitDirZ = Math.cos(this.camYawSmooth) * cp;
+
+      // Analytical terrain/collider/prop occlusion & clearance spring-arm solver
+      const armSol = solveCameraArmOcclusion(
+        this.heroPos,
+        this.camPivot,
+        orbitDirX,
+        orbitDirY,
+        orbitDirZ,
+        fp.eyeHeightOffset,
+        nominalDist,
+        this.world,
+        this.camObstacles,
+      );
+
+      // Secondary visual-mesh raycast against major landmark GLBs (uses chest+head rays above stair riser height)
+      let desiredArmDist = armSol.armDist;
+      let desiredLift = armSol.extraLift;
+      let occluded = armSol.occluded;
+      let hitId = armSol.hitId;
+      {
+        const candX = this.camPivot.x + orbitDirX * desiredArmDist;
+        const candY = this.camPivot.y + orbitDirY * desiredArmDist + fp.eyeHeightOffset + desiredLift;
+        const candZ = this.camPivot.z + orbitDirZ * desiredArmDist;
+        const meshHitChest = this.raycastLandmarkOcclusion(
+          this.heroPos.x,
+          this.heroPos.y + 0.74,
+          this.heroPos.z,
+          candX,
+          candY,
+          candZ,
+          0.72,
         );
-        this.camPitchSmooth = smoothDampScalar(
-          this.camPitchSmooth,
-          targetPitch,
-          this.camPitchVel,
-          CAM_ANGLE_SMOOTH,
+        const meshHitHead = this.raycastLandmarkOcclusion(
+          this.heroPos.x,
+          this.heroPos.y + 1.12,
+          this.heroPos.z,
+          candX,
+          candY,
+          candZ,
+          0.72,
+        );
+        if (meshHitChest.hit || meshHitHead.hit) {
+          const bestHitDist = Math.min(meshHitChest.dist, meshHitHead.dist);
+          const hitName = meshHitChest.dist <= meshHitHead.dist ? meshHitChest.name : meshHitHead.name;
+          const safeMeshDist = clamp(bestHitDist - CAMERA_COLLISION.safeClearance - 0.12, CAMERA_COLLISION.minArmDist, desiredArmDist);
+          if (safeMeshDist < desiredArmDist) {
+            desiredArmDist = safeMeshDist;
+            const pullF = clamp(
+              1 - (desiredArmDist - CAMERA_COLLISION.minArmDist) / Math.max(0.5, nominalDist - CAMERA_COLLISION.minArmDist),
+              0,
+              1,
+            );
+            desiredLift = Math.max(desiredLift, pullF * 0.28);
+            occluded = true;
+            hitId = `mesh:${hitName}`;
+          }
+        }
+      }
+
+      if (!this.camInitialized) {
+        this.camArmDistSmooth = desiredArmDist;
+        this.camLiftSmooth = desiredLift;
+      } else {
+        // Pure critically damped spring-arm with maxSpeed limit (fast horizontal convergence, zero vertical spikes)
+        const pullingIn = desiredArmDist < this.camArmDistSmooth;
+        const armSmooth = pullingIn ? CAM_ARM_PULL_SMOOTH : CAM_ARM_RECOVER_SMOOTH;
+        const armMaxSpeed = pullingIn ? 18.0 : 16.0;
+        this.camArmDistSmooth = smoothDampScalar(
+          this.camArmDistSmooth,
+          desiredArmDist,
+          this.camArmDistVel,
+          armSmooth,
           safeDt,
+          armMaxSpeed,
+        );
+
+        const liftSmooth = desiredLift > this.camLiftSmooth ? CAM_LIFT_UP_SMOOTH : CAM_LIFT_DOWN_SMOOTH;
+        this.camLiftSmooth = smoothDampScalar(
+          this.camLiftSmooth,
+          desiredLift,
+          this.camLiftVel,
+          liftSmooth,
+          safeDt,
+          1.2,
         );
       }
 
-      const orbitPitch = Math.max(0.02, this.camPitchSmooth);
-      const cp = Math.cos(orbitPitch);
-      const ox = Math.sin(this.camYawSmooth) * cp * dist;
-      const oy = Math.sin(orbitPitch) * dist + fp.eyeHeightOffset;
-      const oz = Math.cos(this.camYawSmooth) * cp * dist;
-      const targetCamX = this.heroPos.x + ox;
-      const targetCamZ = this.heroPos.z + oz;
-      const minCamY = terrainHeightAt(targetCamX, targetCamZ) + 0.65;
-      const targetCamY = Math.max(minCamY, this.heroPos.y + oy);
+      // Adaptive close-range framing with independently damped eyeHeight (decouples horizontal pull-in from vertical velocity!)
+      const closeT = clamp((5.2 - this.camArmDistSmooth) / Math.max(0.5, 5.2 - CAMERA_COLLISION.minArmDist), 0, 1);
+      const closeFactor = closeT * closeT * (3 - 2 * closeT);
+      const targetEyeHeight = fp.eyeHeightOffset * (1 - closeFactor) + 0.92 * closeFactor;
+      if (!this.camInitialized) {
+        this.camEyeHeightSmooth = targetEyeHeight;
+      } else {
+        this.camEyeHeightSmooth = smoothDampScalar(
+          this.camEyeHeightSmooth,
+          targetEyeHeight,
+          this.camEyeHeightVel,
+          0.11,
+          safeDt,
+          1.15,
+        );
+      }
+      const effEyeHeight = this.camEyeHeightSmooth;
+      const effLookAhead = fp.lookAheadDist * (1 - closeFactor) + 1.4 * closeFactor;
+      const effLookHeight = fp.lookHeightOffset * (1 - closeFactor) + OCEAN_STAR.heroVisualHeight * 0.68 * closeFactor;
 
-      const fwdX = -Math.sin(this.camYawSmooth) * fp.lookAheadDist;
-      const fwdZ = -Math.cos(this.camYawSmooth) * fp.lookAheadDist;
-      // Low camera looking gently upward (or steeply upward toward Snell's window when player pitches up!)
-      const lookUpExtra = Math.max(0, 0.02 - this.camPitchSmooth) * 32.0;
-      const targetLookX = this.heroPos.x + fwdX;
-      const targetLookY = this.heroPos.y + fp.lookHeightOffset + lookUpExtra;
-      const targetLookZ = this.heroPos.z + fwdZ;
+      const rawCamPos = {
+        x: this.camPivot.x + orbitDirX * this.camArmDistSmooth,
+        y: this.camPivot.y + orbitDirY * this.camArmDistSmooth + effEyeHeight + this.camLiftSmooth,
+        z: this.camPivot.z + orbitDirZ * this.camArmDistSmooth,
+      };
+      // Hard post-damping clearance guarantee: strictly >= 0.35m from terrain/steps/rocks/props on EVERY frame!
+      let safeCamPos = enforceCameraClearance(
+        rawCamPos,
+        this.heroPos,
+        this.world,
+        this.camObstacles,
+        CAMERA_COLLISION.safeClearance,
+      );
 
-      const camXZSmooth = CAM_POS_XZ_SMOOTH * (1 - 0.36 * this.smoothRun);
-      const camLookSmooth = CAM_LOOK_SMOOTH * (1 - 0.30 * this.smoothRun);
+      // If backed tightly against a sheer wall/cliff (e.g. pitted-cliff) so clearance pushed camera
+      // within 1.25m horizontally of the hero (or a close-range cliff lobe blocks sightline within 2.0m),
+      // evaluate open tangent candidates and smoothly damp a sidestep offset so hero stays cleanly framed!
+      const pushedHorizDist = Math.hypot(safeCamPos.x - this.heroPos.x, safeCamPos.z - this.heroPos.z);
+      const closeWallBlocked =
+        pushedHorizDist < 2.0 &&
+        this.raycastLandmarkOcclusion(
+          this.heroPos.x,
+          this.heroPos.y + 0.78,
+          this.heroPos.z,
+          safeCamPos.x,
+          safeCamPos.y,
+          safeCamPos.z,
+          0.45,
+        ).hit;
+      let wantSideX = 0;
+      let wantSideY = 0;
+      let wantSideZ = 0;
+      if (pushedHorizDist < 1.25 || closeWallBlocked) {
+        const tanX = Math.cos(this.camYawSmooth);
+        const tanZ = -Math.sin(this.camYawSmooth);
+        const fwdOpenX = -Math.sin(this.camYawSmooth);
+        const fwdOpenZ = -Math.cos(this.camYawSmooth);
+        const offsets: Array<[number, number, number]> = [
+          [tanX * 1.45, 0.15, tanZ * 1.45],
+          [-tanX * 1.45, 0.15, -tanZ * 1.45],
+          [fwdOpenX * 1.15 + tanX * 1.15, 0.25, fwdOpenZ * 1.15 + tanZ * 1.15],
+          [fwdOpenX * 1.15 - tanX * 1.15, 0.25, fwdOpenZ * 1.15 - tanZ * 1.15],
+          [fwdOpenX * 1.65, 0.35, fwdOpenZ * 1.65],
+        ];
+        let bestCand = safeCamPos;
+        let bestScore = -1e9;
+        for (const [ox, oy, oz] of offsets) {
+          const cand = enforceCameraClearance(
+            { x: this.heroPos.x + ox, y: safeCamPos.y + oy, z: this.heroPos.z + oz },
+            this.heroPos,
+            this.world,
+            this.camObstacles,
+            CAMERA_COLLISION.safeClearance,
+          );
+          const blocked = this.raycastLandmarkOcclusion(
+            this.heroPos.x,
+            this.heroPos.y + 0.78,
+            this.heroPos.z,
+            cand.x,
+            cand.y,
+            cand.z,
+            0.35,
+          ).hit;
+          const cl = evaluateCameraClearance(cand.x, cand.y, cand.z, this.world, this.camObstacles).minClearance;
+          const hDist = Math.hypot(cand.x - this.heroPos.x, cand.z - this.heroPos.z);
+          const score = (blocked ? -100 : 10) + Math.min(cl, 1.2) * 3 + Math.min(hDist, 2.2) * 2;
+          if (score > bestScore) {
+            bestScore = score;
+            bestCand = cand;
+          }
+        }
+        const blend = closeWallBlocked ? 1.0 : clamp((1.25 - pushedHorizDist) / 0.45, 0, 1);
+        wantSideX = (bestCand.x - safeCamPos.x) * blend;
+        wantSideY = (bestCand.y - safeCamPos.y) * blend;
+        wantSideZ = (bestCand.z - safeCamPos.z) * blend;
+      }
 
       if (!this.camInitialized) {
-        this.camCurPos.set(targetCamX, targetCamY, targetCamZ);
+        this.camSidestep.set(wantSideX, wantSideY, wantSideZ);
+      } else {
+        const sideSmooth = wantSideX !== 0 || wantSideZ !== 0 ? 0.08 : 0.14;
+        this.camSidestep.x = smoothDampScalar(this.camSidestep.x, wantSideX, this.camSidestepVelX, sideSmooth, safeDt);
+        this.camSidestep.y = smoothDampScalar(this.camSidestep.y, wantSideY, this.camSidestepVelY, sideSmooth, safeDt);
+        this.camSidestep.z = smoothDampScalar(this.camSidestep.z, wantSideZ, this.camSidestepVelZ, sideSmooth, safeDt);
+      }
+
+      if (this.camSidestep.lengthSq() > 1e-6) {
+        safeCamPos = enforceCameraClearance(
+          {
+            x: safeCamPos.x + this.camSidestep.x,
+            y: safeCamPos.y + this.camSidestep.y,
+            z: safeCamPos.z + this.camSidestep.z,
+          },
+          this.heroPos,
+          this.world,
+          this.camObstacles,
+          CAMERA_COLLISION.safeClearance,
+        );
+      }
+
+      this.camCurPos.set(safeCamPos.x, safeCamPos.y, safeCamPos.z);
+
+      // Compute final look target using ACTUAL post-clearance distance to hero so hero NEVER crops out!
+      const actualHorizDist = Math.hypot(safeCamPos.x - this.heroPos.x, safeCamPos.z - this.heroPos.z);
+      const tightT = clamp((2.4 - actualHorizDist) / 1.3, 0, 1);
+      const tightFactor = tightT * tightT * (3 - 2 * tightT);
+      const finalLookAhead = effLookAhead * (1 - tightFactor) + 0.35 * tightFactor;
+      const finalLookHeight = effLookHeight * (1 - tightFactor) + OCEAN_STAR.heroVisualHeight * 0.66 * tightFactor;
+
+      const fwdX = -Math.sin(this.camYawSmooth) * finalLookAhead;
+      const fwdZ = -Math.cos(this.camYawSmooth) * finalLookAhead;
+      const lookUpT = clamp((0.02 - this.camPitchSmooth) / 0.24, 0, 1);
+      const lookUpExtra = lookUpT * lookUpT * (3 - 2 * lookUpT) * 5.2 * (1 - tightFactor);
+      const targetLookX = this.camPivot.x + fwdX;
+      const targetLookY = this.camPivot.y + finalLookHeight + lookUpExtra;
+      const targetLookZ = this.camPivot.z + fwdZ;
+
+      const camLookSmooth = CAM_LOOK_SMOOTH * (1 - 0.28 * this.smoothRun);
+
+      if (!this.camInitialized) {
         this.camCurLook.set(targetLookX, targetLookY, targetLookZ);
-        this.camPosVelX.v = 0;
-        this.camPosVelY.v = 0;
-        this.camPosVelZ.v = 0;
-        this.camLookVelX.v = 0;
-        this.camLookVelY.v = 0;
-        this.camLookVelZ.v = 0;
         this.camInitialized = true;
       } else {
-        this.camCurPos.x = smoothDampScalar(this.camCurPos.x, targetCamX, this.camPosVelX, camXZSmooth, safeDt);
-        this.camCurPos.y = smoothDampScalar(this.camCurPos.y, targetCamY, this.camPosVelY, CAM_POS_Y_SMOOTH, safeDt);
-        this.camCurPos.z = smoothDampScalar(this.camCurPos.z, targetCamZ, this.camPosVelZ, camXZSmooth, safeDt);
         this.camCurLook.x = smoothDampScalar(this.camCurLook.x, targetLookX, this.camLookVelX, camLookSmooth, safeDt);
         this.camCurLook.y = smoothDampScalar(this.camCurLook.y, targetLookY, this.camLookVelY, camLookSmooth, safeDt);
         this.camCurLook.z = smoothDampScalar(this.camCurLook.z, targetLookZ, this.camLookVelZ, camLookSmooth, safeDt);
@@ -2660,21 +3037,27 @@ export class OceanStarController {
       camera.position.copy(this.camCurPos);
       this.tmpLook.copy(this.camCurLook);
       camera.lookAt(this.tmpLook);
+      wantFov = this.camFovSmooth;
 
-      const baseFov = portrait ? fp.fovPortrait : fp.fovLandscape;
-      const sprintFovDelta = portrait ? CAM_FOV_SPRINT_DELTA_PORTRAIT : CAM_FOV_SPRINT_DELTA_LANDSCAPE;
-      const targetFov = baseFov + sprintFovDelta * this.smoothRun;
-      if (!this.camFovInitialized || Math.abs(this.camCurFov - baseFov) > 10) {
-        this.camCurFov = targetFov;
-        this.camFovVel.v = 0;
-        this.camFovInitialized = true;
-      } else {
-        this.camCurFov = smoothDampScalar(this.camCurFov, targetFov, this.camFovVel, CAM_FOV_SMOOTH, safeDt);
-      }
-      wantFov = this.camCurFov;
+      const finalCl = evaluateCameraClearance(
+        this.camCurPos.x,
+        this.camCurPos.y,
+        this.camCurPos.z,
+        this.world,
+        this.camObstacles,
+      );
+      this.camLastDiag = {
+        occluded,
+        hitId,
+        nominalDist,
+        armDist: this.camArmDistSmooth,
+        extraLift: this.camLiftSmooth,
+        minClearance: finalCl.minClearance,
+        minClearanceSource: finalCl.source,
+      };
     }
 
-    if (camera.near !== wantNear || camera.far !== wantFar || Math.abs(camera.fov - wantFov) > 0.01) {
+    if (camera.near !== wantNear || camera.far !== wantFar || Math.abs(camera.fov - wantFov) > 0.005) {
       camera.near = wantNear;
       camera.far = wantFar;
       camera.fov = wantFov;

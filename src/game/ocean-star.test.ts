@@ -4,14 +4,19 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {
   analyzeOceanStarWalkability,
+  buildCameraObstacles,
   buildOceanStarWorld,
+  CAMERA_COLLISION,
   countPlacementsInFrustum,
+  enforceCameraClearance,
   estimateHeroScreenHeightFraction,
+  evaluateCameraClearance,
   OCEAN_STAR,
   OCEAN_STAR_CAMERAS,
   OceanStarWalker,
   overlapsCollider,
   REQUIRED_ANCHORS,
+  solveCameraArmOcclusion,
   supportHeightAt,
   terrainHeightAt,
   terrainMaterialWeightsAt,
@@ -520,5 +525,85 @@ test('A29 realistic bubble shader, multi-tier streams, emission disturbance, and
     'allAdjacentPhasesDistinct',
   ]) {
     assert.ok(smokeSrc.includes(tok), `e2e/smoke.mjs missing A29 bubble assertion "${tok}"`);
+  }
+});
+
+test('ocean-star camera collision & occlusion solver enforces >= 0.35m clearance and portrait/landscape framing', () => {
+  const obstacles = buildCameraObstacles(world);
+  assert.ok(obstacles.length >= world.colliders.length, 'camera obstacles must include all world colliders');
+
+  const fp = OCEAN_STAR_CAMERAS.freePlay;
+  const sp = world.spawn;
+  const cp = Math.cos(fp.defaultPitch);
+  const sy = Math.sin(fp.defaultPitch);
+
+  // Spawn framing & clearance in BOTH landscape (844x390) and portrait (390x844)
+  for (const [label, dist, fov, aspect] of [
+    ['landscape', fp.distLandscape, fp.fovLandscape, 844 / 390],
+    ['portrait', fp.distPortrait, fp.fovPortrait, 390 / 844],
+  ] as const) {
+    const sol = solveCameraArmOcclusion(sp, sp, 0, sy, cp, fp.eyeHeightOffset, dist, world, obstacles);
+    assert.equal(sol.occluded, false, `${label} spawn must not be falsely occluded (hit=${sol.hitId})`);
+    assert.ok(Math.abs(sol.armDist - dist) < 0.05, `${label} spawn armDist ${sol.armDist} !== ${dist}`);
+    const camPos = {
+      x: sp.x,
+      y: sp.y + sy * sol.armDist + fp.eyeHeightOffset + sol.extraLift,
+      z: sp.z + cp * sol.armDist,
+    };
+    const cl = evaluateCameraClearance(camPos.x, camPos.y, camPos.z, world, obstacles);
+    assert.ok(
+      cl.minClearance >= CAMERA_COLLISION.minClearance,
+      `${label} spawn clearance ${cl.minClearance.toFixed(3)}m < 0.35m (${cl.source})`,
+    );
+    const look = { x: sp.x, y: sp.y + fp.lookHeightOffset, z: sp.z - fp.lookAheadDist };
+    const frac = estimateHeroScreenHeightFraction(camPos, look, fov, sp, OCEAN_STAR.heroVisualHeight, aspect);
+    assert.ok(
+      frac >= 0.18 && frac <= 0.26,
+      `${label} spawn hero height ${(frac * 100).toFixed(1)}% outside 18..26%`,
+    );
+  }
+
+  // Occlusion pull-in behind blob-coral, emblem-slab, and pitted-cliff
+  const occCases = [
+    { name: 'behind-blob-coral', hx: 4.9, hz: 2.6, yaw: 0 },
+    { name: 'behind-emblem-slab', hx: -5.3, hz: 1.6, yaw: 0 },
+    { name: 'into-pitted-cliff', hx: -5.8, hz: 0.5, yaw: -Math.PI * 0.5 },
+  ];
+  for (const c of occCases) {
+    const hy = supportHeightAt(c.hx, c.hz, world);
+    const hero = { x: c.hx, y: hy, z: c.hz };
+    const ox = Math.sin(c.yaw) * cp;
+    const oz = Math.cos(c.yaw) * cp;
+    const sol = solveCameraArmOcclusion(hero, hero, ox, sy, oz, fp.eyeHeightOffset, fp.distLandscape, world, obstacles);
+    assert.equal(sol.occluded, true, `${c.name} must detect occlusion`);
+    assert.ok(sol.armDist < fp.distLandscape - 1.5, `${c.name} must pull camera closer (${sol.armDist.toFixed(2)}m)`);
+    const rawPos = {
+      x: hero.x + ox * sol.armDist,
+      y: hero.y + sy * sol.armDist + fp.eyeHeightOffset + sol.extraLift,
+      z: hero.z + oz * sol.armDist,
+    };
+    const safe = enforceCameraClearance(rawPos, hero, world, obstacles, CAMERA_COLLISION.safeClearance);
+    const cl = evaluateCameraClearance(safe.x, safe.y, safe.z, world, obstacles);
+    assert.ok(
+      cl.minClearance >= CAMERA_COLLISION.minClearance,
+      `${c.name} safe clearance ${cl.minClearance.toFixed(3)}m < 0.35m (${cl.source})`,
+    );
+  }
+
+  // Stress test enforceCameraClearance on underground, inside-cliff, and on-step positions
+  const stressPts = [
+    { x: 0, y: -1.0, z: 2.0 },
+    { x: -11.2, y: 2.0, z: -1.2 },
+    { x: 13.4, y: 2.2, z: -2.2 },
+    { x: 4.9, y: 1.0, z: 5.7 },
+    { x: 6.1, y: 0.5, z: -8.3 },
+  ];
+  for (const pt of stressPts) {
+    const safe = enforceCameraClearance(pt, sp, world, obstacles, CAMERA_COLLISION.safeClearance);
+    const cl = evaluateCameraClearance(safe.x, safe.y, safe.z, world, obstacles);
+    assert.ok(
+      cl.minClearance >= CAMERA_COLLISION.minClearance,
+      `stress point (${pt.x},${pt.y},${pt.z}) resolved clearance ${cl.minClearance.toFixed(3)}m < 0.35m (${cl.source})`,
+    );
   }
 });

@@ -439,3 +439,55 @@
 | **相邻气泡上升/摆动相位不同** | 相邻相位均不同步 | 最小上升相位差 **`0.0455`**、最小摆动相位差 **`1.904 rad`** | **PASS** |
 | **冒出点涟漪 / 沙尘扰动** | 礁缝/沙面冒出点带微涟漪与沙尘 | `10` 冒出点 + **`20`** 枚地形贴合涟漪 + **`50`** 团沙尘微粒 | **PASS** |
 | **渲染预算与色彩门禁** | `calls ≤ 400`、`tris ≤ 1.5M`、`satRatio ≤ 1.25`、5 区色相 Δ `≤ 25°` | `calls = 93`、`tris = 1,255,234`、`satRatio = 1.099`、5 区色相全绿（`LOOK OK`） | **PASS** |
+
+---
+
+## 15. 第三人称相机两遍独立审核与修复记录（`os-cam`）
+
+针对用户反馈的 **「目前相机镜头有 bug」「镜头的事情多审核两遍就明白」**，对海洋星第三人称跟随相机、预设机位/`camOverride`、`src/main.ts` 视口 resize/DPR 接线及场景碰撞体进行了**两遍独立审核与真机式逐帧实测**（Playwright 竖屏 `390×844` + 横屏 `844×390` 各 20 s 连续走图、登砂岩台阶、拖拽环绕、遮挡与模式/横竖屏切换，逐帧采样 ~1,260 帧/视口），并将 6 项硬断言写入 [src/game/ocean-star.test.ts](../src/game/ocean-star.test.ts)、[e2e/smoke.mjs](../e2e/smoke.mjs) 与 [e2e/camera-audit.mjs](../e2e/camera-audit.mjs)。
+
+### 15.1 第一遍独立审核：通读接线 + 20 s 真机基线采样与修复
+
+- **静态通读（`src/render/ocean-star.ts` + `src/main.ts` + `src/game/ocean-star.ts`）与修复前 20 s 逐帧基线（`e2e/shots/camera-audit-before.json`，共 13 项 FAIL）发现 6 类核心缺陷**：
+  1. **① 严重穿模（无岩体/道具/台阶防穿）**：原实现仅对目标点做 `terrainHeightAt(x, z) + 0.65`，完全无视 `world.colliders`、`world.steps`、珊瑚道具与阻尼后的实际相机位置。基线 20 s 走图中，竖屏 **249 帧穿模**（最小距离 `-0.429 m`，钻入 `pink-coral-1` 与围岩），横屏 **398 帧穿模**（最小距离 `-0.149 m`，钻入 `col-cyl-25`）；贴近气孔青岩转镜头时相机直接钻进岩体内部 **`-1.717 m`**（透视看到破碎背面三角面）；甚至 `?scene=ocean-star` 出生往前走 0.9 s 就会擦进南侧围岩（仅 `0.203 m < 0.35 m`）。
+  2. **③ 零遮挡避让（主角 100% 消失）**：主角与相机之间无视线扫描。走到 `blob-coral`（绿色圆顶珊瑚）或 `emblem-slab`（叶纹石碑）后方时，相机停留在 `8.12 m` 处纹丝不动，实测画布可见主角像素为 **`0 / 4541 (0.0%)`**，完全被挡死。
+  3. **②/④ 笛卡尔独立阻尼导致的甩尾、角度折线与停步收敛偏慢**：原实现直接对笛卡尔 `(camCurPos.x, camCurPos.z)` 阻尼，`CAM_POS_Y_SMOOTH = 0.17 s` 在登台阶停步 `0.40 s` 后仍有 **`0.394 m/s`** 残余速度；且 `pitch = 0.02` 处存在 `Math.max(0, 0.02 - pitch) * 32` 的 `C⁰` 折线尖点。
+  4. **⑤ 模式切换锁死 `camOverride`**：`setCamera()` 写入 `this.camOverride` 但未同步 `this.cameraMode`，导致 `cameraMode` 仍为 `'free-play'`；按 `C` 调用 `toggleCameraMode()` 反而切进 `'ref1-replica'` 锁死无法恢复跟随（实测 `camMovedAfterCustom = 0.000 m`）；退出 `camOverride` 也未清零残留弹簧速度，且 override 期间拖拽仍静默污染 `camState.yaw/pitch`。
+  5. **⑥ 横竖屏切换单帧跳变与 `main.ts` resize/DPR 接线疏漏**：横屏 (`39°`, `8.15 m`) ↔ 竖屏 (`54°`, `5.6 m`) 切换时单帧 `FOV` 硬跳 **`15.00°`**；`src/main.ts` 的 `resize()` 仅监听 `window.innerWidth/Height`，未读取实际画布盒 `clientWidth/Height`、未接 `visualViewport`/`ResizeObserver` 及 `orientationchange` 延迟帧校验，首帧竖屏也以横屏 FOV `39°` 初始化。
+- **第一遍修复**：
+  - 在 `src/game/ocean-star.ts` 新增纯数学无 Three.js 的 3D 障碍体积抽取与求解器（`buildCameraObstacles`、`evaluateCameraClearance`、`sweepCameraRayObstacles`、`enforceCameraClearance`、`solveCameraArmOcclusion`），统一覆盖地形 9 点盘、台阶、全部 `world.colliders` 与显著道具。
+  - 在 `src/render/ocean-star.ts` 将相机重构为**枢轴临界阻尼 + 极坐标弹簧臂 + 二次 Landmark GLB 射线遮挡**架构：枢轴 XZ/Y、最短弧角 `smoothDampAngle`、臂长、抬升量与 FOV 各自临界阻尼；低矮障碍优先抬升越过、高大遮挡自动前移收近并动态将落点收敛到主角胸口；修复 `setCamera`/`toggleCameraMode`/`setCameraMode`/`clearCamera` 状态机彻底消除 override 锁死。
+  - 在 `src/main.ts` 补全基于实际画布尺寸的 `readViewportSize()`、首帧按方向初始化 FOV、`visualViewport` + `ResizeObserver` + `orientationchange` 双帧重算与逐帧 DPR/尺寸守护，并暴露 `window.__seer.camera`。
+
+### 15.2 第二遍独立审核：复核第一遍修复、揪出二阶隐患与收口结论
+
+对第一遍修复重新执行 20 s 竖屏/横屏逐帧实测与截图目检后，独立复核暴露出 **4 项隐蔽的二阶问题**，逐一彻底根治：
+
+1. **二阶问题 1（围岩碰撞体 `+1.5 m` 虚拟加高导致出生构图误收近）**：`buildOceanStarWorld()` 为防止玩家翻越低矮南侧围岩，在 `perimeter-rock-11`（视觉高仅 `0.44 m`）上叠了 `+1.5 m` 空气屋顶（`maxY = 2.22 m`），第一遍遮挡射线因此把出生镜头从 `8.15 m` 误拉近至 `2.46 m`（主角占高飙升至 `70.5%`、破坏 REF1 全景构图）。**修复**：将 `perimeterRocks`/`accentRocks` 的碰撞顶高收紧为贴合真实岩石体积的 `Math.max(y + r.sy * 1.15, y + 0.72)`（仍 `> maxStepHeight 0.45 m`，泛洪围合 `escapedEnclosureCount === 0` 100% 不变），出生横屏 `heroH = 22.4%`、竖屏 `22.8%` 完美复原。
+2. **二阶问题 2（单帧硬拉回与二元抬升切换引发 `maxDeltaY = 0.99 m` 突跳）**：第一遍在 `occluded` 分支做了单帧 `camArmDistSmooth = desiredArmDist` 硬截断，且 `enforceCameraClearance` 存在 `canLiftOver` 二元翻折，导致贴近岩体边缘时出现 `0.99–1.12 m/帧` 的垂直跳变与 `20.8°/帧` 视角突变。**修复**：移除单帧硬拉回，改用精确 `C¹` 连续 3D SDF 法线（含柱体/盒体顶缘圆角斜向法线）推离，并给 `smoothDampScalar` 增加标准 `maxSpeed` 速度限幅。
+3. **二阶问题 3（紧贴垂直峭壁时 GLB 突出岩翼二次遮挡）**：当主角紧贴 `pitted-cliff` 仅 `0.5 m` 且镜头正对岩壁时，纯后退会把相机挤到主角头顶，而仅按距离侧移可能滑到突出蓝岩翼背后。**修复**：对 `< 2.0 m` 贴壁工况新增 5 方向切向/斜前候选点，联合 `raycastLandmarkOcclusion` + 净空距离评分，并用独立临界阻尼向量 `camSidestep` 平滑滑移到开阔侧（实测 `into-pitted-cliff` 净空 `+1.241 m`、主角可见 `100%`）。
+4. **二阶问题 4（登台阶时水平拉近耦合 `effEyeHeight` 产生 `0.136 m/帧` 垂直抖动）**：第一遍直接由 `armDist` 代数映射 `effEyeHeight`，水平快速收近时会带动垂直速度飙升。**修复**：为 `camEyeHeightSmooth` 建立独立临界阻尼垂直弹簧（限速 `1.15 m/s`），与水平臂长 `18/16 m/s` 快速收敛彻底解耦——登台阶垂直变化降至 **`0.024 m/帧`**，同时停步 `0.40 s` 误差收敛至 **`0.0114 m`**（速度 `0.158 m/s`）。
+
+**第二遍独立审核结论**：全量 6 项硬指标在真机式 20 s 竖屏、20 s 横屏、4 组重度遮挡、砂岩台阶攀爬、180° 环绕、俯仰全行程、多模式/override 切换与横竖屏动态切换下 **28 / 28 项 100% PASS（0 失败）**，未见残留穿模、突跳、遮挡丢失或 override 锁死风险。
+
+### 15.3 修复前后视觉对比与逐帧量化数据
+
+![第三人称相机修复前后 2×2 实机对比（上：绿圆顶珊瑚遮挡避让；下：贴气孔青岩防穿模）](./reference/oceanstar/shots/cam-before-after-cmp.png)
+
+- 并排对比总览：[docs/reference/oceanstar/shots/cam-before-after-cmp.png](./reference/oceanstar/shots/cam-before-after-cmp.png)
+- 横竖屏出生与登台实机截图：[cam-after-landscape-spawn.png](./reference/oceanstar/shots/cam-after-landscape-spawn.png) · [cam-after-portrait-spawn.png](./reference/oceanstar/shots/cam-after-portrait-spawn.png) · [cam-after-landscape-terrace.png](./reference/oceanstar/shots/cam-after-landscape-terrace.png) · [cam-after-portrait-terrace.png](./reference/oceanstar/shots/cam-after-portrait-terrace.png)
+
+| 审核维度与实测项目 | 修复前（BEFORE 基线） | 修复后（AFTER 二审定稿） | 断言阈值（可机跑门禁） | 结论 |
+| --- | ---: | ---: | :---: | :---: |
+| **① 竖屏 20 s 走图最小净空 / 穿模帧数**（`1,262` 帧） | `-0.429 m` / **`249 帧穿模`** | **`+0.422 m`** / **`0 帧穿模`** | `≥ 0.35 m` 且 `0` 穿模 | **PASS** |
+| **① 横屏 20 s 走图最小净空 / 穿模帧数**（`1,260` 帧） | `-0.149 m` / **`398 帧穿模`** | **`+0.430 m`** / **`0 帧穿模`** | `≥ 0.35 m` 且 `0` 穿模 | **PASS** |
+| **① 贴气孔青岩转镜头净空**（`into-pitted-cliff`） | **`-1.717 m`**（钻入岩体看背面） | **`+1.241 m`**（滑移至开阔侧） | `≥ 0.35 m` | **PASS** |
+| **② 20 s 走图单帧最大 Y 变化 / 非拖拽朝向连续** | 竖 `0.006 m`（无防穿） / Pass1 `0.99 m` | 竖 **`0.0898 m` / `0.83°`**；横 **`0.0880 m` / `0.89°`** | `ΔY ≤ 0.22 m`，`ΔDir ≤ 6.5°` | **PASS** |
+| **② 登砂岩台阶平滑性（60fps，爬升 `0.42→0.78 m`）** | Pass1 突跳 `1.12 m/帧`, `20.8°/帧` | **`0.024 m/帧`**, **`1.84°/帧`**, 净空 `1.191 m` | `ΔY ≤ 0.045 m/帧`，`ΔDir ≤ 2.5°/帧` | **PASS** |
+| **③ 绿圆顶珊瑚后遮挡（`behind-blob-coral`）** | 像素可见 **`0.0%`** / 屏高 `0.0%` | 像素可见 **`103.4%`** / 屏高 **`61.0%`** | 可见占比 `≥ 12%`（且净空 `≥ 0.35 m`） | **PASS** |
+| **③ 叶纹石碑后遮挡（`behind-emblem-slab`）** | 像素可见 **`0.0%`** / 屏高 `0.0%` | 像素可见 **`51.4%`** / 屏高 **`51.3%`** | 可见占比 `≥ 12%`（且净空 `≥ 0.35 m`） | **PASS** |
+| **③ 气孔青岩遮挡（`into-pitted-cliff`）** | 像素可见 **`12.5%`**（穿岩） | 像素可见 **`108.4%`** / 屏高 **`100.0%`** | 可见占比 `≥ 12%`（且净空 `≥ 0.35 m`） | **PASS** |
+| **④ 180° 环绕距离漂移（无弦切/无甩尾）** | 笛卡尔弦切收缩 `0.327 m` | **`0.000 m`**（恒定 `4.708 m` 圆弧） | `≤ 0.35 m` | **PASS** |
+| **④ 停止后 `0.40 s` 收敛（20 s 实跑 / 60fps 登台）** | 登台停步 `v = 0.394 m/s`（**FAIL**） | 20 s 收敛 **`0.121–0.132 s`**；登台 `0.40 s` 误差 **`0.0114 m`**, `v = 0.158 m/s` | `≤ 0.40 s`（`err ≤ 0.06 m`, `v ≤ 0.18 m/s`） | **PASS** |
+| **⑤ `setCamera` / REF1 / 预设 / `?scene` 恢复跟随** | `setCamera→toggle` **锁死**（位移 `0 m`）；`?scene` 净空 `0.203 m` | 全部恢复 `free-play` 且主角可见，位移 **`1.91–2.13 m`**，`?scene` 净空 **`1.596 m`** | 不得锁死 override、位移 `≥ 1.5 m` | **PASS** |
+| **⑥ 横竖屏构图与动态切换连续性** | 单帧 FOV 硬跳 **`15.00°`**（**FAIL**） | 横 `39.0° / 22.4%`、竖 `54.0° / 22.8%`；切换峰值 **`1.31°/帧`**、位移 `0.270 m` | 切换 `ΔFOV ≤ 4.5°/帧`，`aspectErr < 0.01` | **PASS** |
