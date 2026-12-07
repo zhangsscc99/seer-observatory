@@ -76,6 +76,8 @@ export interface OceanStarMaterials {
   godRay: THREE.ShaderMaterial;
   waterSurfaceDome: THREE.ShaderMaterial;
   bubble: THREE.ShaderMaterial;
+  bubbleRipple: THREE.ShaderMaterial;
+  bubbleSandDust: THREE.ShaderMaterial;
   fishSilhouette: THREE.MeshBasicMaterial;
   timeUniform: { value: number };
 }
@@ -1792,42 +1794,362 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
   });
 }
 
-/** Translucent stylized Fresnel underwater bubble shader (REF5/REF6 rising bubble streams). */
-function createBubbleMaterial(timeUniform: { value: number }): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
+/**
+ * Physically-inspired translucent Fresnel underwater air-bubble shader (A29).
+ * - True grazing-angle transparency (NormalBlending, crystal-clear center alpha ~0.035,
+ *   median alpha well <= 0.45, luminous Fresnel meniscus rim, zero solid white dots)
+ * - Crisp jewel-like specular pinpoint + secondary opposing caustic bounce glint
+ * - Subtle underwater Snell-window reflection, internal refraction tint & thin-film rim dispersion
+ * - Organic capillary non-spherical vertex deformation with analytical perturbed normals
+ */
+function createBubbleMaterial(shared: GenshinSharedUniforms): THREE.ShaderMaterial {
+  const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    depthTest: true,
+    blending: THREE.NormalBlending,
+    side: THREE.FrontSide,
     uniforms: {
-      uTime: timeUniform,
+      uTime: shared.uTime,
+      uSunDirWorld: shared.uSunDirWorld,
+      uWaterSurfaceY: shared.uWaterSurfaceY,
     },
     vertexShader: `
+      uniform float uTime;
+      #ifdef USE_INSTANCING
+        attribute vec4 aBubbleParams; // x: seed, y: deformAmp, z: tierNorm (0..1), w: lifeAlpha
+      #endif
       varying vec3 vNormalW;
       varying vec3 vViewDirW;
+      varying vec3 vWorldPos;
+      varying float vSeed;
+      varying float vTierNorm;
+      varying float vLifeAlpha;
+
+      float evalBubbleDisp(vec3 p, float t, float seed, float amp) {
+        float w1 = sin(p.y * 3.4 + t * 3.1 + seed) * cos(p.x * 2.5 - t * 2.2 + seed * 0.7);
+        float w2 = sin(p.z * 3.6 - t * 2.6 + seed * 1.35) * (0.55 + 0.45 * p.y);
+        // Subtle hydrostatic flattening along vertical axis (real rising bubbles are oblate)
+        float oblate = -0.32 * (p.y * p.y - 0.333);
+        return amp * (0.58 * w1 + 0.42 * w2 + oblate);
+      }
+
       void main() {
-        vec4 wp = vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          vec4 bp = aBubbleParams;
+        #else
+          vec4 bp = vec4(0.8, 0.055, 0.5, 1.0);
+        #endif
+        float seed = bp.x;
+        float deformAmp = bp.y;
+        vSeed = seed;
+        vTierNorm = bp.z;
+        vLifeAlpha = bp.w;
+
+        vec3 n0 = normalize(normal);
+        float d0 = evalBubbleDisp(n0, uTime, seed, deformAmp);
+        vec3 displaced = position + n0 * d0;
+
+        // Analytical finite-difference normal on deformed sphere so specular & Fresnel follow wobble
+        vec3 upRef = abs(n0.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        vec3 tan1 = normalize(cross(upRef, n0));
+        vec3 tan2 = cross(n0, tan1);
+        float eps = 0.045;
+        vec3 n1 = normalize(n0 + tan1 * eps);
+        vec3 n2 = normalize(n0 + tan2 * eps);
+        vec3 p0 = n0 * (1.0 + d0);
+        vec3 p1 = n1 * (1.0 + evalBubbleDisp(n1, uTime, seed, deformAmp));
+        vec3 p2 = n2 * (1.0 + evalBubbleDisp(n2, uTime, seed, deformAmp));
+        vec3 deformedNormal = normalize(cross(p1 - p0, p2 - p0));
+        if (dot(deformedNormal, n0) < 0.0) deformedNormal = -deformedNormal;
+
+        vec4 wp = vec4(displaced, 1.0);
+        vec3 wn = deformedNormal;
         #ifdef USE_INSTANCING
           wp = instanceMatrix * wp;
+          // Exact normal transform under non-uniform instance scale M = R * S => (R*S) * S^-2
+          vec3 c0 = instanceMatrix[0].xyz;
+          vec3 c1 = instanceMatrix[1].xyz;
+          vec3 c2 = instanceMatrix[2].xyz;
+          vec3 invScaleSq = vec3(
+            1.0 / max(dot(c0, c0), 1e-6),
+            1.0 / max(dot(c1, c1), 1e-6),
+            1.0 / max(dot(c2, c2), 1e-6)
+          );
+          wn = mat3(instanceMatrix) * (deformedNormal * invScaleSq);
         #endif
         wp = modelMatrix * wp;
-        vec3 wn = normal;
-        #ifdef USE_INSTANCING
-          wn = mat3(instanceMatrix) * wn;
-        #endif
+        vWorldPos = wp.xyz;
         vNormalW = normalize(mat3(modelMatrix) * wn);
         vViewDirW = normalize(cameraPosition - wp.xyz);
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uSunDirWorld;
+      uniform float uWaterSurfaceY;
       varying vec3 vNormalW;
       varying vec3 vViewDirW;
+      varying vec3 vWorldPos;
+      varying float vSeed;
+      varying float vTierNorm;
+      varying float vLifeAlpha;
+
       void main() {
-        float ndv = clamp(dot(normalize(vNormalW), normalize(vViewDirW)), 0.0, 1.0);
-        float rim = pow(1.0 - ndv, 2.0);
-        float spec = pow(max(dot(normalize(vNormalW), normalize(vec3(-0.3, 0.85, 0.4))), 0.0), 10.0);
-        vec3 col = mix(vec3(0.45, 0.90, 1.0), vec3(0.95, 1.0, 1.0), rim * 0.65 + spec * 0.85);
-        float alpha = clamp(0.16 + rim * 0.68 + spec * 0.55, 0.0, 0.92);
+        vec3 N = normalize(vNormalW);
+        vec3 V = normalize(vViewDirW);
+        vec3 L = normalize(uSunDirWorld);
+        float ndv = clamp(dot(N, V), 0.0, 1.0);
+        float oneMinusNdv = 1.0 - ndv;
+
+        // 1) Grazing-angle Fresnel: crystal-clear center, crisp luminous meniscus rim
+        float fresnelBroad = pow(oneMinusNdv, 2.05);
+        float fresnelCrisp = pow(oneMinusNdv, 3.60);
+        float edgeFeather = smoothstep(0.0, 0.065, ndv);
+
+        // 2) Underwater Snell-window reflection & internal air-water refraction feel
+        vec3 R = reflect(-V, N);
+        vec3 T = refract(-V, N, 0.75); // water (1.333) -> air (1.0)
+        float reflUp = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
+        float waveRipple = 0.5 + 0.5 * sin(R.x * 7.5 + R.z * 6.0 + uTime * 2.2 + vSeed);
+        vec3 envSeabed = vec3(0.04, 0.18, 0.38);
+        vec3 envMidWater = vec3(0.14, 0.56, 0.88);
+        vec3 envSnell = vec3(0.72, 0.99, 1.08) * (0.86 + 0.14 * waveRipple);
+        vec3 envRefl = reflUp < 0.50
+          ? mix(envSeabed, envMidWater, smoothstep(0.0, 0.50, reflUp))
+          : mix(envMidWater, envSnell, smoothstep(0.50, 0.92, reflUp));
+
+        // Internal refracted caustic crescent on lower hemisphere + subtle dark-water inner meniscus ring
+        // (gives unmistakable glass-in-water optical thickness even over bright turquoise water!)
+        float refrFocus = pow(clamp(dot(normalize(T + vec3(0.0, 0.32, 0.0)), L), 0.0, 1.0), 2.8);
+        float lowerCrescent = smoothstep(0.22, -0.76, N.y) * fresnelBroad * 0.65;
+        vec3 refrCol = vec3(0.36, 0.90, 1.04) * (0.34 + 0.66 * refrFocus);
+        float innerDarkBand = smoothstep(0.78, 0.50, ndv) * smoothstep(0.20, 0.44, ndv) * (0.45 + 0.55 * smoothstep(0.4, -0.5, N.y));
+
+        // Delicate thin-film dispersion strictly on grazing meniscus (tasteful aqua-pearl, never loud rainbow)
+        float iridPhase = oneMinusNdv * 7.5 + N.y * 2.0 + vSeed;
+        vec3 iridTint = vec3(
+          0.90 + 0.10 * sin(iridPhase),
+          0.96 + 0.04 * sin(iridPhase + 2.1),
+          1.00 + 0.06 * sin(iridPhase + 4.2)
+        );
+
+        // 3) Crisp jewel-like specular highlight pinpoint + secondary opposing caustic bounce dot
+        vec3 H1 = normalize(L + V);
+        float specCore = pow(max(dot(N, H1), 0.0), 130.0);
+        float specDot = pow(max(dot(N, H1), 0.0), 48.0);
+        vec3 L2 = normalize(vec3(-L.x * 0.78, -0.58, -L.z * 0.55 + 0.38));
+        vec3 H2 = normalize(L2 + V);
+        float specBounce = pow(max(dot(N, H2), 0.0), 40.0) * 0.46;
+
+        // 4) Combine color: ultra-quiet translucent center vs luminous Fresnel meniscus & jewel pinpoint
+        vec3 centerCol = mix(vec3(0.05, 0.22, 0.42), envRefl * 0.48, 0.32);
+        vec3 rimCol = mix(envRefl * 1.05, vec3(0.95, 1.02, 1.08), fresnelCrisp * 0.76) * iridTint;
+        rimCol += refrCol * lowerCrescent;
+
+        // Bright overhead Snell crescent catching top meniscus
+        float topArc = smoothstep(0.16, 0.80, N.y) * fresnelBroad * 0.68;
+        rimCol += vec3(0.68, 0.98, 1.08) * topArc;
+
+        vec3 col = mix(centerCol, rimCol, clamp(fresnelBroad * 1.38, 0.0, 1.0));
+        // Subtle inner-meniscus refractive depth contrast right inside the bright outer rim
+        // (keeps bubbles legible even against bright turquoise upper water!)
+        col = mix(col, vec3(0.02, 0.16, 0.40), innerDarkBand * 0.30);
+        col += vec3(1.42, 1.52, 1.60) * specCore + vec3(0.95, 1.12, 1.22) * (specDot * 0.78 + specBounce);
+
+        // Gentle water-depth integration & soft distance fade
+        float camDist = length(cameraPosition - vWorldPos);
+        float distFade = 1.0 - smoothstep(22.0, 42.0, camDist) * 0.28;
+        float shallowLift = mix(0.92, 1.16, clamp(vWorldPos.y / max(uWaterSurfaceY, 1.0), 0.0, 1.0));
+        col *= shallowLift;
+
+        // 5) Grazing-attenuated transparency:
+        //    Center (ndv=1.0): ~0.04 (96% see-through!)
+        //    Median (ndv=0.707): ~0.16-0.22 (comfortably <= 0.45!)
+        //    Rim (ndv=0.22..0.38): ~0.62-0.86 (crystal-clear bright glass ring!)
+        //    Specular pinpoint: up to ~0.94 so the tiny glint pops cleanly!
+        float tierRimBoost = mix(1.20, 0.98, vTierNorm);
+        float alpha = 0.038
+          + fresnelBroad * 0.66 * tierRimBoost
+          + fresnelCrisp * 0.46 * tierRimBoost
+          + innerDarkBand * 0.18
+          + lowerCrescent * 0.16
+          + topArc * 0.16
+          + clamp(specCore * 0.95 + specDot * 0.65 + specBounce * 0.44, 0.0, 0.92);
+        alpha = clamp(alpha, 0.0, 0.92) * edgeFeather * distFade * vLifeAlpha;
+
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+  mat.userData.bubblePhysics = {
+    blending: 'normal',
+    fresnelBroadPower: 2.05,
+    fresnelCrispPower: 3.60,
+    centerAlpha: 0.038,
+    hasSpecularPinpoint: true,
+    hasRefractionReflection: true,
+    hasCapillaryDeformation: true,
+  };
+  return mat;
+}
+
+/** Concentric subtle water-caustic ripples expanding at bubble emission crevices & sand vents. */
+function createBubbleRippleMaterial(shared: GenshinSharedUniforms): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.NormalBlending,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    uniforms: {
+      uTime: shared.uTime,
+    },
+    vertexShader: `
+      #ifdef USE_INSTANCING
+        attribute vec4 aRippleParams; // x: phase, y: speed, z: intensity, w: ventKind (0=sand,1=crevice)
+      #endif
+      varying vec2 vUv;
+      varying vec4 vRippleParams;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        #ifdef USE_INSTANCING
+          vRippleParams = aRippleParams;
+        #else
+          vRippleParams = vec4(0.0, 0.65, 0.45, 0.0);
+        #endif
+        vec4 wp = vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          wp = instanceMatrix * wp;
+        #endif
+        wp = modelMatrix * wp;
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec2 vUv;
+      varying vec4 vRippleParams;
+      varying vec3 vWorldPos;
+      void main() {
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r = length(p);
+        if (r > 1.0) discard;
+
+        float phase = vRippleParams.x;
+        float speed = vRippleParams.y;
+        float intensity = vRippleParams.z;
+        float ventKind = vRippleParams.w;
+
+        // Expanding concentric pulse ring synced to bubble detachment
+        float cyc = fract(uTime * speed + phase);
+        float ringRadius = mix(0.10, 0.92, pow(cyc, 0.78));
+        float ringWidth = mix(0.065, 0.12, cyc);
+        float ring = exp(-pow((r - ringRadius) / ringWidth, 2.0));
+        // Secondary trailing ripple behind main pulse
+        float cyc2 = fract(cyc + 0.48);
+        float ring2Radius = mix(0.08, 0.86, pow(cyc2, 0.82));
+        float ring2 = exp(-pow((r - ring2Radius) / (ringWidth * 0.9), 2.0)) * 0.55;
+
+        // Gentle organic azimuthal perturbation so rings feel liquid, not mechanical
+        float ang = atan(p.y, p.x);
+        float organic = 0.78 + 0.22 * sin(ang * 4.0 + uTime * 2.4 + phase * 6.283);
+
+        // Soft vent-mouth disturbance crater / dark-sand micro-dimple at center
+        float ventCore = exp(-r * r * 14.0) * 0.26;
+        float fadeLife = smoothstep(0.0, 0.14, cyc) * (1.0 - smoothstep(0.55, 1.0, cyc));
+        float fadeLife2 = smoothstep(0.0, 0.14, cyc2) * (1.0 - smoothstep(0.55, 1.0, cyc2));
+        float radialEdge = 1.0 - smoothstep(0.75, 1.0, r);
+
+        float ringSignal = (ring * fadeLife + ring2 * fadeLife2) * organic * radialEdge;
+
+        // Sand vents tint subtle warm-aqua caustic ring; reef crevices tint cool translucent cyan
+        vec3 sandRingCol = vec3(0.84, 0.96, 1.02);
+        vec3 creviceRingCol = vec3(0.58, 0.94, 1.04);
+        vec3 ringCol = mix(sandRingCol, creviceRingCol, ventKind);
+        vec3 coreCol = mix(vec3(0.30, 0.26, 0.18), vec3(0.08, 0.24, 0.44), ventKind);
+
+        float alpha = clamp((ringSignal * 0.64 + ventCore * 0.42) * intensity, 0.0, 0.56);
+        vec3 col = mix(coreCol, ringCol, clamp(ringSignal * 1.4, 0.0, 1.0));
+
+        float camDist = length(cameraPosition - vWorldPos);
+        alpha *= 1.0 - smoothstep(16.0, 30.0, camDist) * 0.60;
+        if (alpha < 0.005) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+/** Subtle rising sand-silt wisps disturbed around seabed & crevice bubble emission points. */
+function createBubbleSandDustMaterial(shared: GenshinSharedUniforms): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.NormalBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: shared.uTime,
+    },
+    vertexShader: `
+      #ifdef USE_INSTANCING
+        attribute vec4 aDustParams; // x: lifeAlpha, y: seed, z: ventKind (0=sand,1=crevice), w: size
+      #endif
+      varying vec2 vUv;
+      varying vec4 vDustParams;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        #ifdef USE_INSTANCING
+          vDustParams = aDustParams;
+          vec3 centerW = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float sz = aDustParams.w;
+        #else
+          vDustParams = vec4(0.5, 0.0, 0.0, 0.16);
+          vec3 centerW = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float sz = 0.16;
+        #endif
+        // Camera-facing billboard quad in world space
+        vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+        vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+        vec3 wp = centerW + (camRight * position.x + camUp * position.y) * sz;
+        vWorldPos = wp;
+        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec2 vUv;
+      varying vec4 vDustParams;
+      varying vec3 vWorldPos;
+      void main() {
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r = length(p);
+        if (r > 1.0) discard;
+
+        float lifeAlpha = vDustParams.x;
+        float seed = vDustParams.y;
+        float ventKind = vDustParams.z;
+
+        // Soft cloudy silt wisp with organic angular variation
+        float ang = atan(p.y, p.x);
+        float wisp = 0.78 + 0.22 * sin(ang * 3.0 + seed * 6.283 + uTime * 1.4);
+        float falloff = pow(clamp(1.0 - r, 0.0, 1.0), 1.85) * wisp;
+
+        vec3 sandSilt = vec3(0.72, 0.64, 0.50);
+        vec3 reefSilt = vec3(0.36, 0.64, 0.80);
+        vec3 col = mix(sandSilt, reefSilt, ventKind);
+
+        float camDist = length(cameraPosition - vWorldPos);
+        float distFade = 1.0 - smoothstep(16.0, 28.0, camDist) * 0.60;
+        float alpha = clamp(falloff * lifeAlpha * 0.34 * distFade, 0.0, 0.34);
+        if (alpha < 0.004) discard;
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -2293,7 +2615,9 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     }),
     godRay: createGodRayMaterial(shared),
     waterSurfaceDome: createWaterSurfaceDomeShader(shared),
-    bubble: createBubbleMaterial(timeUniform),
+    bubble: createBubbleMaterial(shared),
+    bubbleRipple: createBubbleRippleMaterial(shared),
+    bubbleSandDust: createBubbleSandDustMaterial(shared),
     fishSilhouette: new THREE.MeshBasicMaterial({
       color: 0x0c3474,
       transparent: true,

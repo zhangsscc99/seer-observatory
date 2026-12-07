@@ -215,6 +215,62 @@ try {
   assert.ok(report.underwater.bubbleCount >= 20, `bubbleCount ${report.underwater.bubbleCount} < 20`);
   assert.ok(report.underwater.fishCount >= 8, `fishCount ${report.underwater.fishCount} < 8`);
   assert.ok(report.underwater.moteCount >= 60, `moteCount ${report.underwater.moteCount} < 60`);
+
+  // A29 realistic underwater bubble assertions (true Fresnel transparency, rim>center luma, >=3 size tiers, staggered phases, emission disturbance)
+  const bRep = report.underwater.bubbles;
+  assert.ok(bRep, 'underwater.bubbles telemetry report missing');
+  assert.ok(bRep.sizeTierCount >= 3, `bubble size tiers ${bRep.sizeTierCount} < 3`);
+  assert.ok(
+    bRep.tierCounts[0] > bRep.tierCounts[1] && bRep.tierCounts[1] > bRep.tierCounts[2] && bRep.tierCounts[2] > 0,
+    `bubble size distribution must have more small than medium than large: ${JSON.stringify(bRep.tierCounts)}`,
+  );
+  assert.equal(bRep.allAdjacentPhasesDistinct, true, 'adjacent bubbles must have distinct rising & sway phases');
+  assert.ok(
+    bRep.minAdjacentRisePhaseDelta > 0.005,
+    `adjacent bubble rise phase delta too small: ${bRep.minAdjacentRisePhaseDelta}`,
+  );
+  assert.ok(
+    bRep.minAdjacentSwayPhaseDelta > 0.05,
+    `adjacent bubble sway phase delta too small: ${bRep.minAdjacentSwayPhaseDelta}`,
+  );
+  assert.ok(bRep.deformRatioMin < 0.96, `bubbles must be deformed (non-spherical): min oblateY=${bRep.deformRatioMin}`);
+  assert.ok(
+    bRep.ventCount >= 7 && bRep.rippleCount >= bRep.ventCount && bRep.sandPuffCount >= bRep.ventCount,
+    `bubble emission vents must have ripples & sand-dust disturbance: vents=${bRep.ventCount}, ripples=${bRep.rippleCount}, sandPuffs=${bRep.sandPuffCount}`,
+  );
+  assert.equal(bRep.material.blending, 'normal', 'bubble shader must use normal blending (no milky additive dots)');
+  assert.equal(bRep.material.hasSpecularPinpoint, true, 'bubble shader must include specular highlight dot');
+  assert.equal(bRep.material.hasRefractionReflection, true, 'bubble shader must include reflection/refraction feel');
+
+  const bPix = await E(() => window.__seer.oceanStar.measureRenderedBubblePixels());
+  assert.ok(bPix && bPix.coveredPixels >= 400, `rendered bubble pixel probe failed: ${JSON.stringify(bPix)}`);
+  assert.ok(
+    bPix.alphaMedian <= 0.45,
+    `bubble alpha median ${bPix.alphaMedian} > 0.45 (not transparently rendered)`,
+  );
+  assert.ok(
+    bPix.alphaCenterMean <= 0.18,
+    `bubble center alpha ${bPix.alphaCenterMean} > 0.18 (looks like solid white dot)`,
+  );
+  assert.ok(
+    bPix.alphaRimMean > bPix.alphaCenterMean * 2.0,
+    `bubble Fresnel rim alpha ${bPix.alphaRimMean} must exceed 2x center alpha ${bPix.alphaCenterMean}`,
+  );
+  assert.ok(
+    bPix.rimLuma > bPix.centerLuma,
+    `bubble edge brightness ${bPix.rimLuma} must exceed center brightness ${bPix.centerLuma}`,
+  );
+  assert.ok(
+    bPix.rimEffectiveLuma > bPix.centerEffectiveLuma * 2.5,
+    `bubble composited edge brightness ${bPix.rimEffectiveLuma} must exceed 2.5x center ${bPix.centerEffectiveLuma}`,
+  );
+  assert.ok(
+    bPix.specMaxLuma > bPix.rimLuma && bPix.specBrightFraction > 0 && bPix.specBrightFraction < 0.25,
+    `bubble specular highlight must be a small bright pinpoint: max=${bPix.specMaxLuma}, rim=${bPix.rimLuma}, frac=${bPix.specBrightFraction}`,
+  );
+  step(
+    `A29 realistic bubbles ok (alphaMed=${bPix.alphaMedian}<=0.45, alphaCtr=${bPix.alphaCenterMean}, rimLuma=${bPix.rimLuma}>ctrLuma=${bPix.centerLuma}, eff=${bPix.rimEffectiveLuma}>${bPix.centerEffectiveLuma}, specMax=${bPix.specMaxLuma} frac=${bPix.specBrightFraction}, tiers=${bRep.sizeTierCount} [${bRep.tierCounts.join('/')}], minΔφ=${bRep.minAdjacentRisePhaseDelta}/${bRep.minAdjacentSwayPhaseDelta}, vents=${bRep.ventCount} ripples=${bRep.rippleCount} dust=${bRep.sandPuffCount})`,
+  );
   step(
     `8 anchors=1, walkable ${report.walkability.walkableAreaM2.toFixed(0)}m² (slope<=${report.terrain.maxWalkableSlopeDeg}°), density=${report.density.visibleInRef1}/${report.density.totalPlacements}, calls=${report.renderInfo?.calls ?? '?'}, tris=${report.renderInfo?.triangles ?? '?'}, heroH=${(report.camera.heroScreenHeightFraction * 100).toFixed(1)}%, shadows+AO(${report.shadows.contactShadowCount}=${report.shadows.radialContactCount}R+${report.shadows.linearContactCount}L in ${report.shadows.contactShadowDrawCalls}dc), waterPhysics(Snell+TIR+4w+depthCaustics), heightFog, ${report.underwater.distantLayers}L ridges+basin, heroAnim(${report.heroAnimation.state})`,
   );
