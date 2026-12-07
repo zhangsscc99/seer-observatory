@@ -1,0 +1,18 @@
+Poly Haven Assets — CC0 1.0 Universal (Public Domain Dedication)
+================================================================
+
+Source: https://polyhaven.com/license
+License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+
+All assets hosted on Poly Haven (textures, HDRIs, and 3D models) are published
+under the CC0 1.0 Universal Public Domain Dedication.
+
+You can copy, modify, distribute and perform the work, even for commercial
+purposes, all without asking permission.
+
+Assets stored in this directory:
+- coast_sand_01 (Rob Tuytel) — https://polyhaven.com/a/coast_sand_01
+- coral_ground_02 (Rob Tuytel) — https://polyhaven.com/a/coral_ground_02
+- mossy_sandstone (Dimitrios Savva) — https://polyhaven.com/a/mossy_sandstone
+- coast_land_rocks_01 (Rob Tuytel, Rico Cilliers) — https://polyhaven.com/a/coast_land_rocks_01
+- lambis_shell (Kuutti Siitonen) — https://polyhaven.com/a/lambis_shell

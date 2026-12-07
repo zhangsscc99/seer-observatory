@@ -149,9 +149,31 @@ try {
     assert.equal(report.anchors[a], 1, `anchor ${a} count=${report.anchors[a]}`);
   }
   if (report.renderInfo) {
-    assert.ok(report.renderInfo.calls <= 320, `draw calls ${report.renderInfo.calls} > 320`);
-    assert.ok(report.renderInfo.triangles <= 700000, `triangles ${report.renderInfo.triangles} > 700k`);
+    assert.ok(report.renderInfo.calls <= 400, `draw calls ${report.renderInfo.calls} > 400`);
+    assert.ok(report.renderInfo.triangles <= 1500000, `triangles ${report.renderInfo.triangles} > 1.5M`);
   }
+  // Heightfield terrain, 150+ density & REF1 camera invariants
+  assert.ok(report.terrain?.layers >= 3, `terrain layers ${report.terrain?.layers} < 3`);
+  assert.equal(report.terrain?.cc0TexturesLoaded, true, 'CC0 terrain PBR textures must load before reveal');
+  assert.ok(
+    report.terrain.maxWalkableSlopeDeg <= 12.0 + 1e-6,
+    `walkable slope ${report.terrain.maxWalkableSlopeDeg}° > 12°`,
+  );
+  assert.ok(report.density?.visibleInRef1 >= 150, `visible elements in REF1 ${report.density?.visibleInRef1} < 150`);
+  assert.ok(report.density?.instancedElements >= 150, `instanced elements ${report.density?.instancedElements} < 150`);
+  assert.equal(report.density?.cc0ShellLoaded, true, 'CC0 lambis_shell.glb must load before reveal');
+  assert.ok(
+    report.camera?.ref1Fov >= 35 && report.camera?.ref1Fov <= 40,
+    `REF1 FOV ${report.camera?.ref1Fov} outside 35..40`,
+  );
+  assert.ok(
+    report.camera?.freePlayFov >= 35 && report.camera?.freePlayFov <= 40,
+    `free-play FOV ${report.camera?.freePlayFov} outside 35..40`,
+  );
+  assert.ok(
+    report.camera.heroScreenHeightFraction >= 0.18 && report.camera.heroScreenHeightFraction <= 0.25,
+    `free-play hero height ${(report.camera.heroScreenHeightFraction * 100).toFixed(1)}% outside 18..25%`,
+  );
   // Technical baseline assertions: shadows/AO, ground caustics, postprocess, LoD
   assert.equal(report.shadows.shadowMapEnabled, true, 'renderer.shadowMap.enabled must be true');
   assert.ok(report.shadows.contactShadowCount >= 20, `contact shadows ${report.shadows.contactShadowCount} < 20`);
@@ -170,7 +192,26 @@ try {
   assert.ok(report.underwater.fishCount >= 8, `fishCount ${report.underwater.fishCount} < 8`);
   assert.ok(report.underwater.moteCount >= 60, `moteCount ${report.underwater.moteCount} < 60`);
   step(
-    `8 anchors=1, walkable ${report.walkability.walkableAreaM2.toFixed(0)}m², calls=${report.renderInfo?.calls ?? '?'}, tris=${report.renderInfo?.triangles ?? '?'}, shadows+AO(${report.shadows.contactShadowCount}), caustics, underwater(rays=${report.underwater.godRayCount}, bubbles=${report.underwater.bubbleCount}, fish=${report.underwater.fishCount}), postprocess(${report.postProcess.tier}/${report.postProcess.aa})`,
+    `8 anchors=1, walkable ${report.walkability.walkableAreaM2.toFixed(0)}m² (slope<=${report.terrain.maxWalkableSlopeDeg}°), density=${report.density.visibleInRef1}/${report.density.totalPlacements} (cc0Tex+shell), calls=${report.renderInfo?.calls ?? '?'}, tris=${report.renderInfo?.triangles ?? '?'}, heroH=${(report.camera.heroScreenHeightFraction * 100).toFixed(1)}%, shadows+AO(${report.shadows.contactShadowCount}), caustics, underwater(rays=${report.underwater.godRayCount}, bubbles=${report.underwater.bubbleCount}, fish=${report.underwater.fishCount}), postprocess(${report.postProcess.tier}/${report.postProcess.aa})`,
+  );
+
+  // Camera mode toggle smoke: free-play -> ref1-replica (FOV 35-40°, hero 18-25%) -> free-play
+  await E(() => window.__seer.setCameraMode('ref1-replica', { showHero: true }));
+  await page.waitForFunction(() => window.__seer.oceanStar.getCameraMode() === 'ref1-replica', undefined, {
+    timeout: 15000,
+  });
+  const fStart = await E(() => window.__frames);
+  await page.waitForFunction((t) => window.__frames >= t, fStart + 2, { timeout: 15000 });
+  const refCamCheck = await E(() => window.__seer.oceanStar.verifyRuntime().camera);
+  assert.equal(refCamCheck.mode, 'ref1-replica');
+  assert.ok(refCamCheck.fov >= 35 && refCamCheck.fov <= 40, `ref1-replica FOV ${refCamCheck.fov} outside 35..40`);
+  assert.ok(
+    refCamCheck.heroScreenHeightFraction >= 0.18 && refCamCheck.heroScreenHeightFraction <= 0.25,
+    `ref1-replica hero height ${(refCamCheck.heroScreenHeightFraction * 100).toFixed(1)}% outside 18..25%`,
+  );
+  await E(() => window.__seer.setCameraMode('free-play'));
+  step(
+    `camera mode toggle ok (ref1-replica fov=${refCamCheck.fov}°, heroH=${(refCamCheck.heroScreenHeightFraction * 100).toFixed(1)}% -> free-play)`,
   );
 
   // Quality tier switching smoke (high -> medium -> low -> high)

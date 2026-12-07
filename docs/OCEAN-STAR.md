@@ -154,4 +154,45 @@
 | **配色与饱和度纪律** | 环境以 REF5/REF6 青蓝为基调，暖色仅作地标点缀；`satRatio <= 1.25`，5 区色相 Δ `<= 25°` | **已修** | Round 4 实测 `satRatio = 1.217`、5 区平均色相偏差 `10.8°`（最大 `16.8°`），全部绿灯；橙珊瑚/洞口暖粉晶/砂岩台地/海星/湿沙暖斑形成清晰视觉焦点。 |
 | **零占位加载与后处理工业化** | 零 primitive 占位、21 件加载完一次性 reveal；ACES + 描边 + Bloom + SMAA/FXAA + 三档降级 + 软阴影/AO | **已修** | `e2e/smoke.mjs` 实测首帧即 `express + 20/20 GLBs + 0 primitive`、断网停加载页可重试恢复、`74 calls / 481k tris`、61 枚接触 AO + 1024 PCFSoft 软阴影。 |
 | **单件 GLB 模型几何精细度** | REF5/REF6 级别锐利倒角岩块、独立雕刻石碑与饱满多枝珊瑚 | **部分受限于原资产** | 当前 20 件资产为第二阶段单图 Tripo 生成低中模（`rock-pitted-a.glb` 底部右下角自带一块烘焙石碑残影，`orange-coral.glb` 枝干略粗、`cave-glow.glb` 洞口拱形略宽）。本轮已通过着色器校色、旋转藏影与接触 AO 最大化收口；**根本解决路径**留给第五阶段 `GOAL-QUALITY.md`（按单件高质量参考重出 6 件 hero 高面数资产 + 接入 CC0 岩面细节法线）。 |
-| **移动端真机帧时验证** | 真机 `DPR ≤ 2` 下 p95 帧时 `≤ 22 ms` | **待真机实测** | Headless SwiftShader 软件渲染无法代表真机 GPU 耗时；已在 `postprocess.ts` 完整实现 `high / medium / low` 三档降级（含半分辨率阴影、FXAA 降级、低档关闭实时 ShadowMap 保留 61 枚接触 AO），上线后于真机补测 p95。 |
+| **移动端真机帧时验证** | 真机 `DPR ≤ 2` 下 p95 帧时 `≤ 22 ms` | **待真机实测** | Headless SwiftShader 软件渲染无法代表真机 GPU 耗时；已在 `postprocess.ts` 完整实现 `high / medium / low` 三档降级（含半分辨率阴影、FXAA 降级、低档关闭实时 ShadowMap 保留接触 AO），上线后于真机补测 p95。 |
+
+---
+
+## 8. 第五阶段：真高度场地形与 CC0 材质 + 150+ 元素密度 + REF1 构图迭代（Round 5–8）
+
+本轮围绕 `GOAL-QUALITY.md` 与 `docs/OCEAN-STAR-REFERENCE.md`（§5 二次元卡通渲染 + §7 海底世界观 + REF5/REF6 立体感与材质分层）在 `os-terrain` 分支落地四项核心升级（严格不触碰 `src/ui/ocean-star/`）：
+
+### 8.1 真高度场地形与 4 层 CC0 PBR 混合材质
+
+- **真高度场**（[src/game/ocean-star.ts](../src/game/ocean-star.ts) `terrainHeightAt` / `terrainSlopeAt` / `terrainMaterialWeightsAt`）：
+  - 采用 4-octave 旋转 2D Quintic FBM 噪声 + 5-tap 高斯平滑 + 蜿蜒湿沙浅槽 + 东北台地缓坡 + 外围自然海床碗壁收口（**零空气墙**），渲染网格 `140 × 128`（`72 × 66 m`，`35,840 tris`）。
+  - 可走性不变量实测：主行走区最大地形坡度 **`5.59°`**（门禁 `≤ 12°`）、台级最大高差 **`0.36 m`**（门禁 `≤ 0.45 m`）、Flood Fill 覆盖率 **`99.65%`**、逃逸格数 **`0`**。
+- **4 套 Poly Haven CC0 PBR 贴图按高度+坡度混合**（均登记于 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)，许可留档 `assets-src/third-party/polyhaven/LICENSE-CC0.txt`）：
+  1. `coast_sand_01`（Rob Tuytel，CC0）：受光暖沙底色 + 双尺度细节法线；
+  2. `coral_ground_02`（Rob Tuytel，CC0）：低洼浅槽与岩边湿沙底色 + 细节法线 + 湿边压暗与湿润高光；
+  3. `mossy_sandstone`（Dimitrios Savva，CC0）：中坡砂岩台地过渡 + 海底苔藓斑块 + 细节法线；
+  4. `coast_land_rocks_01`（Rob Tuytel / Rico Cilliers，CC0）：陡坡与外缘青蓝岩层 + 细节法线。
+- **Macro Variation + Detail Normal + 流动焦散 + 湿边高光**：世界空间 2 阶 macro FBM 打散平铺，叠加双频旋转细节法线扰动；使用周期域扭曲（domain-warped）双层滚动 Voronoi 焦散消除机械裂纹感，湿沙呈暖金奶油光丝、岩面呈青蓝水光，配合受细节法线调制的湿边菲涅尔与日光微闪高光，在 `onBeforeCompile` 中统一走 3 阶卡通 Ramp + 冷靛阴影 + 三层水下青蓝散射雾。
+
+### 8.2 元素密度升级（~20 → 340+ 布局元素 / 300+ 同屏）
+
+全部散布规则写入 [src/game/ocean-star.ts](../src/game/ocean-star.ts)（零渲染层硬编码随机）并由单测与 e2e 断言：
+
+- **20 件 Tripo GLB 多实例**：`coral-pink`、`coral-purple`、`coral-orange`、`coral-blue`、`seaweed-green`、`mushroom-pink`、`crystal`、`rock-pitted-b`、`plateau-a` 等全走 `InstancedMesh` + LoD；
+- **CC0 模型 + 风格化海底生态**：新增 Poly Haven CC0 **`lambis_shell.glb`** 贝壳（Kuutti Siitonen，24 实例，470 KB）、暖橄榄绿草簇（`grass-tuft` ×72）、水流摆动海草带（`seagrass-blade` ×34）、4 种小珊瑚簇（`small-coral` ×28）、潮汐碎石卵石（`pebble` ×76）、7 柱 80 粒上升菲涅尔气泡、20 条远景鱼群剪影、200 粒悬浮微粒；
+- **远景重塑**：`buildRidgeBackdrop` 升级为 36 段 CatmullRom 平滑层理岩脊与圆润倒角礁拱，消除锯齿三角剪影；前景岩块升级为带岩理切面的平滑倒角块面。
+- **预算实测**：`calls = 77–80`（预算 `≤ 400`）、`tris = 1.07M–1.10M`（预算 `≤ 1.5M`）、`public/models/` 总计 `3.56 MB`（预算 `≤ 40 MB`）。
+
+### 8.3 相机对齐 REF1 构图与双机位
+
+- **REF1 复刻机位（`ref1-replica` / `ref4-hero`）**：低机位略仰（`y = 2.48 → 2.74`）、**FOV = `40°`**（`35–40°` 区间）、8 锚点 100% 同屏可见、出生点主角占画面高度 **`~20.2%`**（`18–25%` 区间）；
+- **自由游玩机位（`free-play`）**：默认低机位略仰第三人称跟随（横屏 **FOV = `39°`**，主角占画面高度 **`~22.6%`**；竖屏自适应 FOV `54°`，主角仍保持 `~22.4%`）；支持 `KeyC` 快捷键及 `window.__seer.setCameraMode('ref1-replica' | 'free-play')` 随时切换。
+
+### 8.4 视觉自审迭代记录（Round 5–8，对照 REF5 / REF6）
+
+| 轮次 | 对照产物 | 发现的主要视觉与指标问题 | 本轮具体改动 | 修正后实测数值（`1280×720`） | 门禁结果 |
+| :---: | --- | --- | --- | --- | :---: |
+| **Round 5**（高度场+4层CC0+340密度首帧） | `shots/round-5-cmp.png` | ① GLSL 4 层反照率误按 sRGB 数值直填进 Linear 空间，导致前景湿沙偏灰白（`foreground-sand hue = 228.1°`，Δ `135.1°`）；② `orange-coral` 在窄 FOV 下偏大塞满中景盒（`center-coral Δ 88°`）；③ 水面仰角升高落入高光带，水面饱和度偏浅（`0.222`） | 落地 140×128 真高度场 + 4 套 Poly Haven CC0 PBR 贴图 + 域扭曲有机流动焦散 + CC0 `lambis_shell.glb` + 340+ 布局元素 + 平滑远山脊 + REF1 双机位 | `meanLuma = 136.5`；`satRatio = 1.134` PASS；`left-cliff 9.1° / right-terrace 8.7° / water 8.7°` PASS；`center-coral 88° / sand 135.1°` FAIL；`calls=77, tris=1.07M` | `tsc/test/build` PASS；色相待修 |
+| **Round 6**（Linear 反照率校准 + 水面深化） | `shots/round-6-cmp.png` | ① 湿沙色感立刻变暖金、焦散与贝壳清晰自然，水面饱和度从 `0.222 → 0.371`；② 但 `center-coral` 略低导致上方青水占比偏高（`Δ 30.1°`，距 25° 差 5.1°）；③ 底部 `y=0.80..0.92` 被过近的南缘灰蓝岩块与高饱和青色海草拉偏 `foreground-sand` 环形色相（`225.1°`） | 将 4 层 CC0 地形色板整体转为真 Linear RGB；深化水面穹顶青蓝对比并上移 Snell 核心、提高光束不透明度至 `0.19`；微调 `ref1Replica` 至 `FOV 40°` 露出更多左侧气孔岩与右侧台地；按 REF5/6 比例回缩 `orange-coral` | `meanLuma = 130.4`；`satRatio = 1.235` PASS；`left 8.2° / right 8.8° / water 7.1°` PASS；`center-coral 30.1° / sand 138.1°` FAIL；`calls=77, tris=1.07M` | `tsc/test/build` PASS；继续收敛前景与中景 |
+| **Round 7**（远山靛蓝分离 + 珊瑚黄金比例） | `shots/round-7-cmp.png` | ① `center-coral` 收敛至 `Δ 20.2°` PASS，4/5 分区全绿；② 通过前景湿沙区 HSV 柱状图定位到根因：前景 `grass/seagrass` 偏冷青（`150–210°` 占 `20.9%`，而 REF6 为 `0%`），且底缘灰岩偏蓝偏大压占暖沙面积（`0–60°` 仅 `29.2%` vs REF6 `51.5%`） | 回抬 `orange-coral` 至 `7.2×7.5` 贴合 REF5/6 比例；远山脊渐变调为 REF5/6 正宗深靛蓝（与青绿水面拉开层次）；南缘收口低岩略微外推压低、前景青晶移至右侧岩边；进一步微暖湿沙线性色板 | `meanLuma = 127.8`；`satRatio = 1.238` PASS；4/5 区 PASS（`left 7.4° / center 20.2° / right 7.4° / water 7.0°`）；仅 `sand` 待修 | 4/5 区 PASS；直击前景绿植色相 |
+| **Round 8**（暖橄榄海苔草 + 前景暖沙收口终版） | `shots/round-8-cmp.png` | **与 REF5 / REF6 三栏并排核对**：波纹水面与光束、鱼群、7 柱气泡、平滑深靛远山脊与礁拱、琥珀橙珊瑚、奶油阶梯与冷蓝洞口、暖金湿沙与流动光丝焦散、CC0 贝壳与潮汐卵石、暖橄榄草簇与岩边过渡全部和谐到位；横竖屏主角均占 ~20–23% 高度、零穿模无遮挡 | 将 `grass`/`seagrass` 改为 REF5/6 原生暖橄榄苔藓绿（消除 `150–210°` 假冷青）；前景岩块调为哑光淡紫灰岩并压低底缘岩脊敞开前景暖湿沙；回收左岩饱和度留出 `satRatio` 余量；补充左侧粉珊瑚层次 | `meanLuma = 127.6`（REF5 `129.7` / REF6 `132.6`）；`satRatio = 1.140 <= 1.250` **PASS**；5 区色相 Δ：`左岩 7.1°(vs REF5 1.3°) / 中珊瑚 20.2° / 右台地 7.5°(vs REF5 1.3°) / 前景湿沙 7.9° / 上方水面 7.0°`（**均值 `9.9°`**）；`calls=77–80, tris=1.07M–1.10M, visibleInRef1=300+, slope=5.59°` | **全量 6 门禁 100% PASS** |
