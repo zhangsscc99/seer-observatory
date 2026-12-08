@@ -13,6 +13,7 @@ import {
   biomeWeightsAt,
   buildCameraObstacles,
   buildOceanStarWorld,
+  buildVolumetricGodRayLayout,
   CAMERA_COLLISION,
   circularHueDiffDeg,
   clampRgb01Saturation,
@@ -32,6 +33,7 @@ import {
   evaluateSmallFishPos,
   FISH_DEPTH_LAYERS,
   FOREGROUND_FRAME_SPECS,
+  GOD_RAY_A46_SPEC,
   isSlopeWalkable,
   MATERIAL_CLASS_IDS,
   MATERIAL_SATURATION_CAPS,
@@ -1242,23 +1244,28 @@ test('A38 ②③⑦ material class presets are pairwise distinct and postprocess
   assert.ok(postSrc.includes('ColorGradeVignetteShader'), 'postprocess.ts must implement cyan-violet shadow / warm highlight split-toning');
 });
 
-test('A39/A40 color & saturation discipline: per-category caps, 8%/20m monotonic distance desat, emissive x0.7, bloom & warm-cool low-sat lighting', () => {
-  // 1) Global saturation & high-saturation pixel area budgets
+test('A39/A40/A45 color & saturation discipline: vivid clean REF6 band (1.00-1.12x), per-category caps, 8%/20m monotonic distance desat, emissive x0.7, bloom & warm-gold/cool-blue lighting', () => {
+  // 1) A45 Global saturation band [1.00, 1.12] x REF6 & anti-neon high-saturation pixel area <= 2%
   assert.ok(
-    OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax <= 0.95,
-    `globalMedianSatRatioMax ${OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax} > 0.95`,
+    OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMin >= 1.0 &&
+      OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax <= 1.12,
+    `globalMedianSatRatio band [${OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMin}, ${OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax}] outside [1.00, 1.12]`,
   );
+  assert.equal(OCEAN_STAR_COLOR_SPEC.meanLumaMin, 135);
+  assert.equal(OCEAN_STAR_COLOR_SPEC.meanLumaMax, 155);
+  assert.ok(OCEAN_STAR_COLOR_SPEC.darkFracMax <= 0.015, `darkFracMax ${OCEAN_STAR_COLOR_SPEC.darkFracMax} > 0.015`);
+  assert.ok(OCEAN_STAR_COLOR_SPEC.top1PctLumaMax <= 250, `top1PctLumaMax ${OCEAN_STAR_COLOR_SPEC.top1PctLumaMax} > 250`);
   assert.equal(OCEAN_STAR_COLOR_SPEC.highSatThreshold, 0.85);
   assert.ok(
     OCEAN_STAR_COLOR_SPEC.highSatMaxAreaFrac <= 0.02,
     `highSatMaxAreaFrac ${OCEAN_STAR_COLOR_SPEC.highSatMaxAreaFrac} > 0.02`,
   );
 
-  // 2) Per-category material saturation caps: coral<=0.45, rock<=0.30, sand<=0.25, seagrass<=0.40
-  assert.ok(MATERIAL_SATURATION_CAPS.coral <= 0.45, `coral cap ${MATERIAL_SATURATION_CAPS.coral} > 0.45`);
-  assert.ok(MATERIAL_SATURATION_CAPS.rock <= 0.30, `rock cap ${MATERIAL_SATURATION_CAPS.rock} > 0.30`);
-  assert.ok(MATERIAL_SATURATION_CAPS.sand <= 0.25, `sand cap ${MATERIAL_SATURATION_CAPS.sand} > 0.25`);
-  assert.ok(MATERIAL_SATURATION_CAPS.seagrass <= 0.40, `seagrass cap ${MATERIAL_SATURATION_CAPS.seagrass} > 0.40`);
+  // 2) Per-category material saturation caps (A45 restored clean vivid caps, well below 0.85 neon)
+  assert.ok(MATERIAL_SATURATION_CAPS.coral <= 0.64, `coral cap ${MATERIAL_SATURATION_CAPS.coral} > 0.64`);
+  assert.ok(MATERIAL_SATURATION_CAPS.rock <= 0.46, `rock cap ${MATERIAL_SATURATION_CAPS.rock} > 0.46`);
+  assert.ok(MATERIAL_SATURATION_CAPS.sand <= 0.42, `sand cap ${MATERIAL_SATURATION_CAPS.sand} > 0.42`);
+  assert.ok(MATERIAL_SATURATION_CAPS.seagrass <= 0.56, `seagrass cap ${MATERIAL_SATURATION_CAPS.seagrass} > 0.56`);
 
   // Verify clampRgb01Saturation & clampRgbHexSaturation preserve hue/luma and strictly enforce every category cap
   const toxicSamples = [0xff00ff, 0x00ffff, 0xff5500, 0x22ff22, 0x1144ff, 0xff22aa];
@@ -1589,4 +1596,60 @@ test('Quality review #01/#02/#03/#04/#06/#10 + A44: multi-scale sand ripples, Vo
     tris = Math.round(tris);
     assert.ok(tris >= 11000, `hi-poly asset ${file} expected >= 11000 tris, got ${tris}`);
   }
+});
+
+test('A46 organic volumetric god rays: seeded reproducibility, diameter/tilt/intensity variance, >=2 clusters, >=3 depth layers, soft edges, warm-core/cool-edge & dust motes', () => {
+  const layoutA = buildVolumetricGodRayLayout(GOD_RAY_A46_SPEC.seed);
+  const layoutB = buildVolumetricGodRayLayout(GOD_RAY_A46_SPEC.seed);
+
+  // Deterministic reproducibility with fixed seed
+  assert.deepEqual(layoutA.stats, layoutB.stats, 'seeded god-ray layout must be 100% deterministic');
+  assert.deepEqual(layoutA.shafts, layoutB.shafts, 'seeded god-ray shafts must match identically');
+
+  const st = layoutA.stats;
+  assert.ok(st.coreCount >= 8, `coreCount ${st.coreCount} < 8`);
+  assert.ok(st.totalCount >= 24, `totalCount ${st.totalCount} < 24`);
+  assert.ok(st.clusterCount >= 2, `clusterCount ${st.clusterCount} < 2`);
+  assert.ok(st.depthLayers.length >= 3, `depthLayers ${st.depthLayers.join(',')} < 3`);
+  assert.ok(st.diameterMin <= 0.45 && st.diameterMax >= 1.75, `diameter span ${st.diameterMin}..${st.diameterMax} too narrow`);
+  assert.ok(
+    st.diameterNormVariance >= 0.25,
+    `diameter normalized variance ${st.diameterNormVariance} < 0.25`,
+  );
+  assert.ok(
+    st.minPairwiseDiameterDiffPct >= 5.0,
+    `min pairwise diameter diff ${st.minPairwiseDiameterDiffPct}% < 5%`,
+  );
+  assert.ok(
+    st.tiltAngleVarianceDeg >= 2.0 && st.tiltAngleStdDeg >= 2.0,
+    `tilt variance=${st.tiltAngleVarianceDeg}, std=${st.tiltAngleStdDeg}° < 2.0°`,
+  );
+  assert.ok(
+    st.intensityVariance >= 0.15 && st.intensityNormVariance >= 0.15,
+    `intensity variance=${st.intensityVariance}, normVar=${st.intensityNormVariance} < 0.15`,
+  );
+  assert.ok(
+    st.minEdgeSoftnessFrac >= 0.15,
+    `min edge gradient width ${st.minEdgeSoftnessFrac} < 0.15`,
+  );
+  assert.ok(
+    st.flickerFreqRangeHz[0] >= 0.2 && st.flickerFreqRangeHz[1] <= 0.5,
+    `flicker freq range [${st.flickerFreqRangeHz.join('..')}] outside 0.2-0.5 Hz`,
+  );
+  assert.ok(st.dustMoteCount >= 80, `dustMoteCount ${st.dustMoteCount} < 80`);
+  assert.equal(st.coreColorHex, 0xffe0b0);
+  assert.equal(st.edgeColorHex, 0x9fd8ff);
+
+  // Verify shader & measure-look wiring
+  const root = process.cwd();
+  const matSrc = readFileSync(path.resolve(root, 'src/render/assets/ocean-star/materials.ts'), 'utf8');
+  const mlSrc = readFileSync(path.resolve(root, 'scripts/measure-look.mjs'), 'utf8');
+  assert.ok(
+    matSrc.includes('0xffe0b0') && matSrc.includes('0x9fd8ff') && matSrc.includes('createGodRayDustMaterial'),
+    'materials.ts must wire warm-core (#ffe0b0) -> cool-edge (#9fd8ff) & shaft dust motes',
+  );
+  assert.ok(
+    mlSrc.includes('diameterNormVariance') && mlSrc.includes('tiltAngleVarianceDeg') && mlSrc.includes('edgeGradFrac'),
+    'measure-look.mjs must enforce A46 volumetric god-ray assertions',
+  );
 });

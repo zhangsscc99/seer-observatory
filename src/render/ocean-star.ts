@@ -15,6 +15,7 @@ import {
   biomeWeightsAt,
   buildCameraObstacles,
   buildOceanStarWorld,
+  buildVolumetricGodRayLayout,
   CAMERA_COLLISION,
   clampRgbHexSaturation,
   CORAL_PULSE_SPEC,
@@ -31,6 +32,7 @@ import {
   evaluateSmallFishPos,
   FISH_DEPTH_LAYERS,
   FOREGROUND_FRAME_SPECS,
+  GOD_RAY_A46_SPEC,
   MATERIAL_SATURATION_CAPS,
   OCEAN_STAR,
   OCEAN_STAR_CAMERA_BASELINE,
@@ -57,6 +59,7 @@ import {
   type FishDepthLayer,
   type FishSchoolSpec,
   type ForegroundFramingReport,
+  type GodRayLayoutStats,
   type JellyfishSpec,
   type MaterialColorCategory,
   type OceanStarWorld,
@@ -873,93 +876,47 @@ interface GodRaySpec {
 }
 
 /**
- * 32 converging diagonal volumetric underwater god-ray shafts descending from the water surface (REF5/REF6 + 360°):
- * Rendered in 1 single InstancedMesh draw call using smooth tapered open cylinders:
- * - Indices 0..7: Exact core REF1 northern shafts (preserves REF5/REF6 framing & verify-underwater-light.mjs)
- * - Indices 8..19: Mid-lagoon 360° volumetric shafts (r = 26..44m across E/SE/S/SW/W/NW/NE)
- * - Indices 20..31: Distant horizon volumetric shafts (r = 62..102m, attenuated with distance so far horizons glow with water depth!)
- * - Degrades cleanly across quality tiers: high=32, medium=22, low=14
+ * A46 Organic Multi-Layer Volumetric Underwater God Rays (32 clustered shafts + sparse shaft-interior dust motes):
+ * Driven 1:1 by deterministic seeded `buildVolumetricGodRayLayout(GOD_RAY_A46_SPEC.seed)`:
+ * - 12 core shafts grouped into 3 non-uniform sunbreak clusters across 3 depth layers (near/mid/far)
+ * - Diameter variation 0.40x..1.80x (no two within 5%, normalized variance >= 0.25), tilt ±8°,
+ *   independent length/startY/intensity/colorTemp/0.2-0.5Hz flicker, warm-core (#ffe0b0) -> cool-edge (#9fd8ff)
+ * - 20 clustered 360° mid/far horizon shafts + 196 sparse glittering sunlit dust motes inside the core beams.
  */
-function buildVolumetricGodRays(mats: OceanStarMaterials): { mesh: THREE.InstancedMesh; totalCount: number } {
-  const specs: GodRaySpec[] = [
-    // ── Core REF1 Northern Shafts (indices 0..7 — untouched for REF5/REF6 fidelity!) ──
-    { pos: [-12.2, 10.0, -16.8], topScale: 1.0, height: 18.4, rotZ: -0.32, rotX: 0.0, phase: 0.4, depthWeight: 0.74, swayAmp: 0.24, brightness: 0.90 },
-    { pos: [-8.4, 10.2, -15.0], topScale: 1.12, height: 19.0, rotZ: -0.23, rotX: 0.0, phase: 1.7, depthWeight: 1.24, swayAmp: 0.28, brightness: 1.18 },
-    { pos: [-4.6, 10.6, -14.6], topScale: 1.24, height: 19.6, rotZ: -0.14, rotX: 0.0, phase: 2.9, depthWeight: 1.38, swayAmp: 0.30, brightness: 1.26 },
-    { pos: [-0.8, 10.8, -15.8], topScale: 1.18, height: 19.4, rotZ: -0.04, rotX: 0.0, phase: 4.1, depthWeight: 1.30, swayAmp: 0.26, brightness: 1.18 },
-    { pos: [3.0, 10.6, -16.2], topScale: 1.08, height: 19.0, rotZ: 0.07, rotX: 0.0, phase: 5.3, depthWeight: 1.04, swayAmp: 0.24, brightness: 1.04 },
-    { pos: [7.0, 10.4, -18.2], topScale: 1.02, height: 18.6, rotZ: 0.17, rotX: 0.0, phase: 0.95, depthWeight: 0.68, swayAmp: 0.22, brightness: 0.86 },
-    { pos: [11.6, 11.2, -21.2], topScale: 1.04, height: 19.2, rotZ: 0.26, rotX: 0.0, phase: 2.35, depthWeight: 0.48, swayAmp: 0.20, brightness: 0.78 },
-    { pos: [-16.8, 11.2, -21.5], topScale: 1.06, height: 19.2, rotZ: -0.38, rotX: 0.0, phase: 3.65, depthWeight: 0.46, swayAmp: 0.20, brightness: 0.76 },
-  ];
+function buildVolumetricGodRays(mats: OceanStarMaterials): {
+  mesh: THREE.InstancedMesh;
+  dustPoints: THREE.Points;
+  totalCount: number;
+  stats: GodRayLayoutStats;
+} {
+  const layout = buildVolumetricGodRayLayout(GOD_RAY_A46_SPEC.seed);
+  const specs = layout.shafts;
 
-  // ── Mid-Lagoon 360° Volumetric Shafts (12 shafts at r = 28..44m across E/SE/S/SW/W/NW/NE) ──
-  // Tops extend cleanly above waterSurfaceY (16.5m) so suspended high-altitude views never see flat mid-water cutoffs
-  const midAngles = [
-    -Math.PI * 0.68, -Math.PI * 0.52, -Math.PI * 0.36, -Math.PI * 0.20,
-    -Math.PI * 0.06, Math.PI * 0.08, Math.PI * 0.22, Math.PI * 0.36,
-    Math.PI * 0.50, Math.PI * 0.64, -Math.PI * 0.82, Math.PI * 0.82,
-  ];
-  for (let i = 0; i < midAngles.length; i++) {
-    const ang = midAngles[i];
-    const rad = 30.0 + (i % 3) * 6.5;
-    const x = Math.sin(ang) * rad;
-    const z = 6.0 + Math.cos(ang) * rad;
-    const h = 23.5 + (i % 2) * 2.5;
-    specs.push({
-      pos: [x, 10.6 + (i % 2) * 0.8, z],
-      topScale: 1.55 + (i % 3) * 0.30,
-      height: h,
-      rotZ: Math.sin(ang) * 0.16 - 0.07,
-      rotX: Math.cos(ang) * 0.12,
-      phase: 0.7 + i * 1.13,
-      depthWeight: 0.78 + (i % 3) * 0.08,
-      swayAmp: 0.30,
-      brightness: 0.86,
-    });
-  }
-
-  // ── Far-Horizon 360° Volumetric Shafts (12 broad shafts at r = 64..98m, attenuated cleanly with distance!) ──
-  const farAngles = [
-    -Math.PI * 0.74, -Math.PI * 0.58, -Math.PI * 0.42, -Math.PI * 0.26,
-    -Math.PI * 0.10, Math.PI * 0.06, Math.PI * 0.20, Math.PI * 0.36,
-    Math.PI * 0.52, Math.PI * 0.68, Math.PI * 0.88, -Math.PI * 0.88,
-  ];
-  for (let i = 0; i < farAngles.length; i++) {
-    const ang = farAngles[i];
-    const rad = 68.0 + (i % 3) * 13.0;
-    const x = Math.sin(ang) * rad;
-    const z = 6.0 + Math.cos(ang) * rad;
-    specs.push({
-      pos: [x, 14.5 + (i % 2) * 1.5, z],
-      topScale: 2.65 + (i % 3) * 0.50,
-      height: 36.0 + (i % 2) * 4.5,
-      rotZ: Math.sin(ang) * 0.14 - 0.05,
-      rotX: Math.cos(ang) * 0.10,
-      phase: 1.4 + i * 0.91,
-      depthWeight: 0.58 + (i % 2) * 0.10,
-      swayAmp: 0.44,
-      brightness: 0.80,
-    });
-  }
-
-  // Smooth 24-sided open tapered cylinder (24 radial x 8 height segs for silk-smooth volumetric edges from every angle)
-  const geo = new THREE.CylinderGeometry(0.58, 1.58, 1.0, 24, 8, true);
+  // Smooth 24-sided open tapered cylinder (24 radial x 10 height segs for organic wave-bent volumetric shafts)
+  const geo = new THREE.CylinderGeometry(0.54, 1.52, 1.0, 24, 10, true);
   const shaftParams = new Float32Array(specs.length * 4);
+  const shaftStyle = new Float32Array(specs.length * 4);
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
     shaftParams[i * 4] = s.phase;
     shaftParams[i * 4 + 1] = s.depthWeight;
     shaftParams[i * 4 + 2] = s.swayAmp;
-    shaftParams[i * 4 + 3] = s.brightness;
+    shaftParams[i * 4 + 3] = s.intensity;
+
+    const layerId = s.depthLayer === 'near' ? 0.0 : s.depthLayer === 'mid' ? 1.0 : 2.0;
+    shaftStyle[i * 4] = s.flickerFreqHz;
+    shaftStyle[i * 4 + 1] = s.colorTemp;
+    shaftStyle[i * 4 + 2] = s.edgeSoftness;
+    shaftStyle[i * 4 + 3] = layerId;
   }
   geo.setAttribute('aShaftParams', new THREE.InstancedBufferAttribute(shaftParams, 4));
+  geo.setAttribute('aShaftStyle', new THREE.InstancedBufferAttribute(shaftStyle, 4));
 
   const mesh = new THREE.InstancedMesh(geo, mats.godRay, specs.length);
   mesh.name = 'volumetric-god-rays';
   mesh.renderOrder = 3;
   mesh.frustumCulled = false;
-  // Layer 2: rendered in dedicated VolumetricGodRayPass with scene DepthTexture + Sun ShadowMap (#05)
+  // Layer 2: rendered in dedicated VolumetricGodRayPass with scene DepthTexture + Sun ShadowMap (#05/A46)
   mesh.layers.set(2);
 
   const dummy = new THREE.Object3D();
@@ -967,12 +924,38 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): { mesh: THREE.Instanc
     const s = specs[i];
     dummy.position.set(s.pos[0], s.pos[1], s.pos[2]);
     dummy.rotation.set(s.rotX, 0, s.rotZ);
-    dummy.scale.set(s.topScale, s.height, s.topScale);
+    dummy.scale.set(s.diameterScale, s.height, s.diameterScale);
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
   }
   mesh.instanceMatrix.needsUpdate = true;
-  return { mesh, totalCount: specs.length };
+
+  // Sparse glittering sunlit dust motes suspended inside the core light-shaft volumes (A46)
+  const motes = layout.dustMotes;
+  const motePos = new Float32Array(motes.length * 3);
+  const moteSizes = new Float32Array(motes.length);
+  const moteAnim = new Float32Array(motes.length * 3);
+  for (let i = 0; i < motes.length; i++) {
+    const m = motes[i];
+    motePos[i * 3] = m.x;
+    motePos[i * 3 + 1] = m.y;
+    motePos[i * 3 + 2] = m.z;
+    moteSizes[i] = m.size;
+    moteAnim[i * 3] = m.phase;
+    moteAnim[i * 3 + 1] = m.twinkleHz;
+    moteAnim[i * 3 + 2] = m.warmth;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+  dustGeo.setAttribute('aSize', new THREE.BufferAttribute(moteSizes, 1));
+  dustGeo.setAttribute('aMoteAnim', new THREE.BufferAttribute(moteAnim, 3));
+  const dustPoints = new THREE.Points(dustGeo, mats.godRayDust);
+  dustPoints.name = 'god-ray-dust-motes';
+  dustPoints.renderOrder = 4;
+  dustPoints.frustumCulled = false;
+  dustPoints.layers.set(2);
+
+  return { mesh, dustPoints, totalCount: specs.length, stats: layout.stats };
 }
 
 /**
@@ -995,24 +978,32 @@ function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.Instance
   mat.uniforms.uBiomeGodRayMul = { value: 1.0 };
   mat.uniforms.uColorDeep = { value: new THREE.Color(0x6e92b4) };
   mat.uniforms.uColorSurface = { value: new THREE.Color(0xc4d8e8) };
+  mat.uniforms.uColorCore = { value: new THREE.Color(0xffe0b0) };
+  mat.uniforms.uColorEdge = { value: new THREE.Color(0x9fd8ff) };
   mat.uniforms.uOpacity = { value: 0.05 };
 
-  const specs: GodRaySpec[] = [
-    { pos: [7.4, 9.2, -1.6], topScale: 1.75, height: 19.6, rotZ: 0.16, rotX: 0.05, phase: 0.8, depthWeight: 1.15, swayAmp: 0.26, brightness: 1.15 },
-    { pos: [9.4, 9.4, 0.8], topScale: 1.95, height: 20.2, rotZ: 0.20, rotX: -0.04, phase: 2.4, depthWeight: 1.25, swayAmp: 0.28, brightness: 1.22 },
-    { pos: [6.8, 9.0, 2.2], topScale: 1.62, height: 19.2, rotZ: 0.12, rotX: 0.04, phase: 4.1, depthWeight: 1.08, swayAmp: 0.24, brightness: 1.08 },
+  const specs: Array<GodRaySpec & { flickerHz: number; colorTemp: number; edgeSoft: number }> = [
+    { pos: [7.4, 9.2, -1.6], topScale: 1.35, height: 19.6, rotZ: 0.14, rotX: 0.05, phase: 0.8, depthWeight: 1.15, swayAmp: 0.26, brightness: 1.25, flickerHz: 0.27, colorTemp: 0.2, edgeSoft: 0.30 },
+    { pos: [9.6, 9.5, 0.9], topScale: 2.05, height: 21.0, rotZ: 0.22, rotX: -0.05, phase: 2.4, depthWeight: 1.28, swayAmp: 0.30, brightness: 1.05, flickerHz: 0.36, colorTemp: -0.35, edgeSoft: 0.42 },
+    { pos: [6.7, 8.9, 2.3], topScale: 0.92, height: 18.6, rotZ: 0.09, rotX: 0.04, phase: 4.1, depthWeight: 1.04, swayAmp: 0.22, brightness: 1.42, flickerHz: 0.44, colorTemp: 0.55, edgeSoft: 0.26 },
   ];
 
-  const geo = new THREE.CylinderGeometry(0.68, 2.05, 1.0, 24, 8, true);
+  const geo = new THREE.CylinderGeometry(0.62, 1.95, 1.0, 24, 8, true);
   const shaftParams = new Float32Array(specs.length * 4);
+  const shaftStyle = new Float32Array(specs.length * 4);
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
     shaftParams[i * 4] = s.phase;
     shaftParams[i * 4 + 1] = s.depthWeight;
     shaftParams[i * 4 + 2] = s.swayAmp;
     shaftParams[i * 4 + 3] = s.brightness;
+    shaftStyle[i * 4] = s.flickerHz;
+    shaftStyle[i * 4 + 1] = s.colorTemp;
+    shaftStyle[i * 4 + 2] = s.edgeSoft;
+    shaftStyle[i * 4 + 3] = 1.0;
   }
   geo.setAttribute('aShaftParams', new THREE.InstancedBufferAttribute(shaftParams, 4));
+  geo.setAttribute('aShaftStyle', new THREE.InstancedBufferAttribute(shaftStyle, 4));
 
   const mesh = new THREE.InstancedMesh(geo, mat, specs.length);
   mesh.name = 'east-cliff-volumetric-god-rays';
@@ -1033,7 +1024,7 @@ function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.Instance
   return { mesh, mat };
 }
 
-/** Underwater PMREM environment map (warm golden solar breakthrough in Snell's window + turquoise water + deep cool blue-indigo floor). */
+/** Underwater PMREM environment map (luminous warm golden Snell solar window + vivid turquoise water + cool indigo floor). */
 function createUnderwaterEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
@@ -1053,20 +1044,20 @@ function createUnderwaterEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
       void main() {
         vec3 d = normalize(vDir);
         float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
-        // Calm low-saturation underwater environment with subtle warm-gold Snell solar window overhead (A40 + A39)
-        vec3 seabed = vec3(0.11, 0.14, 0.24);
-        vec3 midWater = vec3(0.20, 0.34, 0.48);
-        vec3 tirCeiling = vec3(0.18, 0.30, 0.46);
-        vec3 surface = vec3(0.56, 0.72, 0.78);
-        // Physical Snell's window cone (cos(48.6°) = 0.661) with gentle warm golden solar penetration
+        // A45: Clean luminous REF6 underwater environment with clear warm-gold Snell solar window overhead
+        vec3 seabed = vec3(0.14, 0.20, 0.34);
+        vec3 midWater = vec3(0.22, 0.46, 0.68);
+        vec3 tirCeiling = vec3(0.18, 0.40, 0.64);
+        vec3 surface = vec3(0.56, 0.84, 0.94);
+        // Physical Snell's window cone (cos(48.6°) = 0.661) with prominent warm golden solar penetration
         float cosUp = max(0.0, dot(d, normalize(vec3(-0.22, 0.94, 0.26))));
         float snellCone = smoothstep(0.58, 0.78, cosUp);
         vec3 upperCol = mix(tirCeiling, surface, snellCone);
         vec3 col = h < 0.48
           ? mix(seabed, midWater, smoothstep(0.0, 0.48, h))
           : mix(midWater, upperCol, smoothstep(0.48, 1.0, h));
-        float snellSun = pow(cosUp, 8.0);
-        col += vec3(0.94, 0.78, 0.48) * snellSun * 0.54;
+        float snellSun = pow(cosUp, 7.0);
+        col += vec3(1.05, 0.84, 0.46) * snellSun * 0.68;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -1268,6 +1259,7 @@ export interface OceanStarRuntimeReport {
     hasWaterSurfaceDome: boolean;
     hasSkyDome: boolean;
     godRayCount: number;
+    godRaysA46: GodRayLayoutStats;
     bubbleCount: number;
     bubbles: BubbleRuntimeReport;
     fishCount: number;
@@ -1476,6 +1468,8 @@ export class OceanStarController {
   private readonly motes: THREE.Points;
   private readonly moteCount: number;
   private readonly godRayMesh: THREE.InstancedMesh;
+  private readonly godRayDustPoints: THREE.Points;
+  private readonly godRayStats: GodRayLayoutStats;
   private readonly godRayTotalCount: number;
   private godRayCount: number;
   private readonly eastGodRayMesh: THREE.InstancedMesh;
@@ -1620,18 +1614,18 @@ export class OceanStarController {
     this.group.name = 'ocean-star-scene';
     this.group.visible = false;
 
-    // ── #09: Balanced 3-tier underwater lighting (warm golden key + crisp cool-indigo shadows, zero flat grey wash!) ──
+    // ── #09 + A45: Luminous 3-tier underwater lighting (+25% prominent warm-gold key + clean azure fill, zero grey wash!) ──
     const hemi = new THREE.HemisphereLight(
       OCEAN_STAR_COLOR_SPEC.lighting.hemiSkyHex,
-      0x445e80,
-      0.72,
+      OCEAN_STAR_COLOR_SPEC.lighting.hemiGroundHex,
+      1.04,
     );
     hemi.position.set(0, 32, 0);
     this.group.add(hemi);
     this.hemiLight = hemi;
 
-    // ── #18 + A44: Full-map 4096x4096 directional shadow coverage ([-115, 115] = 230x230m) along exact golden sun vector ──
-    const sun = new THREE.DirectionalLight(0xffcf8f, 2.88);
+    // ── #18 + A44 + A45: Full-map 4096x4096 directional shadow coverage along prominent warm golden sun vector (+25% intensity!) ──
+    const sun = new THREE.DirectionalLight(0xffc46e, OCEAN_STAR_COLOR_SPEC.lighting.sunIntensityCore);
     sun.position.set(-32.0, 123.7, 38.4);
     sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096);
@@ -1648,7 +1642,7 @@ export class OceanStarController {
     this.sunLight = sun;
     this.mats.shared.uSunDirWorld.value.copy(sun.position).normalize();
 
-    const scatterFill = new THREE.DirectionalLight(OCEAN_STAR_COLOR_SPEC.lighting.scatterFillHex, 0.22);
+    const scatterFill = new THREE.DirectionalLight(OCEAN_STAR_COLOR_SPEC.lighting.scatterFillHex, 0.36);
     scatterFill.position.set(12, 14, -15);
     this.group.add(scatterFill);
     this.scatterFill = scatterFill;
@@ -1756,12 +1750,15 @@ export class OceanStarController {
     }
     this.group.add(fgFrameGroup);
 
-    // Converging diagonal underwater volumetric god rays (8 core shafts + 3 towering East Cliff shafts)
+    // A46 Organic multi-layer clustered underwater volumetric god rays + sparse shaft-interior dust motes
     const rays = buildVolumetricGodRays(this.mats);
     this.godRayMesh = rays.mesh;
+    this.godRayDustPoints = rays.dustPoints;
+    this.godRayStats = rays.stats;
     this.godRayTotalCount = rays.totalCount;
     this.godRayCount = rays.totalCount;
     this.group.add(rays.mesh);
+    this.group.add(rays.dustPoints);
 
     const eastRays = buildEastCliffGodRays(this.mats);
     this.eastGodRayMesh = eastRays.mesh;
@@ -1860,8 +1857,8 @@ export class OceanStarController {
     initGlbLoaders(renderer);
 
     scene.background = new THREE.Color(0x788a9c);
-    // Low-saturation underwater misty slate-cerulean depth fog complementing unified height fog & 8%/20m desaturation
-    scene.fog = new THREE.FogExp2(0x7e8f9f, 0.0046);
+    // A45: Clear oceanic cerulean depth fog complementing unified height fog & 8%/20m desaturation
+    scene.fog = new THREE.FogExp2(0x4ca2d4, 0.0042);
     scene.environment = null;
     scene.environmentIntensity = 0.56;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -2069,14 +2066,14 @@ export class OceanStarController {
       return c;
     };
 
-    // (1) pitted-cliff -> rock-pitted-a.glb + crowning pink corals on upper-left ridge
+    // (1) pitted-cliff -> rock-pitted-a.glb (balanced non-stretched proportions + crowning pink corals)
     {
       const grp = makeAnchorContainer('pitted-cliff');
       const cliff = makeGlbMesh(must('rock-pitted-a'), {
         name: 'pitted-cliff-glb',
-        pos: [-0.45, -0.45, 0.55],
-        rot: [0, 0.62, 0],
-        scale: [13.2, 13.8, 12.6],
+        pos: [-0.45, -0.42, 0.55],
+        rot: [0, 0.54, 0],
+        scale: [12.8, 12.6, 12.2],
       });
       grp.add(cliff);
       const pink = must('coral-pink');
@@ -2142,11 +2139,12 @@ export class OceanStarController {
       grp.add(terraceMesh);
       this.instancedElementsCount += 1;
 
-      // Grounded sandstone-to-slate shoulder rock fusing the lower terrace flank seamlessly into the seabed & cave apron
+      // Grounded sandstone-to-slate shoulder rock blocks fusing the lower terrace flank into the seabed & cave apron
       const shoulderGeo = createBoulderGeometry(5);
       const shoulderTransforms: InstanceTransform[] = [
-        { x: 2.6, y: -0.25, z: 0.75, rotY: 0.52, rotX: 0.04, rotZ: -0.05, sx: 2.8, sy: 1.5, sz: 2.6 },
-        { x: 3.4, y: 0.85, z: -2.2, rotY: -0.28, rotX: -0.03, rotZ: 0.04, sx: 3.0, sy: 2.2, sz: 2.8 },
+        { x: 2.55, y: -0.22, z: 0.72, rotY: 0.64, rotX: 0.08, rotZ: -0.06, sx: 2.25, sy: 1.48, sz: 2.15 },
+        { x: 3.35, y: 0.82, z: -2.05, rotY: -0.34, rotX: -0.05, rotZ: 0.07, sx: 2.35, sy: 2.05, sz: 2.20 },
+        { x: 1.95, y: 0.25, z: -0.85, rotY: 1.12, rotX: 0.05, rotZ: -0.08, sx: 1.65, sy: 1.25, sz: 1.75 },
       ];
       grp.add(
         buildInstancedFromTransforms(
@@ -2161,41 +2159,43 @@ export class OceanStarController {
       addContactShadow(5.4, -7.2, 6.2, 4.8);
     }
 
-    // (5) cave-opening -> elevated cool slate massif + solid interlocking rock foundation & ledges + glowing interior pink crystal
+    // (5) cave-opening -> sculpted REF6 faceted periwinkle-slate massif + tiered angular rock blocks + glowing pink crystal
     {
       const grp = makeAnchorContainer('cave-opening');
       grp.add(
         makeGlbMesh(must('cave-glow'), {
           name: 'cave-opening-glb',
-          pos: [-0.35, 1.05, -1.65],
-          rot: [0, -Math.PI * 0.28, 0],
-          scale: [6.5, 6.3, 6.5],
+          pos: [-0.30, 0.96, -1.55],
+          rot: [0, -Math.PI * 0.23, 0],
+          scale: [5.9, 5.7, 5.8],
         }),
       );
-      // Solid interlocking stratified coastal rock ledges & foundation plinth sealing underneath cave arch and fusing into sandstone-terrace
+      // Chunky, multi-tiered angular rock blocks & stepped ledges (replaces wide stretched grey plates!)
       const ledgeGroups: Array<{ variant: number; items: InstanceTransform[] }> = [
         {
           variant: 0,
           items: [
-            { x: -3.4, y: -0.22, z: 0.15, rotY: 0.22, rotX: 0.04, rotZ: -0.05, sx: 2.6, sy: 1.12, sz: 2.4 },
-            { x: -0.2, y: 0.58, z: -3.45, rotY: -0.25, rotX: -0.05, rotZ: 0.04, sx: 3.6, sy: 2.15, sz: 3.0 },
-            // Solid foundation plinth sealing beneath the cave floor & right arch footing (eliminates under-cave gap!)
-            { x: 0.2, y: -0.25, z: -1.4, rotY: -0.18, rotX: 0.02, rotZ: 0.02, sx: 4.4, sy: 2.35, sz: 4.0 },
+            { x: -3.25, y: -0.18, z: 0.18, rotY: 0.34, rotX: 0.06, rotZ: -0.07, sx: 2.15, sy: 1.28, sz: 2.05 },
+            { x: -0.25, y: 0.56, z: -3.35, rotY: -0.32, rotX: -0.06, rotZ: 0.05, sx: 2.85, sy: 2.10, sz: 2.45 },
+            // Solid foundation plinth sealing beneath the cave floor & right arch footing
+            { x: 0.15, y: -0.26, z: -1.35, rotY: -0.22, rotX: 0.03, rotZ: 0.03, sx: 3.75, sy: 2.15, sz: 3.45 },
           ],
         },
         {
           variant: 2,
           items: [
-            { x: -1.8, y: 0.25, z: -1.65, rotY: -0.18, rotX: 0.03, rotZ: -0.06, sx: 3.2, sy: 1.65, sz: 2.7 },
-            { x: 1.4, y: 2.0, z: -4.2, rotY: 0.3, rotX: -0.04, rotZ: 0.05, sx: 3.3, sy: 2.35, sz: 2.8 },
-            { x: 2.5, y: -0.18, z: -0.35, rotY: -0.45, rotX: 0.04, rotZ: -0.03, sx: 3.2, sy: 1.95, sz: 2.8 },
+            { x: -1.75, y: 0.24, z: -1.55, rotY: -0.24, rotX: 0.05, rotZ: -0.07, sx: 2.45, sy: 1.65, sz: 2.25 },
+            { x: 1.42, y: 1.95, z: -4.05, rotY: 0.42, rotX: -0.05, rotZ: 0.06, sx: 2.65, sy: 2.25, sz: 2.35 },
+            { x: 2.42, y: -0.16, z: -0.32, rotY: -0.52, rotX: 0.05, rotZ: -0.04, sx: 2.55, sy: 1.88, sz: 2.30 },
           ],
         },
         {
           variant: 5,
           items: [
-            { x: -3.2, y: 0.45, z: -3.65, rotY: 0.14, rotX: 0.05, rotZ: -0.04, sx: 3.1, sy: 1.95, sz: 2.6 },
-            { x: -1.9, y: -0.22, z: -3.15, rotY: 0.35, rotX: 0.02, rotZ: -0.03, sx: 3.2, sy: 1.55, sz: 2.6 },
+            { x: -3.05, y: 0.48, z: -3.55, rotY: 0.24, rotX: 0.06, rotZ: -0.05, sx: 2.45, sy: 1.85, sz: 2.20 },
+            { x: -1.85, y: -0.20, z: -3.05, rotY: 0.48, rotX: 0.04, rotZ: -0.04, sx: 2.55, sy: 1.52, sz: 2.25 },
+            // Accent stepped outcrop breaking the smooth lower-right flank silhouette
+            { x: -0.95, y: 0.35, z: 0.85, rotY: -0.78, rotX: 0.08, rotZ: -0.05, sx: 1.75, sy: 1.18, sz: 1.65 },
           ],
         },
       ];
@@ -3458,24 +3458,23 @@ export class OceanStarController {
     const depthFrac = clamp((surfY - this.walker.y) / surfY, 0, 1);
     const depthSunMul = 1.0 + (1.0 - depthFrac) * 0.22;
 
-    // Warm golden sunlight (#ffcf8f: golden hue at low saturation) as dominant color source in core & south
-    const coreGoldenSunHex = 0xffcf8f;
-    const southGoldenSunHex = 0xffd296;
-    this.sunLight.intensity = 2.88 * normLightMul * depthSunMul;
+    // A45: Prominent warm golden sunlight (#ffc674, +20% intensity vs 2.88) as dominant light source in core & south
+    const coreGoldenSunHex = OCEAN_STAR_COLOR_SPEC.lighting.sunColorHex;
+    const southGoldenSunHex = 0xffcb7e;
+    this.sunLight.intensity = OCEAN_STAR_COLOR_SPEC.lighting.sunIntensityCore * normLightMul * depthSunMul;
     mixColor(this.sunLight.color, coreGoldenSunHex, north.sunColorHex, east.sunColorHex, southGoldenSunHex);
     this.mats.shared.uSunColor.value.copy(this.sunLight.color);
 
-    // #09/#10: Crisp 3-tier value hierarchy — balanced ambient fill in core (0.72) so SSAO & cast shadows stay sculpted,
-    // while giving East trench enough translucent indigo ambient (0.38) to never crush to #000 charcoal!
-    const coreHemiIntensity = 0.72;
+    // #09/#10 + A45: Crisp bright 3-tier value hierarchy (1.04 core fill keeps meanLuma 135-155 & darkFrac <= 1.5%)
+    const coreHemiIntensity = 1.04;
     const coreHemiSkyHex = OCEAN_STAR_COLOR_SPEC.lighting.hemiSkyHex;
-    const coreHemiGroundHex = 0x445e80;
+    const coreHemiGroundHex = OCEAN_STAR_COLOR_SPEC.lighting.hemiGroundHex;
     this.hemiLight.intensity =
-      wc * coreHemiIntensity + wn * north.hemiIntensity * 0.74 + we * Math.max(east.hemiIntensity, 0.38) + ws * south.hemiIntensity * 0.72;
+      wc * coreHemiIntensity + wn * north.hemiIntensity * 0.78 + we * Math.max(east.hemiIntensity, 0.42) + ws * south.hemiIntensity * 0.78;
     mixColor(this.hemiLight.color, coreHemiSkyHex, north.hemiSkyHex, east.hemiSkyHex, south.hemiSkyHex);
     mixColor(this.hemiLight.groundColor, coreHemiGroundHex, north.hemiGroundHex, east.hemiGroundHex, south.hemiGroundHex);
 
-    this.scatterFill.intensity = 0.22 * (wc * 1.0 + wn * 0.72 + we * 0.62 + ws * 0.88);
+    this.scatterFill.intensity = 0.36 * (wc * 1.0 + wn * 0.74 + we * 0.64 + ws * 0.90);
 
     // Unified fog colors & density shift per biome (A40 low-sat misty slate-cerulean so distance desat stays monotonic!)
     const fogDensityMul =
@@ -5174,6 +5173,7 @@ export class OceanStarController {
     // Hide dome & tiny atmospheric overlays during reflection pass for speed and crisp landmark silhouettes
     const prevDomeVis = this.waterSurfaceDome.visible;
     const prevGodVis = this.godRayMesh.visible;
+    const prevGodDustVis = this.godRayDustPoints.visible;
     const prevEastGodVis = this.eastGodRayMesh.visible;
     const prevMotesVis = this.motes.visible;
     const prevBubVis = this.bubbleGroupRoot.visible;
@@ -5190,6 +5190,7 @@ export class OceanStarController {
 
     this.waterSurfaceDome.visible = false;
     this.godRayMesh.visible = false;
+    this.godRayDustPoints.visible = false;
     this.eastGodRayMesh.visible = false;
     this.motes.visible = false;
     this.bubbleGroupRoot.visible = false;
@@ -5218,6 +5219,7 @@ export class OceanStarController {
       renderer.shadowMap.enabled = prevShadow;
       this.waterSurfaceDome.visible = prevDomeVis;
       this.godRayMesh.visible = prevGodVis;
+      this.godRayDustPoints.visible = prevGodDustVis;
       this.eastGodRayMesh.visible = prevEastGodVis;
       this.motes.visible = prevMotesVis;
       this.bubbleGroupRoot.visible = prevBubVis;
@@ -5492,6 +5494,7 @@ export class OceanStarController {
         hasWaterSurfaceDome: Boolean(this.group.getObjectByName('underwater-surface-dome')),
         hasSkyDome: Boolean(this.group.getObjectByName('ocean-star-sky')),
         godRayCount: this.godRayCount,
+        godRaysA46: { ...this.godRayStats },
         bubbleCount: this.bubbleTotalCount,
         bubbles: this.getBubbleReport(),
         fishCount: this.fishTotalCount,

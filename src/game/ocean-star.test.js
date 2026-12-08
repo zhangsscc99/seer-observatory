@@ -164,15 +164,21 @@ function circularHueDiffDeg(a, b) {
   return d > 180 ? 360 - d : d;
 }
 var MATERIAL_SATURATION_CAPS = {
-  coral: 0.45,
-  rock: 0.3,
-  sand: 0.25,
-  seagrass: 0.4
+  coral: 0.64,
+  rock: 0.46,
+  sand: 0.42,
+  seagrass: 0.56
 };
 var OCEAN_STAR_COLOR_SPEC = {
-  /** Global rendered median HSV saturation must stay <= REF6 * 0.95 */
-  globalMedianSatRatioMax: 0.95,
-  /** Pixel area with HSV saturation > 0.85 must stay <= 2% */
+  /** A45: Global rendered median HSV saturation target band [1.00, 1.12] x REF6 (clean & vivid, not neon) */
+  globalMedianSatRatioMin: 1,
+  globalMedianSatRatioMax: 1.12,
+  /** A45: Target frame mean luminance band [135, 155], darkFrac <= 1.5%, top 1% luma <= 250 */
+  meanLumaMin: 135,
+  meanLumaMax: 155,
+  darkFracMax: 0.015,
+  top1PctLumaMax: 250,
+  /** Pixel area with HSV saturation > 0.85 must stay <= 2% (forbids neon/toxic-mushroom look) */
   highSatThreshold: 0.85,
   highSatMaxAreaFrac: 0.02,
   /** Per-category material-layer saturation caps */
@@ -185,21 +191,22 @@ var OCEAN_STAR_COLOR_SPEC = {
   },
   /** Global self-emissive multiplier (x0.7) to eliminate neon/fluorescent blowouts */
   emissiveScale: 0.7,
-  /** Raised bloom threshold & lowered strength (no big fluorescent halos) */
+  /** Selective bloom threshold & restrained strength (zero big fluorescent halos) */
   bloom: {
-    threshold: 1.28,
-    strengthHigh: 0.08,
-    strengthMedium: 0.06,
-    radius: 0.24
+    threshold: 1.24,
+    strengthHigh: 0.09,
+    strengthMedium: 0.07,
+    radius: 0.26
   },
-  /** Low-saturation warm-gold key light + low-saturation cool-blue fill/shadow */
+  /** A45: Prominent warm-gold sunlight (+15~25% vs baseline 2.88) + clean azure-aqua cool fill */
   lighting: {
-    sunColorHex: 16181450,
-    hemiSkyHex: 11717856,
-    hemiGroundHex: 7110804,
-    scatterFillHex: 10401484,
-    maxKeySat: 0.22,
-    maxCoolLightSat: 0.32
+    sunColorHex: 16761966,
+    sunIntensityCore: 3.6,
+    hemiSkyHex: 10803446,
+    hemiGroundHex: 6457010,
+    scatterFillHex: 9750252,
+    maxKeySat: 0.58,
+    maxCoolLightSat: 0.45
   }
 };
 function rgb01ToHsv(r, g, b) {
@@ -310,15 +317,15 @@ var BIOME_SPECS = {
     groundRockTint: [1, 1, 1],
     groundRoughness: 0.52,
     sandRippleAmp: 1,
-    fogColorHex: 6723772,
-    fogMidHex: 7118530,
-    fogFarHex: 6065842,
-    heightFogHex: 6329014,
-    fogDensityMul: 0.96,
+    fogColorHex: 5677276,
+    fogMidHex: 6203618,
+    fogFarHex: 4753614,
+    heightFogHex: 5150420,
+    fogDensityMul: 0.88,
     lightIntensity: 1.18,
-    sunColorHex: 16181450,
-    hemiSkyHex: 11717856,
-    hemiGroundHex: 7110804,
+    sunColorHex: 16761966,
+    hemiSkyHex: 10803446,
+    hemiGroundHex: 6457010,
     hemiIntensity: 1.24,
     godRayBoost: 1.06,
     densityTier: "medium",
@@ -3903,6 +3910,232 @@ var OCEAN_STAR_MATERIAL_CLASSES = {
     translucencyStrength: 0.56
   }
 };
+var GOD_RAY_A46_SPEC = {
+  seed: 1330856246,
+  coreColorHex: 16769200,
+  edgeColorHex: 10475775,
+  minCoreCount: 8,
+  minClusterCount: 2,
+  minDepthLayers: 3,
+  minDiameterNormVariance: 0.25,
+  minTiltAngleVarianceDeg: 2,
+  minIntensityVariance: 0.15,
+  minEdgeGradientFrac: 0.15,
+  minPairwiseDiameterDiffPct: 5
+};
+function buildVolumetricGodRayLayout(seed = GOD_RAY_A46_SPEC.seed) {
+  const rng = mulberry32(seed);
+  const randRange = (lo, hi) => lo + (hi - lo) * rng();
+  const degToRad = (d) => d * Math.PI / 180;
+  const coreDiameters = [0.4, 0.43, 0.47, 0.52, 0.58, 0.66, 0.82, 1.04, 1.26, 1.46, 1.64, 1.8];
+  const coreTemplates = [
+    // Cluster 0: Primary Snell Sunbreak (center-left, fanning organically from overhead Snell window)
+    { clusterId: 0, depthLayer: "mid", diamIdx: 0, xBase: -4.6, xJitter: 0.45, zBase: -14.8, zJitter: 0.8, tiltOffsetDeg: -7.6, intensityBase: 1.54, edgeSoftness: 0.28 },
+    { clusterId: 0, depthLayer: "mid", diamIdx: 3, xBase: -2.8, xJitter: 0.45, zBase: -15.6, zJitter: 0.9, tiltOffsetDeg: -3.2, intensityBase: 1.66, edgeSoftness: 0.3 },
+    { clusterId: 0, depthLayer: "mid", diamIdx: 7, xBase: -6.1, xJitter: 0.55, zBase: -16.8, zJitter: 1, tiltOffsetDeg: -10.8, intensityBase: 1.32, edgeSoftness: 0.34 },
+    { clusterId: 0, depthLayer: "near", diamIdx: 11, xBase: -3.6, xJitter: 0.6, zBase: -9.2, zJitter: 0.9, tiltOffsetDeg: -1.4, intensityBase: 0.54, edgeSoftness: 0.5 },
+    { clusterId: 0, depthLayer: "far", diamIdx: 9, xBase: -1.2, xJitter: 0.55, zBase: -25.2, zJitter: 1.4, tiltOffsetDeg: 2.8, intensityBase: 0.4, edgeSoftness: 0.46 },
+    // Cluster 1: Secondary Terrace Sunbreak (fanning softly right-downward over warm stairs, wide open water gap from Cluster 0!)
+    { clusterId: 1, depthLayer: "mid", diamIdx: 1, xBase: 5, xJitter: 0.45, zBase: -15.6, zJitter: 0.8, tiltOffsetDeg: 7.4, intensityBase: 1.4, edgeSoftness: 0.3 },
+    { clusterId: 1, depthLayer: "mid", diamIdx: 5, xBase: 7.1, xJitter: 0.5, zBase: -17.6, zJitter: 1, tiltOffsetDeg: 11.6, intensityBase: 1.16, edgeSoftness: 0.34 },
+    { clusterId: 1, depthLayer: "near", diamIdx: 8, xBase: 4.4, xJitter: 0.55, zBase: -10.4, zJitter: 0.9, tiltOffsetDeg: 5.2, intensityBase: 0.46, edgeSoftness: 0.48 },
+    { clusterId: 1, depthLayer: "far", diamIdx: 10, xBase: 8.6, xJitter: 0.65, zBase: -26.8, zJitter: 1.5, tiltOffsetDeg: 12.4, intensityBase: 0.32, edgeSoftness: 0.46 },
+    // Cluster 2: Left Edge Afterglow (separated from Cluster 0 by breathing gap x ~ -11.5..-6.8)
+    { clusterId: 2, depthLayer: "mid", diamIdx: 2, xBase: -12.6, xJitter: 0.5, zBase: -18, zJitter: 1, tiltOffsetDeg: -13.2, intensityBase: 0.92, edgeSoftness: 0.35 },
+    { clusterId: 2, depthLayer: "near", diamIdx: 4, xBase: -11.4, xJitter: 0.55, zBase: -11.4, zJitter: 0.9, tiltOffsetDeg: -9.8, intensityBase: 0.5, edgeSoftness: 0.46 },
+    { clusterId: 2, depthLayer: "far", diamIdx: 6, xBase: -15, xJitter: 0.65, zBase: -25.4, zJitter: 1.4, tiltOffsetDeg: -11.4, intensityBase: 0.28, edgeSoftness: 0.48 }
+  ];
+  const baseSlantDeg = -1.5;
+  const shafts = [];
+  for (let i = 0; i < coreTemplates.length; i++) {
+    const t = coreTemplates[i];
+    const diam = coreDiameters[t.diamIdx];
+    const x = t.xBase + randRange(-t.xJitter, t.xJitter);
+    const z = t.zBase + randRange(-t.zJitter, t.zJitter);
+    const startY = randRange(16.6, 19.6);
+    const height = t.depthLayer === "near" ? randRange(16, 19.5) : t.depthLayer === "mid" ? randRange(18.2, 22.8) : randRange(21.5, 25.5);
+    const centerY = startY - height * 0.44;
+    const tiltDeg = baseSlantDeg + t.tiltOffsetDeg + randRange(-0.45, 0.45);
+    const tiltXDeg = randRange(-4.8, 4.8);
+    const depthWeight = t.depthLayer === "near" ? randRange(0.46, 0.62) : t.depthLayer === "mid" ? randRange(0.95, 1.32) : randRange(0.28, 0.44);
+    const intensity = Math.max(0.24, t.intensityBase + randRange(-0.08, 0.08));
+    const flickerFreqHz = Number(randRange(0.21, 0.49).toFixed(3));
+    const colorTemp = Number(randRange(-0.85, 0.95).toFixed(3));
+    const edgeSoftness = Number(clamp(t.edgeSoftness + randRange(-0.02, 0.03), 0.2, 0.54).toFixed(3));
+    shafts.push({
+      id: i,
+      scope: "core",
+      clusterId: t.clusterId,
+      depthLayer: t.depthLayer,
+      pos: [Number(x.toFixed(3)), Number(centerY.toFixed(3)), Number(z.toFixed(3))],
+      diameterScale: diam,
+      height: Number(height.toFixed(2)),
+      startY: Number(startY.toFixed(2)),
+      tiltDeg: Number(tiltDeg.toFixed(2)),
+      rotZ: Number(degToRad(tiltDeg).toFixed(4)),
+      rotX: Number(degToRad(tiltXDeg).toFixed(4)),
+      phase: Number(randRange(0, Math.PI * 2).toFixed(3)),
+      flickerFreqHz,
+      depthWeight: Number(depthWeight.toFixed(3)),
+      swayAmp: Number(randRange(0.18, 0.38).toFixed(3)),
+      intensity: Number(intensity.toFixed(3)),
+      colorTemp,
+      edgeSoftness
+    });
+  }
+  const midClusterCenters = [-Math.PI * 0.56, -Math.PI * 0.14, Math.PI * 0.28, Math.PI * 0.66];
+  for (let i = 0; i < 10; i++) {
+    const cIdx = i % midClusterCenters.length;
+    const ang = midClusterCenters[cIdx] + randRange(-0.18, 0.18);
+    const rad = randRange(29, 44.5);
+    const x = Math.sin(ang) * rad;
+    const z = 6 + Math.cos(ang) * rad;
+    const height = randRange(21.5, 27.5);
+    const startY = randRange(17.5, 21);
+    const diam = Number(randRange(0.95, 2.35).toFixed(2));
+    const tiltDeg = Math.sin(ang) * 9 + randRange(-7.5, 7.5);
+    const tiltXDeg = Math.cos(ang) * 7 + randRange(-4.5, 4.5);
+    shafts.push({
+      id: shafts.length,
+      scope: "mid360",
+      clusterId: 3 + cIdx,
+      depthLayer: i % 3 === 0 ? "near" : "mid",
+      pos: [Number(x.toFixed(2)), Number((startY - height * 0.44).toFixed(2)), Number(z.toFixed(2))],
+      diameterScale: diam,
+      height: Number(height.toFixed(2)),
+      startY: Number(startY.toFixed(2)),
+      tiltDeg: Number(tiltDeg.toFixed(2)),
+      rotZ: Number(degToRad(tiltDeg).toFixed(4)),
+      rotX: Number(degToRad(tiltXDeg).toFixed(4)),
+      phase: Number(randRange(0, Math.PI * 2).toFixed(3)),
+      flickerFreqHz: Number(randRange(0.2, 0.48).toFixed(3)),
+      depthWeight: Number(randRange(0.55, 0.92).toFixed(3)),
+      swayAmp: Number(randRange(0.24, 0.42).toFixed(3)),
+      intensity: Number(randRange(0.54, 1.05).toFixed(3)),
+      colorTemp: Number(randRange(-0.9, 0.85).toFixed(3)),
+      edgeSoftness: Number(randRange(0.32, 0.48).toFixed(3))
+    });
+  }
+  const farClusterCenters = [-Math.PI * 0.7, -Math.PI * 0.3, Math.PI * 0.12, Math.PI * 0.52, Math.PI * 0.86];
+  for (let i = 0; i < 10; i++) {
+    const cIdx = i % farClusterCenters.length;
+    const ang = farClusterCenters[cIdx] + randRange(-0.2, 0.2);
+    const rad = randRange(65, 100);
+    const x = Math.sin(ang) * rad;
+    const z = 6 + Math.cos(ang) * rad;
+    const height = randRange(33, 43);
+    const startY = randRange(24, 31);
+    const diam = Number(randRange(2.1, 3.85).toFixed(2));
+    const tiltDeg = Math.sin(ang) * 8 + randRange(-7, 7);
+    const tiltXDeg = Math.cos(ang) * 6 + randRange(-4, 4);
+    shafts.push({
+      id: shafts.length,
+      scope: "far360",
+      clusterId: 7 + cIdx,
+      depthLayer: "far",
+      pos: [Number(x.toFixed(2)), Number((startY - height * 0.44).toFixed(2)), Number(z.toFixed(2))],
+      diameterScale: diam,
+      height: Number(height.toFixed(2)),
+      startY: Number(startY.toFixed(2)),
+      tiltDeg: Number(tiltDeg.toFixed(2)),
+      rotZ: Number(degToRad(tiltDeg).toFixed(4)),
+      rotX: Number(degToRad(tiltXDeg).toFixed(4)),
+      phase: Number(randRange(0, Math.PI * 2).toFixed(3)),
+      flickerFreqHz: Number(randRange(0.2, 0.45).toFixed(3)),
+      depthWeight: Number(randRange(0.32, 0.56).toFixed(3)),
+      swayAmp: Number(randRange(0.32, 0.52).toFixed(3)),
+      intensity: Number(randRange(0.35, 0.72).toFixed(3)),
+      colorTemp: Number(randRange(-0.85, 0.65).toFixed(3)),
+      edgeSoftness: Number(randRange(0.4, 0.54).toFixed(3))
+    });
+  }
+  const dustMotes = [];
+  const coreShafts = shafts.filter((s) => s.scope === "core");
+  for (const shaft of coreShafts) {
+    const moteCount = shaft.depthLayer === "mid" ? 20 : shaft.depthLayer === "near" ? 16 : 9;
+    const halfH = shaft.height * 0.42;
+    const sinZ = Math.sin(shaft.rotZ);
+    const cosZ = Math.cos(shaft.rotZ);
+    for (let k = 0; k < moteCount; k++) {
+      const yFrac = randRange(-0.82, 0.78);
+      const localY = yFrac * halfH;
+      const coneRad = (0.55 + (0.5 - yFrac * 0.5) * 0.95) * shaft.diameterScale;
+      const r = Math.sqrt(rng()) * coneRad * 0.82;
+      const theta = rng() * Math.PI * 2;
+      const lx = Math.cos(theta) * r;
+      const lz = Math.sin(theta) * r;
+      const wx = shaft.pos[0] + lx * cosZ - localY * sinZ;
+      const wy = Math.max(1, Math.min(15.2, shaft.pos[1] + lx * sinZ + localY * cosZ));
+      const wz = shaft.pos[2] + lz;
+      dustMotes.push({
+        shaftId: shaft.id,
+        x: Number(wx.toFixed(3)),
+        y: Number(wy.toFixed(3)),
+        z: Number(wz.toFixed(3)),
+        size: Number(randRange(0.036, 0.095).toFixed(3)),
+        phase: Number(randRange(0, Math.PI * 2).toFixed(3)),
+        twinkleHz: Number(randRange(0.28, 0.85).toFixed(3)),
+        warmth: Number(clamp(0.55 + shaft.colorTemp * 0.25 + randRange(-0.15, 0.15), 0.15, 1).toFixed(3))
+      });
+    }
+  }
+  const stats = analyzeGodRayLayout(shafts, dustMotes.length, seed);
+  return { shafts, dustMotes, stats };
+}
+function analyzeGodRayLayout(shafts, dustMoteCount, seed = GOD_RAY_A46_SPEC.seed) {
+  const core = shafts.filter((s) => s.scope === "core");
+  const n = Math.max(1, core.length);
+  const diams = core.map((s) => s.diameterScale);
+  const meanDiam = diams.reduce((a, b) => a + b, 0) / n;
+  const normDiams = diams.map((d) => d / Math.max(1e-5, meanDiam));
+  const diamNormVar = normDiams.reduce((a, x) => a + (x - 1) ** 2, 0) / n;
+  const diamNormStd = Math.sqrt(diamNormVar);
+  let minPairDiff = Infinity;
+  for (let i = 0; i < diams.length; i++) {
+    for (let j = i + 1; j < diams.length; j++) {
+      const rel = Math.abs(diams[i] - diams[j]) / Math.max(diams[i], diams[j], 1e-5);
+      if (rel < minPairDiff) minPairDiff = rel;
+    }
+  }
+  if (!Number.isFinite(minPairDiff)) minPairDiff = 0;
+  const tilts = core.map((s) => s.tiltDeg);
+  const meanTilt = tilts.reduce((a, b) => a + b, 0) / n;
+  const tiltVar = tilts.reduce((a, t) => a + (t - meanTilt) ** 2, 0) / n;
+  const tiltStd = Math.sqrt(tiltVar);
+  const ints = core.map((s) => s.intensity);
+  const meanInt = ints.reduce((a, b) => a + b, 0) / n;
+  const intVar = ints.reduce((a, v) => a + (v - meanInt) ** 2, 0) / n;
+  const intStd = Math.sqrt(intVar);
+  const intNormVar = ints.reduce((a, v) => a + (v / Math.max(1e-5, meanInt) - 1) ** 2, 0) / n;
+  const clusters = new Set(core.map((s) => s.clusterId));
+  const layers = Array.from(new Set(core.map((s) => s.depthLayer)));
+  const minEdgeSoftness = core.reduce((m, s) => Math.min(m, s.edgeSoftness), 1);
+  const minFreq = core.reduce((m, s) => Math.min(m, s.flickerFreqHz), Infinity);
+  const maxFreq = core.reduce((m, s) => Math.max(m, s.flickerFreqHz), 0);
+  return {
+    seed,
+    coreCount: core.length,
+    totalCount: shafts.length,
+    clusterCount: clusters.size,
+    depthLayers: layers,
+    diameterMin: Number(Math.min(...diams).toFixed(3)),
+    diameterMax: Number(Math.max(...diams).toFixed(3)),
+    diameterNormVariance: Number(diamNormVar.toFixed(4)),
+    diameterNormStd: Number(diamNormStd.toFixed(4)),
+    minPairwiseDiameterDiffPct: Number((minPairDiff * 100).toFixed(2)),
+    tiltAngleVarianceDeg: Number(tiltVar.toFixed(2)),
+    tiltAngleStdDeg: Number(tiltStd.toFixed(2)),
+    tiltRangeDeg: [Number(Math.min(...tilts).toFixed(2)), Number(Math.max(...tilts).toFixed(2))],
+    intensityVariance: Number(intVar.toFixed(4)),
+    intensityStd: Number(intStd.toFixed(4)),
+    intensityNormVariance: Number(intNormVar.toFixed(4)),
+    minEdgeSoftnessFrac: Number(minEdgeSoftness.toFixed(3)),
+    flickerFreqRangeHz: [Number(minFreq.toFixed(3)), Number(maxFreq.toFixed(3))],
+    dustMoteCount,
+    coreColorHex: GOD_RAY_A46_SPEC.coreColorHex,
+    edgeColorHex: GOD_RAY_A46_SPEC.edgeColorHex
+  };
+}
 
 // src/game/ocean-star.test.ts
 var world = buildOceanStarWorld();
@@ -4923,20 +5156,24 @@ test("A38 \u2461\u2462\u2466 material class presets are pairwise distinct and po
   assert.ok(postSrc.includes("uDofQuality") && postSrc.includes("computeCoc"), "postprocess.ts must implement depth-aware near/far DOF");
   assert.ok(postSrc.includes("ColorGradeVignetteShader"), "postprocess.ts must implement cyan-violet shadow / warm highlight split-toning");
 });
-test("A39/A40 color & saturation discipline: per-category caps, 8%/20m monotonic distance desat, emissive x0.7, bloom & warm-cool low-sat lighting", () => {
+test("A39/A40/A45 color & saturation discipline: vivid clean REF6 band (1.00-1.12x), per-category caps, 8%/20m monotonic distance desat, emissive x0.7, bloom & warm-gold/cool-blue lighting", () => {
   assert.ok(
-    OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax <= 0.95,
-    `globalMedianSatRatioMax ${OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax} > 0.95`
+    OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMin >= 1 && OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax <= 1.12,
+    `globalMedianSatRatio band [${OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMin}, ${OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax}] outside [1.00, 1.12]`
   );
+  assert.equal(OCEAN_STAR_COLOR_SPEC.meanLumaMin, 135);
+  assert.equal(OCEAN_STAR_COLOR_SPEC.meanLumaMax, 155);
+  assert.ok(OCEAN_STAR_COLOR_SPEC.darkFracMax <= 0.015, `darkFracMax ${OCEAN_STAR_COLOR_SPEC.darkFracMax} > 0.015`);
+  assert.ok(OCEAN_STAR_COLOR_SPEC.top1PctLumaMax <= 250, `top1PctLumaMax ${OCEAN_STAR_COLOR_SPEC.top1PctLumaMax} > 250`);
   assert.equal(OCEAN_STAR_COLOR_SPEC.highSatThreshold, 0.85);
   assert.ok(
     OCEAN_STAR_COLOR_SPEC.highSatMaxAreaFrac <= 0.02,
     `highSatMaxAreaFrac ${OCEAN_STAR_COLOR_SPEC.highSatMaxAreaFrac} > 0.02`
   );
-  assert.ok(MATERIAL_SATURATION_CAPS.coral <= 0.45, `coral cap ${MATERIAL_SATURATION_CAPS.coral} > 0.45`);
-  assert.ok(MATERIAL_SATURATION_CAPS.rock <= 0.3, `rock cap ${MATERIAL_SATURATION_CAPS.rock} > 0.30`);
-  assert.ok(MATERIAL_SATURATION_CAPS.sand <= 0.25, `sand cap ${MATERIAL_SATURATION_CAPS.sand} > 0.25`);
-  assert.ok(MATERIAL_SATURATION_CAPS.seagrass <= 0.4, `seagrass cap ${MATERIAL_SATURATION_CAPS.seagrass} > 0.40`);
+  assert.ok(MATERIAL_SATURATION_CAPS.coral <= 0.64, `coral cap ${MATERIAL_SATURATION_CAPS.coral} > 0.64`);
+  assert.ok(MATERIAL_SATURATION_CAPS.rock <= 0.46, `rock cap ${MATERIAL_SATURATION_CAPS.rock} > 0.46`);
+  assert.ok(MATERIAL_SATURATION_CAPS.sand <= 0.42, `sand cap ${MATERIAL_SATURATION_CAPS.sand} > 0.42`);
+  assert.ok(MATERIAL_SATURATION_CAPS.seagrass <= 0.56, `seagrass cap ${MATERIAL_SATURATION_CAPS.seagrass} > 0.56`);
   const toxicSamples = [16711935, 65535, 16733440, 2293538, 1131775, 16720554];
   for (const [cat, cap] of Object.entries(MATERIAL_SATURATION_CAPS)) {
     for (const hex of toxicSamples) {
@@ -5195,4 +5432,54 @@ test("Quality review #01/#02/#03/#04/#06/#10 + A44: multi-scale sand ripples, Vo
     tris = Math.round(tris);
     assert.ok(tris >= 11e3, `hi-poly asset ${file} expected >= 11000 tris, got ${tris}`);
   }
+});
+test("A46 organic volumetric god rays: seeded reproducibility, diameter/tilt/intensity variance, >=2 clusters, >=3 depth layers, soft edges, warm-core/cool-edge & dust motes", () => {
+  const layoutA = buildVolumetricGodRayLayout(GOD_RAY_A46_SPEC.seed);
+  const layoutB = buildVolumetricGodRayLayout(GOD_RAY_A46_SPEC.seed);
+  assert.deepEqual(layoutA.stats, layoutB.stats, "seeded god-ray layout must be 100% deterministic");
+  assert.deepEqual(layoutA.shafts, layoutB.shafts, "seeded god-ray shafts must match identically");
+  const st = layoutA.stats;
+  assert.ok(st.coreCount >= 8, `coreCount ${st.coreCount} < 8`);
+  assert.ok(st.totalCount >= 24, `totalCount ${st.totalCount} < 24`);
+  assert.ok(st.clusterCount >= 2, `clusterCount ${st.clusterCount} < 2`);
+  assert.ok(st.depthLayers.length >= 3, `depthLayers ${st.depthLayers.join(",")} < 3`);
+  assert.ok(st.diameterMin <= 0.45 && st.diameterMax >= 1.75, `diameter span ${st.diameterMin}..${st.diameterMax} too narrow`);
+  assert.ok(
+    st.diameterNormVariance >= 0.25,
+    `diameter normalized variance ${st.diameterNormVariance} < 0.25`
+  );
+  assert.ok(
+    st.minPairwiseDiameterDiffPct >= 5,
+    `min pairwise diameter diff ${st.minPairwiseDiameterDiffPct}% < 5%`
+  );
+  assert.ok(
+    st.tiltAngleVarianceDeg >= 2 && st.tiltAngleStdDeg >= 2,
+    `tilt variance=${st.tiltAngleVarianceDeg}, std=${st.tiltAngleStdDeg}\xB0 < 2.0\xB0`
+  );
+  assert.ok(
+    st.intensityVariance >= 0.15 && st.intensityNormVariance >= 0.15,
+    `intensity variance=${st.intensityVariance}, normVar=${st.intensityNormVariance} < 0.15`
+  );
+  assert.ok(
+    st.minEdgeSoftnessFrac >= 0.15,
+    `min edge gradient width ${st.minEdgeSoftnessFrac} < 0.15`
+  );
+  assert.ok(
+    st.flickerFreqRangeHz[0] >= 0.2 && st.flickerFreqRangeHz[1] <= 0.5,
+    `flicker freq range [${st.flickerFreqRangeHz.join("..")}] outside 0.2-0.5 Hz`
+  );
+  assert.ok(st.dustMoteCount >= 80, `dustMoteCount ${st.dustMoteCount} < 80`);
+  assert.equal(st.coreColorHex, 16769200);
+  assert.equal(st.edgeColorHex, 10475775);
+  const root = process.cwd();
+  const matSrc = readFileSync(path.resolve(root, "src/render/assets/ocean-star/materials.ts"), "utf8");
+  const mlSrc = readFileSync(path.resolve(root, "scripts/measure-look.mjs"), "utf8");
+  assert.ok(
+    matSrc.includes("0xffe0b0") && matSrc.includes("0x9fd8ff") && matSrc.includes("createGodRayDustMaterial"),
+    "materials.ts must wire warm-core (#ffe0b0) -> cool-edge (#9fd8ff) & shaft dust motes"
+  );
+  assert.ok(
+    mlSrc.includes("diameterNormVariance") && mlSrc.includes("tiltAngleVarianceDeg") && mlSrc.includes("edgeGradFrac"),
+    "measure-look.mjs must enforce A46 volumetric god-ray assertions"
+  );
 });

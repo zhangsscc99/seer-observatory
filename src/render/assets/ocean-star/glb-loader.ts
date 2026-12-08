@@ -131,18 +131,18 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'rock',
       baseRotY: -Math.PI / 2,
-      // Luminous coastal slate-cerulean pitted cliff dome (rock cap <= 0.30, crisp REF6 blue-slate #03/#10)
-      tint: 0x9cb8dc,
-      satBoost: 0.84,
-      brightness: 1.13,
+      // A45: Rich REF6 coastal cerulean-periwinkle pitted cliff dome with warm crater accents (rock cap <= 0.46)
+      tint: 0x7ca6e6,
+      satBoost: 1.06,
+      brightness: 1.18,
       colorMode: 'pitted-cerulean',
-      rimColor: 0xb6d0e2,
-      rimStrength: 0.14,
-      coolShadowStrength: 0.48,
-      specStrength: 0.07,
-      causticStrength: 0.10,
-      normalScale: 0.64,
-      rockDetail: 0.86,
+      rimColor: 0xc2def6,
+      rimStrength: 0.16,
+      coolShadowStrength: 0.44,
+      specStrength: 0.08,
+      causticStrength: 0.12,
+      normalScale: 0.72,
+      rockDetail: 0.90,
     },
   },
   {
@@ -152,10 +152,10 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'rock',
       baseRotY: -Math.PI / 2,
-      // Matte beveled cool slate-lilac stone + luminous turquoise front-only leaf rune (#03/#10)
-      tint: 0x9eb0cc,
-      satBoost: 0.78,
-      brightness: 0.90,
+      // A45: Matte beveled cool slate-lilac stone + luminous turquoise front-only leaf rune
+      tint: 0x92ace0,
+      satBoost: 0.94,
+      brightness: 1.02,
       colorMode: 'emblem-lilac',
       glowKind: 'cyan',
       glowStrength: 1.35 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
@@ -175,19 +175,19 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'coral',
       baseRotY: -Math.PI / 2,
-      // Warm sunlit apricot-amber coral landmark accent with fleshy backlight SSS (#04/#10, coral cap <= 0.45)
-      tint: 0xf4b274,
-      satBoost: 0.92,
-      brightness: 1.18,
+      // A45: Vibrant sunlit REF6 burnt-orange coral centerpiece with fleshy backlight SSS (coral cap <= 0.64)
+      tint: 0xffa450,
+      satBoost: 1.14,
+      brightness: 1.24,
       colorMode: 'burnt-orange',
-      rimColor: 0xf6e4c8,
-      rimStrength: 0.16,
-      coolShadowStrength: 0.42,
-      specStrength: 0.07,
-      normalScale: 0.40,
+      rimColor: 0xffe8c2,
+      rimStrength: 0.18,
+      coolShadowStrength: 0.38,
+      specStrength: 0.08,
+      normalScale: 0.42,
       sway: 0.016,
-      sssStrength: 0.50,
-      sssColor: 0xf8a66e,
+      sssStrength: 0.56,
+      sssColor: 0xff9a4a,
     },
   },
   {
@@ -197,19 +197,19 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'rock',
       baseRotY: -Math.PI / 2,
-      // Creamy-travertine sandstone steps (#02/#10, rock cap <= 0.30)
-      tint: 0xf0e4ce,
-      satBoost: 0.74,
-      brightness: 1.05,
-      recolorCoolTo: 0xe8d8be,
-      recolorCoolStrength: 0.94,
-      rimColor: 0xeee8dc,
-      rimStrength: 0.11,
-      coolShadowStrength: 0.42,
-      specStrength: 0.06,
-      causticStrength: 0.06,
-      normalScale: 0.58,
-      rockDetail: 0.68,
+      // A45: Sunlit golden-travertine sandstone terrace blocks
+      tint: 0xf8deb0,
+      satBoost: 0.96,
+      brightness: 1.14,
+      recolorCoolTo: 0xf2d298,
+      recolorCoolStrength: 0.92,
+      rimColor: 0xfaeed4,
+      rimStrength: 0.14,
+      coolShadowStrength: 0.40,
+      specStrength: 0.07,
+      causticStrength: 0.09,
+      normalScale: 0.64,
+      rockDetail: 0.78,
     },
   },
   {
@@ -219,18 +219,18 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'rock',
       baseRotY: -Math.PI / 2,
-      tint: 0xefe2cc,
-      satBoost: 0.76,
-      brightness: 1.04,
-      recolorCoolTo: 0xe6d6bc,
-      recolorCoolStrength: 0.88,
-      rimColor: 0xede6d8,
-      rimStrength: 0.10,
-      coolShadowStrength: 0.42,
-      specStrength: 0.06,
-      causticStrength: 0.06,
-      normalScale: 0.56,
-      rockDetail: 0.68,
+      tint: 0xf8deb0,
+      satBoost: 0.96,
+      brightness: 1.14,
+      recolorCoolTo: 0xf0d094,
+      recolorCoolStrength: 0.90,
+      rimColor: 0xfaecc8,
+      rimStrength: 0.13,
+      coolShadowStrength: 0.40,
+      specStrength: 0.07,
+      causticStrength: 0.09,
+      normalScale: 0.64,
+      rockDetail: 0.78,
     },
   },
   {
@@ -240,20 +240,20 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'rock',
       baseRotY: -Math.PI / 2,
-      // Sculpted cool steel-periwinkle slate massif + restrained pink crystal glow (#03/#10)
-      tint: 0xb2c4e2,
-      satBoost: 0.82,
-      brightness: 1.19,
+      // A45: Sculpted REF6 faceted periwinkle-slate massif (replaces washed-out flat grey slab!)
+      tint: 0x94ace4,
+      satBoost: 0.98,
+      brightness: 1.18,
       colorMode: 'cool-cave',
       glowKind: 'pink',
-      glowStrength: 1.45 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
-      rimColor: 0xbad0e4,
-      rimStrength: 0.13,
-      coolShadowStrength: 0.48,
-      specStrength: 0.06,
-      causticStrength: 0.06,
-      normalScale: 0.58,
-      rockDetail: 0.72,
+      glowStrength: 1.55 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
+      rimColor: 0xc2daf4,
+      rimStrength: 0.16,
+      coolShadowStrength: 0.46,
+      specStrength: 0.08,
+      causticStrength: 0.09,
+      normalScale: 0.68,
+      rockDetail: 0.88,
     },
   },
   {
@@ -263,20 +263,20 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'coral',
       baseRotY: -Math.PI / 2,
-      // Moss-sage coral dome with creamy-ivory spots + gentle backlight SSS (#04/#10, coral cap <= 0.45)
-      tint: 0x7eb276,
-      satBoost: 0.84,
-      brightness: 0.90,
-      albedoFloor: 0.14,
+      // A45: Crisp fresh emerald-moss coral dome with creamy-ivory spots + backlight SSS
+      tint: 0x6ec460,
+      satBoost: 1.08,
+      brightness: 1.06,
+      albedoFloor: 0.16,
       colorMode: 'blob-spots',
-      rimColor: 0xc8e0c8,
-      rimStrength: 0.12,
-      coolShadowStrength: 0.44,
-      specStrength: 0.06,
-      causticStrength: 0.05,
-      normalScale: 0.28,
-      sssStrength: 0.34,
-      sssColor: 0x9ed48a,
+      rimColor: 0xcff0c8,
+      rimStrength: 0.15,
+      coolShadowStrength: 0.38,
+      specStrength: 0.07,
+      causticStrength: 0.06,
+      normalScale: 0.30,
+      sssStrength: 0.40,
+      sssColor: 0x98e27a,
     },
   },
   {
@@ -286,18 +286,18 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'coral',
       baseRotY: -Math.PI / 2,
-      // Warm apricot starfish accent on wet sand + subtle backlight SSS (#04/#10, coral cap <= 0.45)
-      tint: 0xf0ae7c,
-      satBoost: 0.88,
-      brightness: 1.05,
+      // A45: Bright warm apricot starfish accent on sunlit sand
+      tint: 0xff9d56,
+      satBoost: 1.08,
+      brightness: 1.18,
       colorMode: 'burnt-orange',
-      rimColor: 0xe6d6c0,
-      rimStrength: 0.11,
-      coolShadowStrength: 0.36,
-      specStrength: 0.06,
+      rimColor: 0xfae0be,
+      rimStrength: 0.13,
+      coolShadowStrength: 0.32,
+      specStrength: 0.07,
       normalScale: 0.28,
-      sssStrength: 0.32,
-      sssColor: 0xf4ae80,
+      sssStrength: 0.38,
+      sssColor: 0xffa668,
     },
   },
 
@@ -410,16 +410,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'rock',
       baseRotY: -Math.PI / 2,
-      tint: 0x90a8c2,
-      satBoost: 0.56,
-      brightness: 0.92,
-      rimColor: 0xb4c8d8,
-      rimStrength: 0.12,
-      coolShadowStrength: 0.48,
-      specStrength: 0.07,
-      causticStrength: 0.10,
-      normalScale: 0.54,
-      rockDetail: 0.72,
+      tint: 0x769ad8,
+      satBoost: 0.96,
+      brightness: 1.08,
+      rimColor: 0xbcd6f0,
+      rimStrength: 0.14,
+      coolShadowStrength: 0.44,
+      specStrength: 0.08,
+      causticStrength: 0.12,
+      normalScale: 0.62,
+      rockDetail: 0.84,
     },
   },
   {
@@ -429,19 +429,19 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'coral',
       baseRotY: -Math.PI / 2,
-      // Rose coral with fleshy translucent backlight SSS (#04/#10, coral cap <= 0.45)
-      tint: 0xeeb0b8,
-      satBoost: 0.62,
-      brightness: 0.90,
+      // A45: Clean vibrant rose-coral with fleshy translucent backlight SSS (coral cap <= 0.64)
+      tint: 0xff8ca8,
+      satBoost: 0.96,
+      brightness: 1.08,
       colorMode: 'rose-pink',
-      rimColor: 0xe8d0dc,
-      rimStrength: 0.14,
-      coolShadowStrength: 0.44,
-      specStrength: 0.07,
+      rimColor: 0xffd2e0,
+      rimStrength: 0.16,
+      coolShadowStrength: 0.38,
+      specStrength: 0.08,
       normalScale: 0.34,
       sway: 0.024,
-      sssStrength: 0.24,
-      sssColor: 0xf6a4b0,
+      sssStrength: 0.34,
+      sssColor: 0xff84a6,
     },
   },
   {
@@ -451,18 +451,18 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'coral',
       baseRotY: -Math.PI / 2,
-      // Clear lavender coral with fleshy backlight SSS (#04/#10, coral cap <= 0.45)
-      tint: 0xc6acd8,
-      satBoost: 0.58,
-      brightness: 0.88,
-      rimColor: 0xd8c8e6,
-      rimStrength: 0.13,
-      coolShadowStrength: 0.46,
-      specStrength: 0.07,
+      // A45: Clean vibrant lavender-orchid coral with fleshy backlight SSS
+      tint: 0xc896f2,
+      satBoost: 0.94,
+      brightness: 1.06,
+      rimColor: 0xe6d2fa,
+      rimStrength: 0.15,
+      coolShadowStrength: 0.40,
+      specStrength: 0.08,
       normalScale: 0.34,
       sway: 0.024,
-      sssStrength: 0.22,
-      sssColor: 0xd6a8f0,
+      sssStrength: 0.32,
+      sssColor: 0xd896ff,
     },
   },
   {
@@ -472,21 +472,21 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'coral',
       baseRotY: -Math.PI / 2,
-      // Clear sea-glass blue coral with translucent turquoise SSS (#04/#10, coral cap <= 0.45)
-      tint: 0x86bed2,
-      satBoost: 0.86,
-      brightness: 1.00,
+      // A45: Luminous aquamarine sea-glass coral with turquoise SSS
+      tint: 0x5cc4e4,
+      satBoost: 1.04,
+      brightness: 1.10,
       glowKind: 'cyan',
       glowStrength: 0.62 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
-      rimColor: 0xc2dce6,
-      rimStrength: 0.15,
-      coolShadowStrength: 0.40,
-      specStrength: 0.09,
+      rimColor: 0xc4eaf8,
+      rimStrength: 0.16,
+      coolShadowStrength: 0.36,
+      specStrength: 0.10,
       normalScale: 0.34,
       sway: 0.026,
       doubleSided: true,
-      sssStrength: 0.46,
-      sssColor: 0x86d8e8,
+      sssStrength: 0.50,
+      sssColor: 0x6ce0f4,
     },
   },
   {
@@ -496,19 +496,19 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'seagrass',
       baseRotY: -Math.PI / 2,
-      // Clear sea-sage kelp/seagrass with translucent leaf SSS (#04/#10, seagrass cap <= 0.40)
-      tint: 0x6cb09e,
-      satBoost: 0.86,
-      brightness: 0.98,
-      rimColor: 0xb6d4ca,
-      rimStrength: 0.13,
-      coolShadowStrength: 0.42,
-      specStrength: 0.08,
+      // A45: Fresh luminous sea-emerald kelp/seagrass with translucent leaf SSS (seagrass cap <= 0.56)
+      tint: 0x58ba8c,
+      satBoost: 1.06,
+      brightness: 1.10,
+      rimColor: 0xbcead4,
+      rimStrength: 0.15,
+      coolShadowStrength: 0.38,
+      specStrength: 0.09,
       normalScale: 0.28,
       sway: 0.068,
       doubleSided: true,
-      sssStrength: 0.42,
-      sssColor: 0x7ec498,
+      sssStrength: 0.46,
+      sssColor: 0x76dc9c,
     },
   },
   {
@@ -518,16 +518,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'rock',
       baseRotY: -Math.PI / 2,
-      // Restrained pale sea-glass crystal (rock base <= 0.30, emissive x0.7, zero fluorescent halo)
-      tint: 0x9ec0cc,
-      satBoost: 0.52,
-      brightness: 0.98,
+      // Clean sea-glass crystal (rock cap <= 0.46, emissive x0.7)
+      tint: 0x8ccce0,
+      satBoost: 0.84,
+      brightness: 1.08,
       glowKind: 'cyan',
       glowStrength: 1.45 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
-      rimColor: 0xc8dce2,
-      rimStrength: 0.15,
-      coolShadowStrength: 0.30,
-      specStrength: 0.14,
+      rimColor: 0xd0ebf4,
+      rimStrength: 0.17,
+      coolShadowStrength: 0.28,
+      specStrength: 0.16,
       normalScale: 0.3,
     },
   },
@@ -538,17 +538,17 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'coral',
       baseRotY: -Math.PI / 2,
-      // Luminous dusty-lavender seabed mushrooms with subtle translucency (#04/#10)
-      tint: 0xd8c6d4,
-      satBoost: 0.42,
-      brightness: 0.94,
-      rimColor: 0xe0d4e4,
-      rimStrength: 0.11,
-      coolShadowStrength: 0.38,
-      specStrength: 0.06,
+      // A45: Clean pastel orchid-pink seabed mushrooms (REF6 accent!)
+      tint: 0xe6a6d6,
+      satBoost: 0.86,
+      brightness: 1.10,
+      rimColor: 0xf2dcf0,
+      rimStrength: 0.13,
+      coolShadowStrength: 0.34,
+      specStrength: 0.07,
       normalScale: 0.28,
-      sssStrength: 0.16,
-      sssColor: 0xe0c0d0,
+      sssStrength: 0.24,
+      sssColor: 0xf0b2dc,
     },
   },
 ] as const;
@@ -814,11 +814,14 @@ function createCalibratedToonMaterial(
              vec3 roseTarget = vec3(osC.r * 0.92, mix(osC.g, osC.r * 0.60, 0.46), max(osC.b, osC.r * 0.66));
              osC = mix(osC, roseTarget, pinkMask * 0.76);`
           : colorModeNum === 3
-            ? `// Cool REF6 pale steel-slate-blue cave massif exterior (<= 0.30 rock cap)
+            ? `// A45: Sculpted REF6 faceted periwinkle-lavender cave massif (preserves normal facets & color depth, zero flat grey wash!)
                float isCrystal = smoothstep(0.26, 0.42, osRawTexCol.r - osRawTexCol.g) * smoothstep(0.20, 0.38, osRawTexCol.b - osRawTexCol.g);
-               float isExteriorRock = smoothstep(0.16, 0.42, osLum) * (1.0 - isCrystal);
-               vec3 coolSlate = vec3(0.76, 0.82, 0.92) * (0.50 + 0.64 * osLum);
-               osC = mix(osC, coolSlate, isExteriorRock * 0.84);`
+               float isExteriorRock = smoothstep(0.14, 0.42, osLum) * (1.0 - isCrystal);
+               float facetUp = smoothstep(-0.15, 0.78, vOsWorldNormal.y);
+               vec3 coolSlateShadow = vec3(0.50, 0.60, 0.88) * (0.48 + 0.58 * osLum);
+               vec3 coolSlateSun = vec3(0.76, 0.84, 1.02) * (0.56 + 0.54 * osLum);
+               vec3 coolSlate = mix(coolSlateShadow, coolSlateSun, facetUp);
+               osC = mix(osC, coolSlate, isExteriorRock * 0.58);`
             : colorModeNum === 4
               ? `// Creamy-ivory polka spots on calm moss-sage coral dome (<= 0.45 cap)
                  float spotSignal = smoothstep(0.42, 0.58, osRawTexCol.r) * smoothstep(0.48, 0.66, osLum);
@@ -1007,8 +1010,8 @@ function createCalibratedToonMaterial(
             coolShadowTint = (coolShadowTint + vec3(0.014, 0.020, 0.032) * uOsRockDetail) * clamp(1.0 + shRelief, 0.72, 1.32);
           }
           gl_FragColor.rgb = mix(gl_FragColor.rgb, coolShadowTint, shadowMask * uOsCoolShadow * (1.0 - osRuneGlowMask * 0.9));
-          // Translucent deep-ocean indigo ambient lift prevents pitch-black charcoal shadows on mobile/deep trenches
-          gl_FragColor.rgb = max(gl_FragColor.rgb, vec3(0.005, 0.012, 0.028));
+          // Translucent deep-ocean indigo ambient lift prevents pitch-black charcoal shadows (A45 darkFrac <= 1.5%)
+          gl_FragColor.rgb = max(gl_FragColor.rgb, vec3(0.014, 0.026, 0.056));
 
           // Smooth continuous painterly brushwork modulation (ZERO quantized 12.5cm voxel stripes! #03)
           float brush = (osSmoothNoise(vOsWorldPos.xz * 2.2 + vec2(vOsWorldPos.y * 1.6, -vOsWorldPos.y * 1.1)) - 0.5) * 2.0;

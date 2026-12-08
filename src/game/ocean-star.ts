@@ -525,22 +525,31 @@ export function circularHueDiffDeg(a: number, b: number): number {
   return d > 180 ? 360 - d : d;
 }
 
-// ── A39 / A40 COLORIMETRY, PER-CATEGORY SATURATION CLAMP & DISTANCE DESATURATION ─────
+// ── A39 / A40 / A45 COLORIMETRY, PER-CATEGORY SATURATION CLAMP & DISTANCE DESATURATION ──
 
 export type MaterialColorCategory = 'coral' | 'rock' | 'sand' | 'seagrass';
 
-/** Hard per-category HSV saturation ceilings enforced at the material layer (A40). */
+/**
+ * Per-category HSV saturation ceilings enforced at the material layer (A45 restores clean vividness
+ * over A40's over-desaturated grey wash while still preventing >0.85 fluorescent/neon blowouts).
+ */
 export const MATERIAL_SATURATION_CAPS: Readonly<Record<MaterialColorCategory, number>> = {
-  coral: 0.45,
-  rock: 0.30,
-  sand: 0.25,
-  seagrass: 0.40,
+  coral: 0.64,
+  rock: 0.46,
+  sand: 0.42,
+  seagrass: 0.56,
 } as const;
 
 export const OCEAN_STAR_COLOR_SPEC = {
-  /** Global rendered median HSV saturation must stay <= REF6 * 0.95 */
-  globalMedianSatRatioMax: 0.95,
-  /** Pixel area with HSV saturation > 0.85 must stay <= 2% */
+  /** A45: Global rendered median HSV saturation target band [1.00, 1.12] x REF6 (clean & vivid, not neon) */
+  globalMedianSatRatioMin: 1.0,
+  globalMedianSatRatioMax: 1.12,
+  /** A45: Target frame mean luminance band [135, 155], darkFrac <= 1.5%, top 1% luma <= 250 */
+  meanLumaMin: 135,
+  meanLumaMax: 155,
+  darkFracMax: 0.015,
+  top1PctLumaMax: 250,
+  /** Pixel area with HSV saturation > 0.85 must stay <= 2% (forbids neon/toxic-mushroom look) */
   highSatThreshold: 0.85,
   highSatMaxAreaFrac: 0.02,
   /** Per-category material-layer saturation caps */
@@ -553,21 +562,22 @@ export const OCEAN_STAR_COLOR_SPEC = {
   },
   /** Global self-emissive multiplier (x0.7) to eliminate neon/fluorescent blowouts */
   emissiveScale: 0.7,
-  /** Raised bloom threshold & lowered strength (no big fluorescent halos) */
+  /** Selective bloom threshold & restrained strength (zero big fluorescent halos) */
   bloom: {
-    threshold: 1.28,
-    strengthHigh: 0.08,
-    strengthMedium: 0.06,
-    radius: 0.24,
+    threshold: 1.24,
+    strengthHigh: 0.09,
+    strengthMedium: 0.07,
+    radius: 0.26,
   },
-  /** Low-saturation warm-gold key light + low-saturation cool-blue fill/shadow */
+  /** A45: Prominent warm-gold sunlight (+15~25% vs baseline 2.88) + clean azure-aqua cool fill */
   lighting: {
-    sunColorHex: 0xf6e8ca,
-    hemiSkyHex: 0xb2cce0,
-    hemiGroundHex: 0x6c8094,
-    scatterFillHex: 0x9eb6cc,
-    maxKeySat: 0.22,
-    maxCoolLightSat: 0.32,
+    sunColorHex: 0xffc46e,
+    sunIntensityCore: 3.6,
+    hemiSkyHex: 0xa4d8f6,
+    hemiGroundHex: 0x6286b2,
+    scatterFillHex: 0x94c6ec,
+    maxKeySat: 0.58,
+    maxCoolLightSat: 0.45,
   },
 } as const;
 
@@ -707,15 +717,15 @@ export const BIOME_SPECS: Record<BiomeId, BiomeSpec> = {
     groundRockTint: [1.0, 1.0, 1.0],
     groundRoughness: 0.52,
     sandRippleAmp: 1.0,
-    fogColorHex: 0x6698bc,
-    fogMidHex: 0x6c9ec2,
-    fogFarHex: 0x5c8eb2,
-    heightFogHex: 0x6092b6,
-    fogDensityMul: 0.96,
+    fogColorHex: 0x56a0dc,
+    fogMidHex: 0x5ea8e2,
+    fogFarHex: 0x4888ce,
+    heightFogHex: 0x4e96d4,
+    fogDensityMul: 0.88,
     lightIntensity: 1.18,
-    sunColorHex: 0xf6e8ca,
-    hemiSkyHex: 0xb2cce0,
-    hemiGroundHex: 0x6c8094,
+    sunColorHex: 0xffc46e,
+    hemiSkyHex: 0xa4d8f6,
+    hemiGroundHex: 0x6286b2,
     hemiIntensity: 1.24,
     godRayBoost: 1.06,
     densityTier: 'medium',
@@ -5071,3 +5081,367 @@ export const OCEAN_STAR_MATERIAL_CLASSES: Record<MaterialClassId, MaterialClassP
     translucencyStrength: 0.56,
   },
 };
+
+// ── A46 DETERMINISTIC ORGANIC VOLUMETRIC GOD-RAY SPECIFICATION ──────────────────────
+
+export type GodRayDepthLayer = 'near' | 'mid' | 'far';
+
+export interface VolumetricGodRayShaftSpec {
+  id: number;
+  scope: 'core' | 'mid360' | 'far360';
+  clusterId: number;
+  depthLayer: GodRayDepthLayer;
+  pos: [number, number, number];
+  /** Relative diameter scale in [0.40, 1.80] for core shafts */
+  diameterScale: number;
+  height: number;
+  startY: number;
+  /** Primary tilt angle in degrees (base slant + independent ±8° spread) */
+  tiltDeg: number;
+  rotZ: number;
+  rotX: number;
+  phase: number;
+  /** Independent flicker frequency in [0.20, 0.50] Hz */
+  flickerFreqHz: number;
+  /** Depth-layer opacity weight */
+  depthWeight: number;
+  swayAmp: number;
+  /** Independent per-shaft luminance intensity */
+  intensity: number;
+  /** Color temperature offset [-1..+1]: warm core (#ffe0b0) -> cool edge (#9fd8ff) */
+  colorTemp: number;
+  /** Radial soft edge gradient width as fraction of shaft diameter (>= 0.15) */
+  edgeSoftness: number;
+}
+
+export interface GodRayDustMoteSpec {
+  shaftId: number;
+  x: number;
+  y: number;
+  z: number;
+  size: number;
+  phase: number;
+  twinkleHz: number;
+  warmth: number;
+}
+
+export interface GodRayLayoutStats {
+  seed: number;
+  coreCount: number;
+  totalCount: number;
+  clusterCount: number;
+  depthLayers: GodRayDepthLayer[];
+  diameterMin: number;
+  diameterMax: number;
+  diameterNormVariance: number;
+  diameterNormStd: number;
+  minPairwiseDiameterDiffPct: number;
+  tiltAngleVarianceDeg: number;
+  tiltAngleStdDeg: number;
+  tiltRangeDeg: [number, number];
+  intensityVariance: number;
+  intensityStd: number;
+  intensityNormVariance: number;
+  minEdgeSoftnessFrac: number;
+  flickerFreqRangeHz: [number, number];
+  dustMoteCount: number;
+  coreColorHex: number;
+  edgeColorHex: number;
+}
+
+export const GOD_RAY_A46_SPEC = {
+  seed: 0x4f534136,
+  coreColorHex: 0xffe0b0,
+  edgeColorHex: 0x9fd8ff,
+  minCoreCount: 8,
+  minClusterCount: 2,
+  minDepthLayers: 3,
+  minDiameterNormVariance: 0.25,
+  minTiltAngleVarianceDeg: 2.0,
+  minIntensityVariance: 0.15,
+  minEdgeGradientFrac: 0.15,
+  minPairwiseDiameterDiffPct: 5.0,
+} as const;
+
+/**
+ * Generates deterministic, non-uniform, multi-layered volumetric underwater god rays (A46):
+ * - 12 core shafts grouped into 3 organic sunbreak clusters (dense inside clusters, open breathing gaps between)
+ * - 3 distinct depth layers: near (soft diffused veil), mid (crisp golden-core sunbeams), far (faint pelagic glow)
+ * - Diameter variation 0.40x..1.80x with >=6.5% pairwise separation and normalized variance >= 0.25
+ * - Independent tilt angles (±8° spread), lengths, start heights, intensities, color temps, and 0.2–0.5 Hz flicker
+ * - Plus 20 clustered 360° mid/far horizon shafts (32 total) + 196 sunlit shaft-interior floating dust motes.
+ */
+export function buildVolumetricGodRayLayout(seed = GOD_RAY_A46_SPEC.seed): {
+  shafts: VolumetricGodRayShaftSpec[];
+  dustMotes: GodRayDustMoteSpec[];
+  stats: GodRayLayoutStats;
+} {
+  const rng = mulberry32(seed);
+  const randRange = (lo: number, hi: number) => lo + (hi - lo) * rng();
+  const degToRad = (d: number) => (d * Math.PI) / 180;
+
+  // 12 strictly distinct diameters spanning 0.40x..1.80x (min pairwise diff >= 6.9%, normalized variance ~0.275 >= 0.25)
+  const coreDiameters = [0.40, 0.43, 0.47, 0.52, 0.58, 0.66, 0.82, 1.04, 1.26, 1.46, 1.64, 1.80];
+
+  // 3 organic clusters across REF1/REF6 northern Snell sunbreak + 3 depth layers (near/mid/far)
+  // Cluster 0 (Primary Center-Left Snell Sunbreak, x ~ -6.2..-1.0): 5 shafts (dense sunbreak!)
+  // Cluster 1 (Secondary Right Terrace Sunbreak, x ~ +4.2..+8.6): 4 shafts (warm stairs sunbreak!)
+  // Cluster 2 (Distant Left Edge Afterglow, x ~ -15.4..-11.6): 3 fainter shafts (wide breathing gap!)
+  interface CoreTemplate {
+    clusterId: 0 | 1 | 2;
+    depthLayer: GodRayDepthLayer;
+    diamIdx: number;
+    xBase: number;
+    xJitter: number;
+    zBase: number;
+    zJitter: number;
+    tiltOffsetDeg: number;
+    intensityBase: number;
+    edgeSoftness: number;
+  }
+
+  const coreTemplates: readonly CoreTemplate[] = [
+    // Cluster 0: Primary Snell Sunbreak (center-left, fanning organically from overhead Snell window)
+    { clusterId: 0, depthLayer: 'mid',  diamIdx: 0,  xBase: -4.6,  xJitter: 0.45, zBase: -14.8, zJitter: 0.8, tiltOffsetDeg: -7.6, intensityBase: 1.54, edgeSoftness: 0.28 },
+    { clusterId: 0, depthLayer: 'mid',  diamIdx: 3,  xBase: -2.8,  xJitter: 0.45, zBase: -15.6, zJitter: 0.9, tiltOffsetDeg: -3.2, intensityBase: 1.66, edgeSoftness: 0.30 },
+    { clusterId: 0, depthLayer: 'mid',  diamIdx: 7,  xBase: -6.1,  xJitter: 0.55, zBase: -16.8, zJitter: 1.0, tiltOffsetDeg: -10.8, intensityBase: 1.32, edgeSoftness: 0.34 },
+    { clusterId: 0, depthLayer: 'near', diamIdx: 11, xBase: -3.6,  xJitter: 0.60, zBase: -9.2,  zJitter: 0.9, tiltOffsetDeg: -1.4, intensityBase: 0.54, edgeSoftness: 0.50 },
+    { clusterId: 0, depthLayer: 'far',  diamIdx: 9,  xBase: -1.2,  xJitter: 0.55, zBase: -25.2, zJitter: 1.4, tiltOffsetDeg: +2.8, intensityBase: 0.40, edgeSoftness: 0.46 },
+
+    // Cluster 1: Secondary Terrace Sunbreak (fanning softly right-downward over warm stairs, wide open water gap from Cluster 0!)
+    { clusterId: 1, depthLayer: 'mid',  diamIdx: 1,  xBase: +5.0,  xJitter: 0.45, zBase: -15.6, zJitter: 0.8, tiltOffsetDeg: +7.4, intensityBase: 1.40, edgeSoftness: 0.30 },
+    { clusterId: 1, depthLayer: 'mid',  diamIdx: 5,  xBase: +7.1,  xJitter: 0.50, zBase: -17.6, zJitter: 1.0, tiltOffsetDeg: +11.6, intensityBase: 1.16, edgeSoftness: 0.34 },
+    { clusterId: 1, depthLayer: 'near', diamIdx: 8,  xBase: +4.4,  xJitter: 0.55, zBase: -10.4, zJitter: 0.9, tiltOffsetDeg: +5.2, intensityBase: 0.46, edgeSoftness: 0.48 },
+    { clusterId: 1, depthLayer: 'far',  diamIdx: 10, xBase: +8.6,  xJitter: 0.65, zBase: -26.8, zJitter: 1.5, tiltOffsetDeg: +12.4, intensityBase: 0.32, edgeSoftness: 0.46 },
+
+    // Cluster 2: Left Edge Afterglow (separated from Cluster 0 by breathing gap x ~ -11.5..-6.8)
+    { clusterId: 2, depthLayer: 'mid',  diamIdx: 2,  xBase: -12.6, xJitter: 0.50, zBase: -18.0, zJitter: 1.0, tiltOffsetDeg: -13.2, intensityBase: 0.92, edgeSoftness: 0.35 },
+    { clusterId: 2, depthLayer: 'near', diamIdx: 4,  xBase: -11.4, xJitter: 0.55, zBase: -11.4, zJitter: 0.9, tiltOffsetDeg: -9.8, intensityBase: 0.50, edgeSoftness: 0.46 },
+    { clusterId: 2, depthLayer: 'far',  diamIdx: 6,  xBase: -15.0, xJitter: 0.65, zBase: -25.4, zJitter: 1.4, tiltOffsetDeg: -11.4, intensityBase: 0.28, edgeSoftness: 0.48 },
+  ];
+
+  const baseSlantDeg = -1.5; // Centered overhead Snell fan (left beams tilt -14°, right beams tilt +11°, organic ±8°+ spread)
+  const shafts: VolumetricGodRayShaftSpec[] = [];
+
+  for (let i = 0; i < coreTemplates.length; i++) {
+    const t = coreTemplates[i];
+    const diam = coreDiameters[t.diamIdx];
+    const x = t.xBase + randRange(-t.xJitter, t.xJitter);
+    const z = t.zBase + randRange(-t.zJitter, t.zJitter);
+    const startY = randRange(16.6, 19.6);
+    const height =
+      t.depthLayer === 'near'
+        ? randRange(16.0, 19.5)
+        : t.depthLayer === 'mid'
+          ? randRange(18.2, 22.8)
+          : randRange(21.5, 25.5);
+    const centerY = startY - height * 0.44;
+    const tiltDeg = baseSlantDeg + t.tiltOffsetDeg + randRange(-0.45, 0.45);
+    const tiltXDeg = randRange(-4.8, 4.8);
+    const depthWeight =
+      t.depthLayer === 'near'
+        ? randRange(0.46, 0.62)
+        : t.depthLayer === 'mid'
+          ? randRange(0.95, 1.32)
+          : randRange(0.28, 0.44);
+    const intensity = Math.max(0.24, t.intensityBase + randRange(-0.08, 0.08));
+    const flickerFreqHz = Number(randRange(0.21, 0.49).toFixed(3));
+    const colorTemp = Number(randRange(-0.85, 0.95).toFixed(3));
+    const edgeSoftness = Number(clamp(t.edgeSoftness + randRange(-0.02, 0.03), 0.20, 0.54).toFixed(3));
+
+    shafts.push({
+      id: i,
+      scope: 'core',
+      clusterId: t.clusterId,
+      depthLayer: t.depthLayer,
+      pos: [Number(x.toFixed(3)), Number(centerY.toFixed(3)), Number(z.toFixed(3))],
+      diameterScale: diam,
+      height: Number(height.toFixed(2)),
+      startY: Number(startY.toFixed(2)),
+      tiltDeg: Number(tiltDeg.toFixed(2)),
+      rotZ: Number(degToRad(tiltDeg).toFixed(4)),
+      rotX: Number(degToRad(tiltXDeg).toFixed(4)),
+      phase: Number(randRange(0, Math.PI * 2).toFixed(3)),
+      flickerFreqHz,
+      depthWeight: Number(depthWeight.toFixed(3)),
+      swayAmp: Number(randRange(0.18, 0.38).toFixed(3)),
+      intensity: Number(intensity.toFixed(3)),
+      colorTemp,
+      edgeSoftness,
+    });
+  }
+
+  // ── Mid-Lagoon 360° Clustered Volumetric Shafts (10 shafts in 4 organic azimuth clusters, r = 28..45m) ──
+  const midClusterCenters = [-Math.PI * 0.56, -Math.PI * 0.14, Math.PI * 0.28, Math.PI * 0.66];
+  for (let i = 0; i < 10; i++) {
+    const cIdx = i % midClusterCenters.length;
+    const ang = midClusterCenters[cIdx] + randRange(-0.18, 0.18);
+    const rad = randRange(29.0, 44.5);
+    const x = Math.sin(ang) * rad;
+    const z = 6.0 + Math.cos(ang) * rad;
+    const height = randRange(21.5, 27.5);
+    const startY = randRange(17.5, 21.0);
+    const diam = Number(randRange(0.95, 2.35).toFixed(2));
+    const tiltDeg = Math.sin(ang) * 9.0 + randRange(-7.5, 7.5);
+    const tiltXDeg = Math.cos(ang) * 7.0 + randRange(-4.5, 4.5);
+    shafts.push({
+      id: shafts.length,
+      scope: 'mid360',
+      clusterId: 3 + cIdx,
+      depthLayer: i % 3 === 0 ? 'near' : 'mid',
+      pos: [Number(x.toFixed(2)), Number((startY - height * 0.44).toFixed(2)), Number(z.toFixed(2))],
+      diameterScale: diam,
+      height: Number(height.toFixed(2)),
+      startY: Number(startY.toFixed(2)),
+      tiltDeg: Number(tiltDeg.toFixed(2)),
+      rotZ: Number(degToRad(tiltDeg).toFixed(4)),
+      rotX: Number(degToRad(tiltXDeg).toFixed(4)),
+      phase: Number(randRange(0, Math.PI * 2).toFixed(3)),
+      flickerFreqHz: Number(randRange(0.20, 0.48).toFixed(3)),
+      depthWeight: Number(randRange(0.55, 0.92).toFixed(3)),
+      swayAmp: Number(randRange(0.24, 0.42).toFixed(3)),
+      intensity: Number(randRange(0.54, 1.05).toFixed(3)),
+      colorTemp: Number(randRange(-0.9, 0.85).toFixed(3)),
+      edgeSoftness: Number(randRange(0.32, 0.48).toFixed(3)),
+    });
+  }
+
+  // ── Far-Horizon 360° Atmospheric Veil Shafts (10 broad, ultra-soft shafts, r = 64..102m) ──
+  const farClusterCenters = [-Math.PI * 0.70, -Math.PI * 0.30, Math.PI * 0.12, Math.PI * 0.52, Math.PI * 0.86];
+  for (let i = 0; i < 10; i++) {
+    const cIdx = i % farClusterCenters.length;
+    const ang = farClusterCenters[cIdx] + randRange(-0.20, 0.20);
+    const rad = randRange(65.0, 100.0);
+    const x = Math.sin(ang) * rad;
+    const z = 6.0 + Math.cos(ang) * rad;
+    const height = randRange(33.0, 43.0);
+    const startY = randRange(24.0, 31.0);
+    const diam = Number(randRange(2.1, 3.85).toFixed(2));
+    const tiltDeg = Math.sin(ang) * 8.0 + randRange(-7.0, 7.0);
+    const tiltXDeg = Math.cos(ang) * 6.0 + randRange(-4.0, 4.0);
+    shafts.push({
+      id: shafts.length,
+      scope: 'far360',
+      clusterId: 7 + cIdx,
+      depthLayer: 'far',
+      pos: [Number(x.toFixed(2)), Number((startY - height * 0.44).toFixed(2)), Number(z.toFixed(2))],
+      diameterScale: diam,
+      height: Number(height.toFixed(2)),
+      startY: Number(startY.toFixed(2)),
+      tiltDeg: Number(tiltDeg.toFixed(2)),
+      rotZ: Number(degToRad(tiltDeg).toFixed(4)),
+      rotX: Number(degToRad(tiltXDeg).toFixed(4)),
+      phase: Number(randRange(0, Math.PI * 2).toFixed(3)),
+      flickerFreqHz: Number(randRange(0.20, 0.45).toFixed(3)),
+      depthWeight: Number(randRange(0.32, 0.56).toFixed(3)),
+      swayAmp: Number(randRange(0.32, 0.52).toFixed(3)),
+      intensity: Number(randRange(0.35, 0.72).toFixed(3)),
+      colorTemp: Number(randRange(-0.85, 0.65).toFixed(3)),
+      edgeSoftness: Number(randRange(0.40, 0.54).toFixed(3)),
+    });
+  }
+
+  // ── Sparse Sunlit Dust Motes Floating Inside the 12 Core Light Shafts (A46) ──
+  const dustMotes: GodRayDustMoteSpec[] = [];
+  const coreShafts = shafts.filter((s) => s.scope === 'core');
+  for (const shaft of coreShafts) {
+    // Brighter mid-layer shafts catch slightly more sunlit silt motes; far shafts fewer
+    const moteCount = shaft.depthLayer === 'mid' ? 20 : shaft.depthLayer === 'near' ? 16 : 9;
+    const halfH = shaft.height * 0.42;
+    const sinZ = Math.sin(shaft.rotZ);
+    const cosZ = Math.cos(shaft.rotZ);
+    for (let k = 0; k < moteCount; k++) {
+      const yFrac = randRange(-0.82, 0.78); // local vertical offset along shaft
+      const localY = yFrac * halfH;
+      // Conical shaft radius widens gently downward
+      const coneRad = (0.55 + (0.5 - yFrac * 0.5) * 0.95) * shaft.diameterScale;
+      const r = Math.sqrt(rng()) * coneRad * 0.82;
+      const theta = rng() * Math.PI * 2;
+      const lx = Math.cos(theta) * r;
+      const lz = Math.sin(theta) * r;
+      // Rotate by shaft's Z-tilt around shaft center
+      const wx = shaft.pos[0] + lx * cosZ - localY * sinZ;
+      const wy = Math.max(1.0, Math.min(15.2, shaft.pos[1] + lx * sinZ + localY * cosZ));
+      const wz = shaft.pos[2] + lz;
+      dustMotes.push({
+        shaftId: shaft.id,
+        x: Number(wx.toFixed(3)),
+        y: Number(wy.toFixed(3)),
+        z: Number(wz.toFixed(3)),
+        size: Number(randRange(0.036, 0.095).toFixed(3)),
+        phase: Number(randRange(0, Math.PI * 2).toFixed(3)),
+        twinkleHz: Number(randRange(0.28, 0.85).toFixed(3)),
+        warmth: Number(clamp(0.55 + shaft.colorTemp * 0.25 + randRange(-0.15, 0.15), 0.15, 1.0).toFixed(3)),
+      });
+    }
+  }
+
+  const stats = analyzeGodRayLayout(shafts, dustMotes.length, seed);
+  return { shafts, dustMotes, stats };
+}
+
+/** Compute A46 statistical verification metrics over the core volumetric god-ray shafts. */
+export function analyzeGodRayLayout(
+  shafts: readonly VolumetricGodRayShaftSpec[],
+  dustMoteCount: number,
+  seed = GOD_RAY_A46_SPEC.seed,
+): GodRayLayoutStats {
+  const core = shafts.filter((s) => s.scope === 'core');
+  const n = Math.max(1, core.length);
+
+  const diams = core.map((s) => s.diameterScale);
+  const meanDiam = diams.reduce((a, b) => a + b, 0) / n;
+  const normDiams = diams.map((d) => d / Math.max(1e-5, meanDiam));
+  const diamNormVar = normDiams.reduce((a, x) => a + (x - 1) ** 2, 0) / n;
+  const diamNormStd = Math.sqrt(diamNormVar);
+
+  let minPairDiff = Infinity;
+  for (let i = 0; i < diams.length; i++) {
+    for (let j = i + 1; j < diams.length; j++) {
+      const rel = Math.abs(diams[i] - diams[j]) / Math.max(diams[i], diams[j], 1e-5);
+      if (rel < minPairDiff) minPairDiff = rel;
+    }
+  }
+  if (!Number.isFinite(minPairDiff)) minPairDiff = 0;
+
+  const tilts = core.map((s) => s.tiltDeg);
+  const meanTilt = tilts.reduce((a, b) => a + b, 0) / n;
+  const tiltVar = tilts.reduce((a, t) => a + (t - meanTilt) ** 2, 0) / n;
+  const tiltStd = Math.sqrt(tiltVar);
+
+  const ints = core.map((s) => s.intensity);
+  const meanInt = ints.reduce((a, b) => a + b, 0) / n;
+  const intVar = ints.reduce((a, v) => a + (v - meanInt) ** 2, 0) / n;
+  const intStd = Math.sqrt(intVar);
+  const intNormVar = ints.reduce((a, v) => a + (v / Math.max(1e-5, meanInt) - 1) ** 2, 0) / n;
+
+  const clusters = new Set(core.map((s) => s.clusterId));
+  const layers = Array.from(new Set(core.map((s) => s.depthLayer))) as GodRayDepthLayer[];
+  const minEdgeSoftness = core.reduce((m, s) => Math.min(m, s.edgeSoftness), 1);
+  const minFreq = core.reduce((m, s) => Math.min(m, s.flickerFreqHz), Infinity);
+  const maxFreq = core.reduce((m, s) => Math.max(m, s.flickerFreqHz), 0);
+
+  return {
+    seed,
+    coreCount: core.length,
+    totalCount: shafts.length,
+    clusterCount: clusters.size,
+    depthLayers: layers,
+    diameterMin: Number(Math.min(...diams).toFixed(3)),
+    diameterMax: Number(Math.max(...diams).toFixed(3)),
+    diameterNormVariance: Number(diamNormVar.toFixed(4)),
+    diameterNormStd: Number(diamNormStd.toFixed(4)),
+    minPairwiseDiameterDiffPct: Number((minPairDiff * 100).toFixed(2)),
+    tiltAngleVarianceDeg: Number(tiltVar.toFixed(2)),
+    tiltAngleStdDeg: Number(tiltStd.toFixed(2)),
+    tiltRangeDeg: [Number(Math.min(...tilts).toFixed(2)), Number(Math.max(...tilts).toFixed(2))],
+    intensityVariance: Number(intVar.toFixed(4)),
+    intensityStd: Number(intStd.toFixed(4)),
+    intensityNormVariance: Number(intNormVar.toFixed(4)),
+    minEdgeSoftnessFrac: Number(minEdgeSoftness.toFixed(3)),
+    flickerFreqRangeHz: [Number(minFreq.toFixed(3)), Number(maxFreq.toFixed(3))],
+    dustMoteCount,
+    coreColorHex: GOD_RAY_A46_SPEC.coreColorHex,
+    edgeColorHex: GOD_RAY_A46_SPEC.edgeColorHex,
+  };
+}
