@@ -62,6 +62,7 @@ import {
   WATER_DEPTH_BANDS,
   waterDepthBandAt,
   WORLD_EXPANSION_SPEC,
+  worldToTerraceLocal,
   type OceanStarWorld,
 } from './ocean-star.ts';
 
@@ -1651,5 +1652,97 @@ test('A46 organic volumetric god rays: seeded reproducibility, diameter/tilt/int
   assert.ok(
     mlSrc.includes('diameterNormVariance') && mlSrc.includes('tiltAngleVarianceDeg') && mlSrc.includes('edgeGradFrac'),
     'measure-look.mjs must enforce A46 volumetric god-ray assertions',
+  );
+});
+
+test('A47 stairs reach water surface (gap <= 1.5m, step <= 0.35m, continuous seabed-to-summit walk zero >0.5s stall) & distant mountains use real 3D volumetric terrain (zero flat cards)', () => {
+  // 1) Staircase summit reaches within 1.5m of water surface dome (approx waterSurfaceY - 1.0m)
+  const walkableTiers = SANDSTONE_TERRACE_TIERS.filter((t) => t.walkable);
+  assert.ok(walkableTiers.length >= 40, `expected >= 40 walkable stair tiers to water surface, got ${walkableTiers.length}`);
+  const topTier = walkableTiers[walkableTiers.length - 1];
+  const waterGapM = OCEAN_STAR.waterSurfaceY - topTier.topY;
+  assert.ok(
+    waterGapM >= 0.5 && waterGapM <= 1.5,
+    `stair top step gap to water surface ${waterGapM.toFixed(3)}m outside [0.5, 1.5]m (topY=${topTier.topY}, water=${OCEAN_STAR.waterSurfaceY})`,
+  );
+  // Every single step rise must be <= 0.35m (except initial seabed entry <= 0.45m)
+  for (let i = 1; i < walkableTiers.length; i++) {
+    const rise = walkableTiers[i].topY - walkableTiers[i - 1].topY;
+    assert.ok(
+      rise > 0 && rise <= 0.35 + 1e-6,
+      `walkable stair tier ${i} rise ${rise.toFixed(3)}m exceeds 0.35m limit`,
+    );
+  }
+  // Flood-fill must reach the full summit platform with zero enclosure leaks!
+  assert.ok(
+    OCEAN_STAR.waterSurfaceY - report.maxReachableY <= 1.5,
+    `flood-fill maxReachableY=${report.maxReachableY.toFixed(2)}m fails to reach within 1.5m of water surface (${OCEAN_STAR.waterSurfaceY}m)`,
+  );
+  assert.equal(report.escapedEnclosureCount, 0, 'extended stairs must remain 100% enclosed with zero leaks');
+
+  // 2) Continuous seabed-to-water-surface walk along the entire staircase (no >0.5s stall, smooth Y, lands within 2cm of summit)
+  const dt = 1 / 60;
+  const startPt = terraceLocalToWorld(sandstoneTerraceCenterU(-0.8), -0.8);
+  const startY = supportHeightAt(startPt.x, startPt.z, world);
+  const w = new OceanStarWalker({ x: startPt.x, y: startY, z: startPt.z, heading: Math.PI });
+  let maxStallSec = 0;
+  let curStallSec = 0;
+  let maxVisualStepDeltaY = 0;
+
+  for (let f = 0; f < 1800; f++) {
+    const loc = worldToTerraceLocal(w.x, w.z);
+    if (loc.s >= SANDSTONE_TERRACE_SPEC.summitMidS) break;
+    const lookS = Math.min(SANDSTONE_TERRACE_SPEC.summitMidS + 0.4, loc.s + 2.2);
+    const tgt = terraceLocalToWorld(sandstoneTerraceCenterU(lookS), lookS);
+    const aimYaw = Math.atan2(-(tgt.x - w.x), -(tgt.z - w.z));
+    const px = w.x;
+    const pz = w.z;
+    w.update(dt, { moveX: 0, moveY: 1, run: false, camYaw: aimYaw, baseWalkSpeed: 2.6 }, world);
+    const moved = Math.hypot(w.x - px, w.z - pz);
+    if (moved < 0.004) {
+      curStallSec += dt;
+      if (curStallSec > maxStallSec) maxStallSec = curStallSec;
+    } else {
+      curStallSec = 0;
+    }
+    if (Math.abs(w.lastStepDeltaY) > maxVisualStepDeltaY) maxVisualStepDeltaY = Math.abs(w.lastStepDeltaY);
+  }
+  for (let f = 0; f < 24; f++) {
+    w.update(dt, { moveX: 0, moveY: 0, run: false, camYaw: 0 }, world);
+  }
+  assert.equal(w.grounded, true, 'walker must stay grounded at the summit platform');
+  assert.ok(
+    OCEAN_STAR.waterSurfaceY - w.y <= 1.5,
+    `seabed-to-summit walk ended too low: y=${w.y.toFixed(3)}m vs water=${OCEAN_STAR.waterSurfaceY}m`,
+  );
+  assert.ok(
+    Math.abs(w.y - SANDSTONE_TERRACE_SPEC.summitTopY) <= 0.05,
+    `summit standing height ${w.y.toFixed(3)}m !== ${SANDSTONE_TERRACE_SPEC.summitTopY}m`,
+  );
+  assert.ok(maxStallSec <= 0.5, `seabed-to-summit stair climb stalled ${maxStallSec.toFixed(2)}s > 0.5s`);
+  assert.ok(maxVisualStepDeltaY <= 0.14, `seabed-to-summit stair climb jumped ${maxVisualStepDeltaY.toFixed(3)}m in 1 frame`);
+
+  // 3) Distant mountains must use real 2D volumetric terrain geometry + real GLB rock peaks (NO flat cards/ribbons!)
+  const root = process.cwd();
+  const lmSrc = readFileSync(path.resolve(root, 'src/render/assets/ocean-star/landmarks.ts'), 'utf8');
+  const renderSrc = readFileSync(path.resolve(root, 'src/render/ocean-star.ts'), 'utf8');
+  const smokeSrc = readFileSync(path.resolve(root, 'e2e/smoke.mjs'), 'utf8');
+  assert.equal(lmSrc.includes('buildSculptedRidgeStrip'), false, 'old thin ridge strip builder must be removed');
+  assert.equal(lmSrc.includes('buildRadialSculptedRidgeArc'), false, 'old thin radial curtain builder must be removed');
+  assert.ok(
+    lmSrc.includes('buildVolumetricTerrainMountainBlock') &&
+      lmSrc.includes('buildVolumetricRadialTerrainRing') &&
+      lmSrc.includes('appendTerrainBlockSkirts'),
+    'landmarks.ts must build real 2D volumetric terrain blocks/rings with closed skirts',
+  );
+  assert.ok(
+    renderSrc.includes('collectA47AuditReport') &&
+      renderSrc.includes('distant-mountain-glb-pitted-peaks') &&
+      renderSrc.includes('distant-talus-scree-instanced'),
+    'ocean-star.ts must wire real GLB mountain peaks, talus scree, and A47 flat-card audit',
+  );
+  assert.ok(
+    smokeSrc.includes('backgroundFlatCardCount') && smokeSrc.includes('distantLayerSolidMeshes'),
+    'e2e/smoke.mjs must assert zero >200m² zero-thickness background geometry and 3 distant solid layers',
   );
 });

@@ -175,6 +175,40 @@ try {
     (report.worldExpansion?.godRays360Count ?? 0) >= 20,
     `360° distant god rays ${report.worldExpansion?.godRays360Count} < 20`,
   );
+  // A47 assertions: extended stairs to water surface (gap <= 1.5m), ZERO >200m² zero-thickness background geometry, 3 solid distant layers!
+  const a47 = report.a47StairsAndMountains;
+  assert.ok(a47, 'a47StairsAndMountains runtime report missing');
+  assert.ok(
+    a47.heightGapM >= 0.5 && a47.heightGapM <= 1.5,
+    `A47 stair top-to-water height gap ${a47.heightGapM}m outside [0.5, 1.5]m (topY=${a47.topStepY}, water=${a47.waterSurfaceY})`,
+  );
+  assert.ok(
+    a47.walkableStepCount >= 40,
+    `A47 stairs walkable step count ${a47.walkableStepCount} < 40`,
+  );
+  assert.equal(a47.hasEdgeGuards, true, 'A47 extended stairs must have carved stone edge guards');
+  assert.equal(
+    a47.backgroundFlatCardCount,
+    0,
+    `A47 detected zero-thickness (>200m²) background geometry: ${JSON.stringify(a47.flatCardOffenders)}`,
+  );
+  assert.ok(
+    a47.minBackgroundThicknessM >= 1.5,
+    `A47 minimum background terrain thickness ${a47.minBackgroundThicknessM}m < 1.5m`,
+  );
+  assert.ok(
+    a47.distantLayerSolidMeshes.near >= 2 &&
+      a47.distantLayerSolidMeshes.mid >= 2 &&
+      a47.distantLayerSolidMeshes.far >= 2,
+    `A47 all 3 distant layers must have solid 3D meshes: ${JSON.stringify(a47.distantLayerSolidMeshes)}`,
+  );
+  assert.ok(
+    a47.realAssetPeakInstances >= 8 && a47.talusScreeInstances >= 20,
+    `A47 real GLB mountain peaks (${a47.realAssetPeakInstances}) or talus scree (${a47.talusScreeInstances}) insufficient`,
+  );
+  step(
+    `A47 stairs & real-terrain mountains ok (topY=${a47.topStepY}m gap=${a47.heightGapM}m<=1.5m, ${a47.walkableStepCount} steps, flatCards=0, minBgThick=${a47.minBackgroundThicknessM}m, 3L solid=[${a47.distantLayerSolidMeshes.near}/${a47.distantLayerSolidMeshes.mid}/${a47.distantLayerSolidMeshes.far}], glbPeaks=${a47.realAssetPeakInstances}, scree=${a47.talusScreeInstances})`,
+  );
   for (const a of ANCHORS) {
     assert.equal(report.anchors[a], 1, `anchor ${a} count=${report.anchors[a]}`);
   }
@@ -1474,6 +1508,56 @@ try {
     const summitY = walker.y;
     const summitHeroY = robotView.group.position.y;
 
+    // 2b) A47 Full seabed-to-water-surface continuous walk all the way to summit platform (y = 15.48m, waterSurfaceY - y <= 1.5m, zero >0.5s stall!)
+    const fullCenterU = (s) => {
+      if (s <= 12.15) return -2.85 + s * 0.44 + Math.sin(s * 0.26) * 0.24;
+      const baseU = -2.85 + 12.15 * 0.44 + Math.sin(12.15 * 0.26) * 0.24;
+      const baseSlope = 0.44 + Math.cos(12.15 * 0.26) * 0.24 * 0.26;
+      const ds = s - 12.15;
+      const targetSlope = 0.2;
+      const blendLen = 6.0;
+      const integral = targetSlope * ds + (baseSlope - targetSlope) * blendLen * (1 - Math.exp(-ds / blendLen));
+      return baseU + integral + Math.sin(ds * 0.24) * 0.16;
+    };
+    const worldToS = (wx, wz) => {
+      const dx = wx - 7.4;
+      const dz = wz - -9.8;
+      const c = Math.cos(rotY);
+      const sn = Math.sin(rotY);
+      const lz = dx * sn + dz * c;
+      return 2.65 - lz;
+    };
+    walker.reset({ x: stairStart.x, y: 0.35, z: stairStart.z }, Math.PI);
+    ctrl.moveX = 0;
+    ctrl.moveY = 0;
+    for (let i = 0; i < 6; i++) tick();
+    let fullMaxStallSec = 0;
+    let fullCurStallSec = 0;
+    for (let f = 0; f < 1700; f++) {
+      const curS = worldToS(walker.x, walker.z);
+      if (curS >= 31.0) break;
+      const lookS = Math.min(31.4, curS + 2.2);
+      const tgt = toWorld(fullCenterU(lookS), lookS);
+      const px = walker.x;
+      const pz = walker.z;
+      cam.yaw = Math.atan2(-(tgt.x - walker.x), -(tgt.z - walker.z));
+      ctrl.moveY = 1.0;
+      tick();
+      if (Math.hypot(walker.x - px, walker.z - pz) < 0.004) {
+        fullCurStallSec += dt;
+        if (fullCurStallSec > fullMaxStallSec) fullMaxStallSec = fullCurStallSec;
+      } else {
+        fullCurStallSec = 0;
+      }
+    }
+    ctrl.moveY = 0;
+    for (let i = 0; i < 20; i++) tick();
+    const fullSummitY = walker.y;
+    const fullSummitGrounded = walker.grounded;
+    const fullSummitWaterGap = telemetry.waterSurfaceY - fullSummitY;
+    const fullSummitCamY = camera.position.y;
+    const fullSummitCamClear = oceanStar.getCameraDiagnostics().minClearance;
+
     // 3) Ascend then descend onto an elevated high terrace step (+0.66m from step-1 to step-3 via underwater vertical movement!)
     const swimFrom = toWorld(centerU(0.45), 0.45);
     const swimTarget = toWorld(centerU(3.35), 3.35);
@@ -1580,6 +1664,13 @@ try {
       climbGain: summitY - startY,
       maxStallSec,
       maxHeroStepDY,
+      fullSummitY,
+      fullSummitGrounded,
+      fullSummitWaterGap,
+      fullMaxStallSec,
+      fullSummitCamY,
+      fullSummitCamClear,
+      waterSurfaceY: telemetry.waterSurfaceY,
       swimStepBaseY,
       swimLandedY,
       swimStepGain: swimLandedY - swimStepBaseY,
@@ -1607,6 +1698,81 @@ try {
   assert.equal(climbGate.swimLandedHigher, true, `ascend+descend onto elevated step failed: ${climbGate.swimStepBaseY.toFixed(2)} -> ${climbGate.swimLandedY.toFixed(2)}`);
   assert.ok(climbGate.swimStepGain >= 0.55 && climbGate.swimStepGain <= 1.2, `ascend+descend step gain ${climbGate.swimStepGain.toFixed(2)}m outside 0.55..1.2m`);
   assert.ok(climbGate.rockMaxStall <= 0.5, `stalled ${climbGate.rockMaxStall.toFixed(2)}s > 0.5s against foreground coral/rock`);
+  assert.equal(climbGate.fullSummitGrounded, true, 'A47 hero must be grounded on top summit platform');
+  assert.ok(
+    climbGate.fullSummitWaterGap <= 1.5 && climbGate.fullSummitWaterGap >= 0.5,
+    `A47 full seabed-to-summit climb height gap to water surface ${climbGate.fullSummitWaterGap.toFixed(2)}m outside [0.5, 1.5]m`,
+  );
+  assert.ok(
+    climbGate.fullMaxStallSec <= 0.5,
+    `A47 full seabed-to-summit climb stalled ${climbGate.fullMaxStallSec.toFixed(2)}s > 0.5s`,
+  );
+  assert.ok(
+    climbGate.fullSummitCamY < climbGate.waterSurfaceY && climbGate.fullSummitCamClear >= 0.35,
+    `A47 summit camera breached ceiling or clearance: camY=${climbGate.fullSummitCamY.toFixed(2)}m, clear=${climbGate.fullSummitCamClear.toFixed(2)}m`,
+  );
+
+  // A47 Snell bright zone & ripples visibility check from the top stair platform (y = 15.48m -> looking up at water dome)
+  {
+    await E(() => {
+      const a47Pos = window.__seer.oceanStar.verifyRuntime().a47StairsAndMountains.summitWorldPos;
+      document.getElementById('ocean-star-hud').style.display = 'none';
+      window.__seer.oceanStar.setCamera(
+        [a47Pos.x, Math.min(16.0, a47Pos.y + 0.5), a47Pos.z],
+        [a47Pos.x - 4.0, a47Pos.y + 4.8, a47Pos.z - 6.0],
+        54,
+        false,
+      );
+    });
+    const sf = await E(() => window.__frames);
+    await page.waitForFunction((t) => window.__frames >= t, sf + 2, { timeout: 15000 });
+    const snellPng = await page.screenshot({ timeout: 60000 });
+    const snellStats = await page.evaluate(async (b64) => {
+      const img = new Image();
+      await new Promise((res, rej) => {
+        img.onload = res;
+        img.onerror = rej;
+        img.src = `data:image/png;base64,${b64}`;
+      });
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0);
+      const { data, width: w, height: h } = ctx.getImageData(0, 0, c.width, c.height);
+      const yEnd = Math.floor(h * 0.55);
+      let sum = 0;
+      let sum2 = 0;
+      let maxL = 0;
+      let brightCount = 0;
+      let n = 0;
+      for (let y = 0; y < yEnd; y += 2) {
+        for (let x = 0; x < w; x += 2) {
+          const i = (y * w + x) * 4;
+          const l = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+          sum += l;
+          sum2 += l * l;
+          if (l > maxL) maxL = l;
+          if (l >= 175) brightCount++;
+          n++;
+        }
+      }
+      const mean = sum / Math.max(1, n);
+      const std = Math.sqrt(Math.max(0, sum2 / Math.max(1, n) - mean * mean));
+      return { mean, std, maxL, brightFrac: brightCount / Math.max(1, n) };
+    }, snellPng.toString('base64'));
+    await E(() => {
+      document.getElementById('ocean-star-hud').style.display = '';
+      window.__seer.oceanStar.resetToSpawn(window.__seer.cam);
+    });
+    assert.ok(
+      snellStats.maxL >= 190 && snellStats.mean >= 135 && snellStats.brightFrac >= 0.12 && snellStats.std >= 6,
+      `A47 summit water-surface Snell bright zone / ripples not visible: ${JSON.stringify(snellStats)}`,
+    );
+    step(
+      `A47 seabed-to-summit climb & Snell water surface ok (summitY=${climbGate.fullSummitY.toFixed(2)}m, waterGap=${climbGate.fullSummitWaterGap.toFixed(2)}m<=1.5m, maxStall=${climbGate.fullMaxStallSec.toFixed(2)}s<=0.5s, Snell maxL=${snellStats.maxL.toFixed(0)} mean=${snellStats.mean.toFixed(1)} bright=${(snellStats.brightFrac * 100).toFixed(1)}% std=${snellStats.std.toFixed(1)})`,
+    );
+  }
   step(
     `A31/A35/A36/A37 climb+swim gate ok (50° climb=${climbGate.slope50ClimbY.toFixed(2)}m slip=0, 55° blocked=${climbGate.slope55ClimbY.toFixed(2)}m, autoStep=0.35m, 2sFront=${climbGate.dist2s.toFixed(2)}m, stairs ${climbGate.startY.toFixed(2)}->${climbGate.summitY.toFixed(2)}m [+${climbGate.climbGain.toFixed(2)}m], maxStall=${climbGate.maxStallSec.toFixed(2)}s, maxHeroΔY=${(climbGate.maxHeroStepDY * 100).toFixed(1)}cm, swimStep=+${climbGate.swimStepGain.toFixed(2)}m, rockSlideStall=${climbGate.rockMaxStall.toFixed(2)}s)`,
   );

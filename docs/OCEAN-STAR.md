@@ -1075,3 +1075,65 @@
 | **远景平视 (`1280×720`)** | [round5-far-level-1280x720.png](./reference/oceanstar/shots/round5-far-level-1280x720.png) | 360° 多层阶梯海崖与岩拱门具备真实层理起伏与雾后肌理，远景光柱柔边无硬边纸片感 | **PASS** |
 | **diag 专项门禁 (`diag-verify.mjs`)** | [diag-after](./reference/oceanstar/shots/diag-after/after-c1-pitch-walk.png) | 8s 竖屏连续审计 `heroH=[17.9%..27.0%]`、`minClear=1.136m`、`pixelVis=85.0%–99.0%`、远景 Sobel 比 `93.6% / 69.6% ≥ 60%`、`maxFlat=3.10% / 1.35% ≤ 8%`、光柱边缘硬度 `p95=0.0613 / 0.0158 ≤ 0.15`（**`DIAG_VERIFY OK`**） | **PASS** |
 | **全量工程与画面门禁** | — | `tsc --noEmit`、`build-tests.sh`、`62/62` 单测、`npm run build`、`e2e/smoke.mjs`（`SMOKE OK`）、`SEER_FAST=1` & 全量 `measure-look.mjs`（`LOOK OK`）、`e2e/diag-verify.mjs`（`DIAG_VERIFY OK`）全绿 | **PASS** |
+
+---
+
+## 28. A47 台阶延伸至水面 + 远景真地形几何改造（分支 `os-stairs`）
+
+针对用户 2026-12-08 真机反馈（[2026-12-08-stairs-1.jpg](./reference/oceanstar/feedback/2026-12-08-stairs-1.jpg)、[2026-12-08-stairs-2.jpg](./reference/oceanstar/feedback/2026-12-08-stairs-2.jpg)，见 `docs/DIRECTIVES.md` **A47**），在不改动主角赛尔模型、不做任何减面的前提下完成两项核心改造：
+
+### 28.1 改造要点
+
+1. **砂岩阶梯连续向上延伸至水面（`src/game/ocean-star.ts` + `src/render/assets/ocean-star/landmarks.ts` + `src/render/ocean-star.ts`）**：
+   - 将 `SANDSTONE_TERRACE_TIERS` 从原 `16` 级（止步 `y = 5.39m`，上方为不可走的大块装饰台阶）连续加高至 **`47` 级全可行走阶梯**，单级踢高严格 `≤ 0.33m`（`≤ 0.35m` 自动上阶上限）、踏深 `≥ 0.54m`，一路攀升至 **`y = 15.48m` 顶部观水/入水口平台**（距水面穹顶 `waterSurfaceY = 16.50m` 仅差 **`1.02m ≤ 1.5m`**）。
+   - 沿阶梯中心线 `relU` 参数化重建整块一体成型砂岩体（`96×264` 精细砌块网格），双侧一体雕刻连续石护栏/防滑矮墙与间隔石墩（边缘防护），外侧以宽幅阶梯岩体护肩直接扎入海床下 `y = -2.4m` 并与东北侧地形山体无缝融合（绝不悬空）；顶部平台留设双水晶石柱入水口缺口，抬眼即见头顶 48.6° Snell 亮区与水面波纹及阶梯倒影。
+   - 物理碰撞体与护栏、护肩及顶平台后背岩崖 1:1 对齐，同时清除原阻挡中段平台的围栏巨石，实现海底入口至 `y = 15.48m` 顶平台连续步行零卡死（`maxStall = 0.00s`），全图 flood-fill 可达高度达 `15.48m` 且零边界泄漏（`escapedEnclosureCount = 0`）。
+2. **远景山体彻底告别零厚度卡片/折纸带，全面改用真地形体块 + 真实 GLB 岩峰与碎石坡脚**：
+   - 删除原薄壁折纸条带构造器 `buildSculptedRidgeStrip`、`buildRadialSculptedRidgeArc` 及原 `192` 面单层薄片 `createUnderwaterAbyssalBasin`。
+   - 新建统一二维高度场体积山体地形构造器 `buildVolumetricTerrainMountainBlock` / `buildVolumetricRadialTerrainRing` + 四边封闭裙边 `appendTerrainBlockSkirts`：为 `ridge-layer-1..4` 与 `horizon-ring-1..4` 以及外围深海盆地生成纵深 `26m–64m` 的真实 3D 山脉地形网格（多尺度域扭曲山峰/支脉、水平岩层阶地层理、前后凹型塌坡护裙、连续二维解析法线消除纸片白边）。
+   - 在外围山体近中两层叠加 **`21` 座真实 GLB 岩峰/台地资产**（`rock-pitted-b.glb` + `plateau-a.glb` 实例化，深扎山体不浮空）与 **`51` 块碎石坡脚岩块**（`distant-talus-scree-instanced`），远景三层均有实体 3D 网格，全场景面积 `> 200㎡` 且厚度 `≤ 0.25m`（含厚度 `= 0`）的背景几何数量严格为 **`0`**。
+
+### 28.2 竖屏 `390×844` 与横屏 `1280×720` 前后对照
+
+- **横屏 `1280×720` 主视角（Hero REF1，Before vs After）**：
+  - 对照图：[a47-cmp-hero-1280x720.png](./reference/oceanstar/shots/a47-cmp-hero-1280x720.png)（[before](./reference/oceanstar/shots/a47-before-hero-1280x720.png) → [after](./reference/oceanstar/shots/a47-after-hero-1280x720.png)）
+
+  ![A47 横屏 1280x720 主视角前后对照](./reference/oceanstar/shots/a47-cmp-hero-1280x720.png)
+
+- **横屏 `1280×720` 台阶仰视水面与远景山（Before vs After）**：
+  - 对照图：[a47-cmp-stairs-1280x720.png](./reference/oceanstar/shots/a47-cmp-stairs-1280x720.png)（[before](./reference/oceanstar/shots/a47-before-stairs-1280x720.png) → [after](./reference/oceanstar/shots/a47-after-stairs-1280x720.png)）
+
+  ![A47 横屏 1280x720 台阶延伸至水面与远景真山前后对照](./reference/oceanstar/shots/a47-cmp-stairs-1280x720.png)
+
+- **横屏 `1280×720` 阶梯顶平台 & 水面 Snell 亮区（Before `y=5.39m` vs After `y=15.48m`）**：
+  - 对照图：[a47-cmp-summit-1280x720.png](./reference/oceanstar/shots/a47-cmp-summit-1280x720.png)（[before](./reference/oceanstar/shots/a47-before-summit-1280x720.png) → [after](./reference/oceanstar/shots/a47-after-summit-1280x720.png)）
+
+  ![A47 横屏 1280x720 顶部观水平台前后对照](./reference/oceanstar/shots/a47-cmp-summit-1280x720.png)
+
+- **横屏 `1280×720` 远景山脉真地形对照（Before vs After）**：
+  - 对照图：[a47-cmp-far-1280x720.png](./reference/oceanstar/shots/a47-cmp-far-1280x720.png)（[before](./reference/oceanstar/shots/a47-before-far-1280x720.png) → [after](./reference/oceanstar/shots/a47-after-far-1280x720.png)）
+
+  ![A47 横屏 1280x720 远景真地形前后对照](./reference/oceanstar/shots/a47-cmp-far-1280x720.png)
+
+- **竖屏 `390×844` 台阶与远景山（对应真机反馈机位，Before vs After）**：
+  - 对照图：[a47-cmp-stairs-390x844.png](./reference/oceanstar/shots/a47-cmp-stairs-390x844.png)（[before](./reference/oceanstar/shots/a47-before-stairs-390x844.png) → [after](./reference/oceanstar/shots/a47-after-stairs-390x844.png)）
+
+  ![A47 竖屏 390x844 台阶与远景山前后对照](./reference/oceanstar/shots/a47-cmp-stairs-390x844.png)
+
+- **竖屏 `390×844` 初始出生点实玩视角（Before vs After）**：
+  - 对照图：[a47-cmp-portrait-390x844.png](./reference/oceanstar/shots/a47-cmp-portrait-390x844.png)（[before](./reference/oceanstar/shots/a47-before-portrait-390x844.png) → [after](./reference/oceanstar/shots/a47-after-portrait-390x844.png)）
+
+  ![A47 竖屏 390x844 出生点实玩前后对照](./reference/oceanstar/shots/a47-cmp-portrait-390x844.png)
+
+### 28.3 A47 量化指标与全门禁实测表
+
+| 验收项 | 改造前（Before） | 改造后（After A47） | 目标判据 | 结论 |
+| --- | --- | --- | --- | :---: |
+| **阶梯顶阶高度 / 与水面差** | `y = 5.39m`（差 `11.11m`） | **`y = 15.48m`（差 `1.02m`）** | `waterSurfaceY - topY ≤ 1.5m` | **PASS** |
+| **可行走阶数 / 单级最大抬升** | `16` 级 / `0.33m` | **`47` 级 / `0.33m`**（含双侧石护栏 + 顶平台） | 单级 `≤ 0.35m`、与山体一体 | **PASS** |
+| **海底→顶平台连续步行** | 中段被阻挡止步 `5.39m` | **连续直达 `15.48m`，`maxStall = 0.00s`，`grounded = true`** | 无 `> 0.5s` 卡死 | **PASS** |
+| **顶部水面 Snell 亮区与波纹** | 距水面 `11.1m` 不可直达 | **`maxL = 224`、`mean = 190.5`、`bright = 73.5%`、`std = 25.5`** | 顶平台清晰可见 Snell 亮区/波纹 | **PASS** |
+| **背景零厚度大贴片检测（`>200㎡`）** | 薄壁折纸山脊 + 192 面薄片盆地 | **`backgroundFlatCardCount = 0`，`minBgThick = 2.97m`** | `= 0`（禁止 billboard/平面卡片） | **PASS** |
+| **远景三层实体网格 + 真资产** | 折纸条带 | **三层实体 `[near=2, mid=2, far=5]` + `21` 座 GLB 岩峰 + `51` 块碎石坡脚** | 远景三层均有实体网格 | **PASS** |
+| **渲染预算（不做减面，画质优先）** | `172 calls` / `2,023,138 tris` | **`178 calls` / `2,154,710 tris`** | `calls ≤ 400`, `tris ≤ 2.6M` | **PASS** |
+| **A45/A46/REF6 画面与门禁** | — | `meanLuma=144.29`、`medSat=1.052×`、`godRay R/B=1.156`、`shadow B/R=2.237`、5 区色相 Δ `≤21.1°`、`68/68` 单测、`SMOKE OK`、`LOOK OK` | 全量门禁同步通过 | **PASS** |

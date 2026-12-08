@@ -41,11 +41,15 @@ import {
   OceanStarWalker,
   REQUIRED_ANCHORS,
   rgbHexToHsv,
+  SANDSTONE_TERRACE_SPEC,
+  sandstoneTerraceCenterU,
+  sandstoneTerraceHalfWidths,
   SEABED_CURRENT_DIR,
   SEAGRASS_ZONE_IDS,
   solveCameraArmOcclusion,
   supportHeightAt,
   sweepCameraRayObstacles,
+  terraceLocalToWorld,
   terrainHeightAt,
   WATER_DEPTH_BANDS,
   WORLD_EXPANSION_SPEC,
@@ -1438,6 +1442,25 @@ export interface OceanStarRuntimeReport {
       scatterFillSat: number;
     };
   };
+  a47StairsAndMountains: {
+    topStepY: number;
+    waterSurfaceY: number;
+    heightGapM: number;
+    walkableStepCount: number;
+    maxSingleStepRiseM: number;
+    hasEdgeGuards: boolean;
+    summitWorldPos: { x: number; y: number; z: number };
+    backgroundFlatCardCount: number;
+    flatCardOffenders: Array<{ name: string; areaM2: number; thicknessM: number }>;
+    minBackgroundThicknessM: number;
+    distantLayerSolidMeshes: {
+      near: number;
+      mid: number;
+      far: number;
+    };
+    realAssetPeakInstances: number;
+    talusScreeInstances: number;
+  };
 }
 
 export class OceanStarController {
@@ -1526,11 +1549,24 @@ export class OceanStarController {
   };
   private contactShadowCount = 0;
   private contactShadowResult: OceanStarContactShadowResult | null = null;
-  private distantBackdropMeta: DistantBackdropMeta = { layerCount: 0, layerNames: [], hasAbyssalBasin: false };
+  private distantBackdropMeta: DistantBackdropMeta = {
+    layerCount: 0,
+    layerNames: [],
+    hasAbyssalBasin: false,
+    geometryType: 'volumetric-terrain-grid',
+    minLayerThicknessM: 0,
+  };
   private instancedElementsCount = 0;
+  private distantRealPeakCount = 0;
+  private distantTalusScreeCount = 0;
   private cc0ShellLoaded = false;
   private cc0ShellMat: THREE.Material | null = null;
-  private sandstoneMasonryMeta = { interlockingSlabs: false, hasMortarJoints: false, hasMossCrevices: false };
+  private sandstoneMasonryMeta = {
+    interlockingSlabs: false,
+    hasMortarJoints: false,
+    hasMossCrevices: false,
+    hasEdgeGuards: false,
+  };
   private assembled = false;
   private assembledGroup: THREE.Group | null = null;
 
@@ -2130,6 +2166,7 @@ export class OceanStarController {
           interlockingSlabs: Boolean(monolithicGeo.userData.masonryBlocks.interlockingSlabs),
           hasMortarJoints: Boolean(monolithicGeo.userData.masonryBlocks.hasMortarJoints),
           hasMossCrevices: Boolean(monolithicGeo.userData.masonryBlocks.hasMossCrevices),
+          hasEdgeGuards: Boolean(monolithicGeo.userData.masonryBlocks.hasEdgeGuards),
         };
       }
       const terraceMesh = new THREE.Mesh(monolithicGeo, this.mats.sandstoneTerrace);
@@ -2139,13 +2176,42 @@ export class OceanStarController {
       grp.add(terraceMesh);
       this.instancedElementsCount += 1;
 
-      // Grounded sandstone-to-slate shoulder rock blocks fusing the lower terrace flank into the seabed & cave apron
+      // Grounded sandstone-to-slate shoulder & upper mountain buttress rock blocks strictly OUTSIDE the walkable corridor!
       const shoulderGeo = createBoulderGeometry(5);
       const shoulderTransforms: InstanceTransform[] = [
-        { x: 2.55, y: -0.22, z: 0.72, rotY: 0.64, rotX: 0.08, rotZ: -0.06, sx: 2.25, sy: 1.48, sz: 2.15 },
-        { x: 3.35, y: 0.82, z: -2.05, rotY: -0.34, rotX: -0.05, rotZ: 0.07, sx: 2.35, sy: 2.05, sz: 2.20 },
-        { x: 1.95, y: 0.25, z: -0.85, rotY: 1.12, rotX: 0.05, rotZ: -0.08, sx: 1.65, sy: 1.25, sz: 1.75 },
+        { x: 4.85, y: -0.25, z: 0.95, rotY: 0.64, rotX: 0.08, rotZ: -0.06, sx: 2.15, sy: 1.45, sz: 2.05 },
+        { x: 6.25, y: 0.55, z: -2.25, rotY: -0.34, rotX: -0.05, rotZ: 0.07, sx: 2.25, sy: 1.95, sz: 2.15 },
+        { x: 5.55, y: 0.15, z: -0.65, rotY: 1.12, rotX: 0.05, rotZ: -0.08, sx: 1.75, sy: 1.25, sz: 1.75 },
       ];
+      // Add stepped mountain flank rock buttresses hugging both left & right exterior flanks of the upper flight (s = 12..34)
+      for (const sButt of [13.5, 17.8, 22.4, 26.8, 31.2, 34.4]) {
+        const cu = sandstoneTerraceCenterU(sButt);
+        const hw = sandstoneTerraceHalfWidths(Math.min(sButt, SANDSTONE_TERRACE_SPEC.walkableEndS));
+        const lz = SANDSTONE_TERRACE_SPEC.localZOrigin - sButt;
+        const approxH = Math.min(14.2, 5.0 + (sButt - 12.0) * 0.48);
+        shoulderTransforms.push({
+          x: cu - hw.halfWidthL - 2.9,
+          y: approxH * 0.40 - 1.1,
+          z: lz,
+          rotY: 0.45 + sButt * 0.17,
+          rotX: 0.04,
+          rotZ: -0.08,
+          sx: 3.1,
+          sy: approxH * 0.56 + 1.8,
+          sz: 3.2,
+        });
+        shoulderTransforms.push({
+          x: cu + hw.halfWidthR + 3.0,
+          y: approxH * 0.42 - 1.1,
+          z: lz,
+          rotY: -0.52 + sButt * 0.13,
+          rotX: -0.04,
+          rotZ: 0.07,
+          sx: 3.2,
+          sy: approxH * 0.58 + 1.9,
+          sz: 3.3,
+        });
+      }
       grp.add(
         buildInstancedFromTransforms(
           'sandstone-terrace-seam-shoulders',
@@ -2156,6 +2222,28 @@ export class OceanStarController {
         ),
       );
       this.instancedElementsCount += shoulderTransforms.length;
+
+      // Summit water-entry overlook guardian crystal-crowned pillars (入水口双水晶石柱) flanking the Snell-window notch at y = 15.48m
+      const summitS = SANDSTONE_TERRACE_SPEC.walkableEndS - 0.35;
+      const summitU = sandstoneTerraceCenterU(summitS);
+      const summitLz = SANDSTONE_TERRACE_SPEC.localZOrigin - summitS;
+      const crystalAsset = must('crystal');
+      for (const [idx, uOff] of [
+        [0, -1.85],
+        [1, 2.05],
+      ] as const) {
+        grp.add(
+          makeGlbMesh(crystalAsset, {
+            name: `sandstone-summit-portal-crystal-${idx + 1}`,
+            pos: [summitU + uOff, SANDSTONE_TERRACE_SPEC.summitTopY + 0.45, summitLz],
+            rot: [0, idx === 0 ? 0.35 : -0.45, 0],
+            scale: [0.68, 0.92, 0.68],
+            castShadow: false,
+            receiveShadow: true,
+          }),
+        );
+      }
+      this.instancedElementsCount += 2;
       addContactShadow(5.4, -7.2, 6.2, 4.8);
     }
 
@@ -2928,7 +3016,7 @@ export class OceanStarController {
       root.add(vistaGroup);
     }
 
-    // ── 4B. FULL 360° 4-LAYER EXPANDED DISTANT HORIZON (Reef Ridges + 7 Arches + Coral/Kelp Canopies) ──
+    // ── 4B. FULL 360° 4-LAYER VOLUMETRIC TERRAIN HORIZON + REAL GLB MOUNTAIN PEAKS + TALUS SCREE FEET (A47) ──
     {
       const expandedHorizon: ExpandedHorizonResult = buildExpanded360Horizon(this.mats);
       this.expandedHorizonMeta = {
@@ -2937,6 +3025,103 @@ export class OceanStarController {
         silhouettes: expandedHorizon.silhouetteFeatureCount,
       };
       root.add(expandedHorizon.group);
+
+      // Real 3D GLB rock mountain crags & terraced mesa peaks rooted deeply into the outer volumetric terrain flanks
+      // (strictly sunk well below local seabed/terrain height so ZERO rock undersides ever float!)
+      const peakRng = mulberry32(4709);
+      const pittedPeakAsset = must('rock-pitted-b');
+      const plateauPeakAsset = must('plateau-a');
+      const pittedPeakTransforms: InstanceTransform[] = [];
+      const plateauPeakTransforms: InstanceTransform[] = [];
+
+      const realPeakRingSpecs: Array<{ count: number; rMin: number; rMax: number; scMin: number; scMax: number }> = [
+        { count: 14, rMin: 44, rMax: 64, scMin: 11.0, scMax: 15.5 },
+        { count: 10, rMin: 70, rMax: 92, scMin: 13.5, scMax: 18.0 },
+      ];
+      let pkIdx = 0;
+      for (const spec of realPeakRingSpecs) {
+        for (let i = 0; i < spec.count; i++) {
+          const ang = ((i + (peakRng() - 0.5) * 0.42) / spec.count) * Math.PI * 2;
+          const dist = spec.rMin + peakRng() * (spec.rMax - spec.rMin);
+          const wx = Math.sin(ang) * dist;
+          const wz = 6.0 + Math.cos(ang) * dist;
+          // Preserve open REF1 northern center canyon & extended stair corridor
+          if (wz < -10 && Math.abs(wx) < 26) continue;
+          if (wx > 6 && wx < 42 && wz < -8 && wz > -44) continue;
+          const sc = spec.scMin + peakRng() * (spec.scMax - spec.scMin);
+          const sy = sc * (0.85 + peakRng() * 0.35);
+          // Root solidly below terrain floor so mountain peaks always emerge organically from the seabed!
+          const baseY = Math.min(terrainHeightAt(wx, wz) - sy * 0.38, 1.8);
+          const tr: InstanceTransform = {
+            x: wx,
+            y: baseY,
+            z: wz,
+            rotY: peakRng() * Math.PI * 2,
+            rotX: (peakRng() - 0.5) * 0.08,
+            rotZ: (peakRng() - 0.5) * 0.08,
+            sx: sc * (0.95 + peakRng() * 0.3),
+            sy,
+            sz: sc * (0.95 + peakRng() * 0.3),
+          };
+          if (pkIdx++ % 3 === 0) {
+            plateauPeakTransforms.push(tr);
+          } else {
+            pittedPeakTransforms.push(tr);
+          }
+        }
+      }
+      // Two monumental grounded real GLB rock peaks flanking far-NW and far-NE mountain shoulders
+      pittedPeakTransforms.push(
+        { x: -34.0, y: -1.8, z: -26.0, rotY: 0.55, sx: 14.0, sy: 14.5, sz: 13.5 },
+        { x: 42.0, y: -1.5, z: -34.0, rotY: -0.72, sx: 15.0, sy: 14.2, sz: 14.0 },
+      );
+
+      addInstancedBatch(
+        'distant-mountain-glb-pitted-peaks',
+        pittedPeakAsset.geometry,
+        this.mats.ridgeNear,
+        pittedPeakTransforms,
+        { castShadow: false, receiveShadow: true, lodDist: 220 },
+      );
+      addInstancedBatch(
+        'distant-mountain-glb-plateau-mesas',
+        plateauPeakAsset.geometry,
+        this.mats.horizonNear,
+        plateauPeakTransforms,
+        { castShadow: false, receiveShadow: true, lodDist: 220 },
+      );
+      this.distantRealPeakCount = pittedPeakTransforms.length + plateauPeakTransforms.length;
+
+      // Talus scree boulder fields (碎石坡脚) rooted along the concave base aprons of the outer mountain rings
+      const screeGeo = createBoulderGeometry(1);
+      const screeTransforms: InstanceTransform[] = [];
+      for (let i = 0; i < 64; i++) {
+        const ang = ((i + (peakRng() - 0.5) * 0.7) / 64) * Math.PI * 2;
+        const dist = 42.0 + peakRng() * 20.0;
+        const wx = Math.sin(ang) * dist;
+        const wz = 6.0 + Math.cos(ang) * dist;
+        if (wz < -10 && Math.abs(wx) < 20) continue;
+        if (wx > 6 && wx < 38 && wz < -8 && wz > -40) continue;
+        const sc = 1.6 + peakRng() * 3.2;
+        const baseY = terrainHeightAt(wx, wz) - sc * 0.28;
+        screeTransforms.push({
+          x: wx,
+          y: baseY,
+          z: wz,
+          rotY: peakRng() * Math.PI * 2,
+          rotX: (peakRng() - 0.5) * 0.28,
+          rotZ: (peakRng() - 0.5) * 0.28,
+          sx: sc * (0.9 + peakRng() * 0.45),
+          sy: sc * (0.55 + peakRng() * 0.35),
+          sz: sc * (0.85 + peakRng() * 0.4),
+        });
+      }
+      addInstancedBatch('distant-talus-scree-instanced', screeGeo, this.mats.horizonNear, screeTransforms, {
+        castShadow: false,
+        receiveShadow: true,
+        lodDist: 185,
+      });
+      this.distantTalusScreeCount = screeTransforms.length;
     }
 
     // ── 4C. 18 EXPLORABLE PROXIMITY-LOD LANDMARKS (Far Silhouette <-> Near Full Real 3D Geometry!) ──
@@ -5703,6 +5888,7 @@ export class OceanStarController {
         };
       })(),
       colorCalibration: this.auditColorCalibration(),
+      a47StairsAndMountains: this.collectA47AuditReport(),
     };
   }
 
@@ -5831,6 +6017,122 @@ export class OceanStarController {
         scatterFillHex,
         scatterFillSat: Number(rgbHexToHsv(scatterFillHex).s.toFixed(4)),
       },
+    };
+  }
+
+  private collectA47AuditReport(): OceanStarRuntimeReport['a47StairsAndMountains'] {
+    const terraceSteps = this.world.steps
+      .filter((s) => s.tag === 'terrace-step')
+      .sort((a, b) => a.topY - b.topY);
+    const topStepY = terraceSteps.length ? terraceSteps[terraceSteps.length - 1].topY : 0;
+    let maxRise = 0;
+    let prevY = 0;
+    for (const st of terraceSteps) {
+      if (st.topY - prevY > maxRise) maxRise = st.topY - prevY;
+      prevY = st.topY;
+    }
+    const summitXZ = terraceLocalToWorld(
+      sandstoneTerraceCenterU(SANDSTONE_TERRACE_SPEC.summitMidS),
+      SANDSTONE_TERRACE_SPEC.summitMidS,
+    );
+
+    // Traverse EVERY mesh in the Ocean Star scene graph to detect any background geometry
+    // with surface area > 200 m² and zero (or paper-thin <= 0.25m) thickness, and verify 3 distant layers!
+    this.group.updateMatrixWorld(true);
+    const flatCardOffenders: Array<{ name: string; areaM2: number; thicknessM: number }> = [];
+    let minBgThickness = Infinity;
+    const layerCounts = { near: 0, mid: 0, far: 0 };
+    const tmpBox = new THREE.Box3();
+
+    this.group.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh || !m.geometry) return;
+      const name = m.name || 'unnamed';
+      if (
+        name === 'underwater-surface-dome' ||
+        name.includes('contact-shadow') ||
+        name.includes('god-ray') ||
+        name.includes('bubble') ||
+        name.includes('mote') ||
+        name.includes('dust') ||
+        name.includes('algae') ||
+        name.includes('fish') ||
+        name.includes('jelly')
+      ) {
+        return;
+      }
+
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      if (!m.geometry.boundingBox) return;
+      tmpBox.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);
+      const sx = Math.max(0, tmpBox.max.x - tmpBox.min.x);
+      const sy = Math.max(0, tmpBox.max.y - tmpBox.min.y);
+      const sz = Math.max(0, tmpBox.max.z - tmpBox.min.z);
+      const dims = [sx, sy, sz].sort((a, b) => a - b);
+      const thicknessM = dims[0];
+      const areaM2 = dims[1] * dims[2];
+
+      const isBgOrTerrain =
+        name.includes('ridge') ||
+        name.includes('horizon') ||
+        name.includes('distant') ||
+        name.includes('chunk') ||
+        name.includes('ground') ||
+        Boolean(m.userData?.volumetricTerrain);
+
+      if (areaM2 > 200) {
+        if (isBgOrTerrain && thicknessM < minBgThickness) {
+          minBgThickness = thicknessM;
+        }
+        if (thicknessM <= 0.25) {
+          flatCardOffenders.push({
+            name,
+            areaM2: Number(areaM2.toFixed(1)),
+            thicknessM: Number(thicknessM.toFixed(4)),
+          });
+        }
+      }
+
+      const triCount = Math.round(
+        (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3,
+      );
+      if (triCount >= 100 && thicknessM >= 1.5) {
+        if (name.includes('layer-1-near') || name.includes('ring-1-near') || name.includes('distant-mountain-glb-pitted')) {
+          layerCounts.near++;
+        } else if (name.includes('layer-2-mid') || name.includes('ring-2-mid') || name.includes('distant-mountain-glb-plateau')) {
+          layerCounts.mid++;
+        } else if (
+          name.includes('layer-3-far') ||
+          name.includes('layer-4-abyss') ||
+          name.includes('ring-3-far') ||
+          name.includes('ring-4-abyss') ||
+          name === 'ridge-abyssal-basin'
+        ) {
+          layerCounts.far++;
+        }
+      }
+    });
+
+    if (!Number.isFinite(minBgThickness)) minBgThickness = 0;
+
+    return {
+      topStepY: Number(topStepY.toFixed(3)),
+      waterSurfaceY: OCEAN_STAR.waterSurfaceY,
+      heightGapM: Number((OCEAN_STAR.waterSurfaceY - topStepY).toFixed(3)),
+      walkableStepCount: terraceSteps.length,
+      maxSingleStepRiseM: Number(maxRise.toFixed(3)),
+      hasEdgeGuards: this.sandstoneMasonryMeta.hasEdgeGuards,
+      summitWorldPos: {
+        x: Number(summitXZ.x.toFixed(2)),
+        y: Number(topStepY.toFixed(2)),
+        z: Number(summitXZ.z.toFixed(2)),
+      },
+      backgroundFlatCardCount: flatCardOffenders.length,
+      flatCardOffenders,
+      minBackgroundThicknessM: Number(minBgThickness.toFixed(2)),
+      distantLayerSolidMeshes: layerCounts,
+      realAssetPeakInstances: this.distantRealPeakCount,
+      talusScreeInstances: this.distantTalusScreeCount,
     };
   }
 }

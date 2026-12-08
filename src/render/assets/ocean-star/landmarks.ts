@@ -1,12 +1,16 @@
-// Multi-layered 4-distance distant sculpted underwater reef silhouettes (`ridge-backdrop`)
-// + seamless abyssal seabed basin adapted from `web3A/distantMountains.ts` (`createMountainBasin`, A24).
-// Matches REF1 layout & REF5/REF6 smooth-beveled geological strata, rocky sweeping reef arch,
-// progressive layer-by-layer underwater fogging, and unobstructed upper Snell water window.
+// Multi-layered distant volumetric 3D underwater mountain terrain (`ridge-backdrop` & `360-horizon`)
+// + monolithic seabed-to-water-surface carved sandstone staircase (`sandstone-terrace`, A47).
+// ZERO flat cards, ZERO billboards, ZERO knife-edge folded ribbons: every mountain layer is a true 2D
+// heightfield volumetric terrain block/ring with broad 3D peaks, spurs, sedimentary strata terraces,
+// eroded valleys, concave talus aprons, analytical 2D normals, and solid closed foundation skirts.
 import * as THREE from 'three';
 import {
   SANDSTONE_TERRACE_SPEC,
   SANDSTONE_TERRACE_TIERS,
+  sandstoneTerraceApproxY,
   sandstoneTerraceCenterU,
+  sandstoneTerraceHalfWidths,
+  worldToTerraceLocal,
   type ProximityLandmarkKind,
 } from '../../../game/ocean-star.ts';
 import type { OceanStarMaterials } from './materials.ts';
@@ -16,101 +20,265 @@ export interface DistantBackdropMeta {
   layerCount: number;
   layerNames: string[];
   hasAbyssalBasin: boolean;
+  geometryType: 'volumetric-terrain-grid';
+  minLayerThicknessM: number;
+}
+
+function hash2D(ix: number, iz: number): number {
+  const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function valueNoise2D(x: number, z: number): number {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uz = fz * fz * (3 - 2 * fz);
+  const a = hash2D(ix, iz);
+  const b = hash2D(ix + 1, iz);
+  const c = hash2D(ix, iz + 1);
+  const d = hash2D(ix + 1, iz + 1);
+  return (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uz;
+}
+
+function fbmMountain(x: number, z: number, octaves = 4): number {
+  let sum = 0;
+  let amp = 0.5;
+  let freq = 1.0;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += amp * (valueNoise2D(x * freq, z * freq) * 2 - 1);
+    norm += amp;
+    // Domain rotation eliminates grid-aligned artifacts
+    const nx = x * 0.8 - z * 0.6 + 17.3;
+    const nz = x * 0.6 + z * 0.8 - 11.9;
+    x = nx;
+    z = nz;
+    freq *= 2.04;
+    amp *= 0.5;
+  }
+  return sum / Math.max(1e-5, norm);
 }
 
 /**
- * Build a high-resolution sculpted 3D seabed ridge massif along CatmullRom crest points,
- * with 10 vertical strata rows, stepped rock ledges, vertical sea-cliff fault grooves,
- * and ridged-multifractal craggy crests (eliminates smooth cardboard-wall silhouettes).
+ * Multi-scale 2D geological ridged-multifractal + sedimentary strata height sampler (returns 0..1).
+ * Produces real volumetric underwater sea-mountains with broad shoulders, eroded gullies,
+ * secondary spurs, and stepped sedimentary ledges (zero cardboard sawtooth!).
  */
-function buildSculptedRidgeStrip(
-  controlPoints: Array<[number, number, number]>,
-  frontSpreadZ: number,
-  backSpreadZ: number,
-  baseY: number,
-  seedOffset: number,
-  subdivisions = 56,
-): THREE.BufferGeometry {
-  const curve = new THREE.CatmullRomCurve3(
-    controlPoints.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
-  );
-  const cols = subdivisions + 1;
-  // 10 rows: front-toe -> lower-talus -> ledge-1 -> scarp-1 -> mid-terrace -> scarp-2 -> upper-ledge -> buttress -> crag-crest -> back-toe
-  const rowProfiles: ReadonlyArray<{ hFrac: number; zFrac: number; ribWeight: number; ledgeJitter: number }> = [
-    { hFrac: 0.0, zFrac: 1.0, ribWeight: 0.45, ledgeJitter: 0.0 },
-    { hFrac: 0.16, zFrac: 0.84, ribWeight: 0.72, ledgeJitter: 0.035 },
-    { hFrac: 0.24, zFrac: 0.68, ribWeight: 0.88, ledgeJitter: 0.045 },
-    { hFrac: 0.44, zFrac: 0.60, ribWeight: 1.0, ledgeJitter: 0.04 },
-    { hFrac: 0.52, zFrac: 0.44, ribWeight: 0.92, ledgeJitter: 0.05 },
-    { hFrac: 0.70, zFrac: 0.36, ribWeight: 0.95, ledgeJitter: 0.04 },
-    { hFrac: 0.78, zFrac: 0.22, ribWeight: 0.76, ledgeJitter: 0.038 },
-    { hFrac: 0.91, zFrac: 0.11, ribWeight: 0.58, ledgeJitter: 0.03 },
-    { hFrac: 1.0, zFrac: 0.0, ribWeight: 0.32, ledgeJitter: 0.05 },
-    { hFrac: 0.0, zFrac: -1.0, ribWeight: 0.0, ledgeJitter: 0.0 },
-  ];
-  const rows = rowProfiles.length;
+function evalGeologicalMountainField(wx: number, wz: number, scale: number, seed: number): number {
+  const sx = wx * scale + seed * 3.1;
+  const sz = wz * scale - seed * 2.7;
+  // Domain warp creates natural curved geological spurs and eroded amphitheater bowls
+  const warpX = fbmMountain(sx * 0.72 + 4.1, sz * 0.72 - 2.3, 2) * 1.15;
+  const warpZ = fbmMountain(sx * 0.72 - 5.7, sz * 0.72 + 3.9, 2) * 1.15;
+  const qx = sx + warpX;
+  const qz = sz + warpZ;
+
+  // Primary broad rounded mountain massifs
+  const massif = fbmMountain(qx * 0.65, qz * 0.65, 3) * 0.5 + 0.5;
+  // Secondary eroded rocky ridge crests (soft-ridged, never sharp 1D paper fold)
+  const r1 = 1.0 - Math.abs(fbmMountain(qx * 1.35 + 2.4, qz * 1.35 - 1.8, 3));
+  const ridge = Math.pow(clamp01(r1), 1.45);
+  // Tertiary gully & boulder-shoulder relief
+  const crag = fbmMountain(qx * 2.9 - 3.2, qz * 2.9 + 4.6, 2) * 0.5 + 0.5;
+
+  const raw = clamp01(massif * 0.52 + ridge * 0.34 + crag * 0.14);
+  // Sedimentary rock strata terracing carved physically into the 3D terrain geometry
+  const strataBench = Math.sin(raw * Math.PI * 6.0) * 0.024;
+  return clamp01(raw + strataBench);
+}
+
+/**
+ * Close all 4 outer edges of a 2D heightfield terrain grid with solid downward foundation skirts
+ * so every terrain mountain chunk is a watertight, thick 3D volume (never a zero-thickness sheet!).
+ */
+function appendTerrainBlockSkirts(
+  positions: number[],
+  normals: number[],
+  uvs: number[],
+  indices: number[],
+  cols: number,
+  rows: number,
+  skirtFloorY: number,
+): void {
+  const addSkirt = (edgeVerts: number[], flip: boolean) => {
+    const baseStart = positions.length / 3;
+    for (let k = 0; k < edgeVerts.length; k++) {
+      const src = edgeVerts[k];
+      positions.push(positions[src * 3], skirtFloorY, positions[src * 3 + 2]);
+      normals.push(normals[src * 3], 0, normals[src * 3 + 2]);
+      uvs.push(uvs[src * 2], uvs[src * 2 + 1]);
+    }
+    for (let k = 0; k < edgeVerts.length - 1; k++) {
+      const t0 = edgeVerts[k];
+      const t1 = edgeVerts[k + 1];
+      const b0 = baseStart + k;
+      const b1 = baseStart + k + 1;
+      if (flip) {
+        indices.push(t0, b0, t1, t1, b0, b1);
+      } else {
+        indices.push(t0, t1, b0, t1, b1, b0);
+      }
+    }
+  };
+
+  const frontEdge: number[] = [];
+  for (let c = 0; c < cols; c++) frontEdge.push(c);
+  addSkirt(frontEdge, false);
+
+  const backEdge: number[] = [];
+  for (let c = 0; c < cols; c++) backEdge.push((rows - 1) * cols + c);
+  addSkirt(backEdge, true);
+
+  const leftEdge: number[] = [];
+  for (let r = 0; r < rows; r++) leftEdge.push(r * cols);
+  addSkirt(leftEdge, true);
+
+  const rightEdge: number[] = [];
+  for (let r = 0; r < rows; r++) rightEdge.push(r * cols + (cols - 1));
+  addSkirt(rightEdge, false);
+}
+
+/**
+ * Build a true 3D volumetric 2D heightfield mountain terrain block in local `(x, z)` coordinates
+ * with broad peaks, concave talus aprons (front & back), sedimentary strata terraces, eroded gullies,
+ * analytical 2D heightfield normals (zero knife-edge white crease!), and watertight foundation skirts.
+ */
+function buildVolumetricTerrainMountainBlock(opts: {
+  xMin: number;
+  xMax: number;
+  zFront: number;
+  zBack: number;
+  cols: number;
+  rows: number;
+  baseY: number;
+  skirtFloorY: number;
+  worldOffsetX?: number;
+  worldOffsetZ?: number;
+  evalCrestY: (x: number, uFrac: number) => number;
+  noiseScale: number;
+  seed: number;
+  reliefAmp: number;
+  carveStairCorridor?: boolean;
+}): THREE.BufferGeometry {
+  const cols = opts.cols + 1;
+  const rows = opts.rows + 1;
+  const wOffX = opts.worldOffsetX ?? 0;
+  const wOffZ = opts.worldOffsetZ ?? 0;
+  const zSpan = opts.zFront - opts.zBack;
+
+  const evalPointY = (lx: number, lz: number): number => {
+    const uFrac = clamp01((lx - opts.xMin) / Math.max(1e-4, opts.xMax - opts.xMin));
+    // vFrac: 0 at front seabed toe (zFront), 1 at back seabed toe (zBack)
+    const vFrac = clamp01((opts.zFront - lz) / Math.max(1e-4, zSpan));
+
+    // Asymmetrical real mountain cross-section: gentle concave talus apron in front -> broad terraced summit plateau -> solid back slope
+    const crestCenter = 0.50 + Math.sin(uFrac * Math.PI * 5.0 + opts.seed) * 0.08;
+    let profile: number;
+    if (vFrac < crestCenter) {
+      const t = vFrac / Math.max(0.05, crestCenter);
+      // Concave talus foot transitioning smoothly into stepped upper cliff & rounded crest shoulder
+      profile = Math.pow(sstep(0.0, 1.0, t), 0.78);
+    } else {
+      const t = (1.0 - vFrac) / Math.max(0.05, 1.0 - crestCenter);
+      profile = Math.pow(sstep(0.0, 1.0, t), 0.85);
+    }
+
+    // Smoothly taper left/right block ends into the seabed so blocks merge seamlessly with adjacent rings
+    const endFade = sstep(0.0, 0.07, uFrac) * (1.0 - sstep(0.93, 1.0, uFrac));
+    const crestTarget = opts.evalCrestY(lx, uFrac);
+    const wx = lx + wOffX;
+    const wz = lz + wOffZ;
+    const geoField = evalGeologicalMountainField(wx, wz, opts.noiseScale, opts.seed);
+    // Secondary forward-branching mountain spurs & talus fans along the slope
+    const spurField = evalGeologicalMountainField(wx * 1.45 + 19.0, wz * 1.45 - 13.0, opts.noiseScale * 1.35, opts.seed + 7.3);
+    const spanH = Math.max(0.5, crestTarget - opts.baseY);
+
+    // Combine broad mountain mass + 3D spurs + geological strata steps carved into the flank
+    const talusMix = profile * (0.76 + 0.38 * geoField) + Math.pow(profile, 0.55) * (1.0 - profile) * spurField * 0.42;
+    let y = opts.baseY + spanH * talusMix * (0.35 + 0.65 * endFade) + (geoField - 0.5) * opts.reliefAmp * profile;
+
+    // Physical horizontal strata shelves on the cliff faces
+    const strataStep = Math.sin(y * 1.05 + geoField * 2.8) * 0.24 * profile * (1.0 - profile * 0.45);
+    y += strataStep;
+
+    // Keep the extended walkable sandstone staircase corridor 100% clear of invading rock!
+    if (opts.carveStairCorridor) {
+      const tLoc = worldToTerraceLocal(wx, wz);
+      if (tLoc.s >= -1.0 && tLoc.s <= SANDSTONE_TERRACE_SPEC.walkableEndS + 1.5) {
+        const cu = sandstoneTerraceCenterU(clamp01(tLoc.s / SANDSTONE_TERRACE_SPEC.walkableEndS) * SANDSTONE_TERRACE_SPEC.walkableEndS);
+        const hw = sandstoneTerraceHalfWidths(Math.max(0, Math.min(tLoc.s, SANDSTONE_TERRACE_SPEC.walkableEndS)));
+        const relU = tLoc.u - cu;
+        const clearL = -hw.halfWidthL - 1.8;
+        const clearR = hw.halfWidthR + 1.8;
+        if (relU > clearL - 3.2 && relU < clearR + 3.2) {
+          const insideMask =
+            sstep(clearL - 3.2, clearL, relU) *
+            (1.0 - sstep(clearR, clearR + 3.2, relU)) *
+            (1.0 - sstep(SANDSTONE_TERRACE_SPEC.walkableEndS - 0.4, SANDSTONE_TERRACE_SPEC.walkableEndS + 1.8, tLoc.s));
+          const stairY = sandstoneTerraceApproxY(Math.max(0, tLoc.s));
+          const safeCap = Math.max(opts.baseY, stairY - 1.35);
+          if (y > safeCap) {
+            y = y * (1.0 - insideMask) + safeCap * insideMask;
+          }
+        }
+      }
+    }
+
+    return y;
+  };
+
   const positions: number[] = [];
+  const normals: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
+  const epsX = Math.max(0.75, (opts.xMax - opts.xMin) / opts.cols);
+  const epsZ = Math.max(0.75, zSpan / opts.rows);
 
-  const pt = new THREE.Vector3();
   for (let r = 0; r < rows; r++) {
-    const prof = rowProfiles[r];
+    const vf = r / opts.rows;
+    const lz = opts.zFront - vf * zSpan;
     for (let c = 0; c < cols; c++) {
-      const frac = c / subdivisions;
-      curve.getPointAt(frac, pt);
-      const cx = pt.x;
-      const cy = pt.y;
-      const cz = pt.z;
+      const uf = c / opts.cols;
+      const lx = opts.xMin + uf * (opts.xMax - opts.xMin);
+      const ly = evalPointY(lx, lz);
+      positions.push(lx, ly, lz);
 
-      // Multi-scale geological buttresses & vertical sea-erosion fault channels
-      const waveA = Math.sin(frac * Math.PI * 7.0 + seedOffset) * 0.95;
-      const waveB = Math.cos(frac * Math.PI * 14.5 - seedOffset * 0.7) * 0.56;
-      const buttressRib = Math.sin(frac * Math.PI * 25.0 + seedOffset * 1.4 + r * 0.16) * 0.42;
-      // Sharp eroded vertical gully notches (ridged wave) break up flat cliff walls
-      const faultGully = (1.0 - Math.abs(Math.sin(frac * Math.PI * 11.0 + seedOffset * 0.9))) * 0.78 - 0.39;
-      const cragCrest =
-        (1.0 - Math.abs(Math.sin(frac * Math.PI * 9.5 + seedOffset * 1.2))) * 0.85 +
-        Math.sin(frac * Math.PI * 21.0 - seedOffset * 0.6) * 0.36;
-      const strata = waveA + waveB + buttressRib + faultGully * 1.15;
-
-      let x = cx;
-      let y = cy;
-      let z = cz;
-
-      if (r === rows - 1) {
-        x = cx;
-        y = baseY;
-        z = cz - backSpreadZ;
-      } else {
-        const spanH = cy - baseY;
-        const crestH = r === rows - 2 ? cragCrest * 0.95 : 0;
-        const ledgeOffset = (waveB * 0.55 + faultGully * 0.45) * prof.ledgeJitter * spanH;
-        x = cx + strata * 0.34 * prof.ribWeight;
-        y = baseY + spanH * prof.hFrac + ledgeOffset + crestH;
-        z = cz + frontSpreadZ * prof.zFrac + (waveA * 0.75 + buttressRib * 1.15 + faultGully * 1.25) * prof.ribWeight;
-      }
-
-      positions.push(x, y, z);
-      uvs.push(frac * 6.0, r / (rows - 1));
+      // Analytical 2D heightfield normal (smooth geological terrain shading — ZERO razor-edge crease!)
+      const hL = evalPointY(lx - epsX, lz);
+      const hR = evalPointY(lx + epsX, lz);
+      const hD = evalPointY(lx, lz - epsZ);
+      const hU = evalPointY(lx, lz + epsZ);
+      const nx = (hL - hR) / (2 * epsX);
+      const nz = (hD - hU) / (2 * epsZ);
+      const nLen = Math.hypot(nx, 1.0, nz) || 1.0;
+      normals.push(nx / nLen, 1.0 / nLen, nz / nLen);
+      uvs.push(uf * 10.0, vf * 4.0);
     }
   }
 
   for (let r = 0; r < rows - 1; r++) {
     for (let c = 0; c < cols - 1; c++) {
       const a = r * cols + c;
-      const b = r * cols + (c + 1);
+      const b = a + 1;
       const d = (r + 1) * cols + c;
-      const e = (r + 1) * cols + (c + 1);
+      const e = d + 1;
+      // Front/upward-facing (+Y) winding (lz decreases as r increases)
       indices.push(a, b, e, a, e, d);
     }
   }
 
+  appendTerrainBlockSkirts(positions, normals, uvs, indices, cols, rows, opts.skirtFloorY);
+
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
-  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
   return geo;
 }
 
@@ -183,139 +351,190 @@ function buildSculptedRockArch(
 }
 
 /**
- * Seamless outer abyssal seabed basin floor extending beyond the 240x240m chunked heightfield
- * out to 380m radius, adapted from `web3A/distantMountains.ts` (`createMountainBasin`, A24).
- * Fades smoothly into benthic height fog so no horizon seam or void ever shows in any 360° direction.
+ * Volumetric multi-ring outer abyssal seabed terrain extending beyond the 240x240m chunked heightfield
+ * out to 360m radius (A47: replaces the old zero-thickness 192-tri flat annulus sheet with a real 3D
+ * undulating seabed heightfield with trenches, volcanic swells, and thick 10m downward skirts).
  */
 function createUnderwaterAbyssalBasin(mats: OceanStarMaterials): THREE.Mesh {
-  const segments = 96;
-  const innerRadius = 110.0;
-  const outerRadius = 380.0;
+  const angSegs = 96;
+  const radSegs = 10;
+  const innerRadius = 108.0;
+  const outerRadius = 360.0;
+  const cols = angSegs + 1;
+  const rows = radSegs + 1;
+
   const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
   const indices: number[] = [];
 
-  for (let i = 0; i <= segments; i++) {
-    const angle = (i / segments) * Math.PI * 2;
-    const cx = Math.sin(angle);
-    const cz = -Math.cos(angle);
-    // Low organic abyssal seabed rim (stays grounded below distant ridges so it never looks like snow hills!)
-    const rimWave = Math.sin(angle * 5.0 + 0.7) * 1.1 + Math.cos(angle * 3.0 - 0.4) * 0.9;
-    positions.push(cx * innerRadius, -2.4, cz * innerRadius + 26.5);
-    positions.push(cx * outerRadius, 0.8 + rimWave, cz * outerRadius + 26.5);
-  }
-  for (let i = 0; i < segments; i++) {
-    const a = i * 2;
-    const b = a + 1;
-    const c = a + 2;
-    const d = a + 3;
-    indices.push(a, c, b, b, c, d);
+  const evalBasinY = (wx: number, wz: number, rf: number): number => {
+    const g = evalGeologicalMountainField(wx, wz, 0.014, 19.3);
+    const wave = Math.sin(wx * 0.025 + Math.cos(wz * 0.022) * 1.3) * 1.8;
+    // Gently rises from -2.2m at inner seam to undulating outer abyssal ridges (+3..+9m) with real 3D relief
+    return -2.2 + rf * 5.2 + (g - 0.35) * (4.2 + rf * 6.5) + wave * (0.3 + 0.7 * rf);
+  };
+
+  for (let r = 0; r < rows; r++) {
+    const rf = r / radSegs;
+    const rad = innerRadius + (outerRadius - innerRadius) * rf;
+    for (let c = 0; c < cols; c++) {
+      const af = c / angSegs;
+      const ang = af * Math.PI * 2;
+      const sx = Math.sin(ang);
+      const cz = -Math.cos(ang);
+      const lx = sx * rad;
+      const lz = cz * rad + 26.5;
+      const ly = evalBasinY(lx, lz - 26.5, rf);
+      positions.push(lx, ly, lz);
+
+      const eps = 3.5;
+      const hL = evalBasinY(lx - eps, lz - 26.5, rf);
+      const hR = evalBasinY(lx + eps, lz - 26.5, rf);
+      const hD = evalBasinY(lx, lz - 26.5 - eps, rf);
+      const hU = evalBasinY(lx, lz - 26.5 + eps, rf);
+      const nx = (hL - hR) / (2 * eps);
+      const nz = (hD - hU) / (2 * eps);
+      const nLen = Math.hypot(nx, 1, nz) || 1;
+      normals.push(nx / nLen, 1 / nLen, nz / nLen);
+      uvs.push(af * 24.0, rf * 8.0);
+    }
   }
 
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const a = r * cols + c;
+      const b = a + 1;
+      const d = (r + 1) * cols + c;
+      const e = d + 1;
+      indices.push(a, b, e, a, e, d);
+    }
+  }
 
-  // NOTE (#08): Renders inside EffectComposer linear HDR pipeline (OutputPass handles ACES + linear->sRGB!).
-  // Must NOT include <colorspace_fragment> or it suffers double-gamma blowout to snow-white!
-  const material = new THREE.ShaderMaterial({
-    vertexShader: /* glsl */ `
-      varying vec3 vWorldPoint;
-      void main() {
-        vec4 world = modelMatrix * vec4(position, 1.0);
-        vWorldPoint = world.xyz;
-        gl_Position = projectionMatrix * viewMatrix * world;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      varying vec3 vWorldPoint;
-      uniform vec3 uHorizonColor;
-      uniform vec3 uBasinColor;
-      uniform float uNearClear;
-      void main() {
-        float dist = length(vWorldPoint - cameraPosition);
-        // Subtle procedural deep-seabed silt undulation so outer floor is never a flat plastic sheet
-        float silt = 0.5 + 0.5 * sin(vWorldPoint.x * 0.055 + cos(vWorldPoint.z * 0.048) * 1.4);
-        vec3 bedCol = uBasinColor * mix(0.86, 1.08, silt);
-        float depth = 0.0115 * max(0.0, dist - uNearClear);
-        float mistFactor = 1.0 - exp(-depth * depth);
-        vec3 col = mix(bedCol, uHorizonColor, clamp(mistFactor, 0.0, 0.92));
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `,
-    uniforms: {
-      uHorizonColor: mats.shared.uFogFarColor,
-      uBasinColor: { value: new THREE.Color(0x2d4b6a) },
-      uNearClear: mats.shared.uHeightFogNearClear,
-    },
-    fog: false,
-    depthWrite: true,
+  // Solid 12m-deep inner & outer vertical foundation skirts so the basin is a thick 3D terrain block (thickness >= 16m!)
+  const skirtFloorY = -12.0;
+  const innerEdge: number[] = [];
+  const outerEdge: number[] = [];
+  for (let c = 0; c < cols; c++) {
+    innerEdge.push(c);
+    outerEdge.push((rows - 1) * cols + c);
+  }
+  const appendRingSkirt = (edge: number[], flip: boolean) => {
+    const start = positions.length / 3;
+    for (let k = 0; k < edge.length; k++) {
+      const s = edge[k];
+      positions.push(positions[s * 3], skirtFloorY, positions[s * 3 + 2]);
+      normals.push(normals[s * 3], 0, normals[s * 3 + 2]);
+      uvs.push(uvs[s * 2], uvs[s * 2 + 1]);
+    }
+    for (let k = 0; k < edge.length - 1; k++) {
+      const t0 = edge[k];
+      const t1 = edge[k + 1];
+      const b0 = start + k;
+      const b1 = start + k + 1;
+      if (flip) indices.push(t0, b0, t1, t1, b0, b1);
+      else indices.push(t0, t1, b0, t1, b1, b0);
+    }
+  };
+  appendRingSkirt(innerEdge, true);
+  appendRingSkirt(outerEdge, false);
+
+  const rawGeo = new THREE.BufferGeometry();
+  rawGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  rawGeo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  rawGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  rawGeo.setIndex(indices);
+  const baked = bakeRockCurvatureAttributes(rawGeo, {
+    botHex: 0x3b5876,
+    topHex: 0x62809c,
+    strataFreq: 0.34,
+    seed: 83.2,
   });
+  rawGeo.dispose();
 
-  const basin = new THREE.Mesh(geometry, material);
+  const basin = new THREE.Mesh(baked, mats.horizonAbyss);
   basin.name = 'ridge-abyssal-basin';
   basin.renderOrder = 0;
+  basin.userData.volumetricTerrain = true;
   return basin;
 }
 
 /**
- * 8. `ridge-backdrop`
- * 4-layer staggered distant underwater reef silhouettes + sculpted rock arch + abyssal seabed basin
- * with progressive layer-by-layer underwater fogging (REF1/REF2/REF5/REF6 + web3A/distantMountains.ts).
+ * 8. `ridge-backdrop` (A47 Real Volumetric Terrain Mountains — ZERO flat cards / ZERO paper ribbons!)
+ * 4-layer staggered real 2D heightfield volumetric mountain massifs + sculpted 3D rock arch + volumetric seabed terrain,
+ * preserving REF1/REF5/REF6 framing & open northern Snell water window while giving every mountain true 3D volume,
+ * broad terraced peaks, spurs, concave talus slopes, and sedimentary strata.
  */
 export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
   const group = new THREE.Group();
   const layerNames: string[] = [];
+  let minThickness = Infinity;
+  const recordThickness = (mesh: THREE.Mesh) => {
+    mesh.geometry.computeBoundingBox();
+    const bb = mesh.geometry.boundingBox!;
+    const dims = [bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z].sort((a, b) => a - b);
+    minThickness = Math.min(minThickness, dims[0]);
+    mesh.userData.volumetricTerrain = true;
+  };
 
-  // ── Layer 1 (Near-mid, z_local +2..+5, world z ~ -21..-24, fogScale 0.45): Flanking sculpted sapphire reef massifs ──
+  // Anchor `ridge-backdrop` sits at world (0, -0.6, -26.5)
+  const anchorWorldZ = -26.5;
+
+  // ── Layer 1 (Near-outer, world z ~ -18..-44, 26m deep volumetric terrain massifs flanking the central canyon pass) ──
   {
     const nearParts: THREE.BufferGeometry[] = [];
+    // West flanking volumetric mountain massif (x: -56..-3, z_local: +8..-18 -> 26m depth!)
     nearParts.push(
-      buildSculptedRidgeStrip(
-        [
-          [-42, 18.8, 2.2],
-          [-32, 20.2, 2.8],
-          [-23.5, 17.0, 3.6],
-          [-16.8, 13.8, 4.4],
-          [-11.8, 9.8, 4.8],
-          [-7.6, 6.4, 4.6],
-          [-3.0, 4.6, 4.0],
-          [2.0, 5.8, 3.6],
-          [6.8, 8.6, 3.0],
-        ],
-        6.2,
-        4.6,
-        -2.4,
-        1.2,
-        40,
-      ),
+      buildVolumetricTerrainMountainBlock({
+        xMin: -56,
+        xMax: -3,
+        zFront: 8.5,
+        zBack: -17.5,
+        cols: 42,
+        rows: 16,
+        baseY: -2.2,
+        skirtFloorY: -5.5,
+        worldOffsetZ: anchorWorldZ,
+        noiseScale: 0.058,
+        seed: 1.4,
+        reliefAmp: 2.8,
+        evalCrestY: (x) => {
+          const leftMass = sstep(-2.0, -18.0, x);
+          const peakWave = 1.0 + 0.16 * Math.sin(x * 0.16 + 0.9) + 0.10 * Math.cos(x * 0.31 - 0.5);
+          return 5.4 + leftMass * 13.6 * peakWave;
+        },
+      }),
     );
+    // East flanking volumetric mountain massif cradling the extended sandstone staircase (x: -2..+56, z_local: +8..-20 -> 28m depth!)
     nearParts.push(
-      buildSculptedRidgeStrip(
-        [
-          [-3.0, 4.4, 1.8],
-          [1.8, 6.0, 2.2],
-          [6.5, 9.0, 2.5],
-          [11.2, 12.8, 2.7],
-          [15.6, 15.6, 2.5],
-          [20.8, 14.2, 2.6],
-          [26.5, 16.8, 2.2],
-          [33.0, 18.6, 1.8],
-          [42.0, 15.2, 1.4],
-        ],
-        5.8,
-        4.8,
-        -2.4,
-        3.7,
-        40,
-      ),
+      buildVolumetricTerrainMountainBlock({
+        xMin: -2,
+        xMax: 56,
+        zFront: 8.0,
+        zBack: -20.0,
+        cols: 44,
+        rows: 18,
+        baseY: -2.2,
+        skirtFloorY: -5.5,
+        worldOffsetZ: anchorWorldZ,
+        noiseScale: 0.056,
+        seed: 3.9,
+        reliefAmp: 2.8,
+        carveStairCorridor: true,
+        evalCrestY: (x) => {
+          const rightMass = sstep(-1.0, 18.0, x);
+          const peakWave = 1.0 + 0.15 * Math.sin(x * 0.15 - 0.6) + 0.10 * Math.cos(x * 0.29 + 1.1);
+          return 5.6 + rightMass * 13.4 * peakWave;
+        },
+      }),
     );
 
     const nearRaw = safeMerge(nearParts, true);
     for (const g of nearParts) g.dispose();
     const nearMerged = bakeRockCurvatureAttributes(nearRaw, {
-      botHex: 0x627c9c,
-      topHex: 0x96b2d0,
-      strataFreq: 0.78,
+      botHex: 0x5c7698,
+      topHex: 0x8eaac8,
+      strataFreq: 0.82,
       seed: 12.4,
     });
     nearRaw.dispose();
@@ -323,15 +542,16 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
     nearMesh.name = 'ridge-layer-1-near';
     nearMesh.castShadow = true;
     nearMesh.receiveShadow = true;
+    recordThickness(nearMesh);
     group.add(nearMesh);
     layerNames.push(nearMesh.name);
   }
 
-  // ── Layer 2 (Mid-far, z_local -3..-7, world z ~ -30..-34, fogScale 0.68): Sculpted geological reef arch + sweeping rock horn ──
+  // ── Layer 2 (Mid-far, world z ~ -28..-66, 38m deep volumetric mountain range + iconic sculpted 3D reef arch) ──
   {
     const midParts: THREE.BufferGeometry[] = [];
 
-    // Grounded sculpted stone reef arch (faceted rocky cross-section, NOT a smooth uniform pipe!)
+    // Grounded sculpted 3D stone reef arch (closed faceted rock volume — iconic REF1/REF5/REF6 centerpiece!)
     midParts.push(
       buildSculptedRockArch(
         [
@@ -352,7 +572,7 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
       ),
     );
 
-    // Sweeping sculpted rocky ridge horn rising gently behind the arch toward upper-right (REF5/REF6!)
+    // Sweeping sculpted rocky ridge horn rising behind the arch toward upper-right (REF5/REF6)
     midParts.push(
       buildSculptedRockArch(
         [
@@ -373,32 +593,36 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
       ),
     );
 
-    // Mid-distance flanking sculpted rock shoulder linking arch roots to seabed
+    // True 2D volumetric mid-far mountain terrain massif spanning 36m in depth behind the arch
     midParts.push(
-      buildSculptedRidgeStrip(
-        [
-          [-38, 16.0, -6.0],
-          [-24, 14.4, -6.8],
-          [-14, 9.6, -6.4],
-          [-6, 6.2, -6.2],
-          [4, 6.8, -6.4],
-          [15, 11.8, -6.6],
-          [28, 16.4, -6.0],
-          [42, 14.0, -5.6],
-        ],
-        5.5,
-        4.6,
-        -2.6,
-        2.5,
-        48,
-      ),
+      buildVolumetricTerrainMountainBlock({
+        xMin: -72,
+        xMax: 72,
+        zFront: -3.5,
+        zBack: -39.5,
+        cols: 60,
+        rows: 16,
+        baseY: -2.8,
+        skirtFloorY: -6.5,
+        worldOffsetZ: anchorWorldZ,
+        noiseScale: 0.044,
+        seed: 2.8,
+        reliefAmp: 3.2,
+        carveStairCorridor: true,
+        evalCrestY: (x) => {
+          // Layered canyon dip behind center arch keeping REF1 top 18% Snell window open while framing golden god-rays
+          const valleyDip = 1.0 - sstep(4.0, 18.0, Math.abs(x));
+          const broadPeaks = 17.8 + 2.8 * Math.sin(x * 0.095 + 1.1) + 1.8 * Math.cos(x * 0.19 - 0.7);
+          return broadPeaks * (1.0 - valleyDip * 0.34);
+        },
+      }),
     );
 
     const midRaw = safeMerge(midParts, true);
     for (const g of midParts) g.dispose();
     const midMerged = bakeRockCurvatureAttributes(midRaw, {
-      botHex: 0x6882a2,
-      topHex: 0x9ab6d2,
+      botHex: 0x627c9c,
+      topHex: 0x90acc8,
       strataFreq: 0.64,
       seed: 27.8,
     });
@@ -407,96 +631,92 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
     midMesh.name = 'ridge-layer-2-mid';
     midMesh.castShadow = true;
     midMesh.receiveShadow = true;
+    recordThickness(midMesh);
     group.add(midMesh);
     layerNames.push(midMesh.name);
   }
 
-  // ── Layer 3 (Far, z_local -16..-20, world z ~ -42..-46, fogScale 0.88): Misty distant cerulean reef peaks ──
+  // ── Layer 3 (Far, world z ~ -46..-94, 48m deep volumetric cerulean mountain terrain range) ──
   {
-    const farParts: THREE.BufferGeometry[] = [];
-    farParts.push(
-      buildSculptedRidgeStrip(
-        [
-          [-54, 16.5, -16.0],
-          [-38, 20.4, -17.5],
-          [-24, 17.6, -18.2],
-          [-13, 15.6, -18.8],
-          [-4.5, 16.4, -19.0],
-          [4.0, 14.8, -18.6],
-          [13.5, 18.0, -18.0],
-          [26.0, 21.0, -17.0],
-          [46.0, 17.4, -15.8],
-        ],
-        6.6,
-        5.2,
-        -3.0,
-        6.4,
-        56,
-      ),
-    );
-
-    const farRaw = safeMerge(farParts, true);
-    for (const g of farParts) g.dispose();
-    const farMerged = bakeRockCurvatureAttributes(farRaw, {
-      botHex: 0x66809e,
-      topHex: 0x94b0ca,
-      strataFreq: 0.56,
+    const farBlock = buildVolumetricTerrainMountainBlock({
+      xMin: -102,
+      xMax: 102,
+      zFront: -20.0,
+      zBack: -68.0,
+      cols: 58,
+      rows: 14,
+      baseY: -3.5,
+      skirtFloorY: -7.5,
+      worldOffsetZ: anchorWorldZ,
+      noiseScale: 0.032,
+      seed: 6.4,
+      reliefAmp: 3.6,
+      evalCrestY: (x) => {
+        const valleyDip = 1.0 - sstep(6.0, 22.0, Math.abs(x));
+        const multiPeak = 20.6 + 3.4 * Math.sin(x * 0.068 - 0.8) + 2.2 * Math.cos(x * 0.145 + 1.4);
+        return multiPeak * (1.0 - valleyDip * 0.20);
+      },
+    });
+    const farMerged = bakeRockCurvatureAttributes(farBlock, {
+      botHex: 0x607a98,
+      topHex: 0x8ca8c2,
+      strataFreq: 0.54,
       seed: 41.2,
     });
-    farRaw.dispose();
+    farBlock.dispose();
     const farMesh = new THREE.Mesh(farMerged, mats.ridgeFar);
     farMesh.name = 'ridge-layer-3-far';
+    recordThickness(farMesh);
     group.add(farMesh);
     layerNames.push(farMesh.name);
   }
 
-  // ── Layer 4 (Ultra-far abyssal horizon, z_local -34..-40, world z ~ -60..-66, fogScale 1.0): Deep sea-mountain mist silhouettes ──
+  // ── Layer 4 (Ultra-far abyssal seamount range, world z ~ -80..-144, 64m deep volumetric terrain range) ──
   {
-    const abyssParts: THREE.BufferGeometry[] = [];
-    abyssParts.push(
-      buildSculptedRidgeStrip(
-        [
-          [-78, 21.5, -34.0],
-          [-56, 26.8, -36.5],
-          [-36, 23.2, -38.0],
-          [-18, 21.4, -39.0],
-          [-2, 19.6, -39.5],
-          [14, 21.8, -38.5],
-          [32, 25.8, -37.0],
-          [54, 22.8, -35.5],
-          [78, 19.6, -33.5],
-        ],
-        8.5,
-        6.0,
-        -4.2,
-        9.1,
-        48,
-      ),
-    );
-
-    const abyssRaw = safeMerge(abyssParts, true);
-    for (const g of abyssParts) g.dispose();
-    const abyssMerged = bakeRockCurvatureAttributes(abyssRaw, {
-      botHex: 0x546e8c,
-      topHex: 0x7c96b0,
-      strataFreq: 0.44,
+    const abyssBlock = buildVolumetricTerrainMountainBlock({
+      xMin: -148,
+      xMax: 148,
+      zFront: -54.0,
+      zBack: -118.0,
+      cols: 54,
+      rows: 12,
+      baseY: -4.8,
+      skirtFloorY: -9.5,
+      worldOffsetZ: anchorWorldZ,
+      noiseScale: 0.022,
+      seed: 9.7,
+      reliefAmp: 4.2,
+      evalCrestY: (x) => {
+        const valleyDip = 1.0 - sstep(14.0, 38.0, Math.abs(x));
+        const rangeH = 23.6 + 4.0 * Math.sin(x * 0.048 + 0.5) + 2.6 * Math.cos(x * 0.105 - 1.1);
+        return rangeH * (1.0 - valleyDip * 0.25);
+      },
+    });
+    const abyssMerged = bakeRockCurvatureAttributes(abyssBlock, {
+      botHex: 0x506a88,
+      topHex: 0x7690aa,
+      strataFreq: 0.42,
       seed: 53.7,
     });
-    abyssRaw.dispose();
+    abyssBlock.dispose();
     const abyssMesh = new THREE.Mesh(abyssMerged, mats.ridgeAbyss);
     abyssMesh.name = 'ridge-layer-4-abyss';
+    recordThickness(abyssMesh);
     group.add(abyssMesh);
     layerNames.push(abyssMesh.name);
   }
 
-  // Seamless outer abyssal seabed floor basin (adapted from web3A/distantMountains.ts)
+  // Volumetric undulating outer seabed terrain ring (replaces flat annulus sheet!)
   const basin = createUnderwaterAbyssalBasin(mats);
+  recordThickness(basin);
   group.add(basin);
 
   group.userData.distantBackdrop = {
     layerCount: layerNames.length,
     layerNames,
     hasAbyssalBasin: true,
+    geometryType: 'volumetric-terrain-grid',
+    minLayerThicknessM: Number(minThickness.toFixed(2)),
   } satisfies DistantBackdropMeta;
 
   return group;
@@ -512,24 +732,22 @@ function sstep(e0: number, e1: number, x: number): number {
 }
 
 /**
- * Monolithic, watertight carved sandstone terrace staircase massif (ZERO gaps, ZERO floating slabs!).
- * Built as a single continuous sculpted geological rock volume with:
- * - Solid beveled treads (踏面) + full closed vertical risers (踢面) with subtle chiselled rock joints
- * - Solid flaring left buttress rock flank anchored below seabed (y = -1.6)
- * - Solid right retaining shoulder fusing seamlessly into the adjacent `cave-opening` slate massif
- * - Lower 3 steps aligned cleanly with walkable `step-terrace-1/2/3` (topY = 0.42, 0.78, 1.14)
- * - Upper 8 ascending tiers matching REF5/REF6's grand diagonal stepped sandstone silhouette
- * - Smooth per-vertex sandstone-to-reef-rock seam color transition + baked Laplacian curvature & crevice AO (`aRockInfo`).
+ * Monolithic, watertight carved sandstone staircase massif climbing continuously from the seabed
+ * all the way to the water-surface summit platform at y = 15.48m (waterSurfaceY - 1.02m, A47).
+ * - Parameterized directly along `relU = u - centerU(s)` so high-density stone masonry blocks stay
+ *   razor-sharp along the entire 36m flight (47 walkable tiers, rise <= 0.33m, ZERO gaps, ZERO floating slabs!)
+ * - Solid carved sandstone edge-guard parapets & spaced stone bollards along both flanks (边缘防护)
+ * - Summit water-entry overlook platform (入水口观景台) with open Snell window vista
+ * - Massive flaring stepped rock mountain buttresses descending below the seabed (y = -2.4m),
+ *   fusing monolithically into the surrounding NE mountain terrain!
  */
 export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry {
-  // #02 High-detail interlocking weathered sandstone block-masonry staircase (A44 quality-first):
-  // - 88x176 grid resolves individual beveled stone slabs, staggered vertical mortar joints,
-  //   chipped nosings, riser-foot mossy crevices, and sculpted flanking buttress blocks
-  //   while maintaining exact 1:1 walkable physics alignment with `SANDSTONE_TERRACE_TIERS`.
-  const cols = 88;
-  const rows = 176;
-
+  const cols = 96;
+  const rows = 264;
   const tiers = SANDSTONE_TERRACE_TIERS;
+  const lastTier = tiers[tiers.length - 1];
+  const backDropStartS = lastTier.sEnd; // 34.8
+  const backDropEndS = backDropStartS + 2.2; // 37.0
 
   const evalStepHeightAndWidth = (s: number): {
     h: number;
@@ -540,9 +758,9 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     tierIdx: number;
     walkable: boolean;
   } => {
-    const baseY = -1.35;
-    if (s <= -0.9) {
-      return { h: baseY, wL: 2.65, wR: 3.55, riserMask: 0, treadInnerCrevice: 0, tierIdx: 0, walkable: true };
+    const baseY = -1.6;
+    if (s <= -0.95) {
+      return { h: baseY, wL: 2.65, wR: 3.65, riserMask: 0, treadInnerCrevice: 0, tierIdx: 0, walkable: true };
     }
 
     let h = baseY;
@@ -553,21 +771,19 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     let tierIdx = 0;
     let walkable = tiers[0].walkable;
 
-    const toeBlend = sstep(-0.85, 0.12, s);
+    const toeBlend = sstep(-0.9, 0.1, s);
     h = baseY + (tiers[0].topY - baseY) * toeBlend;
     riserMask = Math.max(riserMask, 4 * toeBlend * (1 - toeBlend));
 
     for (let i = 1; i < tiers.length; i++) {
       const prev = tiers[i - 1];
       const cur = tiers[i];
-      // Hand-chiselled stone bevel on riser nosing (crisp slab profile, never smooth extruded plastic)
-      const bevel = cur.walkable ? 0.085 : 0.13;
+      const bevel = cur.walkable ? 0.08 : 0.14;
       const t = sstep(cur.sStart - bevel, cur.sStart + bevel, s);
       h += (cur.topY - prev.topY) * t;
       wL += (cur.halfWidthL - prev.halfWidthL) * t;
       wR += (cur.halfWidthR - prev.halfWidthR) * t;
       riserMask = Math.max(riserMask, 4 * t * (1 - t));
-      // Inner concave corner where tread meets the foot of the next riser (traps silt & seabed moss)
       const dFoot = Math.abs(s - (cur.sStart - bevel * 1.15));
       treadInnerCrevice = Math.max(treadInnerCrevice, Math.max(0, 1 - dFoot / 0.22));
       if (t > 0.5) {
@@ -576,8 +792,8 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
       }
     }
 
-    if (s > 17.1) {
-      const backT = sstep(17.1, 19.0, s);
+    if (s > backDropStartS) {
+      const backT = sstep(backDropStartS, backDropEndS, s);
       h = h * (1 - backT) + baseY * backT;
     }
 
@@ -591,12 +807,10 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
   ): { blockId: number; blockHash: number; jointGroove: number; edgeBevel: number } => {
     const stagger = ((tierIdx * 0.6180339887) % 1) * 1.18;
     const slabWidth = 1.12 + 0.16 * Math.sin(tierIdx * 2.13);
-    const uShifted = relU + stagger + 12.0;
+    const uShifted = relU + stagger + 16.0;
     const blockIdx = Math.floor(uShifted / slabWidth);
-    const localF = uShifted / slabWidth - blockIdx; // 0..1 across individual stone block
-    // Distance from nearest vertical mortar joint (0 at joint center, 0.5 at block middle)
+    const localF = uShifted / slabWidth - blockIdx;
     const distEdge = Math.min(localF, 1 - localF);
-    // Crisp recessed mortar seam + hand-chiselled slab shoulder bevel
     const jointGroove = Math.pow(1 - sstep(0.0, 0.105, distEdge), 1.9);
     const edgeBevel = 1 - sstep(0.06, 0.24, distEdge);
     const hRaw = Math.sin(blockIdx * 127.1 + tierIdx * 311.7) * 43758.5453123;
@@ -612,81 +826,105 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
   const riserMaskPerVert: number[] = [];
   const indices: number[] = [];
 
-  const sMin = -1.15;
-  const sMax = 19.1;
-  const uMin = -5.4;
-  const uMax = 8.4;
+  const sMin = -1.2;
+  const sMax = backDropEndS + 0.2;
+  // Parameterize cleanly in relU around the winding staircase centerline so high masonry detail holds to y = 15.48m!
+  const relUMin = -6.8;
+  const relUMax = 8.6;
 
   for (let r = 0; r <= rows; r++) {
     const vf = r / rows;
     const s = sMin + (sMax - sMin) * vf;
     const st = evalStepHeightAndWidth(s);
-    const centerU = sandstoneTerraceCenterU(s);
+    const centerU = sandstoneTerraceCenterU(clamp01(Math.max(0, s) / backDropEndS) * backDropEndS);
 
     for (let c = 0; c <= cols; c++) {
       const uf = c / cols;
-      const u = uMin + (uMax - uMin) * uf;
-      const relU = u - centerU;
+      const relU = relUMin + (relUMax - relUMin) * uf;
+      const u = centerU + relU;
 
-      // Per-block staggered step-front jitter (weathered interlocking stone slabs, not a flat plastic ribbon)
+      // Per-block staggered step-front jitter (weathered interlocking stone slabs, not flat plastic)
       const blkPre = evalStoneBlock(relU, st.tierIdx);
-      const wiggleAmp = st.walkable ? 0.42 : 1.0;
-      const slabStepOff = (blkPre.blockHash - 0.5) * 0.14 * wiggleAmp;
+      const wiggleAmp = st.walkable ? 0.36 : 0.85;
+      const slabStepOff = (blkPre.blockHash - 0.5) * 0.12 * wiggleAmp;
       const nosingChip =
-        (Math.sin(u * 1.15 + st.tierIdx * 1.7) * 0.09 + Math.cos(u * 2.6 - st.tierIdx * 0.9) * 0.045) * wiggleAmp;
-      const sWarp = s + (slabStepOff + nosingChip) * (1 - sstep(16.6, 18.6, s));
+        (Math.sin(relU * 1.15 + st.tierIdx * 1.7) * 0.075 + Math.cos(relU * 2.6 - st.tierIdx * 0.9) * 0.04) *
+        wiggleAmp;
+      const sWarp = s + (slabStepOff + nosingChip) * (1 - sstep(backDropStartS - 0.6, backDropEndS - 0.2, s));
       const stLocal = evalStepHeightAndWidth(sWarp);
       const blk = evalStoneBlock(relU, stLocal.tierIdx);
 
       let y = stLocal.h;
-
-      const floorY = -1.65;
+      const floorY = -2.4;
       let flankFactor = 1.0;
       let seamToSlate = 0.0;
 
-      if (relU < -stLocal.wL) {
-        const distOut = -relU - stLocal.wL;
-        const shoulderSlope = 1.0 - sstep(0.0, 2.35, distOut);
-        // Sculpted stepped stone retaining buttress along left flank
-        const buttressStep = Math.floor(distOut * 1.6) * 0.04 + Math.sin(distOut * 3.1 + s * 0.55) * 0.10;
-        flankFactor = clamp01(shoulderSlope + buttressStep * shoulderSlope);
-        y = floorY + (y - floorY) * Math.pow(flankFactor, 0.80);
-        seamToSlate = Math.max(seamToSlate, sstep(0.55, 2.1, distOut) * (1 - sstep(2.2, 5.5, y)) * 0.52);
-      } else if (relU > stLocal.wR) {
-        // Right flank sculpted with rocky buttress stepping so no flat pale polygon wedge meets cave-opening
-        const distOut = relU - stLocal.wR;
-        const rightSlope = 1.0 - sstep(0.0, 2.25, distOut);
-        const cragLedge = Math.sin(s * 1.1 + distOut * 2.4) * 0.09 * rightSlope;
-        flankFactor = clamp01(rightSlope + cragLedge);
-        y = floorY + (y - floorY) * Math.pow(flankFactor, 0.86);
-        seamToSlate = Math.max(seamToSlate, sstep(0.10, 1.85, distOut) * 0.84);
-      } else {
-        // Keep main stair treads warm golden sandstone — only blend to slate right at the outer cave seam!
-        const rightShoulderT = sstep(stLocal.wR - 0.85, stLocal.wR + 0.35, relU);
-        seamToSlate = Math.max(seamToSlate, rightShoulderT * 0.48);
+      // Carved stone edge-guard parapet walls (边缘防护) along upper staircase flanks & summit platform perimeter
+      const guardActiveL = sstep(3.4, 5.2, s) * (1 - sstep(SANDSTONE_TERRACE_SPEC.walkableEndS + 0.4, backDropStartS, s));
+      const guardActiveR = sstep(5.4, 7.6, s) * (1 - sstep(SANDSTONE_TERRACE_SPEC.walkableEndS + 0.4, backDropStartS, s));
+      const postPulse = Math.pow(0.5 + 0.5 * Math.cos(s * 2.55), 4.0); // periodic carved stone bollards every ~2.46m
+
+      // Summit back parapet notch (入水口观水开口: low waist-high lip opening straight to the Snell water surface!)
+      if (s > SANDSTONE_TERRACE_SPEC.walkableEndS - 0.1 && s < backDropStartS + 0.1 && relU > -1.35 && relU < 1.55) {
+        const notchMask = sstep(-1.35, -0.85, relU) * (1 - sstep(1.05, 1.55, relU)) * (1 - sstep(backDropStartS - 0.6, backDropStartS + 0.1, s));
+        y = y * (1 - notchMask) + (SANDSTONE_TERRACE_SPEC.summitTopY + 0.22) * notchMask;
       }
 
-      // Interlocking stone slab relief:
-      // 1) Subtle per-block height offset (±1.2cm on walkable treads so hero climbs effortlessly, ±3.6cm on upper crest)
-      // 2) Recessed vertical mortar joints (4-6cm deep on risers, 2cm bevelled groove on treads)
-      // 3) Natural weathered tread micro-dishing & stone grain
-      const reliefAmp = stLocal.walkable ? 0.42 : 1.0;
-      const slabHeightJitter = (blk.blockHash - 0.5) * (stLocal.walkable ? 0.024 : 0.072);
-      const mortarRecess = blk.jointGroove * (0.042 + 0.055 * stLocal.riserMask) * (stLocal.walkable ? 0.58 : 1.0);
-      const bevelDrop = blk.edgeBevel * 0.014 * reliefAmp;
+      if (relU < -stLocal.wL) {
+        const distOut = -relU - stLocal.wL;
+        // 0..0.82m outside left tread edge: solid carved stone edge-guard parapet rising +0.58m..+0.78m!
+        const parapetBand = sstep(0.02, 0.16, distOut) * (1 - sstep(0.68, 0.92, distOut)) * guardActiveL;
+        const parapetLift = (0.58 + 0.20 * postPulse) * parapetBand;
+        if (distOut > 0.72 || guardActiveL < 0.05) {
+          const effDist = Math.max(0, distOut - 0.68 * guardActiveL);
+          // Broad flaring mountain rock buttress descending solidly below seabed (wider at high elevation so stairs NEVER float!)
+          const flareWidth = 2.6 + sstep(4.0, 28.0, s) * 1.9;
+          const shoulderSlope = 1.0 - sstep(0.0, flareWidth, effDist);
+          const buttressStep = Math.floor(effDist * 1.35) * 0.045 + Math.sin(effDist * 2.7 + s * 0.48) * 0.11;
+          flankFactor = clamp01(shoulderSlope + buttressStep * shoulderSlope);
+          y = floorY + (y - floorY) * Math.pow(flankFactor, 0.76);
+          seamToSlate = Math.max(seamToSlate, sstep(0.45, flareWidth * 0.82, effDist) * 0.72);
+        }
+        y += parapetLift;
+      } else if (relU > stLocal.wR) {
+        const distOut = relU - stLocal.wR;
+        const parapetBand = sstep(0.02, 0.16, distOut) * (1 - sstep(0.68, 0.92, distOut)) * guardActiveR;
+        const parapetLift = (0.56 + 0.18 * postPulse) * parapetBand;
+        if (distOut > 0.72 || guardActiveR < 0.05) {
+          const effDist = Math.max(0, distOut - 0.68 * guardActiveR);
+          const flareWidth = 2.5 + sstep(6.0, 28.0, s) * 1.8;
+          const rightSlope = 1.0 - sstep(0.0, flareWidth, effDist);
+          const cragLedge = Math.sin(s * 0.95 + effDist * 2.3) * 0.10 * rightSlope;
+          flankFactor = clamp01(rightSlope + cragLedge);
+          y = floorY + (y - floorY) * Math.pow(flankFactor, 0.80);
+          seamToSlate = Math.max(seamToSlate, sstep(0.18, flareWidth * 0.78, effDist) * 0.84);
+        }
+        y += parapetLift;
+      } else {
+        const rightShoulderT = sstep(stLocal.wR - 0.85, stLocal.wR + 0.35, relU);
+        seamToSlate = Math.max(seamToSlate, rightShoulderT * 0.36);
+      }
+
+      // Interlocking stone slab relief
+      const reliefAmp = stLocal.walkable ? 0.38 : 0.9;
+      const slabHeightJitter = (blk.blockHash - 0.5) * (stLocal.walkable ? 0.022 : 0.065);
+      const mortarRecess = blk.jointGroove * (0.04 + 0.052 * stLocal.riserMask) * (stLocal.walkable ? 0.55 : 0.95);
+      const bevelDrop = blk.edgeBevel * 0.013 * reliefAmp;
       const treadMicro =
-        (Math.sin(u * 2.1 + s * 1.6) * 0.022 + Math.cos(u * 4.3 - s * 3.1) * 0.014) *
+        (Math.sin(relU * 2.1 + s * 1.6) * 0.02 + Math.cos(relU * 4.3 - s * 3.1) * 0.013) *
         (1 - stLocal.riserMask * 0.45) *
         sstep(-0.5, 0.5, y) *
         reliefAmp;
       y += (slabHeightJitter + treadMicro - mortarRecess - bevelDrop) * flankFactor;
 
-      seamToSlate = Math.max(seamToSlate, (1 - sstep(-0.35, 0.35, y)) * 0.42);
+      // Never poke above water surface dome
+      y = Math.min(y, 16.32);
 
-      // Moss & silt accumulation mask in mortar joints, inner tread corners, and flank crevices
-      const mossNoise = 0.5 + 0.5 * Math.sin(u * 1.9 + s * 1.3) * Math.cos(u * 0.85 - s * 2.1);
+      seamToSlate = Math.max(seamToSlate, (1 - sstep(-0.35, 0.45, y)) * 0.42);
+
+      const mossNoise = 0.5 + 0.5 * Math.sin(relU * 1.9 + s * 1.3) * Math.cos(relU * 0.85 - s * 2.1);
       const mossCrevice = clamp01(
-        (stLocal.treadInnerCrevice * 0.72 + blk.jointGroove * 0.65 + (1 - flankFactor) * 0.45) *
+        (stLocal.treadInnerCrevice * 0.7 + blk.jointGroove * 0.62 + (1 - flankFactor) * 0.46) *
           (0.45 + 0.55 * mossNoise) *
           sstep(-0.2, 0.8, y),
       );
@@ -701,7 +939,7 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
       positions.push(lx, y, lz);
       seamBlendPerVert.push(clamp01(seamToSlate));
       blockHashPerVert.push(blk.blockHash);
-      jointMaskPerVert.push(clamp01(blk.jointGroove * 0.90 + stLocal.treadInnerCrevice * 0.62));
+      jointMaskPerVert.push(clamp01(blk.jointGroove * 0.88 + stLocal.treadInnerCrevice * 0.6));
       mossCrevicePerVert.push(mossCrevice);
       riserMaskPerVert.push(clamp01(stLocal.riserMask));
     }
@@ -722,7 +960,6 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
   rawGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   rawGeo.setIndex(indices);
 
-  // Bake Laplacian curvature, crevice AO & smooth welded normals
   const baked = bakeRockCurvatureAttributes(rawGeo, {
     botHex: 0xb6986c,
     topHex: 0xffefc6,
@@ -731,9 +968,8 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     strataTiltZ: -0.06,
     seed: 73.1,
   });
+  rawGeo.dispose();
 
-  // Paint rich REF6 warm-cream sunlit sandstone blocks, darker shaded risers, recessed mortar AO,
-  // vibrant mossy crevices, and clean sandstone-to-periwinkle-slate outer seam transition!
   const posAttr = baked.attributes.position;
   const colAttr = baked.attributes.color;
   const rockInfoAttr = baked.attributes.aRockInfo;
@@ -747,19 +983,19 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     const lx = posAttr.getX(i);
     const ly = posAttr.getY(i);
     const lz = posAttr.getZ(i);
-    const sApprox = 2.65 - lz;
-    const centerU = -2.85 + sApprox * 0.42 + Math.sin(sApprox * 0.28) * 0.22;
+    const sApprox = SANDSTONE_TERRACE_SPEC.localZOrigin - lz;
+    const centerU = sandstoneTerraceCenterU(clamp01(Math.max(0, sApprox) / backDropEndS) * backDropEndS);
+    const hw = sandstoneTerraceHalfWidths(Math.max(0, Math.min(sApprox, SANDSTONE_TERRACE_SPEC.walkableEndS)));
     const relU = lx - centerU;
-    // Only transition to cool slate right where the terrace joins the right cave rock massif
-    const rightBlend = sstep(3.6, 5.6, relU) * 0.78;
-    const baseBlend = (1 - sstep(-0.35, 0.30, ly)) * 0.34;
-    const seamT = clamp01(Math.max(rightBlend, baseBlend, seamBlendPerVert[i] ?? 0));
+    const rightBlend = sstep(hw.halfWidthR + 0.75, hw.halfWidthR + 2.8, relU) * 0.78;
+    const leftBlend = sstep(hw.halfWidthL + 0.85, hw.halfWidthL + 3.0, -relU) * 0.72;
+    const baseBlend = (1 - sstep(-0.35, 0.35, ly)) * 0.34;
+    const seamT = clamp01(Math.max(rightBlend, leftBlend, baseBlend, seamBlendPerVert[i] ?? 0));
     const bHash = blockHashPerVert[i] ?? 0.5;
     const jMask = jointMaskPerVert[i] ?? 0;
     const mMask = mossCrevicePerVert[i] ?? 0;
     const rMask = riserMaskPerVert[i] ?? 0;
 
-    // Distinct per-slab ochre/cream mineral variation (±11%) + crisp sunlit tread vs shaded riser contrast!
     const slabShift = (bHash - 0.5) * 0.22;
     tmpC.setRGB(colAttr.getX(i), colAttr.getY(i), colAttr.getZ(i));
     tmpC.multiply(warmSandstone);
@@ -773,7 +1009,6 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     colAttr.setXYZ(i, tmpC.r, tmpC.g, tmpC.b);
 
     if (rockInfoAttr) {
-      // Deepen crevice AO inside stone mortar joints & riser corners so sandstone shader shades real masonry depth
       const origAo = rockInfoAttr.getY(i);
       rockInfoAttr.setY(i, clamp01(origAo * (1 - jMask * 0.52 - rMask * 0.14)));
     }
@@ -786,6 +1021,8 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     slabsPerStep: '3-5',
     hasMortarJoints: true,
     hasMossCrevices: true,
+    hasEdgeGuards: true,
+    summitTopY: SANDSTONE_TERRACE_SPEC.summitTopY,
     grid: [cols, rows],
   };
 
@@ -798,13 +1035,19 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
  * Build a 3D inward-facing sculpted geological reef ridge arc wrapping around center `(centerX, centerZ)`
  * from `startAngle` to `endAngle` (angle 0 = +Z South, +PI/2 = +X East, ±PI = -Z North, -PI/2 = -X West).
  * Uses stepped rock strata rows so every compass direction reads as sculpted layered seabed mountains.
+/**
+ * Build a true 3D volumetric 2D radial heightfield mountain range wrapping around `(centerX, centerZ)`
+ * from `startAngle` to `endAngle` with real radial breadth (`frontSpread + backSpread` = 28..64m!),
+ * concave inner & outer talus aprons, broad multi-peak geological topography, sedimentary strata shelves,
+ * analytical 2D heightfield normals (zero razor-edge white crease!), and watertight downward skirts.
  */
-function buildRadialSculptedRidgeArc(opts: {
+function buildVolumetricRadialTerrainRing(opts: {
   centerX: number;
   centerZ: number;
   startAngle: number;
   endAngle: number;
   segments: number;
+  radialSegs: number;
   baseRadius: number;
   radiusWaveAmp: number;
   minHeight: number;
@@ -812,92 +1055,101 @@ function buildRadialSculptedRidgeArc(opts: {
   frontSpread: number;
   backSpread: number;
   baseY: number;
+  skirtFloorY: number;
+  noiseScale: number;
   seed: number;
   dipNorthWindow?: boolean;
 }): THREE.BufferGeometry {
   const cols = opts.segments + 1;
-  // 10-row stepped geological sea-cliff profile (talus -> terrace ledges -> vertical buttress scarps -> craggy crest -> back-toe)
-  const rowProfiles: ReadonlyArray<{ hFrac: number; rFrac: number; ribWeight: number; ledgeJitter: number }> = [
-    { hFrac: 0.0, rFrac: 1.0, ribWeight: 0.42, ledgeJitter: 0.0 },
-    { hFrac: 0.15, rFrac: 0.85, ribWeight: 0.72, ledgeJitter: 0.035 },
-    { hFrac: 0.23, rFrac: 0.68, ribWeight: 0.90, ledgeJitter: 0.045 },
-    { hFrac: 0.43, rFrac: 0.60, ribWeight: 1.0, ledgeJitter: 0.042 },
-    { hFrac: 0.51, rFrac: 0.43, ribWeight: 0.92, ledgeJitter: 0.05 },
-    { hFrac: 0.69, rFrac: 0.35, ribWeight: 0.96, ledgeJitter: 0.042 },
-    { hFrac: 0.78, rFrac: 0.21, ribWeight: 0.78, ledgeJitter: 0.04 },
-    { hFrac: 0.90, rFrac: 0.10, ribWeight: 0.56, ledgeJitter: 0.03 },
-    { hFrac: 1.0, rFrac: 0.0, ribWeight: 0.30, ledgeJitter: 0.05 },
-    { hFrac: 0.0, rFrac: -1.0, ribWeight: 0.0, ledgeJitter: 0.0 },
-  ];
-  const rows = rowProfiles.length;
+  const rows = opts.radialSegs + 1;
+  const fullLoop = Math.abs(opts.endAngle - opts.startAngle) >= Math.PI * 1.99;
+
+  const evalRingPoint = (ang: number, rf: number): { wx: number; wy: number; wz: number } => {
+    const sinA = Math.sin(ang);
+    const cosA = Math.cos(ang);
+    const radCenter =
+      opts.baseRadius +
+      (Math.sin(ang * 4.0 + opts.seed * 0.6) * 0.6 + Math.cos(ang * 7.0 - opts.seed) * 0.4) * opts.radiusWaveAmp;
+    const rMin = radCenter - opts.frontSpread;
+    const rMax = radCenter + opts.backSpread;
+    const localR = rMin + (rMax - rMin) * rf;
+    const wx = opts.centerX + sinA * localR;
+    const wz = opts.centerZ + cosA * localR;
+
+    // Broad asymmetrical mountain radial profile: concave talus slope -> terraced peaks/shoulders -> solid outer back slope
+    const crestCenter = 0.46 + Math.sin(ang * 5.0 + opts.seed) * 0.08;
+    let radProf: number;
+    if (rf < crestCenter) {
+      radProf = Math.pow(sstep(0.0, 1.0, rf / Math.max(0.05, crestCenter)), 0.78);
+    } else {
+      radProf = Math.pow(sstep(0.0, 1.0, (1.0 - rf) / Math.max(0.05, 1.0 - crestCenter)), 0.86);
+    }
+
+    const frac = clamp01((ang - opts.startAngle) / Math.max(1e-5, opts.endAngle - opts.startAngle));
+    const endFade = fullLoop ? 1.0 : sstep(0.0, 0.08, frac) * (1.0 - sstep(0.92, 1.0, frac));
+
+    const geoField = evalGeologicalMountainField(wx, wz, opts.noiseScale, opts.seed);
+    const spurField = evalGeologicalMountainField(wx * 1.5 + 23.0, wz * 1.5 - 17.0, opts.noiseScale * 1.4, opts.seed + 5.1);
+
+    const macroAng =
+      0.52 +
+      Math.sin(ang * 4.0 + opts.seed) * 0.24 +
+      Math.cos(ang * 7.0 - opts.seed * 0.7) * 0.16 +
+      Math.sin(ang * 11.0 + opts.seed * 1.3) * 0.08;
+    let hNorm = clamp01(macroAng * 0.58 + geoField * 0.42);
+    if (opts.dipNorthWindow) {
+      const northAlign = Math.max(0, -cosA);
+      const northMask = sstep(0.74, 0.94, northAlign);
+      hNorm *= 1.0 - northMask * 0.78;
+    }
+
+    const peakY = opts.minHeight + (opts.maxHeight - opts.minHeight) * hNorm;
+    const spanH = Math.max(1.0, peakY - opts.baseY);
+    const slopeMass = radProf * (0.78 + 0.34 * geoField) + Math.pow(radProf, 0.52) * (1.0 - radProf) * spurField * 0.42;
+    let wy = opts.baseY + spanH * slopeMass * (0.28 + 0.72 * endFade);
+    // Physical horizontal sedimentary rock ledges along cliff slopes
+    wy += Math.sin(wy * 0.92 + geoField * 2.6) * 0.28 * radProf * (1.0 - radProf * 0.4);
+
+    return { wx, wy, wz };
+  };
+
   const positions: number[] = [];
+  const normals: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
+  const dAng = (opts.endAngle - opts.startAngle) / opts.segments;
+  const dRf = 1.0 / opts.radialSegs;
 
   for (let r = 0; r < rows; r++) {
-    const prof = rowProfiles[r];
+    const rf = r / opts.radialSegs;
     for (let c = 0; c < cols; c++) {
       const frac = c / opts.segments;
       const ang = opts.startAngle + (opts.endAngle - opts.startAngle) * frac;
-      const sinA = Math.sin(ang);
-      const cosA = Math.cos(ang);
+      const p = evalRingPoint(ang, rf);
+      positions.push(p.wx, p.wy, p.wz);
 
-      // Organic asymmetrical terraced underwater seamount silhouette
-      // Broad massif shoulders + eroded sea-cliff mesas + varied rocky crag summits (no uniform V-sawtooth!)
-      const warpA = ang + Math.sin(ang * 3.0 + opts.seed * 0.5) * 0.14;
-      const massifA = Math.sin(warpA * 4.0 + opts.seed) * 0.28 + Math.cos(warpA * 7.0 - opts.seed * 0.7) * 0.19;
-      const shoulderB = Math.sin(warpA * 12.0 + opts.seed * 1.3) * 0.12 + Math.cos(warpA * 19.0 - opts.seed * 1.1) * 0.075;
-      const cragMicro =
-        Math.sin(warpA * 31.0 + opts.seed * 1.9) * 0.048 +
-        Math.cos(warpA * 47.0 - opts.seed * 2.3) * 0.028;
-      // Soft geological mesa terracing on mid-upper elevations (quantizes slightly into flat-ish reef benches & ledges)
-      const rawH = clamp01(0.50 + massifA + shoulderB + cragMicro);
-      const terraceWave = Math.sin(rawH * Math.PI * 5.0) * 0.028;
-      let hNorm = clamp01(rawH + terraceWave);
-
-      // Smoothly taper ends if arc is not a full 360° loop
-      const fullLoop = Math.abs(opts.endAngle - opts.startAngle) >= Math.PI * 1.99;
-      if (!fullLoop) {
-        const edgeFade = sstep(0.0, 0.08, frac) * (1 - sstep(0.92, 1.0, frac));
-        hNorm *= 0.25 + 0.75 * edgeFade;
+      // Analytical 3D tangent cross-product normal from continuous 2D radial heightfield
+      const pA0 = evalRingPoint(ang - dAng * 0.5, rf);
+      const pA1 = evalRingPoint(ang + dAng * 0.5, rf);
+      const pR0 = evalRingPoint(ang, Math.max(0, rf - dRf * 0.5));
+      const pR1 = evalRingPoint(ang, Math.min(1, rf + dRf * 0.5));
+      const tAx = pA1.wx - pA0.wx;
+      const tAy = pA1.wy - pA0.wy;
+      const tAz = pA1.wz - pA0.wz;
+      const tRx = pR1.wx - pR0.wx;
+      const tRy = pR1.wy - pR0.wy;
+      const tRz = pR1.wz - pR0.wz;
+      let nx = tAy * tRz - tAz * tRy;
+      let ny = tAz * tRx - tAx * tRz;
+      let nz = tAx * tRy - tAy * tRx;
+      if (ny < 0) {
+        nx = -nx;
+        ny = -ny;
+        nz = -nz;
       }
-
-      // Optional dip behind the northern REF1 arch window so northern REF5/REF6 framing stays 100% pure
-      if (opts.dipNorthWindow) {
-        const northAlign = Math.max(0, -cosA);
-        const northMask = sstep(0.74, 0.94, northAlign);
-        hNorm *= 1.0 - northMask * 0.78;
-      }
-
-      const crestY = opts.minHeight + (opts.maxHeight - opts.minHeight) * hNorm;
-      const rad =
-        opts.baseRadius +
-        (Math.sin(ang * 4.0 + opts.seed * 0.6) * 0.6 + Math.cos(ang * 7.0 - opts.seed) * 0.4) *
-          opts.radiusWaveAmp;
-
-      // Vertical buttress ribs & sea-erosion fault gullies carving 3D depth across the entire cliff face
-      const faultGully = (1.0 - Math.abs(Math.sin(ang * 14.0 + opts.seed * 1.1))) * 2.2 - 1.1;
-      const ribWave =
-        Math.sin(ang * 23.0 - opts.seed * 0.8 + r * 0.14) * 1.15 +
-        Math.cos(ang * 37.0 + opts.seed * 1.7) * 0.55;
-      const strataDisp = faultGully + ribWave;
-
-      let localR = rad;
-      let y = crestY;
-      if (r === rows - 1) {
-        localR = rad + opts.backSpread;
-        y = opts.baseY;
-      } else {
-        const spanH = crestY - opts.baseY;
-        const ledgeShift = (Math.sin(ang * 17.0 + opts.seed + r * 0.9) * 0.6 + faultGully * 0.28) * prof.ledgeJitter * spanH;
-        localR = rad - opts.frontSpread * prof.rFrac - strataDisp * prof.ribWeight;
-        y = opts.baseY + spanH * prof.hFrac + ledgeShift;
-      }
-
-      const wx = opts.centerX + sinA * localR;
-      const wz = opts.centerZ + cosA * localR;
-      positions.push(wx, y, wz);
-      uvs.push(frac * 16.0, r / (rows - 1));
+      const nLen = Math.hypot(nx, ny, nz) || 1;
+      normals.push(nx / nLen, ny / nLen, nz / nLen);
+      uvs.push(frac * 20.0, rf * 4.0);
     }
   }
 
@@ -907,16 +1159,21 @@ function buildRadialSculptedRidgeArc(opts: {
       const b = a + 1;
       const d = (r + 1) * cols + c;
       const e = d + 1;
-      // Inward & upward facing winding!
+      // Outward/upward (+Y) front-facing winding
       indices.push(a, d, e, a, e, b);
     }
   }
 
+  // Watertight downward skirts on all 4 edges (inner talus toe, outer back toe, and both arc ends)
+  appendTerrainBlockSkirts(positions, normals, uvs, indices, cols, rows, opts.skirtFloorY);
+
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
-  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
   return geo;
 }
 
@@ -1148,21 +1405,24 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
   let archCount = 0;
   let silhouetteFeatureCount = 0;
 
-  // ── Ring 1 (Near-outer, r ~ 58..68m, East -> South -> West arc, tucks smoothly into NW/NE flanks) ──
+  // ── Ring 1 (Near-outer, r ~ 54..80m, 26m-deep real 2D volumetric terrain mountain range wrapping E -> S -> W) ──
   {
-    const arc = buildRadialSculptedRidgeArc({
+    const arc = buildVolumetricRadialTerrainRing({
       centerX,
       centerZ,
       startAngle: -Math.PI * 0.76,
       endAngle: Math.PI * 0.76,
-      segments: 220,
-      baseRadius: 60.0,
+      segments: 120,
+      radialSegs: 12,
+      baseRadius: 65.0,
       radiusWaveAmp: 6.5,
       minHeight: 11.5,
-      maxHeight: 22.5,
-      frontSpread: 11.0,
-      backSpread: 8.5,
+      maxHeight: 22.0,
+      frontSpread: 15.0,
+      backSpread: 13.0,
       baseY: -2.0,
+      skirtFloorY: -6.0,
+      noiseScale: 0.048,
       seed: 1.7,
     });
     const baked = bakeRockCurvatureAttributes(arc, {
@@ -1174,27 +1434,31 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
     arc.dispose();
     const mesh = new THREE.Mesh(baked, mats.horizonNear);
     mesh.name = 'horizon-ring-1-near';
+    mesh.userData.volumetricTerrain = true;
     group.add(mesh);
     ringNames.push(mesh.name);
   }
 
-  // ── Ring 2 (Mid-far, r ~ 80..96m): Sculpted ridge arc + 8 giant underwater rock arches + coral & kelp silhouettes ──
+  // ── Ring 2 (Mid-far, r ~ 76..114m, 38m-deep real 2D volumetric mountain range + 8 giant 3D rock arches + canopies) ──
   {
     const parts: THREE.BufferGeometry[] = [];
     parts.push(
-      buildRadialSculptedRidgeArc({
+      buildVolumetricRadialTerrainRing({
         centerX,
         centerZ,
         startAngle: -Math.PI * 0.84,
         endAngle: Math.PI * 0.84,
-        segments: 220,
-        baseRadius: 84.0,
+        segments: 128,
+        radialSegs: 12,
+        baseRadius: 94.0,
         radiusWaveAmp: 8.5,
         minHeight: 15.5,
-        maxHeight: 29.0,
-        frontSpread: 12.5,
-        backSpread: 9.0,
+        maxHeight: 28.5,
+        frontSpread: 20.0,
+        backSpread: 18.0,
         baseY: -2.5,
+        skirtFloorY: -7.0,
+        noiseScale: 0.036,
         seed: 4.3,
       }),
     );
@@ -1273,27 +1537,31 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
     rawMerged.dispose();
     const mesh = new THREE.Mesh(baked, mats.horizonMid);
     mesh.name = 'horizon-ring-2-mid';
+    mesh.userData.volumetricTerrain = true;
     group.add(mesh);
     ringNames.push(mesh.name);
   }
 
-  // ── Ring 3 (Far, r ~ 118..142m, full 360° misty cyan sea-mountain silhouettes + tall distant coral peaks) ──
+  // ── Ring 3 (Far, r ~ 112..162m, 50m-deep real 2D volumetric sea-mountain terrain range + distant coral spires) ──
   {
     const parts: THREE.BufferGeometry[] = [];
     parts.push(
-      buildRadialSculptedRidgeArc({
+      buildVolumetricRadialTerrainRing({
         centerX,
         centerZ,
         startAngle: -Math.PI * 0.86,
         endAngle: Math.PI * 0.86,
-        segments: 192,
-        baseRadius: 128.0,
+        segments: 116,
+        radialSegs: 11,
+        baseRadius: 136.0,
         radiusWaveAmp: 12.0,
-        minHeight: 22.0,
-        maxHeight: 38.0,
-        frontSpread: 16.0,
-        backSpread: 12.0,
+        minHeight: 21.5,
+        maxHeight: 37.5,
+        frontSpread: 26.0,
+        backSpread: 24.0,
         baseY: -3.5,
+        skirtFloorY: -8.5,
+        noiseScale: 0.026,
         seed: 7.2,
       }),
     );
@@ -1320,25 +1588,29 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
     rawMerged.dispose();
     const mesh = new THREE.Mesh(baked, mats.horizonFar);
     mesh.name = 'horizon-ring-3-far';
+    mesh.userData.volumetricTerrain = true;
     group.add(mesh);
     ringNames.push(mesh.name);
   }
 
-  // ── Ring 4 (Abyssal ultra-far horizon, r ~ 162..192m, full 360° pelagic cyan mist peaks) ──
+  // ── Ring 4 (Abyssal ultra-far horizon, r ~ 156..220m, 64m-deep real 2D volumetric pelagic seamount range) ──
   {
-    const arc = buildRadialSculptedRidgeArc({
+    const arc = buildVolumetricRadialTerrainRing({
       centerX,
       centerZ,
       startAngle: -Math.PI * 0.88,
       endAngle: Math.PI * 0.88,
-      segments: 148,
-      baseRadius: 174.0,
+      segments: 100,
+      radialSegs: 10,
+      baseRadius: 188.0,
       radiusWaveAmp: 14.0,
-      minHeight: 30.0,
-      maxHeight: 48.0,
-      frontSpread: 20.0,
-      backSpread: 14.0,
+      minHeight: 28.0,
+      maxHeight: 46.0,
+      frontSpread: 34.0,
+      backSpread: 30.0,
       baseY: -5.0,
+      skirtFloorY: -11.0,
+      noiseScale: 0.019,
       seed: 11.4,
     });
     const baked = bakeRockCurvatureAttributes(arc, {
@@ -1350,6 +1622,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
     arc.dispose();
     const mesh = new THREE.Mesh(baked, mats.horizonAbyss);
     mesh.name = 'horizon-ring-4-abyss';
+    mesh.userData.volumetricTerrain = true;
     group.add(mesh);
     ringNames.push(mesh.name);
   }
