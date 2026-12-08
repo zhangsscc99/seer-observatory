@@ -263,7 +263,8 @@ export function buildChunkedTerrainSystem(
       const initialLod: 0 | 1 | 2 = isCenter ? 0 : isInnerRing ? 1 : 2;
       const mesh = new THREE.Mesh(initialLod === 0 ? geo0 : initialLod === 1 ? geo1 : geo2, mats.ground);
       mesh.name = isCenter ? 'coral-shoal-ground' : `coral-shoal-chunk-${gx + halfGrid}-${gz + halfGrid}`;
-      mesh.receiveShadow = isInnerRing;
+      // #18: Enable shadow reception across ALL 25 terrain chunks (entire 240x240m world!)
+      mesh.receiveShadow = true;
       mesh.frustumCulled = true;
       group.add(mesh);
 
@@ -302,7 +303,7 @@ export function buildChunkedTerrainSystem(
       if (nextLod !== ch.currentLod) {
         ch.currentLod = nextLod;
         ch.mesh.geometry = ch.lodGeos[nextLod];
-        ch.mesh.receiveShadow = nextLod === 0 || ch.isCenter;
+        ch.mesh.receiveShadow = true;
       }
     }
   };

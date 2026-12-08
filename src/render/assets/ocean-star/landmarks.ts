@@ -28,19 +28,34 @@ function buildSculptedRidgeStrip(
   backSpreadZ: number,
   baseY: number,
   seedOffset: number,
-  subdivisions = 40,
+  subdivisions = 48,
 ): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(
     controlPoints.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
   );
   const cols = subdivisions + 1;
-  const rows = 6; // base-front -> lower-terrace -> mid-strata -> upper-shoulder -> crest -> back-toe
+  // 10 stratified geological elevation bands with smooth beveled crest + back shoulder (zero origami fold or rim hairline!)
+  const rows = 10;
+  const profile: Array<[number, number, number]> = [
+    [0.00, 1.00, 0.00],
+    [0.13, 0.85, 0.32],
+    [0.27, 0.70, -0.18],
+    [0.42, 0.56, 0.36],
+    [0.57, 0.42, -0.20],
+    [0.72, 0.28, 0.28],
+    [0.86, 0.16, -0.12],
+    [0.97, 0.04, 0.06],
+    [0.92, -0.24, 0.00],
+    [0.00, -1.00, 0.00],
+  ];
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
   const pt = new THREE.Vector3();
   for (let r = 0; r < rows; r++) {
+    const [hFrac, spreadFrac, terracePush] = profile[r];
+    const isBackToe = r === rows - 1;
     for (let c = 0; c < cols; c++) {
       const frac = c / subdivisions;
       curve.getPointAt(frac, pt);
@@ -48,43 +63,33 @@ function buildSculptedRidgeStrip(
       const cy = pt.y;
       const cz = pt.z;
 
-      const waveA = Math.sin(frac * Math.PI * 6.0 + seedOffset) * 0.78;
-      const waveB = Math.cos(frac * Math.PI * 11.5 - seedOffset * 0.7) * 0.42;
-      const ridgeFacet = Math.sin(frac * Math.PI * 19.0 + seedOffset * 1.3) * 0.18;
-      const strata = waveA + waveB + ridgeFacet;
+      // Ridged multifractal crag + geological bedding fault offset along the ridge span
+      const waveA = Math.sin(frac * Math.PI * 6.0 + seedOffset) * 0.82;
+      const waveB = Math.cos(frac * Math.PI * 13.0 - seedOffset * 0.7) * 0.48;
+      const ridgedC = (1.0 - Math.abs(Math.sin(frac * Math.PI * 19.0 + seedOffset * 1.4))) * 0.62 - 0.31;
+      const jointD = Math.sin(frac * Math.PI * 31.0 - seedOffset * 2.1 + r * 0.45) * 0.22;
+      const strata = waveA + waveB + ridgedC + jointD;
 
       let x = cx;
       let y = cy;
       let z = cz;
 
-      if (r === 0) {
-        x = cx + strata * 0.35;
-        y = baseY;
-        z = cz + frontSpreadZ + waveA * 0.95;
-      } else if (r === 1) {
-        x = cx + strata * 0.44;
-        y = baseY + (cy - baseY) * (0.28 + 0.045 * waveA);
-        z = cz + frontSpreadZ * 0.74 + strata * 0.58;
-      } else if (r === 2) {
-        x = cx + strata * 0.48;
-        y = baseY + (cy - baseY) * (0.56 + 0.055 * waveB);
-        z = cz + frontSpreadZ * 0.44 + strata * 0.52;
-      } else if (r === 3) {
-        x = cx + strata * 0.28;
-        y = baseY + (cy - baseY) * (0.85 + 0.03 * waveA);
-        z = cz + frontSpreadZ * 0.18 + strata * 0.24;
-      } else if (r === 4) {
-        x = cx;
-        y = cy + ridgeFacet * 0.45;
-        z = cz;
-      } else {
+      if (isBackToe) {
         x = cx;
         y = baseY;
         z = cz - backSpreadZ;
+      } else {
+        const spanH = cy - baseY;
+        const ledgeNoise = Math.sin(frac * Math.PI * 9.0 + r * 1.15 + seedOffset) * 0.032;
+        const crestCrag = r >= 8 ? ridgedC * 1.35 + jointD * 0.7 : 0.0;
+        const terraceStep = terracePush * (0.55 + 0.45 * Math.cos(frac * Math.PI * 7.5 + seedOffset));
+        x = cx + strata * (0.24 + 0.34 * spreadFrac);
+        y = r === 0 ? baseY : baseY + spanH * clamp01(hFrac + ledgeNoise * (1.0 - Math.abs(hFrac - 0.5) * 1.5)) + crestCrag;
+        z = cz + frontSpreadZ * spreadFrac + (strata * 0.58 + terraceStep * 1.15) * (0.22 + 0.78 * Math.max(0, spreadFrac));
       }
 
       positions.push(x, y, z);
-      uvs.push(frac * 5.0, r / (rows - 1));
+      uvs.push(frac * 8.0, hFrac);
     }
   }
 
@@ -184,10 +189,10 @@ function createUnderwaterAbyssalBasin(mats: OceanStarMaterials): THREE.Mesh {
     const angle = (i / segments) * Math.PI * 2;
     const cx = Math.sin(angle);
     const cz = -Math.cos(angle);
-    // Slight organic outer rim lift merges the distant seabed floor softly into horizon mist
-    const rimWave = Math.sin(angle * 5.0 + 0.7) * 2.5 + Math.cos(angle * 3.0 - 0.4) * 2.0;
-    positions.push(cx * innerRadius, -2.0, cz * innerRadius + 26.5);
-    positions.push(cx * outerRadius, 6.5 + rimWave, cz * outerRadius + 26.5);
+    // Low organic abyssal seabed rim (stays grounded below distant ridges so it never looks like snow hills!)
+    const rimWave = Math.sin(angle * 5.0 + 0.7) * 1.1 + Math.cos(angle * 3.0 - 0.4) * 0.9;
+    positions.push(cx * innerRadius, -2.4, cz * innerRadius + 26.5);
+    positions.push(cx * outerRadius, 0.8 + rimWave, cz * outerRadius + 26.5);
   }
   for (let i = 0; i < segments; i++) {
     const a = i * 2;
@@ -201,6 +206,8 @@ function createUnderwaterAbyssalBasin(mats: OceanStarMaterials): THREE.Mesh {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setIndex(indices);
 
+  // NOTE (#08): Renders inside EffectComposer linear HDR pipeline (OutputPass handles ACES + linear->sRGB!).
+  // Must NOT include <colorspace_fragment> or it suffers double-gamma blowout to snow-white!
   const material = new THREE.ShaderMaterial({
     vertexShader: /* glsl */ `
       varying vec3 vWorldPoint;
@@ -217,15 +224,18 @@ function createUnderwaterAbyssalBasin(mats: OceanStarMaterials): THREE.Mesh {
       uniform float uNearClear;
       void main() {
         float dist = length(vWorldPoint - cameraPosition);
+        // Subtle procedural deep-seabed silt undulation so outer floor is never a flat plastic sheet
+        float silt = 0.5 + 0.5 * sin(vWorldPoint.x * 0.055 + cos(vWorldPoint.z * 0.048) * 1.4);
+        vec3 bedCol = uBasinColor * mix(0.86, 1.08, silt);
         float depth = 0.0115 * max(0.0, dist - uNearClear);
         float mistFactor = 1.0 - exp(-depth * depth);
-        gl_FragColor = vec4(mix(uBasinColor, uHorizonColor, clamp(mistFactor, 0.0, 1.0)), 1.0);
-        #include <colorspace_fragment>
+        vec3 col = mix(bedCol, uHorizonColor, clamp(mistFactor, 0.0, 0.92));
+        gl_FragColor = vec4(col, 1.0);
       }
     `,
     uniforms: {
-      uHorizonColor: { value: mats.shared.uFogFarColor.value.clone() },
-      uBasinColor: { value: new THREE.Color(0x6e849c) },
+      uHorizonColor: mats.shared.uFogFarColor,
+      uBasinColor: { value: new THREE.Color(0x2d4b6a) },
       uNearClear: mats.shared.uHeightFogNearClear,
     },
     fog: false,
@@ -291,11 +301,12 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
       ),
     );
 
-    const nearMerged = paintVerticalGradient(safeMerge(nearParts, true), 0x5e7090, 0x8ea4c4, -1.5, 19.5);
+    const nearMerged = paintVerticalGradient(safeMerge(nearParts, true), 0x4e6786, 0x7692b2, -1.5, 19.5);
     for (const g of nearParts) g.dispose();
     const nearMesh = new THREE.Mesh(nearMerged, mats.ridgeNear);
     nearMesh.name = 'ridge-layer-1-near';
-    nearMesh.receiveShadow = false;
+    nearMesh.castShadow = true;
+    nearMesh.receiveShadow = true;
     group.add(nearMesh);
     layerNames.push(nearMesh.name);
   }
@@ -367,10 +378,12 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
       ),
     );
 
-    const midMerged = paintVerticalGradient(safeMerge(midParts, true), 0x667a9a, 0x94aac8, 1.0, 17.5);
+    const midMerged = paintVerticalGradient(safeMerge(midParts, true), 0x526b8a, 0x7894b2, 1.0, 17.5);
     for (const g of midParts) g.dispose();
     const midMesh = new THREE.Mesh(midMerged, mats.ridgeMid);
     midMesh.name = 'ridge-layer-2-mid';
+    midMesh.castShadow = true;
+    midMesh.receiveShadow = true;
     group.add(midMesh);
     layerNames.push(midMesh.name);
   }
@@ -399,7 +412,7 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
       ),
     );
 
-    const farMerged = paintVerticalGradient(safeMerge(farParts, true), 0x6e84a2, 0x9cb4ce, -1.0, 20.5);
+    const farMerged = paintVerticalGradient(safeMerge(farParts, true), 0x46607e, 0x6682a0, -1.0, 20.5);
     for (const g of farParts) g.dispose();
     const farMesh = new THREE.Mesh(farMerged, mats.ridgeFar);
     farMesh.name = 'ridge-layer-3-far';
@@ -431,7 +444,7 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
       ),
     );
 
-    const abyssMerged = paintVerticalGradient(safeMerge(abyssParts, true), 0x748aa4, 0x9ab2ca, -2.0, 24.0);
+    const abyssMerged = paintVerticalGradient(safeMerge(abyssParts, true), 0x425c7a, 0x5e7a96, -2.0, 24.0);
     for (const g of abyssParts) g.dispose();
     const abyssMesh = new THREE.Mesh(abyssMerged, mats.ridgeAbyss);
     abyssMesh.name = 'ridge-layer-4-abyss';
@@ -759,24 +772,39 @@ function buildRadialSculptedRidgeArc(opts: {
   dipNorthWindow?: boolean;
 }): THREE.BufferGeometry {
   const cols = opts.segments + 1;
-  const rows = 6; // inner-toe -> lower-terrace -> mid-strata -> upper-shoulder -> crest -> back-toe
+  // 10 stratified rock elevation bands with smooth back-shoulder bevel (zero origami crease or rim hairline!)
+  const rows = 10;
+  const profile: Array<[number, number, number]> = [
+    [0.00, 1.00, 0.00],
+    [0.13, 0.85, 0.36],
+    [0.27, 0.70, -0.20],
+    [0.42, 0.56, 0.40],
+    [0.57, 0.42, -0.22],
+    [0.72, 0.28, 0.32],
+    [0.86, 0.15, -0.14],
+    [0.97, 0.04, 0.08],
+    [0.92, -0.24, 0.00],
+    [0.00, -1.00, 0.00],
+  ];
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
   for (let r = 0; r < rows; r++) {
+    const [hFrac, spreadFrac, terracePush] = profile[r];
+    const isBackToe = r === rows - 1;
     for (let c = 0; c < cols; c++) {
       const frac = c / opts.segments;
       const ang = opts.startAngle + (opts.endAngle - opts.startAngle) * frac;
       const sinA = Math.sin(ang);
       const cosA = Math.cos(ang);
 
-      // Multi-harmonic organic mountain ridge silhouette (broad peaks + secondary reef pinnacles + crags)
-      const peakA = Math.sin(ang * 5.0 + opts.seed) * 0.42;
-      const peakB = Math.cos(ang * 9.0 - opts.seed * 0.7) * 0.28;
-      const peakC = Math.sin(ang * 15.0 + opts.seed * 1.4) * 0.16;
-      const peakD = Math.cos(ang * 23.0 - opts.seed * 1.9) * 0.08;
-      let hNorm = clamp01(0.52 + peakA + peakB + peakC + peakD);
+      // Multi-harmonic ridged multifractal mountain silhouette (asymmetric craggy peaks, zero smooth paper waves)
+      const peakA = Math.sin(ang * 5.0 + opts.seed) * 0.36;
+      const peakB = Math.cos(ang * 9.0 - opts.seed * 0.7) * 0.24;
+      const ridgeC = (1.0 - Math.abs(Math.sin(ang * 14.0 + opts.seed * 1.4))) * 0.28 - 0.14;
+      const peakD = Math.cos(ang * 23.0 - opts.seed * 1.9) * 0.10;
+      let hNorm = clamp01(0.52 + peakA + peakB + ridgeC + peakD);
 
       // Smoothly taper ends if arc is not a full 360° loop
       const fullLoop = Math.abs(opts.endAngle - opts.startAngle) >= Math.PI * 1.99;
@@ -798,34 +826,29 @@ function buildRadialSculptedRidgeArc(opts: {
         (Math.sin(ang * 4.0 + opts.seed * 0.6) * 0.6 + Math.cos(ang * 7.0 - opts.seed) * 0.4) *
           opts.radiusWaveAmp;
 
-      const strataWave = Math.sin(ang * 13.0 + opts.seed * 1.1) * 0.9 + Math.cos(ang * 21.0 - opts.seed) * 0.45;
+      const strataWave =
+        Math.sin(ang * 13.0 + opts.seed * 1.1) * 1.05 +
+        Math.cos(ang * 21.0 - opts.seed + r * 0.55) * 0.55 +
+        Math.sin(ang * 33.0 + r * 1.1) * 0.28;
 
       let localR = rad;
       let y = crestY;
-      if (r === 0) {
-        localR = rad - opts.frontSpread - strataWave * 0.9;
-        y = opts.baseY;
-      } else if (r === 1) {
-        localR = rad - opts.frontSpread * 0.74 - strataWave * 0.6;
-        y = opts.baseY + (crestY - opts.baseY) * (0.28 + 0.04 * Math.sin(ang * 11.0 + opts.seed));
-      } else if (r === 2) {
-        localR = rad - opts.frontSpread * 0.44 - strataWave * 0.5;
-        y = opts.baseY + (crestY - opts.baseY) * (0.58 + 0.05 * Math.cos(ang * 17.0 - opts.seed));
-      } else if (r === 3) {
-        localR = rad - opts.frontSpread * 0.16 - strataWave * 0.25;
-        y = opts.baseY + (crestY - opts.baseY) * 0.86;
-      } else if (r === 4) {
-        localR = rad;
-        y = crestY;
-      } else {
+      if (isBackToe) {
         localR = rad + opts.backSpread;
         y = opts.baseY;
+      } else {
+        const spanH = crestY - opts.baseY;
+        const ledgeOffset = Math.sin(ang * 15.0 + r * 1.2 + opts.seed) * 0.028;
+        const stepIndent = terracePush * (0.65 + 0.45 * Math.sin(ang * 11.0 - opts.seed));
+        const crestJitter = r >= 8 ? Math.sin(ang * 27.0 + opts.seed) * 0.55 : 0.0;
+        localR = rad - opts.frontSpread * spreadFrac - (strataWave * 0.72 + stepIndent * 1.4) * Math.max(0, spreadFrac);
+        y = r === 0 ? opts.baseY : opts.baseY + spanH * clamp01(hFrac + ledgeOffset) + crestJitter;
       }
 
       const wx = opts.centerX + sinA * localR;
       const wz = opts.centerZ + cosA * localR;
       positions.push(wx, y, wz);
-      uvs.push(frac * 12.0, r / (rows - 1));
+      uvs.push(frac * 18.0, hFrac);
     }
   }
 
@@ -1093,7 +1116,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       baseY: -2.0,
       seed: 1.7,
     });
-    const colored = paintVerticalGradient(arc, 0x546a84, 0x869eb6, -1.0, 22.5);
+    const colored = paintVerticalGradient(arc, 0x3f5670, 0x627c96, -1.0, 22.5);
     const mesh = new THREE.Mesh(colored, mats.horizonNear);
     mesh.name = 'horizon-ring-1-near';
     group.add(mesh);
@@ -1184,7 +1207,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       silhouetteFeatureCount++;
     }
 
-    const merged = paintVerticalGradient(safeMerge(parts, false), 0x58708a, 0x8aa2ba, -1.0, 29.0);
+    const merged = paintVerticalGradient(safeMerge(parts, false), 0x425a74, 0x64809a, -1.0, 29.0);
     for (const p of parts) p.dispose();
     const mesh = new THREE.Mesh(merged, mats.horizonMid);
     mesh.name = 'horizon-ring-2-mid';
@@ -1224,7 +1247,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       silhouetteFeatureCount++;
     }
 
-    const merged = paintVerticalGradient(safeMerge(parts, false), 0x5c748c, 0x8ca4ba, -2.0, 38.0);
+    const merged = paintVerticalGradient(safeMerge(parts, false), 0x445e78, 0x647e98, -2.0, 38.0);
     for (const p of parts) p.dispose();
     const mesh = new THREE.Mesh(merged, mats.horizonFar);
     mesh.name = 'horizon-ring-3-far';
@@ -1249,7 +1272,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       baseY: -5.0,
       seed: 11.4,
     });
-    const colored = paintVerticalGradient(arc, 0x5e768e, 0x8ca4b8, -3.0, 48.0);
+    const colored = paintVerticalGradient(arc, 0x425c76, 0x607a92, -3.0, 48.0);
     const mesh = new THREE.Mesh(colored, mats.horizonAbyss);
     mesh.name = 'horizon-ring-4-abyss';
     group.add(mesh);

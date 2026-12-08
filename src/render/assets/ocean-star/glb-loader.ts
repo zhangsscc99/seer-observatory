@@ -940,11 +940,13 @@ function createCalibratedToonMaterial(
           float sunLit = smoothstep(-0.14, 0.34, osNdl);
           float shadowMask = 1.0 - sunLit;
 
-          // Clear cool-indigo underwater shadow shift (warm-gold key vs crisp cool-blue shadow, #09/#10)
+          // #09/#10: Rich cool-indigo underwater shadow shift + translucent deep-sea floor lift (preserves front rune glow, prevents flat grey AND #000 charcoal!)
           float glbShLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-          vec3 glbShDesat = mix(vec3(glbShLuma), gl_FragColor.rgb, 0.84);
-          vec3 coolShadowTint = glbShDesat * vec3(0.60, 0.72, 1.04) + vec3(0.010, 0.018, 0.046);
+          vec3 glbShDesat = mix(vec3(glbShLuma), gl_FragColor.rgb, 0.78);
+          vec3 coolShadowTint = glbShDesat * vec3(0.58, 0.70, 1.00) + vec3(0.008, 0.016, 0.040);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, coolShadowTint, shadowMask * uOsCoolShadow * (1.0 - osRuneGlowMask * 0.9));
+          // Translucent deep-ocean indigo ambient lift prevents pitch-black charcoal shadows on mobile/deep trenches
+          gl_FragColor.rgb = max(gl_FragColor.rgb, vec3(0.005, 0.012, 0.028));
 
           // Smooth continuous painterly brushwork modulation (ZERO quantized 12.5cm voxel stripes! #03)
           float brush = (osSmoothNoise(vOsWorldPos.xz * 2.2 + vec2(vOsWorldPos.y * 1.6, -vOsWorldPos.y * 1.1)) - 0.5) * 2.0;

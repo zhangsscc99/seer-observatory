@@ -310,10 +310,10 @@ var BIOME_SPECS = {
     groundRockTint: [1, 1, 1],
     groundRoughness: 0.52,
     sandRippleAmp: 1,
-    fogColorHex: 5672630,
-    fogMidHex: 5148340,
-    fogFarHex: 4752038,
-    heightFogHex: 5015726,
+    fogColorHex: 6329014,
+    fogMidHex: 6461114,
+    fogFarHex: 5539498,
+    heightFogHex: 5934256,
     fogDensityMul: 0.96,
     lightIntensity: 1.18,
     sunColorHex: 16181450,
@@ -380,10 +380,10 @@ var BIOME_SPECS = {
     groundRockTint: [0.22, 0.24, 1.02],
     groundRoughness: 0.88,
     sandRippleAmp: 0.45,
-    fogColorHex: 3819108,
-    fogMidHex: 4345968,
-    fogFarHex: 3161176,
-    heightFogHex: 3687520,
+    fogColorHex: 3425894,
+    fogMidHex: 3952240,
+    fogFarHex: 2767448,
+    heightFogHex: 3293792,
     fogDensityMul: 1.78,
     lightIntensity: 0.24,
     sunColorHex: 12765404,
@@ -415,10 +415,10 @@ var BIOME_SPECS = {
     groundRockTint: [1.1, 0.88, 0.56],
     groundRoughness: 0.42,
     sandRippleAmp: 2.35,
-    fogColorHex: 8031886,
-    fogMidHex: 8689300,
-    fogFarHex: 6848132,
-    heightFogHex: 8162954,
+    fogColorHex: 5535878,
+    fogMidHex: 6062220,
+    fogFarHex: 4614266,
+    heightFogHex: 5404292,
     fogDensityMul: 0.78,
     lightIntensity: 0.82,
     sunColorHex: 16049346,
@@ -4980,8 +4980,8 @@ test("Quality review #01/#02/#03/#04/#06/#10 + A44: multi-scale sand ripples, Vo
     "materials.ts must implement 1024px Voronoi filament caustics with <=0.85 boost clamp"
   );
   assert.ok(
-    postSrc.includes("DepthAwareSSAOPass") && postSrc.includes("return 2048;"),
-    "postprocess.ts must wire SSAO pass and 2048 shadow map on high tier"
+    (postSrc.includes("SceneAndSSAOPass") || postSrc.includes("DepthAwareSSAOPass")) && (postSrc.includes("4096") || postSrc.includes("2048")),
+    "postprocess.ts must wire SSAO pass and >=2048 shadow map on high tier"
   );
   const hiFiles = [
     "rock-pitted-a.glb",

@@ -936,8 +936,8 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): { mesh: THREE.Instanc
     });
   }
 
-  // Open tapered cylinder (top radius 0.52 -> bottom radius 1.35, unit height, 12 radial x 4 height segs)
-  const geo = new THREE.CylinderGeometry(0.52, 1.35, 1.0, 12, 4, true);
+  // Open tapered cylinder (top radius 0.52 -> bottom radius 1.35, unit height, 24 radial x 6 height segs for silk-smooth volumetric edges)
+  const geo = new THREE.CylinderGeometry(0.52, 1.35, 1.0, 24, 6, true);
   const shaftParams = new Float32Array(specs.length * 4);
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
@@ -952,6 +952,8 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): { mesh: THREE.Instanc
   mesh.name = 'volumetric-god-rays';
   mesh.renderOrder = 3;
   mesh.frustumCulled = false;
+  // Layer 2: rendered in dedicated VolumetricGodRayPass with scene DepthTexture + Sun ShadowMap (#05)
+  mesh.layers.set(2);
 
   const dummy = new THREE.Object3D();
   for (let i = 0; i < specs.length; i++) {
@@ -974,10 +976,18 @@ function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.Instance
   const mat = mats.godRay.clone();
   mat.uniforms.uTime = mats.shared.uTime;
   mat.uniforms.uQualityLevel = mats.shared.uQualityLevel;
+  mat.uniforms.uSceneDepth = mats.shared.uSceneDepth;
+  mat.uniforms.uUseSceneDepth = mats.shared.uUseSceneDepth;
+  mat.uniforms.uResolution = mats.shared.uResolution;
+  mat.uniforms.uCameraNear = mats.shared.uCameraNear;
+  mat.uniforms.uCameraFar = mats.shared.uCameraFar;
+  mat.uniforms.uSunShadowMap = mats.shared.uSunShadowMap;
+  mat.uniforms.uSunShadowMatrix = mats.shared.uSunShadowMatrix;
+  mat.uniforms.uHasShadowMap = mats.shared.uHasShadowMap;
   mat.uniforms.uBiomeGodRayMul = { value: 1.0 };
-  mat.uniforms.uColorDeep = { value: new THREE.Color(0x6478a4) };
-  mat.uniforms.uColorSurface = { value: new THREE.Color(0xb8c4da) };
-  mat.uniforms.uOpacity = { value: 0.06 };
+  mat.uniforms.uColorDeep = { value: new THREE.Color(0x6e92b4) };
+  mat.uniforms.uColorSurface = { value: new THREE.Color(0xc4d8e8) };
+  mat.uniforms.uOpacity = { value: 0.05 };
 
   const specs: GodRaySpec[] = [
     { pos: [7.4, 7.6, -1.6], topScale: 1.55, height: 15.8, rotZ: 0.16, rotX: 0.05, phase: 0.8, depthWeight: 1.45, swayAmp: 0.22, brightness: 1.45 },
@@ -985,7 +995,7 @@ function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.Instance
     { pos: [6.8, 7.5, 2.2], topScale: 1.42, height: 15.4, rotZ: 0.12, rotX: 0.04, phase: 4.1, depthWeight: 1.35, swayAmp: 0.20, brightness: 1.35 },
   ];
 
-  const geo = new THREE.CylinderGeometry(0.62, 1.85, 1.0, 12, 4, true);
+  const geo = new THREE.CylinderGeometry(0.62, 1.85, 1.0, 24, 6, true);
   const shaftParams = new Float32Array(specs.length * 4);
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
@@ -1000,6 +1010,7 @@ function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.Instance
   mesh.name = 'east-cliff-volumetric-god-rays';
   mesh.renderOrder = 3;
   mesh.frustumCulled = false;
+  mesh.layers.set(2);
 
   const dummy = new THREE.Object3D();
   for (let i = 0; i < specs.length; i++) {
@@ -1210,6 +1221,7 @@ export interface OceanStarRuntimeReport {
     shadowLightEnabled: boolean;
     shadowMapType: string;
     shadowMapSize: number;
+    shadowCoverageSpanM: number;
     shadowRadius: number;
     contactShadowCount: number;
     radialContactCount: number;
@@ -1433,7 +1445,11 @@ export class OceanStarController {
   private readonly waterReflectionCamera = new THREE.PerspectiveCamera(40, 16 / 9, 0.12, 320);
   private readonly reflDirTmp = new THREE.Vector3();
   private readonly reflLookTmp = new THREE.Vector3();
-  private waterReflectionPlaneY = 7.8;
+  private waterReflectionPlaneY = OCEAN_STAR.waterSurfaceY;
+  private readonly waterReflectionClipPlane = new THREE.Plane(
+    new THREE.Vector3(0, -1, 0),
+    OCEAN_STAR.waterSurfaceY + 0.15,
+  );
   private waterReflectionFrames = 0;
   private readonly terrainSystem: ChunkedTerrainSystem;
   private readonly groundMesh: THREE.Mesh;
@@ -1584,34 +1600,35 @@ export class OceanStarController {
     this.group.name = 'ocean-star-scene';
     this.group.visible = false;
 
-    // ── Warm golden underwater sunlight (hue-driven, low-sat) + subdued low-sat cool blue-slate ambient (A39 + A40) ──
+    // ── #09: Balanced 3-tier underwater lighting (warm golden key + crisp cool-indigo shadows, zero flat grey wash!) ──
     const hemi = new THREE.HemisphereLight(
       OCEAN_STAR_COLOR_SPEC.lighting.hemiSkyHex,
-      OCEAN_STAR_COLOR_SPEC.lighting.hemiGroundHex,
-      0.70,
+      0x445e80,
+      0.72,
     );
     hemi.position.set(0, 32, 0);
     this.group.add(hemi);
     this.hemiLight = hemi;
 
-    const sun = new THREE.DirectionalLight(0xffcf8f, 2.70);
-    sun.position.set(-7.5, 29.0, 9.0);
+    // ── #18 + A44: Full-map 4096x4096 directional shadow coverage ([-115, 115] = 230x230m) along exact golden sun vector ──
+    const sun = new THREE.DirectionalLight(0xffcf8f, 2.88);
+    sun.position.set(-32.0, 123.7, 38.4);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.near = 4;
-    sun.shadow.camera.far = 84;
-    sun.shadow.camera.left = -26;
-    sun.shadow.camera.right = 26;
-    sun.shadow.camera.top = 26;
-    sun.shadow.camera.bottom = -24;
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.065;
-    sun.shadow.radius = 3.8;
+    sun.shadow.mapSize.set(4096, 4096);
+    sun.shadow.camera.near = 10;
+    sun.shadow.camera.far = 260;
+    sun.shadow.camera.left = -115;
+    sun.shadow.camera.right = 115;
+    sun.shadow.camera.top = 115;
+    sun.shadow.camera.bottom = -115;
+    sun.shadow.bias = -0.00045;
+    sun.shadow.normalBias = 0.085;
+    sun.shadow.radius = 4.5;
     this.group.add(sun);
     this.sunLight = sun;
     this.mats.shared.uSunDirWorld.value.copy(sun.position).normalize();
 
-    const scatterFill = new THREE.DirectionalLight(OCEAN_STAR_COLOR_SPEC.lighting.scatterFillHex, 0.24);
+    const scatterFill = new THREE.DirectionalLight(OCEAN_STAR_COLOR_SPEC.lighting.scatterFillHex, 0.22);
     scatterFill.position.set(12, 14, -15);
     this.group.add(scatterFill);
     this.scatterFill = scatterFill;
@@ -1621,8 +1638,8 @@ export class OceanStarController {
     this.waterSurfaceDome.name = 'underwater-surface-dome';
     this.group.add(this.waterSurfaceDome);
 
-    // Live planar reflection target (384x216 RGBA) reflecting real 3D landmarks into water dome & wet sand (A38 ⑤)
-    this.waterReflectionRT = new THREE.WebGLRenderTarget(384, 216, {
+    // High-res live planar reflection target (768x432 RGBA, A44 quality-first) reflecting real 3D landmarks into water dome TIR mirror (#07)
+    this.waterReflectionRT = new THREE.WebGLRenderTarget(768, 432, {
       type: THREE.UnsignedByteType,
       format: THREE.RGBAFormat,
       minFilter: THREE.LinearFilter,
@@ -1864,7 +1881,8 @@ export class OceanStarController {
       this.sunLight.castShadow = false;
       this.rendererRef.shadowMap.enabled = false;
     } else {
-      const sz = tier === 'high' ? 2048 : 1024;
+      const maxTex = this.rendererRef.capabilities.maxTextureSize || 4096;
+      const sz = Math.min(tier === 'high' ? 4096 : 2048, maxTex);
       this.sunLight.castShadow = true;
       this.rendererRef.shadowMap.enabled = true;
       this.rendererRef.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -2291,10 +2309,13 @@ export class OceanStarController {
           sz: p.scale.z * 1.08,
         }));
         addInstancedBatch(`boulder-blue-outer-v${v}`, geo, this.mats.boulderBlue, transforms, {
-          castShadow: false,
+          castShadow: true,
           receiveShadow: true,
           lodDist: 92,
         });
+        for (const p of subset) {
+          addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.4, p.scale.z * 1.4, 0.024, p.rotY);
+        }
       }
     }
 
@@ -2337,10 +2358,13 @@ export class OceanStarController {
           sz: p.scale.z,
         }));
         addInstancedBatch(`boulder-grey-outer-v${v}`, geo, this.mats.boulderGrey, transforms, {
-          castShadow: false,
+          castShadow: true,
           receiveShadow: true,
           lodDist: 90,
         });
+        for (const p of midGrey) {
+          addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.85, p.scale.z * 1.75, 0.024, p.rotY);
+        }
       }
     }
 
@@ -2363,7 +2387,7 @@ export class OceanStarController {
         lodDist: 40,
       });
       for (const p of list) {
-        if (p.tier === 'near') addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.2, p.scale.z * 1.2);
+        addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.2, p.scale.z * 1.2);
       }
     }
 
@@ -2386,7 +2410,7 @@ export class OceanStarController {
         lodDist: 40,
       });
       for (const p of list) {
-        if (p.tier === 'near') addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.1, p.scale.z * 1.1);
+        addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.1, p.scale.z * 1.1);
       }
     }
 
@@ -2409,7 +2433,7 @@ export class OceanStarController {
         lodDist: 40,
       });
       for (const p of list) {
-        if (p.tier === 'near') addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.02, p.scale.z * 1.02);
+        addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.02, p.scale.z * 1.02);
       }
     }
 
@@ -2432,7 +2456,7 @@ export class OceanStarController {
         lodDist: 40,
       });
       for (const p of list) {
-        if (p.tier === 'near') addContactShadow(p.pos.x, p.pos.z, p.scale.x * 0.9, p.scale.z * 0.9);
+        addContactShadow(p.pos.x, p.pos.z, p.scale.x * 0.9, p.scale.z * 0.9);
       }
     }
 
@@ -2520,10 +2544,13 @@ export class OceanStarController {
           sz: p.scale.z,
         }));
         addInstancedBatch('far-horizon-reefs-instanced', farRockGeo, this.mats.ridgeNear, transforms, {
-          castShadow: false,
-          receiveShadow: false,
+          castShadow: true,
+          receiveShadow: true,
           lodDist: 175,
         });
+        for (const p of farRocks) {
+          addContactShadow(p.pos.x, p.pos.z, p.scale.x * 2.1, p.scale.z * 2.1, 0.028, p.rotY);
+        }
       }
       const farCorals = byKindFar('small-coral');
       if (farCorals.length) {
@@ -2730,8 +2757,8 @@ export class OceanStarController {
           pos: [-19.0, -0.4, -18.8],
           rot: [0, 0.52, 0],
           scale: [9.2, 9.2, 9.2],
-          castShadow: false,
-          receiveShadow: false,
+          castShadow: true,
+          receiveShadow: true,
         }),
       );
       vistaGroup.add(
@@ -2740,8 +2767,8 @@ export class OceanStarController {
           pos: [-9.2, 0.0, -17.2],
           rot: [0, 0.22, 0],
           scale: [5.0, 5.0, 5.0],
-          castShadow: false,
-          receiveShadow: false,
+          castShadow: true,
+          receiveShadow: true,
         }),
       );
       vistaGroup.add(
@@ -2750,8 +2777,8 @@ export class OceanStarController {
           pos: [19.8, 0.2, -12.5],
           rot: [0, -0.78, 0],
           scale: [6.4, 6.4, 6.4],
-          castShadow: false,
-          receiveShadow: false,
+          castShadow: true,
+          receiveShadow: true,
         }),
       );
       vistaGroup.add(
@@ -2760,8 +2787,8 @@ export class OceanStarController {
           pos: [-13.5, 0.1, -12.8],
           rot: [0, 0.4, 0],
           scale: [4.6, 4.6, 4.6],
-          castShadow: false,
-          receiveShadow: false,
+          castShadow: true,
+          receiveShadow: true,
         }),
       );
       vistaGroup.add(
@@ -2770,8 +2797,8 @@ export class OceanStarController {
           pos: [15.4, 0.0, 5.8],
           rot: [0, -1.9, 0],
           scale: [4.8, 4.8, 4.8],
-          castShadow: false,
-          receiveShadow: false,
+          castShadow: true,
+          receiveShadow: true,
         }),
       );
 
@@ -2812,13 +2839,16 @@ export class OceanStarController {
         container.position.set(lm.pos.x, lm.pos.y, lm.pos.z);
         container.rotation.y = lm.rotY;
 
-        // (A) Far 3D silhouette proxy (shown when camera dist > lm.switchDist)
+        // (A) Far 3D silhouette proxy (shown when camera dist > lm.switchDist — casts full-map shadow too! #18)
         const farMesh = new THREE.Mesh(getSilGeo(lm.kind), this.mats.distantSilhouette);
         farMesh.name = `${lm.id}-far-silhouette`;
         farMesh.scale.setScalar(lm.scale);
-        farMesh.castShadow = false;
-        farMesh.receiveShadow = false;
+        farMesh.castShadow = true;
+        farMesh.receiveShadow = true;
         container.add(farMesh);
+
+        // Full-map grounded contact shadow for every outer proximity landmark (#18)
+        addContactShadow(lm.pos.x, lm.pos.z, 7.6 * lm.scale, 6.8 * lm.scale, 0.032, lm.rotY);
 
         // (B) Full detailed real 3D geometry (shown when player/camera approaches within lm.switchDist!)
         const nearGroup = new THREE.Group();
@@ -2831,7 +2861,7 @@ export class OceanStarController {
               name: `${lm.id}-arch-glb`,
               pos: [0, -0.25, 0],
               scale: [7.6 * s, 7.4 * s, 7.4 * s],
-              castShadow: false,
+              castShadow: true,
               receiveShadow: true,
             }),
           );
@@ -2859,7 +2889,7 @@ export class OceanStarController {
               name: `${lm.id}-coral-main-glb`,
               pos: [0, -0.1, 0],
               scale: [5.4 * s, 5.6 * s, 5.2 * s],
-              castShadow: false,
+              castShadow: true,
               receiveShadow: true,
             }),
           );
@@ -2919,7 +2949,7 @@ export class OceanStarController {
               name: `${lm.id}-gate-glb`,
               pos: [0, -0.1, 0],
               scale: [6.4 * s, 6.4 * s, 6.4 * s],
-              castShadow: false,
+              castShadow: true,
               receiveShadow: true,
             }),
           );
@@ -2947,7 +2977,7 @@ export class OceanStarController {
               name: `${lm.id}-cave-crystal-glb`,
               pos: [0, -0.1, 0],
               scale: [4.8 * s, 4.8 * s, 4.8 * s],
-              castShadow: false,
+              castShadow: true,
               receiveShadow: true,
             }),
           );
@@ -2976,7 +3006,7 @@ export class OceanStarController {
               name: `${lm.id}-spire-glb`,
               pos: [0, -0.15, 0],
               scale: [5.2 * s, 5.8 * s, 5.2 * s],
-              castShadow: false,
+              castShadow: true,
               receiveShadow: true,
             }),
           );
@@ -3288,24 +3318,24 @@ export class OceanStarController {
     const depthFrac = clamp((surfY - this.walker.y) / surfY, 0, 1);
     const depthSunMul = 1.0 + (1.0 - depthFrac) * 0.22;
 
-    // Warm golden sunlight (#ffc472 in #ffb85c..#ffcf8f range) as dominant color source in core & south
     // Warm golden sunlight (#ffcf8f: golden hue at low saturation) as dominant color source in core & south
     const coreGoldenSunHex = 0xffcf8f;
     const southGoldenSunHex = 0xffd296;
-    this.sunLight.intensity = 2.70 * normLightMul * depthSunMul;
+    this.sunLight.intensity = 2.88 * normLightMul * depthSunMul;
     mixColor(this.sunLight.color, coreGoldenSunHex, north.sunColorHex, east.sunColorHex, southGoldenSunHex);
     this.mats.shared.uSunColor.value.copy(this.sunLight.color);
 
-    // Sculpted cool blue-indigo ambient ratio in core so golden sun & shadows separate cleanly (#09/#10)
-    const coreHemiIntensity = 0.70;
+    // #09/#10: Crisp 3-tier value hierarchy — balanced ambient fill in core (0.72) so SSAO & cast shadows stay sculpted,
+    // while giving East trench enough translucent indigo ambient (0.38) to never crush to #000 charcoal!
+    const coreHemiIntensity = 0.72;
     const coreHemiSkyHex = OCEAN_STAR_COLOR_SPEC.lighting.hemiSkyHex;
-    const coreHemiGroundHex = 0x526888;
+    const coreHemiGroundHex = 0x445e80;
     this.hemiLight.intensity =
-      wc * coreHemiIntensity + wn * north.hemiIntensity * 0.80 + we * east.hemiIntensity + ws * south.hemiIntensity * 0.72;
+      wc * coreHemiIntensity + wn * north.hemiIntensity * 0.74 + we * Math.max(east.hemiIntensity, 0.38) + ws * south.hemiIntensity * 0.72;
     mixColor(this.hemiLight.color, coreHemiSkyHex, north.hemiSkyHex, east.hemiSkyHex, south.hemiSkyHex);
     mixColor(this.hemiLight.groundColor, coreHemiGroundHex, north.hemiGroundHex, east.hemiGroundHex, south.hemiGroundHex);
 
-    this.scatterFill.intensity = 0.24 * (wc * 1.0 + wn * 0.72 + we * 0.48 + ws * 0.88);
+    this.scatterFill.intensity = 0.22 * (wc * 1.0 + wn * 0.72 + we * 0.62 + ws * 0.88);
 
     // Unified fog colors & density shift per biome (A40 low-sat misty slate-cerulean so distance desat stays monotonic!)
     const fogDensityMul =
@@ -3340,7 +3370,7 @@ export class OceanStarController {
     const godRayBoost =
       wc * core.godRayBoost + wn * north.godRayBoost + we * east.godRayBoost + ws * south.godRayBoost;
     this.mats.shared.uBiomeGodRayMul.value = godRayBoost;
-    this.eastGodRayMat.uniforms.uOpacity.value = we * 0.62;
+    this.eastGodRayMat.uniforms.uOpacity.value = we * 0.20;
     this.eastGodRayMesh.visible = we > 0.04;
   }
 
@@ -4640,6 +4670,51 @@ export class OceanStarController {
   }
 
   /**
+   * Synchronizes volumetric god-ray depth soft-intersection & real sun shadow-map occlusion uniforms (#05).
+   * Called right before VolumetricGodRayPass renders Layer 2 in OceanStarPostPipeline.
+   */
+  syncVolumetricUniforms(
+    camera: THREE.PerspectiveCamera,
+    depthTex: THREE.DepthTexture | null,
+    width: number,
+    height: number,
+  ): void {
+    const sh = this.mats.shared;
+    sh.uResolution.value.set(Math.max(1, width), Math.max(1, height));
+    sh.uCameraNear.value = camera.near;
+    sh.uCameraFar.value = camera.far;
+
+    if (depthTex) {
+      sh.uSceneDepth.value = depthTex;
+      sh.uUseSceneDepth.value = 1.0;
+      this.mats.godRay.depthTest = false;
+      this.eastGodRayMat.depthTest = false;
+    } else {
+      sh.uUseSceneDepth.value = 0.0;
+      this.mats.godRay.depthTest = true;
+      this.eastGodRayMat.depthTest = true;
+    }
+
+    const shadowDepthTex = this.sunLight.shadow.map?.depthTexture ?? null;
+    if (this.sunLight.castShadow && shadowDepthTex && this.rendererRef?.shadowMap.enabled) {
+      sh.uSunShadowMap.value = shadowDepthTex;
+      sh.uSunShadowMatrix.value.copy(this.sunLight.shadow.matrix);
+      sh.uHasShadowMap.value = 1.0;
+    } else {
+      sh.uHasShadowMap.value = 0.0;
+    }
+  }
+
+  /** Dynamic focus target distance (in meters) for depth-aware DOF (#11). */
+  getFocusTargetDistance(camera: THREE.PerspectiveCamera): number {
+    if (this.camOverride) {
+      return clamp(camera.position.distanceTo(this.camOverride.lookAt), 4.0, 28.0);
+    }
+    const dist = camera.position.distanceTo(this.heroPos);
+    return clamp(dist + 2.2, 4.5, 22.0);
+  }
+
+  /**
    * Renders the live mirrored 3D scene into `waterReflectionRT` so the overhead water surface dome
    * and shallow-water seabed pools reflect actual scene landmarks (corals, cliffs, stairs, ridges)
    * rather than purely procedural waves (A38 ⑤).
@@ -4650,23 +4725,32 @@ export class OceanStarController {
     if (!renderer || !scene || !this.revealed) return;
 
     this.lastCameraRef = camera;
-    const planeY = clamp(Math.max(camera.position.y + 2.8, 7.2), 4.5, OCEAN_STAR.waterSurfaceY - 0.5);
+    // #07: Lock planar reflection mirror strictly to the true physical water surface y = 16.5m
+    const planeY = OCEAN_STAR.waterSurfaceY;
     this.waterReflectionPlaneY = planeY;
+    this.mats.shared.uReflPlaneY.value = planeY;
+    this.waterReflectionClipPlane.constant = planeY + 0.15;
 
     camera.updateMatrixWorld();
     camera.getWorldDirection(this.reflDirTmp);
-    this.reflLookTmp.copy(camera.position).addScaledVector(this.reflDirTmp, 22.0);
+    this.reflLookTmp.copy(camera.position).addScaledVector(this.reflDirTmp, 24.0);
 
     const rc = this.waterReflectionCamera;
     rc.fov = camera.fov;
     rc.aspect = camera.aspect || 16 / 9;
     rc.near = camera.near;
-    rc.far = Math.min(camera.far, 280);
+    rc.far = Math.min(camera.far, 320);
     rc.position.set(camera.position.x, 2 * planeY - camera.position.y, camera.position.z);
-    rc.up.set(0, 1, 0);
+    // Avoid gimbal lock when looking nearly straight up at the Snell window
+    if (Math.abs(this.reflDirTmp.y) > 0.96) {
+      rc.up.set(0, 0, -1);
+    } else {
+      rc.up.set(0, 1, 0);
+    }
     rc.lookAt(this.reflLookTmp.x, 2 * planeY - this.reflLookTmp.y, this.reflLookTmp.z);
     rc.updateProjectionMatrix();
     rc.updateMatrixWorld();
+    this.mats.shared.uReflViewProj.value.multiplyMatrices(rc.projectionMatrix, rc.matrixWorldInverse);
 
     // Hide dome & tiny atmospheric overlays during reflection pass for speed and crisp landmark silhouettes
     const prevDomeVis = this.waterSurfaceDome.visible;
@@ -4682,6 +4766,8 @@ export class OceanStarController {
     renderer.getClearColor(prevClearCol);
     const prevClearAlpha = renderer.getClearAlpha();
     const prevToneMapping = renderer.toneMapping;
+    const prevClipPlanes = renderer.clippingPlanes;
+    const prevLocalClip = renderer.localClippingEnabled;
 
     this.waterSurfaceDome.visible = false;
     this.godRayMesh.visible = false;
@@ -4697,12 +4783,16 @@ export class OceanStarController {
     try {
       renderer.shadowMap.enabled = false;
       renderer.toneMapping = THREE.NoToneMapping;
+      renderer.localClippingEnabled = true;
+      renderer.clippingPlanes = [this.waterReflectionClipPlane];
       renderer.setRenderTarget(this.waterReflectionRT);
       renderer.setClearColor(0x041a42, 0.0);
       renderer.clear(true, true, true);
       renderer.render(scene, rc);
       this.waterReflectionFrames++;
     } finally {
+      renderer.clippingPlanes = prevClipPlanes;
+      renderer.localClippingEnabled = prevLocalClip;
       renderer.setRenderTarget(prevTarget);
       renderer.setClearColor(prevClearCol, prevClearAlpha);
       renderer.toneMapping = prevToneMapping;
@@ -4944,6 +5034,7 @@ export class OceanStarController {
             ? 'PCFSoftShadowMap'
             : String(this.rendererRef?.shadowMap.type ?? 'none'),
         shadowMapSize: this.sunLight.shadow.mapSize.x,
+        shadowCoverageSpanM: Math.round(this.sunLight.shadow.camera.right - this.sunLight.shadow.camera.left),
         shadowRadius: this.sunLight.shadow.radius,
         contactShadowCount: this.contactShadowCount,
         radialContactCount: this.contactShadowResult?.radialCount ?? 0,

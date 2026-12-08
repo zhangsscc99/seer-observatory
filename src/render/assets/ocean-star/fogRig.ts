@@ -41,13 +41,13 @@ export const HEIGHT_FOG_DEFAULTS = {
   topY: 5.8,
   seabedDensity: 0.36,
   upperDensity: 0.06,
-  // #10 Clear oceanic cerulean-aqua underwater mist (eliminates muddy grey fog wash while preserving monotonic distance desat)
-  fogMidColor: 0x4e8eb4,
-  fogFarColor: 0x417a9e,
-  heightFogColor: 0x4884a8,
+  // #10 + q2: Clear oceanic cerulean-aqua underwater mist (deep ocean depth without milky grey-white wash!)
+  fogMidColor: 0x6296ba,
+  fogFarColor: 0x5486aa,
+  heightFogColor: 0x5a8cb0,
   fogNearStart: 18.0,
-  fogMidEnd: 48.0,
-  fogFarEnd: 118.0,
+  fogMidEnd: 52.0,
+  fogFarEnd: 132.0,
   distanceDesatStepM: OCEAN_STAR_COLOR_SPEC.distanceDesat.stepMeters,
   distanceDesatRate: OCEAN_STAR_COLOR_SPEC.distanceDesat.ratePerStep,
 } as const;
@@ -197,10 +197,13 @@ export function buildUnderwaterHeightFogGlsl(opts: {
     // Mid & far pelagic water-column distance scattering (distant silhouettes approach clear pelagic fog cleanly)
     float osMidFog = smoothstep(uFogNearStart + ${nearOff.toFixed(1)}, uFogMidEnd, osCamDist) * ${opts.midStrength.toFixed(3)} * osFogScale;
     float osFarFog = smoothstep(uFogMidEnd * 0.62, uFogFarEnd, osCamDist) * ${opts.farStrength.toFixed(3)} * osFogScale;
-    // Apply benthic floor mist first, then pelagic distance mist (no extra greyscale wash! #10)
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, uHeightFogColor, clamp(osHeightFog, 0.0, 0.34));
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogMidColor, clamp(osMidFog, 0.0, ${Math.min(0.82, opts.midClamp + 0.04).toFixed(3)}));
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogFarColor, clamp(osFarFog, 0.0, ${Math.min(0.90, opts.farClamp + 0.12).toFixed(3)}));
+    // Apply benthic floor mist first, then pelagic distance mist (no extra greyscale wash! #10 + q2 cerulean convergence)
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, uHeightFogColor, clamp(osHeightFog, 0.0, 0.35));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogMidColor, clamp(osMidFog, 0.0, ${Math.min(0.84, opts.midClamp + 0.05).toFixed(3)}));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogFarColor, clamp(osFarFog, 0.0, ${Math.min(0.91, opts.farClamp + 0.13).toFixed(3)}));
+    // Smooth pelagic water-column convergence into deep cerulean mist (replaces muddy grey wash while keeping monotonic desat!)
+    float osFarConverge = clamp(smoothstep(28.0, 125.0, osCamDist) * 0.28, 0.0, 0.30);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogFarColor, osFarConverge);
   }`;
 }
 

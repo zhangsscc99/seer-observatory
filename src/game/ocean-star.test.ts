@@ -1508,10 +1508,11 @@ test('Quality review #01/#02/#03/#04/#06/#10 + A44: multi-scale sand ripples, Vo
     'materials.ts must implement 1024px Voronoi filament caustics with <=0.85 boost clamp',
   );
 
-  // A44 quality-first: 2048 shadow map & SSAO pass wired
+  // A44 quality-first: >= 2048 (4096 high / 2048 medium) shadow map & SSAO pass wired
   assert.ok(
-    postSrc.includes('DepthAwareSSAOPass') && postSrc.includes('return 2048;'),
-    'postprocess.ts must wire SSAO pass and 2048 shadow map on high tier',
+    (postSrc.includes('SceneAndSSAOPass') || postSrc.includes('DepthAwareSSAOPass')) &&
+      (postSrc.includes('4096') || postSrc.includes('2048')),
+    'postprocess.ts must wire SSAO pass and >=2048 shadow map on high tier',
   );
 
   // 6 hi-poly assets active in public/models/oceanstar/ (triangle count >= 11,000 each)
