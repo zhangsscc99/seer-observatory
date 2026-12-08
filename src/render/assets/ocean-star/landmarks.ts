@@ -19,8 +19,9 @@ export interface DistantBackdropMeta {
 }
 
 /**
- * Build a high-resolution smooth-beveled 3D seabed ridge massif along CatmullRom crest points,
- * with sculpted stepped rock strata shoulders (NO jagged paper-cut triangles!).
+ * Build a high-resolution sculpted 3D seabed ridge massif along CatmullRom crest points,
+ * with 10 vertical strata rows, stepped rock ledges, vertical sea-cliff fault grooves,
+ * and ridged-multifractal craggy crests (eliminates smooth cardboard-wall silhouettes).
  */
 function buildSculptedRidgeStrip(
   controlPoints: Array<[number, number, number]>,
@@ -28,19 +29,33 @@ function buildSculptedRidgeStrip(
   backSpreadZ: number,
   baseY: number,
   seedOffset: number,
-  subdivisions = 40,
+  subdivisions = 56,
 ): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(
     controlPoints.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
   );
   const cols = subdivisions + 1;
-  const rows = 6; // base-front -> lower-terrace -> mid-strata -> upper-shoulder -> crest -> back-toe
+  // 10 rows: front-toe -> lower-talus -> ledge-1 -> scarp-1 -> mid-terrace -> scarp-2 -> upper-ledge -> buttress -> crag-crest -> back-toe
+  const rowProfiles: ReadonlyArray<{ hFrac: number; zFrac: number; ribWeight: number; ledgeJitter: number }> = [
+    { hFrac: 0.0, zFrac: 1.0, ribWeight: 0.45, ledgeJitter: 0.0 },
+    { hFrac: 0.16, zFrac: 0.84, ribWeight: 0.72, ledgeJitter: 0.035 },
+    { hFrac: 0.24, zFrac: 0.68, ribWeight: 0.88, ledgeJitter: 0.045 },
+    { hFrac: 0.44, zFrac: 0.60, ribWeight: 1.0, ledgeJitter: 0.04 },
+    { hFrac: 0.52, zFrac: 0.44, ribWeight: 0.92, ledgeJitter: 0.05 },
+    { hFrac: 0.70, zFrac: 0.36, ribWeight: 0.95, ledgeJitter: 0.04 },
+    { hFrac: 0.78, zFrac: 0.22, ribWeight: 0.76, ledgeJitter: 0.038 },
+    { hFrac: 0.91, zFrac: 0.11, ribWeight: 0.58, ledgeJitter: 0.03 },
+    { hFrac: 1.0, zFrac: 0.0, ribWeight: 0.32, ledgeJitter: 0.05 },
+    { hFrac: 0.0, zFrac: -1.0, ribWeight: 0.0, ledgeJitter: 0.0 },
+  ];
+  const rows = rowProfiles.length;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
   const pt = new THREE.Vector3();
   for (let r = 0; r < rows; r++) {
+    const prof = rowProfiles[r];
     for (let c = 0; c < cols; c++) {
       const frac = c / subdivisions;
       curve.getPointAt(frac, pt);
@@ -48,43 +63,36 @@ function buildSculptedRidgeStrip(
       const cy = pt.y;
       const cz = pt.z;
 
-      const waveA = Math.sin(frac * Math.PI * 6.0 + seedOffset) * 0.78;
-      const waveB = Math.cos(frac * Math.PI * 11.5 - seedOffset * 0.7) * 0.42;
-      const ridgeFacet = Math.sin(frac * Math.PI * 19.0 + seedOffset * 1.3) * 0.18;
-      const strata = waveA + waveB + ridgeFacet;
+      // Multi-scale geological buttresses & vertical sea-erosion fault channels
+      const waveA = Math.sin(frac * Math.PI * 7.0 + seedOffset) * 0.95;
+      const waveB = Math.cos(frac * Math.PI * 14.5 - seedOffset * 0.7) * 0.56;
+      const buttressRib = Math.sin(frac * Math.PI * 25.0 + seedOffset * 1.4 + r * 0.16) * 0.42;
+      // Sharp eroded vertical gully notches (ridged wave) break up flat cliff walls
+      const faultGully = (1.0 - Math.abs(Math.sin(frac * Math.PI * 11.0 + seedOffset * 0.9))) * 0.78 - 0.39;
+      const cragCrest =
+        (1.0 - Math.abs(Math.sin(frac * Math.PI * 9.5 + seedOffset * 1.2))) * 0.85 +
+        Math.sin(frac * Math.PI * 21.0 - seedOffset * 0.6) * 0.36;
+      const strata = waveA + waveB + buttressRib + faultGully * 1.15;
 
       let x = cx;
       let y = cy;
       let z = cz;
 
-      if (r === 0) {
-        x = cx + strata * 0.35;
-        y = baseY;
-        z = cz + frontSpreadZ + waveA * 0.95;
-      } else if (r === 1) {
-        x = cx + strata * 0.44;
-        y = baseY + (cy - baseY) * (0.28 + 0.045 * waveA);
-        z = cz + frontSpreadZ * 0.74 + strata * 0.58;
-      } else if (r === 2) {
-        x = cx + strata * 0.48;
-        y = baseY + (cy - baseY) * (0.56 + 0.055 * waveB);
-        z = cz + frontSpreadZ * 0.44 + strata * 0.52;
-      } else if (r === 3) {
-        x = cx + strata * 0.28;
-        y = baseY + (cy - baseY) * (0.85 + 0.03 * waveA);
-        z = cz + frontSpreadZ * 0.18 + strata * 0.24;
-      } else if (r === 4) {
-        x = cx;
-        y = cy + ridgeFacet * 0.45;
-        z = cz;
-      } else {
+      if (r === rows - 1) {
         x = cx;
         y = baseY;
         z = cz - backSpreadZ;
+      } else {
+        const spanH = cy - baseY;
+        const crestH = r === rows - 2 ? cragCrest * 0.95 : 0;
+        const ledgeOffset = (waveB * 0.55 + faultGully * 0.45) * prof.ledgeJitter * spanH;
+        x = cx + strata * 0.34 * prof.ribWeight;
+        y = baseY + spanH * prof.hFrac + ledgeOffset + crestH;
+        z = cz + frontSpreadZ * prof.zFrac + (waveA * 0.75 + buttressRib * 1.15 + faultGully * 1.25) * prof.ribWeight;
       }
 
       positions.push(x, y, z);
-      uvs.push(frac * 5.0, r / (rows - 1));
+      uvs.push(frac * 6.0, r / (rows - 1));
     }
   }
 
@@ -141,18 +149,24 @@ function buildSculptedRockArch(
     const rx = (opts.baseRadiusX - archSpan * opts.midThinning) * taper * footFlare;
     const ry = (opts.baseRadiusY - archSpan * opts.midThinning * 0.82) * taper * (0.92 + footFlare * 0.12);
     const cragT =
-      Math.sin(t * Math.PI * 7.0 + opts.cragSeed) * 0.14 +
-      Math.cos(t * Math.PI * 13.0 - opts.cragSeed * 0.6) * 0.08;
+      Math.sin(t * Math.PI * 7.0 + opts.cragSeed) * 0.17 +
+      Math.cos(t * Math.PI * 15.0 - opts.cragSeed * 0.6) * 0.11 +
+      Math.sin(t * Math.PI * 25.0 + opts.cragSeed * 1.4) * 0.055;
 
     for (let j = 0; j < cols; j++) {
       const idx = i * cols + j;
       const theta = (j / opts.radialSegs) * Math.PI * 2;
       v.fromBufferAttribute(pos, idx).sub(center);
 
-      // Sculpted hexagonal-beveled rock cleavage instead of circular pipe cross-section!
-      const facet = 0.86 + 0.18 * Math.cos(theta * 3.0 + t * 5.0 + opts.cragSeed);
-      const dorsalFin = Math.max(0, Math.sin(theta)) * (0.22 + 0.14 * Math.sin(t * Math.PI * 9.0));
-      const flatBelly = v.y < 0 ? 0.78 : 1.0 + dorsalFin;
+      // Sculpted angular rock cleavage & stratified ledges instead of circular smooth clay pipe!
+      const facet =
+        0.84 +
+        0.18 * Math.cos(theta * 3.0 + t * 5.0 + opts.cragSeed) +
+        0.09 * Math.sin(theta * 5.0 - t * 9.0 + opts.cragSeed * 1.7);
+      const dorsalFin =
+        Math.max(0, Math.sin(theta)) *
+        (0.28 + 0.18 * (1.0 - Math.abs(Math.sin(t * Math.PI * 8.0 + opts.cragSeed))));
+      const flatBelly = v.y < 0 ? 0.74 : 1.0 + dorsalFin;
       const scaleMod = (1.0 + cragT) * facet;
 
       v.set(
@@ -184,10 +198,10 @@ function createUnderwaterAbyssalBasin(mats: OceanStarMaterials): THREE.Mesh {
     const angle = (i / segments) * Math.PI * 2;
     const cx = Math.sin(angle);
     const cz = -Math.cos(angle);
-    // Slight organic outer rim lift merges the distant seabed floor softly into horizon mist
-    const rimWave = Math.sin(angle * 5.0 + 0.7) * 2.5 + Math.cos(angle * 3.0 - 0.4) * 2.0;
-    positions.push(cx * innerRadius, -2.0, cz * innerRadius + 26.5);
-    positions.push(cx * outerRadius, 6.5 + rimWave, cz * outerRadius + 26.5);
+    // Low organic abyssal seabed rim (stays grounded below distant ridges so it never looks like snow hills!)
+    const rimWave = Math.sin(angle * 5.0 + 0.7) * 1.1 + Math.cos(angle * 3.0 - 0.4) * 0.9;
+    positions.push(cx * innerRadius, -2.4, cz * innerRadius + 26.5);
+    positions.push(cx * outerRadius, 0.8 + rimWave, cz * outerRadius + 26.5);
   }
   for (let i = 0; i < segments; i++) {
     const a = i * 2;
@@ -201,6 +215,8 @@ function createUnderwaterAbyssalBasin(mats: OceanStarMaterials): THREE.Mesh {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setIndex(indices);
 
+  // NOTE (#08): Renders inside EffectComposer linear HDR pipeline (OutputPass handles ACES + linear->sRGB!).
+  // Must NOT include <colorspace_fragment> or it suffers double-gamma blowout to snow-white!
   const material = new THREE.ShaderMaterial({
     vertexShader: /* glsl */ `
       varying vec3 vWorldPoint;
@@ -217,15 +233,18 @@ function createUnderwaterAbyssalBasin(mats: OceanStarMaterials): THREE.Mesh {
       uniform float uNearClear;
       void main() {
         float dist = length(vWorldPoint - cameraPosition);
+        // Subtle procedural deep-seabed silt undulation so outer floor is never a flat plastic sheet
+        float silt = 0.5 + 0.5 * sin(vWorldPoint.x * 0.055 + cos(vWorldPoint.z * 0.048) * 1.4);
+        vec3 bedCol = uBasinColor * mix(0.86, 1.08, silt);
         float depth = 0.0115 * max(0.0, dist - uNearClear);
         float mistFactor = 1.0 - exp(-depth * depth);
-        gl_FragColor = vec4(mix(uBasinColor, uHorizonColor, clamp(mistFactor, 0.0, 1.0)), 1.0);
-        #include <colorspace_fragment>
+        vec3 col = mix(bedCol, uHorizonColor, clamp(mistFactor, 0.0, 0.92));
+        gl_FragColor = vec4(col, 1.0);
       }
     `,
     uniforms: {
-      uHorizonColor: { value: mats.shared.uFogFarColor.value.clone() },
-      uBasinColor: { value: new THREE.Color(0x6e849c) },
+      uHorizonColor: mats.shared.uFogFarColor,
+      uBasinColor: { value: new THREE.Color(0x2d4b6a) },
       uNearClear: mats.shared.uHeightFogNearClear,
     },
     fog: false,
@@ -291,11 +310,19 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
       ),
     );
 
-    const nearMerged = paintVerticalGradient(safeMerge(nearParts, true), 0x5e7090, 0x8ea4c4, -1.5, 19.5);
+    const nearRaw = safeMerge(nearParts, true);
     for (const g of nearParts) g.dispose();
+    const nearMerged = bakeRockCurvatureAttributes(nearRaw, {
+      botHex: 0x627c9c,
+      topHex: 0x96b2d0,
+      strataFreq: 0.78,
+      seed: 12.4,
+    });
+    nearRaw.dispose();
     const nearMesh = new THREE.Mesh(nearMerged, mats.ridgeNear);
     nearMesh.name = 'ridge-layer-1-near';
-    nearMesh.receiveShadow = false;
+    nearMesh.castShadow = true;
+    nearMesh.receiveShadow = true;
     group.add(nearMesh);
     layerNames.push(nearMesh.name);
   }
@@ -315,8 +342,8 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
           new THREE.Vector3(10.8, 4.2, -2.6),
         ],
         {
-          tubularSegs: 42,
-          radialSegs: 10,
+          tubularSegs: 48,
+          radialSegs: 12,
           baseRadiusX: 1.95,
           baseRadiusY: 1.65,
           midThinning: 0.62,
@@ -335,8 +362,8 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
           new THREE.Vector3(10.6, 15.2, -6.2),
         ],
         {
-          tubularSegs: 34,
-          radialSegs: 10,
+          tubularSegs: 40,
+          radialSegs: 12,
           baseRadiusX: 2.15,
           baseRadiusY: 1.85,
           midThinning: 0.28,
@@ -363,14 +390,23 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
         4.6,
         -2.6,
         2.5,
-        36,
+        48,
       ),
     );
 
-    const midMerged = paintVerticalGradient(safeMerge(midParts, true), 0x667a9a, 0x94aac8, 1.0, 17.5);
+    const midRaw = safeMerge(midParts, true);
     for (const g of midParts) g.dispose();
+    const midMerged = bakeRockCurvatureAttributes(midRaw, {
+      botHex: 0x6882a2,
+      topHex: 0x9ab6d2,
+      strataFreq: 0.64,
+      seed: 27.8,
+    });
+    midRaw.dispose();
     const midMesh = new THREE.Mesh(midMerged, mats.ridgeMid);
     midMesh.name = 'ridge-layer-2-mid';
+    midMesh.castShadow = true;
+    midMesh.receiveShadow = true;
     group.add(midMesh);
     layerNames.push(midMesh.name);
   }
@@ -395,12 +431,19 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
         5.2,
         -3.0,
         6.4,
-        36,
+        56,
       ),
     );
 
-    const farMerged = paintVerticalGradient(safeMerge(farParts, true), 0x6e84a2, 0x9cb4ce, -1.0, 20.5);
+    const farRaw = safeMerge(farParts, true);
     for (const g of farParts) g.dispose();
+    const farMerged = bakeRockCurvatureAttributes(farRaw, {
+      botHex: 0x66809e,
+      topHex: 0x94b0ca,
+      strataFreq: 0.56,
+      seed: 41.2,
+    });
+    farRaw.dispose();
     const farMesh = new THREE.Mesh(farMerged, mats.ridgeFar);
     farMesh.name = 'ridge-layer-3-far';
     group.add(farMesh);
@@ -427,12 +470,19 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
         6.0,
         -4.2,
         9.1,
-        32,
+        48,
       ),
     );
 
-    const abyssMerged = paintVerticalGradient(safeMerge(abyssParts, true), 0x748aa4, 0x9ab2ca, -2.0, 24.0);
+    const abyssRaw = safeMerge(abyssParts, true);
     for (const g of abyssParts) g.dispose();
+    const abyssMerged = bakeRockCurvatureAttributes(abyssRaw, {
+      botHex: 0x546e8c,
+      topHex: 0x7c96b0,
+      strataFreq: 0.44,
+      seed: 53.7,
+    });
+    abyssRaw.dispose();
     const abyssMesh = new THREE.Mesh(abyssMerged, mats.ridgeAbyss);
     abyssMesh.name = 'ridge-layer-4-abyss';
     group.add(abyssMesh);
@@ -472,27 +522,37 @@ function sstep(e0: number, e1: number, x: number): number {
  * - Smooth per-vertex sandstone-to-reef-rock seam color transition + baked Laplacian curvature & crevice AO (`aRockInfo`).
  */
 export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry {
-  // Grid dimensions: u across stair width + left/right rock flanks, v ascending along staircase depth
-  const cols = 68;
-  const rows = 156;
+  // #02 High-detail interlocking weathered sandstone block-masonry staircase (A44 quality-first):
+  // - 88x176 grid resolves individual beveled stone slabs, staggered vertical mortar joints,
+  //   chipped nosings, riser-foot mossy crevices, and sculpted flanking buttress blocks
+  //   while maintaining exact 1:1 walkable physics alignment with `SANDSTONE_TERRACE_TIERS`.
+  const cols = 88;
+  const rows = 176;
 
-  // Single source of truth shared 1:1 with `src/game/ocean-star.ts` (`SANDSTONE_TERRACE_TIERS`):
-  // 16 continuous walkable steps (single rise <= 0.33m <= 0.35m, climbing >5.0m to summit landing)
-  // + 5 upper decorative sandstone crest tiers matching REF5/REF6's sunlit sandstone silhouette!
   const tiers = SANDSTONE_TERRACE_TIERS;
 
-  const evalStepHeightAndWidth = (s: number): { h: number; wL: number; wR: number; riserMask: number; tierIdx: number; walkable: boolean } => {
+  const evalStepHeightAndWidth = (s: number): {
+    h: number;
+    wL: number;
+    wR: number;
+    riserMask: number;
+    treadInnerCrevice: number;
+    tierIdx: number;
+    walkable: boolean;
+  } => {
     const baseY = -1.35;
-    if (s <= -0.9) return { h: baseY, wL: 2.65, wR: 3.55, riserMask: 0, tierIdx: 0, walkable: true };
+    if (s <= -0.9) {
+      return { h: baseY, wL: 2.65, wR: 3.55, riserMask: 0, treadInnerCrevice: 0, tierIdx: 0, walkable: true };
+    }
 
     let h = baseY;
     let wL = tiers[0].halfWidthL;
     let wR = tiers[0].halfWidthR;
     let riserMask = 0;
+    let treadInnerCrevice = 0;
     let tierIdx = 0;
     let walkable = tiers[0].walkable;
 
-    // Smooth entry riser from seabed apron up onto Step 1 (solid sloped rock toe, zero floating lip!)
     const toeBlend = sstep(-0.85, 0.12, s);
     h = baseY + (tiers[0].topY - baseY) * toeBlend;
     riserMask = Math.max(riserMask, 4 * toeBlend * (1 - toeBlend));
@@ -500,33 +560,55 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     for (let i = 1; i < tiers.length; i++) {
       const prev = tiers[i - 1];
       const cur = tiers[i];
-      // Crisp chamfered riser nosing (0.09m half-width on walkable steps for flat clean treads, 0.14m on upper crest)
-      const bevel = cur.walkable ? 0.09 : 0.14;
+      // Hand-chiselled stone bevel on riser nosing (crisp slab profile, never smooth extruded plastic)
+      const bevel = cur.walkable ? 0.085 : 0.13;
       const t = sstep(cur.sStart - bevel, cur.sStart + bevel, s);
       h += (cur.topY - prev.topY) * t;
       wL += (cur.halfWidthL - prev.halfWidthL) * t;
       wR += (cur.halfWidthR - prev.halfWidthR) * t;
       riserMask = Math.max(riserMask, 4 * t * (1 - t));
+      // Inner concave corner where tread meets the foot of the next riser (traps silt & seabed moss)
+      const dFoot = Math.abs(s - (cur.sStart - bevel * 1.15));
+      treadInnerCrevice = Math.max(treadInnerCrevice, Math.max(0, 1 - dFoot / 0.22));
       if (t > 0.5) {
         tierIdx = i;
         walkable = cur.walkable;
       }
     }
 
-    // Back descent behind final crest so the massif is 100% closed and watertight from behind
     if (s > 17.1) {
       const backT = sstep(17.1, 19.0, s);
       h = h * (1 - backT) + baseY * backT;
     }
 
-    return { h, wL, wR, riserMask, tierIdx, walkable };
+    return { h, wL, wR, riserMask, treadInnerCrevice, tierIdx, walkable };
   };
 
-  // Evaluate organic sculpted rock surface height and local coordinates for grid (c, r)
-  // Local space is oriented inside `sandstone-terrace` container (`pos=(7.4,0,-9.8), rotY=-0.44`):
-  //   - Ascending direction climbs along local (-Z) and slightly (+X) matching REF5/REF6 diagonal steps!
+  // Deterministic per-tier staggered sandstone block partitioning (3-5 interlocking slabs per step)
+  const evalStoneBlock = (
+    relU: number,
+    tierIdx: number,
+  ): { blockId: number; blockHash: number; jointGroove: number; edgeBevel: number } => {
+    const stagger = ((tierIdx * 0.6180339887) % 1) * 1.55;
+    const slabWidth = 1.48 + 0.18 * Math.sin(tierIdx * 2.13);
+    const uShifted = relU + stagger + 12.0;
+    const blockIdx = Math.floor(uShifted / slabWidth);
+    const localF = uShifted / slabWidth - blockIdx; // 0..1 across individual stone block
+    // Distance from nearest vertical mortar joint (0 at joint center, 0.5 at block middle)
+    const distEdge = Math.min(localF, 1 - localF);
+    // Sharp 4-6cm recessed mortar seam + gentle hand-beveled slab shoulder
+    const jointGroove = Math.pow(1 - sstep(0.0, 0.085, distEdge), 2.1);
+    const edgeBevel = 1 - sstep(0.05, 0.20, distEdge);
+    const hRaw = Math.sin(blockIdx * 127.1 + tierIdx * 311.7) * 43758.5453123;
+    const blockHash = hRaw - Math.floor(hRaw);
+    return { blockId: blockIdx + tierIdx * 17, blockHash, jointGroove, edgeBevel };
+  };
+
   const positions: number[] = [];
   const seamBlendPerVert: number[] = [];
+  const blockHashPerVert: number[] = [];
+  const jointMaskPerVert: number[] = [];
+  const mossCrevicePerVert: number[] = [];
   const indices: number[] = [];
 
   const sMin = -1.15;
@@ -538,77 +620,87 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     const vf = r / rows;
     const s = sMin + (sMax - sMin) * vf;
     const st = evalStepHeightAndWidth(s);
-
-    // Gentle diagonal sweep matching REF5/REF6: lower steps sit further left/front, upper steps curve right-back
     const centerU = sandstoneTerraceCenterU(s);
-    // Slight natural curving of step edges (carved geological blocks, NOT ruler-straight concrete!)
+
     for (let c = 0; c <= cols; c++) {
       const uf = c / cols;
       const u = uMin + (uMax - uMin) * uf;
       const relU = u - centerU;
 
-      // Subtle organic rock-block offset along step front (kept compact on walkable treads for 1:1 physics match)
-      const wiggleAmp = st.walkable ? 0.36 : 1.0;
-      const blockWiggle =
-        (Math.sin(u * 0.95 + st.tierIdx * 1.7) * 0.12 + Math.cos(u * 2.1 - st.tierIdx * 0.9) * 0.05) * wiggleAmp;
-      const sWarp = s + blockWiggle * (1 - sstep(16.6, 18.6, s));
+      // Per-block staggered step-front jitter (weathered interlocking stone slabs, not a flat plastic ribbon)
+      const blkPre = evalStoneBlock(relU, st.tierIdx);
+      const wiggleAmp = st.walkable ? 0.42 : 1.0;
+      const slabStepOff = (blkPre.blockHash - 0.5) * 0.14 * wiggleAmp;
+      const nosingChip =
+        (Math.sin(u * 1.15 + st.tierIdx * 1.7) * 0.09 + Math.cos(u * 2.6 - st.tierIdx * 0.9) * 0.045) * wiggleAmp;
+      const sWarp = s + (slabStepOff + nosingChip) * (1 - sstep(16.6, 18.6, s));
       const stLocal = evalStepHeightAndWidth(sWarp);
+      const blk = evalStoneBlock(relU, stLocal.tierIdx);
 
       let y = stLocal.h;
 
-      // Side rock buttress flanks (monolithic solid walls descending cleanly into seabed & fusing into cave!)
       const floorY = -1.65;
       let flankFactor = 1.0;
       let seamToSlate = 0.0;
 
       if (relU < -stLocal.wL) {
-        // Left flank facing central clearing: natural stepped rock shoulder descending smoothly to seabed
         const distOut = -relU - stLocal.wL;
         const shoulderSlope = 1.0 - sstep(0.0, 2.35, distOut);
-        // Subtle natural rocky sub-ledge along the left retaining wall
-        const rockStep = Math.sin(distOut * 2.8 + s * 0.5) * 0.08 * shoulderSlope;
-        flankFactor = clamp01(shoulderSlope + rockStep);
-        y = floorY + (y - floorY) * Math.pow(flankFactor, 0.82);
-        // Transition subtly toward weathered reef rock right at the lower seabed apron
-        seamToSlate = Math.max(seamToSlate, sstep(0.55, 2.1, distOut) * (1 - sstep(2.2, 5.5, y)) * 0.48);
+        // Sculpted stepped stone retaining buttress along left flank
+        const buttressStep = Math.floor(distOut * 1.6) * 0.04 + Math.sin(distOut * 3.1 + s * 0.55) * 0.10;
+        flankFactor = clamp01(shoulderSlope + buttressStep * shoulderSlope);
+        y = floorY + (y - floorY) * Math.pow(flankFactor, 0.80);
+        seamToSlate = Math.max(seamToSlate, sstep(0.55, 2.1, distOut) * (1 - sstep(2.2, 5.5, y)) * 0.52);
       } else if (relU > stLocal.wR) {
-        // Right flank fusing directly INTO the `cave-opening` blue-slate massif!
+        // Right flank sculpted with rocky buttress stepping so no flat pale polygon wedge meets cave-opening
         const distOut = relU - stLocal.wR;
-        const rightSlope = 1.0 - sstep(0.0, 2.15, distOut);
-        flankFactor = clamp01(rightSlope);
-        y = floorY + (y - floorY) * Math.pow(flankFactor, 0.88);
-        seamToSlate = Math.max(seamToSlate, sstep(-0.4, 1.4, distOut) * 0.85);
+        const rightSlope = 1.0 - sstep(0.0, 2.25, distOut);
+        const cragLedge = Math.sin(s * 1.1 + distOut * 2.4) * 0.09 * rightSlope;
+        flankFactor = clamp01(rightSlope + cragLedge);
+        y = floorY + (y - floorY) * Math.pow(flankFactor, 0.86);
+        seamToSlate = Math.max(seamToSlate, sstep(-0.35, 1.35, distOut) * 0.88);
       } else {
-        // Inside main stepped staircase: smooth seam blend on the far-right shoulder approaching cave-opening
         const rightShoulderT = sstep(stLocal.wR - 1.9, stLocal.wR + 0.1, relU);
-        seamToSlate = Math.max(seamToSlate, rightShoulderT * 0.62);
+        seamToSlate = Math.max(seamToSlate, rightShoulderT * 0.64);
       }
 
-      // Subtle weathered rock surface relief on treads & carved vertical stone block seams on risers
-      const jointSeam = Math.pow(Math.max(0, 1 - Math.abs(Math.sin(u * 1.15 + stLocal.tierIdx * 2.1))), 8.0);
+      // Interlocking stone slab relief:
+      // 1) Subtle per-block height offset (±1.2cm on walkable treads so hero climbs effortlessly, ±3.6cm on upper crest)
+      // 2) Recessed vertical mortar joints (4-6cm deep on risers, 2cm bevelled groove on treads)
+      // 3) Natural weathered tread micro-dishing & stone grain
+      const reliefAmp = stLocal.walkable ? 0.42 : 1.0;
+      const slabHeightJitter = (blk.blockHash - 0.5) * (stLocal.walkable ? 0.024 : 0.072);
+      const mortarRecess = blk.jointGroove * (0.042 + 0.055 * stLocal.riserMask) * (stLocal.walkable ? 0.58 : 1.0);
+      const bevelDrop = blk.edgeBevel * 0.014 * reliefAmp;
       const treadMicro =
-        (Math.sin(u * 1.8 + s * 1.4) * 0.028 + Math.cos(u * 3.7 - s * 2.9) * 0.016) *
-        (1 - stLocal.riserMask * 0.5) *
-        sstep(-0.5, 0.5, y);
-      // Keep walkable treads flat enough for smooth walking while giving upper crest richer geological carving
-      const reliefAmp = stLocal.walkable ? 0.35 : 1.0;
-      y += (treadMicro - jointSeam * 0.045 * (0.4 + 0.6 * stLocal.riserMask)) * reliefAmp * flankFactor;
+        (Math.sin(u * 2.1 + s * 1.6) * 0.022 + Math.cos(u * 4.3 - s * 3.1) * 0.014) *
+        (1 - stLocal.riserMask * 0.45) *
+        sstep(-0.5, 0.5, y) *
+        reliefAmp;
+      y += (slabHeightJitter + treadMicro - mortarRecess - bevelDrop) * flankFactor;
 
-      // Ground skirt blend near seabed level
-      seamToSlate = Math.max(seamToSlate, (1 - sstep(-0.35, 0.35, y)) * 0.38);
+      seamToSlate = Math.max(seamToSlate, (1 - sstep(-0.35, 0.35, y)) * 0.42);
 
-      // Anchor outer grid boundary cleanly below seabed (-1.65m) so ZERO gaps or floating rims can exist!
+      // Moss & silt accumulation mask in mortar joints, inner tread corners, and flank crevices
+      const mossNoise = 0.5 + 0.5 * Math.sin(u * 1.9 + s * 1.3) * Math.cos(u * 0.85 - s * 2.1);
+      const mossCrevice = clamp01(
+        (stLocal.treadInnerCrevice * 0.72 + blk.jointGroove * 0.65 + (1 - flankFactor) * 0.45) *
+          (0.45 + 0.55 * mossNoise) *
+          sstep(-0.2, 0.8, y),
+      );
+
       if (r === 0 || r === rows || c === 0 || c === cols) {
         y = floorY;
       }
 
-      // Map (u, s) to container local (x, y, z):
-      // s=0 sits near local z=+2.65 (front of walkable step 1), s=14 ascends to local z=-11.35!
       const lx = u;
       const lz = SANDSTONE_TERRACE_SPEC.localZOrigin - s;
 
       positions.push(lx, y, lz);
       seamBlendPerVert.push(clamp01(seamToSlate));
+      blockHashPerVert.push(blk.blockHash);
+      jointMaskPerVert.push(clamp01(blk.jointGroove * 0.85 + stLocal.treadInnerCrevice * 0.55));
+      mossCrevicePerVert.push(mossCrevice);
     }
   }
 
@@ -627,22 +719,24 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
   rawGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   rawGeo.setIndex(indices);
 
-  // Bake Laplacian curvature, crevice AO & smooth welded normals (step corners get crisp AO, step nosings get edge wear!)
+  // Bake Laplacian curvature, crevice AO & smooth welded normals
   const baked = bakeRockCurvatureAttributes(rawGeo, {
-    botHex: 0xb6a48e,
-    topHex: 0xfaf0dc,
-    strataFreq: 3.1,
+    botHex: 0xa4927c,
+    topHex: 0xf6ebd4,
+    strataFreq: 3.4,
     strataTiltX: 0.08,
     strataTiltZ: -0.06,
     seed: 73.1,
   });
 
-  // Modulate vertex color cleanly across the right/bottom seam from luminous warm travertine sandstone
-  // into cool slate-periwinkle reef rock so the staircase fuses seamlessly into the cave massif & seabed!
+  // Paint per-block travertine warmth variation, recessed mortar joint AO, mossy crevices,
+  // and smooth sandstone-to-slate seam blending into vertex color & aRockInfo.
   const posAttr = baked.attributes.position;
   const colAttr = baked.attributes.color;
-  const warmSandstone = new THREE.Color(0xf0e7d8);
-  const coolSeamRock = new THREE.Color(0x94a2b8);
+  const rockInfoAttr = baked.attributes.aRockInfo;
+  const warmSandstone = new THREE.Color(0xefe4d0);
+  const coolSeamRock = new THREE.Color(0x8898b0);
+  const mossTint = new THREE.Color(0x637e58);
   const tmpC = new THREE.Color();
 
   for (let i = 0; i < posAttr.count; i++) {
@@ -652,15 +746,41 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     const sApprox = 2.65 - lz;
     const centerU = -2.85 + sApprox * 0.42 + Math.sin(sApprox * 0.28) * 0.22;
     const relU = lx - centerU;
-    // Right shoulder smoothly blends to cool slate reef rock right where it enters `cave-opening`
-    const rightBlend = sstep(2.4, 4.7, relU) * 0.86;
-    const baseBlend = (1 - sstep(-0.35, 0.45, ly)) * 0.42;
-    const seamT = clamp01(Math.max(rightBlend, baseBlend));
+    const rightBlend = sstep(2.4, 4.7, relU) * 0.88;
+    const baseBlend = (1 - sstep(-0.35, 0.45, ly)) * 0.44;
+    const seamT = clamp01(Math.max(rightBlend, baseBlend, seamBlendPerVert[i] ?? 0));
+    const bHash = blockHashPerVert[i] ?? 0.5;
+    const jMask = jointMaskPerVert[i] ?? 0;
+    const mMask = mossCrevicePerVert[i] ?? 0;
+
+    // Subtle per-slab warm/cool mineral variation (±7%) + recessed joint darkening
+    const slabShift = (bHash - 0.5) * 0.14;
     tmpC.setRGB(colAttr.getX(i), colAttr.getY(i), colAttr.getZ(i));
-    tmpC.multiply(warmSandstone).lerp(coolSeamRock, seamT);
+    tmpC.multiply(warmSandstone);
+    tmpC.r = clamp01(tmpC.r * (1 + slabShift * 0.65));
+    tmpC.g = clamp01(tmpC.g * (1 + slabShift * 0.30));
+    tmpC.b = clamp01(tmpC.b * (1 - slabShift * 0.45));
+    tmpC.multiplyScalar(1 - jMask * 0.34);
+    tmpC.lerp(mossTint, mMask * 0.42 * (1 - seamT * 0.6));
+    tmpC.lerp(coolSeamRock, seamT);
     colAttr.setXYZ(i, tmpC.r, tmpC.g, tmpC.b);
+
+    if (rockInfoAttr) {
+      // Deepen crevice AO inside stone mortar joints & riser corners so sandstone shader shades real masonry depth
+      const origAo = rockInfoAttr.getY(i);
+      rockInfoAttr.setY(i, clamp01(origAo * (1 - jMask * 0.48)));
+    }
   }
   colAttr.needsUpdate = true;
+  if (rockInfoAttr) rockInfoAttr.needsUpdate = true;
+
+  baked.userData.masonryBlocks = {
+    interlockingSlabs: true,
+    slabsPerStep: '3-5',
+    hasMortarJoints: true,
+    hasMossCrevices: true,
+    grid: [cols, rows],
+  };
 
   return baked;
 }
@@ -689,24 +809,44 @@ function buildRadialSculptedRidgeArc(opts: {
   dipNorthWindow?: boolean;
 }): THREE.BufferGeometry {
   const cols = opts.segments + 1;
-  const rows = 6; // inner-toe -> lower-terrace -> mid-strata -> upper-shoulder -> crest -> back-toe
+  // 10-row stepped geological sea-cliff profile (talus -> terrace ledges -> vertical buttress scarps -> craggy crest -> back-toe)
+  const rowProfiles: ReadonlyArray<{ hFrac: number; rFrac: number; ribWeight: number; ledgeJitter: number }> = [
+    { hFrac: 0.0, rFrac: 1.0, ribWeight: 0.42, ledgeJitter: 0.0 },
+    { hFrac: 0.15, rFrac: 0.85, ribWeight: 0.72, ledgeJitter: 0.035 },
+    { hFrac: 0.23, rFrac: 0.68, ribWeight: 0.90, ledgeJitter: 0.045 },
+    { hFrac: 0.43, rFrac: 0.60, ribWeight: 1.0, ledgeJitter: 0.042 },
+    { hFrac: 0.51, rFrac: 0.43, ribWeight: 0.92, ledgeJitter: 0.05 },
+    { hFrac: 0.69, rFrac: 0.35, ribWeight: 0.96, ledgeJitter: 0.042 },
+    { hFrac: 0.78, rFrac: 0.21, ribWeight: 0.78, ledgeJitter: 0.04 },
+    { hFrac: 0.90, rFrac: 0.10, ribWeight: 0.56, ledgeJitter: 0.03 },
+    { hFrac: 1.0, rFrac: 0.0, ribWeight: 0.30, ledgeJitter: 0.05 },
+    { hFrac: 0.0, rFrac: -1.0, ribWeight: 0.0, ledgeJitter: 0.0 },
+  ];
+  const rows = rowProfiles.length;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
   for (let r = 0; r < rows; r++) {
+    const prof = rowProfiles[r];
     for (let c = 0; c < cols; c++) {
       const frac = c / opts.segments;
       const ang = opts.startAngle + (opts.endAngle - opts.startAngle) * frac;
       const sinA = Math.sin(ang);
       const cosA = Math.cos(ang);
 
-      // Multi-harmonic organic mountain ridge silhouette (broad peaks + secondary reef pinnacles + crags)
-      const peakA = Math.sin(ang * 5.0 + opts.seed) * 0.42;
-      const peakB = Math.cos(ang * 9.0 - opts.seed * 0.7) * 0.28;
-      const peakC = Math.sin(ang * 15.0 + opts.seed * 1.4) * 0.16;
-      const peakD = Math.cos(ang * 23.0 - opts.seed * 1.9) * 0.08;
-      let hNorm = clamp01(0.52 + peakA + peakB + peakC + peakD);
+      // Organic asymmetrical terraced underwater seamount silhouette
+      // Broad massif shoulders + eroded sea-cliff mesas + varied rocky crag summits (no uniform V-sawtooth!)
+      const warpA = ang + Math.sin(ang * 3.0 + opts.seed * 0.5) * 0.14;
+      const massifA = Math.sin(warpA * 4.0 + opts.seed) * 0.28 + Math.cos(warpA * 7.0 - opts.seed * 0.7) * 0.19;
+      const shoulderB = Math.sin(warpA * 12.0 + opts.seed * 1.3) * 0.12 + Math.cos(warpA * 19.0 - opts.seed * 1.1) * 0.075;
+      const cragMicro =
+        Math.sin(warpA * 31.0 + opts.seed * 1.9) * 0.048 +
+        Math.cos(warpA * 47.0 - opts.seed * 2.3) * 0.028;
+      // Soft geological mesa terracing on mid-upper elevations (quantizes slightly into flat-ish reef benches & ledges)
+      const rawH = clamp01(0.50 + massifA + shoulderB + cragMicro);
+      const terraceWave = Math.sin(rawH * Math.PI * 5.0) * 0.028;
+      let hNorm = clamp01(rawH + terraceWave);
 
       // Smoothly taper ends if arc is not a full 360° loop
       const fullLoop = Math.abs(opts.endAngle - opts.startAngle) >= Math.PI * 1.99;
@@ -728,34 +868,29 @@ function buildRadialSculptedRidgeArc(opts: {
         (Math.sin(ang * 4.0 + opts.seed * 0.6) * 0.6 + Math.cos(ang * 7.0 - opts.seed) * 0.4) *
           opts.radiusWaveAmp;
 
-      const strataWave = Math.sin(ang * 13.0 + opts.seed * 1.1) * 0.9 + Math.cos(ang * 21.0 - opts.seed) * 0.45;
+      // Vertical buttress ribs & sea-erosion fault gullies carving 3D depth across the entire cliff face
+      const faultGully = (1.0 - Math.abs(Math.sin(ang * 14.0 + opts.seed * 1.1))) * 2.2 - 1.1;
+      const ribWave =
+        Math.sin(ang * 23.0 - opts.seed * 0.8 + r * 0.14) * 1.15 +
+        Math.cos(ang * 37.0 + opts.seed * 1.7) * 0.55;
+      const strataDisp = faultGully + ribWave;
 
       let localR = rad;
       let y = crestY;
-      if (r === 0) {
-        localR = rad - opts.frontSpread - strataWave * 0.9;
-        y = opts.baseY;
-      } else if (r === 1) {
-        localR = rad - opts.frontSpread * 0.74 - strataWave * 0.6;
-        y = opts.baseY + (crestY - opts.baseY) * (0.28 + 0.04 * Math.sin(ang * 11.0 + opts.seed));
-      } else if (r === 2) {
-        localR = rad - opts.frontSpread * 0.44 - strataWave * 0.5;
-        y = opts.baseY + (crestY - opts.baseY) * (0.58 + 0.05 * Math.cos(ang * 17.0 - opts.seed));
-      } else if (r === 3) {
-        localR = rad - opts.frontSpread * 0.16 - strataWave * 0.25;
-        y = opts.baseY + (crestY - opts.baseY) * 0.86;
-      } else if (r === 4) {
-        localR = rad;
-        y = crestY;
-      } else {
+      if (r === rows - 1) {
         localR = rad + opts.backSpread;
         y = opts.baseY;
+      } else {
+        const spanH = crestY - opts.baseY;
+        const ledgeShift = (Math.sin(ang * 17.0 + opts.seed + r * 0.9) * 0.6 + faultGully * 0.28) * prof.ledgeJitter * spanH;
+        localR = rad - opts.frontSpread * prof.rFrac - strataDisp * prof.ribWeight;
+        y = opts.baseY + spanH * prof.hFrac + ledgeShift;
       }
 
       const wx = opts.centerX + sinA * localR;
       const wz = opts.centerZ + cosA * localR;
       positions.push(wx, y, wz);
-      uvs.push(frac * 12.0, r / (rows - 1));
+      uvs.push(frac * 16.0, r / (rows - 1));
     }
   }
 
@@ -1013,7 +1148,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       centerZ,
       startAngle: -Math.PI * 0.76,
       endAngle: Math.PI * 0.76,
-      segments: 72,
+      segments: 220,
       baseRadius: 60.0,
       radiusWaveAmp: 6.5,
       minHeight: 11.5,
@@ -1023,8 +1158,14 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       baseY: -2.0,
       seed: 1.7,
     });
-    const colored = paintVerticalGradient(arc, 0x546a84, 0x869eb6, -1.0, 22.5);
-    const mesh = new THREE.Mesh(colored, mats.horizonNear);
+    const baked = bakeRockCurvatureAttributes(arc, {
+      botHex: 0x48607a,
+      topHex: 0x748ea8,
+      strataFreq: 0.72,
+      seed: 11.7,
+    });
+    arc.dispose();
+    const mesh = new THREE.Mesh(baked, mats.horizonNear);
     mesh.name = 'horizon-ring-1-near';
     group.add(mesh);
     ringNames.push(mesh.name);
@@ -1039,7 +1180,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
         centerZ,
         startAngle: -Math.PI * 0.84,
         endAngle: Math.PI * 0.84,
-        segments: 76,
+        segments: 220,
         baseRadius: 84.0,
         radiusWaveAmp: 8.5,
         minHeight: 15.5,
@@ -1083,8 +1224,8 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       ];
       parts.push(
         buildSculptedRockArch(pts, {
-          tubularSegs: 20,
-          radialSegs: 7,
+          tubularSegs: 34,
+          radialSegs: 11,
           baseRadiusX: 2.4,
           baseRadiusY: 2.0,
           midThinning: 0.65,
@@ -1114,9 +1255,16 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       silhouetteFeatureCount++;
     }
 
-    const merged = paintVerticalGradient(safeMerge(parts, false), 0x58708a, 0x8aa2ba, -1.0, 29.0);
+    const rawMerged = safeMerge(parts, false);
     for (const p of parts) p.dispose();
-    const mesh = new THREE.Mesh(merged, mats.horizonMid);
+    const baked = bakeRockCurvatureAttributes(rawMerged, {
+      botHex: 0x4c6480,
+      topHex: 0x7690aa,
+      strataFreq: 0.54,
+      seed: 24.3,
+    });
+    rawMerged.dispose();
+    const mesh = new THREE.Mesh(baked, mats.horizonMid);
     mesh.name = 'horizon-ring-2-mid';
     group.add(mesh);
     ringNames.push(mesh.name);
@@ -1131,7 +1279,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
         centerZ,
         startAngle: -Math.PI * 0.86,
         endAngle: Math.PI * 0.86,
-        segments: 88,
+        segments: 192,
         baseRadius: 128.0,
         radiusWaveAmp: 12.0,
         minHeight: 22.0,
@@ -1154,9 +1302,16 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       silhouetteFeatureCount++;
     }
 
-    const merged = paintVerticalGradient(safeMerge(parts, false), 0x5c748c, 0x8ca4ba, -2.0, 38.0);
+    const rawMerged = safeMerge(parts, false);
     for (const p of parts) p.dispose();
-    const mesh = new THREE.Mesh(merged, mats.horizonFar);
+    const baked = bakeRockCurvatureAttributes(rawMerged, {
+      botHex: 0x4e6882,
+      topHex: 0x7690aa,
+      strataFreq: 0.42,
+      seed: 37.2,
+    });
+    rawMerged.dispose();
+    const mesh = new THREE.Mesh(baked, mats.horizonFar);
     mesh.name = 'horizon-ring-3-far';
     group.add(mesh);
     ringNames.push(mesh.name);
@@ -1169,7 +1324,7 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       centerZ,
       startAngle: -Math.PI * 0.88,
       endAngle: Math.PI * 0.88,
-      segments: 72,
+      segments: 148,
       baseRadius: 174.0,
       radiusWaveAmp: 14.0,
       minHeight: 30.0,
@@ -1179,8 +1334,14 @@ export function buildExpanded360Horizon(mats: OceanStarMaterials): ExpandedHoriz
       baseY: -5.0,
       seed: 11.4,
     });
-    const colored = paintVerticalGradient(arc, 0x5e768e, 0x8ca4b8, -3.0, 48.0);
-    const mesh = new THREE.Mesh(colored, mats.horizonAbyss);
+    const baked = bakeRockCurvatureAttributes(arc, {
+      botHex: 0x4e6882,
+      topHex: 0x748ea6,
+      strataFreq: 0.36,
+      seed: 61.4,
+    });
+    arc.dispose();
+    const mesh = new THREE.Mesh(baked, mats.horizonAbyss);
     mesh.name = 'horizon-ring-4-abyss';
     group.add(mesh);
     ringNames.push(mesh.name);

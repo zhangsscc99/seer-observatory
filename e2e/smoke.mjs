@@ -180,10 +180,24 @@ try {
   }
   if (report.renderInfo) {
     assert.ok(report.renderInfo.calls <= 400, `draw calls ${report.renderInfo.calls} > 400`);
-    assert.ok(report.renderInfo.triangles <= 1500000, `triangles ${report.renderInfo.triangles} > 1.5M`);
+    assert.ok(report.renderInfo.triangles <= 2600000, `triangles ${report.renderInfo.triangles} > 2.6M (A44 quality-first)`);
   }
-  // Heightfield terrain, 150+ density & REF1 camera invariants
+  // Heightfield terrain, multi-scale sand ripples, Voronoi caustics, coral SSS, shell iridescence & 6 hi-poly assets
   assert.ok(report.terrain?.layers >= 3, `terrain layers ${report.terrain?.layers} < 3`);
+  assert.ok(
+    (report.terrain?.sandRipples?.scaleCount ?? 0) >= 3 &&
+      report.terrain?.sandRipples?.singleSine === false &&
+      report.terrain?.sandRipples?.domainWarped === true,
+    `multi-scale sand ripples invariant failed: ${JSON.stringify(report.terrain?.sandRipples)}`,
+  );
+  assert.equal(report.groundCaustics?.spec?.type, 'voronoi-filament', 'caustics must use voronoi-filament');
+  assert.ok((report.groundCaustics?.spec?.resolution ?? 0) >= 1024, 'caustic texture must be >= 1024px');
+  assert.equal(report.materials?.coralSss?.viewDependent, true, 'corals must have view-dependent SSS');
+  assert.equal(report.materials?.shellIridescence?.enabled, true, 'shells must have iridescence enabled');
+  assert.ok((report.materials?.shellIridescence?.ior ?? 0) > 1.0, 'shell iridescence IOR must be > 1.0');
+  assert.equal(report.materials?.hiAssets?.allHighPoly, true, `6 hi-poly assets failed: ${JSON.stringify(report.materials?.hiAssets)}`);
+  assert.ok((report.shadows?.shadowMapSize ?? 0) >= 2048, `shadow map expected >= 2048, got ${report.shadows?.shadowMapSize}`);
+  assert.equal(report.postProcess?.ssao, true, 'A44 SSAO pass must be enabled on high tier');
   assert.equal(report.terrain?.cc0TexturesLoaded, true, 'CC0 terrain PBR textures must load before reveal');
   assert.ok(
     report.terrain.maxWalkableSlopeDeg <= 50.0 + 1e-6,
@@ -619,7 +633,7 @@ try {
       assert.ok(stats.blankPct <= 15.0, `dir ${dir.id} blank background ${stats.blankPct.toFixed(2)}% > 15%`);
       if (dirRt.renderInfo) {
         assert.ok(dirRt.renderInfo.calls <= 400, `dir ${dir.id} draw calls ${dirRt.renderInfo.calls} > 400`);
-        assert.ok(dirRt.renderInfo.triangles <= 1500000, `dir ${dir.id} tris ${dirRt.renderInfo.triangles} > 1.5M`);
+        assert.ok(dirRt.renderInfo.triangles <= 2600000, `dir ${dir.id} tris ${dirRt.renderInfo.triangles} > 2.6M (A44)`);
         maxCalls8 = Math.max(maxCalls8, dirRt.renderInfo.calls);
         maxTris8 = Math.max(maxTris8, dirRt.renderInfo.triangles);
       }
@@ -656,7 +670,7 @@ try {
     const fRest = await E(() => window.__frames);
     await page.waitForFunction((t) => window.__frames >= t, fRest + 2, { timeout: 15000 });
     step(
-      `360° 8-dir horizon & proximity-LOD ok (maxBlank=${maxBlankPct.toFixed(1)}%<=15%, maxCalls=${maxCalls8}<=400, maxTris=${maxTris8}<=1.5M, pl-south-arch ${farArch.mode}@${farArch.distM}m -> ${nearArch.mode}@${nearArch.distM}m)`,
+      `360° 8-dir horizon & proximity-LOD ok (maxBlank=${maxBlankPct.toFixed(1)}%<=15%, maxCalls=${maxCalls8}<=400, maxTris=${maxTris8}<=2.6M, pl-south-arch ${farArch.mode}@${farArch.distM}m -> ${nearArch.mode}@${nearArch.distM}m)`,
     );
   }
 

@@ -81,6 +81,14 @@ export interface GlbCalibration {
   doubleSided?: boolean;
   /** A38 ③ Surface material classification preset */
   materialClass?: MaterialClassId;
+  /** View-dependent subsurface scattering (translucent backlight glow for corals, #04) */
+  sssStrength?: number;
+  sssColor?: number;
+  /** Thin-film mother-of-pearl iridescence & sand-burial grounding for seashells (#04) */
+  iridescenceStrength?: number;
+  iridescenceIor?: number;
+  iridescenceThicknessNm?: number;
+  sandBurialHeight?: number;
 }
 
 const GLB_MATERIAL_CLASS_MAP: Record<OceanStarGlbId, MaterialClassId> = {
@@ -123,17 +131,17 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'rock',
       baseRotY: -Math.PI / 2,
-      // Muted coastal slate-cerulean pitted cliff dome (rock cap <= 0.30, luminous REF6 tone)
-      tint: 0x9cb4d2,
-      satBoost: 0.58,
-      brightness: 1.02,
+      // Luminous coastal slate-cerulean pitted cliff dome (rock cap <= 0.30, crisp REF6 blue-slate #03/#10)
+      tint: 0x9cb8dc,
+      satBoost: 0.84,
+      brightness: 1.13,
       colorMode: 'pitted-cerulean',
-      rimColor: 0xb6cad6,
-      rimStrength: 0.13,
-      coolShadowStrength: 0.46,
-      specStrength: 0.06,
+      rimColor: 0xb6d0e2,
+      rimStrength: 0.14,
+      coolShadowStrength: 0.48,
+      specStrength: 0.07,
       causticStrength: 0.10,
-      normalScale: 0.62,
+      normalScale: 0.64,
       rockDetail: 0.86,
     },
   },
@@ -144,20 +152,20 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'rock',
       baseRotY: -Math.PI / 2,
-      // Matte beveled cool slate-lilac stone + calm turquoise leaf rune (emissive x0.7)
-      tint: 0x9ca8bc,
-      satBoost: 0.44,
-      brightness: 0.84,
+      // Matte beveled cool slate-lilac stone + luminous turquoise front-only leaf rune (#03/#10)
+      tint: 0x9eb0cc,
+      satBoost: 0.78,
+      brightness: 0.90,
       colorMode: 'emblem-lilac',
       glowKind: 'cyan',
-      glowStrength: 0.55 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
-      rimColor: 0xbacbd6,
-      rimStrength: 0.09,
-      coolShadowStrength: 0.44,
-      specStrength: 0.04,
+      glowStrength: 1.35 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
+      rimColor: 0xbcd2e0,
+      rimStrength: 0.11,
+      coolShadowStrength: 0.46,
+      specStrength: 0.05,
       causticStrength: 0.0,
       normalScale: 0.54,
-      rockDetail: 0.55,
+      rockDetail: 0.52,
     },
   },
   {
@@ -167,17 +175,19 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'coral',
       baseRotY: -Math.PI / 2,
-      // Warm sunlit apricot-amber coral landmark accent (coral cap <= 0.45, luminous not dark brown!)
-      tint: 0xf0be82,
-      satBoost: 0.64,
-      brightness: 1.05,
+      // Warm sunlit apricot-amber coral landmark accent with fleshy backlight SSS (#04/#10, coral cap <= 0.45)
+      tint: 0xf4b274,
+      satBoost: 0.92,
+      brightness: 1.18,
       colorMode: 'burnt-orange',
-      rimColor: 0xf2e4cc,
-      rimStrength: 0.13,
-      coolShadowStrength: 0.44,
-      specStrength: 0.06,
-      normalScale: 0.38,
+      rimColor: 0xf6e4c8,
+      rimStrength: 0.16,
+      coolShadowStrength: 0.42,
+      specStrength: 0.07,
+      normalScale: 0.40,
       sway: 0.016,
+      sssStrength: 0.50,
+      sssColor: 0xf8a66e,
     },
   },
   {
@@ -187,19 +197,19 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'rock',
       baseRotY: -Math.PI / 2,
-      // Creamy-travertine sandstone steps (rock cap <= 0.30)
-      tint: 0xeee4d2,
-      satBoost: 0.44,
-      brightness: 1.04,
-      recolorCoolTo: 0xe6d8c4,
+      // Creamy-travertine sandstone steps (#02/#10, rock cap <= 0.30)
+      tint: 0xf0e4ce,
+      satBoost: 0.74,
+      brightness: 1.05,
+      recolorCoolTo: 0xe8d8be,
       recolorCoolStrength: 0.94,
       rimColor: 0xeee8dc,
-      rimStrength: 0.10,
-      coolShadowStrength: 0.40,
-      specStrength: 0.05,
-      causticStrength: 0.05,
-      normalScale: 0.48,
-      rockDetail: 0.65,
+      rimStrength: 0.11,
+      coolShadowStrength: 0.42,
+      specStrength: 0.06,
+      causticStrength: 0.06,
+      normalScale: 0.58,
+      rockDetail: 0.68,
     },
   },
   {
@@ -209,18 +219,18 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'rock',
       baseRotY: -Math.PI / 2,
-      tint: 0xede2d0,
-      satBoost: 0.46,
-      brightness: 1.02,
-      recolorCoolTo: 0xe4d6c2,
+      tint: 0xefe2cc,
+      satBoost: 0.76,
+      brightness: 1.04,
+      recolorCoolTo: 0xe6d6bc,
       recolorCoolStrength: 0.88,
       rimColor: 0xede6d8,
-      rimStrength: 0.09,
-      coolShadowStrength: 0.40,
-      specStrength: 0.05,
-      causticStrength: 0.05,
-      normalScale: 0.48,
-      rockDetail: 0.65,
+      rimStrength: 0.10,
+      coolShadowStrength: 0.42,
+      specStrength: 0.06,
+      causticStrength: 0.06,
+      normalScale: 0.56,
+      rockDetail: 0.68,
     },
   },
   {
@@ -230,20 +240,19 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'rock',
       baseRotY: -Math.PI / 2,
-      // Sculpted cool steel-periwinkle slate massif + restrained pink crystal glow (emissive x0.7) + deep recess dark floor (A38 ②)
-      tint: 0xb2c0d8,
-      satBoost: 0.50,
-      brightness: 1.04,
-      albedoFloor: 0.012,
+      // Sculpted cool steel-periwinkle slate massif + restrained pink crystal glow (#03/#10)
+      tint: 0xb2c4e2,
+      satBoost: 0.82,
+      brightness: 1.19,
       colorMode: 'cool-cave',
       glowKind: 'pink',
       glowStrength: 1.45 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
-      rimColor: 0xb8cad8,
-      rimStrength: 0.12,
-      coolShadowStrength: 0.44,
-      specStrength: 0.05,
+      rimColor: 0xbad0e4,
+      rimStrength: 0.13,
+      coolShadowStrength: 0.48,
+      specStrength: 0.06,
       causticStrength: 0.06,
-      normalScale: 0.56,
+      normalScale: 0.58,
       rockDetail: 0.72,
     },
   },
@@ -254,18 +263,20 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'coral',
       baseRotY: -Math.PI / 2,
-      // Muted moss-sage coral dome with creamy-ivory spots (no neon apple-green; coral cap <= 0.45)
-      tint: 0x82ab78,
-      satBoost: 0.60,
-      brightness: 0.96,
+      // Moss-sage coral dome with creamy-ivory spots + gentle backlight SSS (#04/#10, coral cap <= 0.45)
+      tint: 0x7eb276,
+      satBoost: 0.84,
+      brightness: 0.90,
       albedoFloor: 0.14,
       colorMode: 'blob-spots',
-      rimColor: 0xc8dac8,
-      rimStrength: 0.11,
-      coolShadowStrength: 0.42,
-      specStrength: 0.05,
-      causticStrength: 0.04,
-      normalScale: 0.26,
+      rimColor: 0xc8e0c8,
+      rimStrength: 0.12,
+      coolShadowStrength: 0.44,
+      specStrength: 0.06,
+      causticStrength: 0.05,
+      normalScale: 0.28,
+      sssStrength: 0.34,
+      sssColor: 0x9ed48a,
     },
   },
   {
@@ -275,16 +286,18 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'coral',
       baseRotY: -Math.PI / 2,
-      // Warm dusty-apricot starfish accent on wet sand (coral cap <= 0.45)
-      tint: 0xecae80,
-      satBoost: 0.74,
-      brightness: 1.04,
+      // Warm apricot starfish accent on wet sand + subtle backlight SSS (#04/#10, coral cap <= 0.45)
+      tint: 0xf0ae7c,
+      satBoost: 0.88,
+      brightness: 1.05,
       colorMode: 'burnt-orange',
       rimColor: 0xe6d6c0,
-      rimStrength: 0.10,
-      coolShadowStrength: 0.34,
-      specStrength: 0.05,
+      rimStrength: 0.11,
+      coolShadowStrength: 0.36,
+      specStrength: 0.06,
       normalScale: 0.28,
+      sssStrength: 0.32,
+      sssColor: 0xf4ae80,
     },
   },
 
@@ -298,12 +311,14 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       baseRotY: -Math.PI / 2,
       tint: 0x9aaec8,
       satBoost: 0.56,
-      brightness: 0.92,
+      brightness: 0.94,
       rimColor: 0xb8c8da,
-      rimStrength: 0.10,
+      rimStrength: 0.11,
       coolShadowStrength: 0.42,
-      specStrength: 0.04,
-      normalScale: 0.38,
+      specStrength: 0.05,
+      causticStrength: 0.08,
+      normalScale: 0.52,
+      rockDetail: 0.86,
     },
   },
   {
@@ -315,12 +330,14 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       baseRotY: -Math.PI / 2,
       tint: 0xa0b0c8,
       satBoost: 0.56,
-      brightness: 0.94,
+      brightness: 0.96,
       rimColor: 0xbdcadd,
-      rimStrength: 0.10,
+      rimStrength: 0.11,
       coolShadowStrength: 0.40,
-      specStrength: 0.04,
-      normalScale: 0.36,
+      specStrength: 0.05,
+      causticStrength: 0.08,
+      normalScale: 0.50,
+      rockDetail: 0.82,
     },
   },
   {
@@ -332,14 +349,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       baseRotY: -Math.PI / 2,
       tint: 0xa2b0c6,
       satBoost: 0.54,
-      brightness: 0.94,
+      brightness: 0.95,
       glowKind: 'cyan',
       glowStrength: 0.85 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
       rimColor: 0xb6cad8,
       rimStrength: 0.11,
       coolShadowStrength: 0.42,
       specStrength: 0.05,
-      normalScale: 0.38,
+      causticStrength: 0.07,
+      normalScale: 0.50,
+      rockDetail: 0.78,
     },
   },
   {
@@ -351,14 +370,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       baseRotY: -Math.PI / 2,
       tint: 0xa4b4c8,
       satBoost: 0.54,
-      brightness: 0.94,
+      brightness: 0.95,
       glowKind: 'cyan',
       glowStrength: 0.5 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
       rimColor: 0xbed0dc,
       rimStrength: 0.10,
       coolShadowStrength: 0.38,
-      specStrength: 0.04,
-      normalScale: 0.36,
+      specStrength: 0.05,
+      causticStrength: 0.08,
+      normalScale: 0.48,
+      rockDetail: 0.78,
     },
   },
   {
@@ -370,14 +391,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       baseRotY: -Math.PI / 2,
       tint: 0xaab4c8,
       satBoost: 0.52,
-      brightness: 0.94,
+      brightness: 0.95,
       glowKind: 'cyan',
       glowStrength: 0.72 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
       rimColor: 0xb8cad8,
       rimStrength: 0.11,
       coolShadowStrength: 0.42,
       specStrength: 0.05,
-      normalScale: 0.38,
+      causticStrength: 0.07,
+      normalScale: 0.50,
+      rockDetail: 0.76,
     },
   },
   {
@@ -406,17 +429,19 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'coral',
       baseRotY: -Math.PI / 2,
-      // Dusty rose coral (eliminates fluorescent bubblegum/magenta; coral cap <= 0.45)
-      tint: 0xe8aec0,
-      satBoost: 0.64,
-      brightness: 1.02,
+      // Rose coral with fleshy translucent backlight SSS (#04/#10, coral cap <= 0.45)
+      tint: 0xeeb0b8,
+      satBoost: 0.62,
+      brightness: 0.90,
       colorMode: 'rose-pink',
-      rimColor: 0xe2d0d8,
-      rimStrength: 0.12,
-      coolShadowStrength: 0.42,
-      specStrength: 0.06,
-      normalScale: 0.32,
+      rimColor: 0xe8d0dc,
+      rimStrength: 0.14,
+      coolShadowStrength: 0.44,
+      specStrength: 0.07,
+      normalScale: 0.34,
       sway: 0.024,
+      sssStrength: 0.24,
+      sssColor: 0xf6a4b0,
     },
   },
   {
@@ -426,16 +451,18 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'coral',
       baseRotY: -Math.PI / 2,
-      // Muted dusty lavender coral (eliminates "毒蘑菇" neon purple; coral cap <= 0.45)
-      tint: 0xc2acd0,
-      satBoost: 0.52,
-      brightness: 1.0,
-      rimColor: 0xd2c6dc,
-      rimStrength: 0.11,
-      coolShadowStrength: 0.44,
-      specStrength: 0.06,
-      normalScale: 0.32,
+      // Clear lavender coral with fleshy backlight SSS (#04/#10, coral cap <= 0.45)
+      tint: 0xc6acd8,
+      satBoost: 0.58,
+      brightness: 0.88,
+      rimColor: 0xd8c8e6,
+      rimStrength: 0.13,
+      coolShadowStrength: 0.46,
+      specStrength: 0.07,
+      normalScale: 0.34,
       sway: 0.024,
+      sssStrength: 0.22,
+      sssColor: 0xd6a8f0,
     },
   },
   {
@@ -445,19 +472,21 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'coral',
       baseRotY: -Math.PI / 2,
-      // Calm muted sea-glass blue coral (emissive x0.7, coral cap <= 0.45)
-      tint: 0x8eb8c8,
-      satBoost: 0.60,
-      brightness: 0.96,
+      // Clear sea-glass blue coral with translucent turquoise SSS (#04/#10, coral cap <= 0.45)
+      tint: 0x86bed2,
+      satBoost: 0.86,
+      brightness: 1.00,
       glowKind: 'cyan',
       glowStrength: 0.62 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
-      rimColor: 0xc0d6dc,
-      rimStrength: 0.13,
-      coolShadowStrength: 0.38,
-      specStrength: 0.08,
-      normalScale: 0.32,
+      rimColor: 0xc2dce6,
+      rimStrength: 0.15,
+      coolShadowStrength: 0.40,
+      specStrength: 0.09,
+      normalScale: 0.34,
       sway: 0.026,
       doubleSided: true,
+      sssStrength: 0.46,
+      sssColor: 0x86d8e8,
     },
   },
   {
@@ -467,17 +496,19 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'seagrass',
       baseRotY: -Math.PI / 2,
-      // Calm muted sea-sage kelp/seagrass swaying with current (seagrass cap <= 0.40)
-      tint: 0x6ea698,
-      satBoost: 0.64,
-      brightness: 0.94,
-      rimColor: 0xb2ccc4,
-      rimStrength: 0.12,
+      // Clear sea-sage kelp/seagrass with translucent leaf SSS (#04/#10, seagrass cap <= 0.40)
+      tint: 0x6cb09e,
+      satBoost: 0.86,
+      brightness: 0.98,
+      rimColor: 0xb6d4ca,
+      rimStrength: 0.13,
       coolShadowStrength: 0.42,
-      specStrength: 0.07,
+      specStrength: 0.08,
       normalScale: 0.28,
       sway: 0.068,
       doubleSided: true,
+      sssStrength: 0.42,
+      sssColor: 0x7ec498,
     },
   },
   {
@@ -507,15 +538,17 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
     calibration: {
       category: 'coral',
       baseRotY: -Math.PI / 2,
-      // Pale muted dusty-lavender seabed mushrooms (kills toxic "毒蘑菇" neon purple!)
-      tint: 0xd4c2d8,
-      satBoost: 0.46,
-      brightness: 1.02,
-      rimColor: 0xdad0dc,
+      // Luminous dusty-lavender seabed mushrooms with subtle translucency (#04/#10)
+      tint: 0xd8c6d4,
+      satBoost: 0.42,
+      brightness: 0.94,
+      rimColor: 0xe0d4e4,
       rimStrength: 0.11,
       coolShadowStrength: 0.38,
       specStrength: 0.06,
       normalScale: 0.28,
+      sssStrength: 0.16,
+      sssColor: 0xe0c0d0,
     },
   },
 ] as const;
@@ -581,6 +614,7 @@ function createCalibratedToonMaterial(
   const map = std?.map ?? null;
   if (map) {
     map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 8;
     map.needsUpdate = true;
   }
   const normalMap = std?.normalMap ?? null;
@@ -633,9 +667,35 @@ function createCalibratedToonMaterial(
   const specStr = cal.specStrength !== undefined ? cal.specStrength * 0.65 + preset.specStrength * 0.35 : preset.specStrength;
   const causticStr = cal.causticStrength ?? 0;
   const rockDetail = cal.rockDetail ?? 0;
+  const sssStr = cal.sssStrength ?? (cal.category === 'coral' ? 0.38 : 0);
+  const sssHex = clampRgbHexSaturation(cal.sssColor ?? cal.tint, Math.min(maxSat, 0.45));
+  const sssCol = new THREE.Color(sssHex);
+  const iridStr = cal.iridescenceStrength ?? 0;
+  const iridIor = cal.iridescenceIor ?? 1.38;
+  const iridThicknessNm = cal.iridescenceThicknessNm ?? 380;
+  const sandBurialH = cal.sandBurialHeight ?? 0;
+
+  if (sssStr > 0) {
+    mat.userData.subsurfaceScattering = {
+      enabled: true,
+      viewDependent: true,
+      category: cal.category,
+      strength: sssStr,
+      colorHex: sssHex,
+    };
+  }
+  if (iridStr > 0) {
+    mat.userData.iridescence = {
+      enabled: true,
+      strength: iridStr,
+      ior: iridIor,
+      thicknessNm: iridThicknessNm,
+      sandBurial: sandBurialH > 0,
+    };
+  }
 
   mat.customProgramCacheKey = () =>
-    `os-glb-uw-v10-${matClass}-${cal.category}-${recolorStr > 0 ? 1 : 0}-${colorModeNum}-${glowMode}-${sway > 0 ? 1 : 0}-${causticStr > 0 ? 1 : 0}-${rockDetail > 0 ? 1 : 0}`;
+    `os-glb-uw-v10-${matClass}-${cal.category}-${recolorStr > 0 ? 1 : 0}-${colorModeNum}-${glowMode}-${sway > 0 ? 1 : 0}-${causticStr > 0 ? 1 : 0}-${rockDetail > 0 ? 1 : 0}-${sssStr > 0 ? 1 : 0}-${iridStr > 0 ? 1 : 0}`;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = mats.shared.uTime;
@@ -669,16 +729,28 @@ function createCalibratedToonMaterial(
     shader.uniforms.uOsSway = { value: sway };
     shader.uniforms.uOsCausticStr = { value: causticStr };
     shader.uniforms.uOsRockDetail = { value: rockDetail };
+    shader.uniforms.uOsSssStr = { value: sssStr };
+    shader.uniforms.uOsSssCol = { value: sssCol };
+    shader.uniforms.uOsIridStr = { value: iridStr };
+    shader.uniforms.uOsIridIor = { value: iridIor };
+    shader.uniforms.uOsIridThickness = { value: iridThicknessNm };
+    shader.uniforms.uOsSandBurial = { value: sandBurialH };
 
     shader.vertexShader =
       `uniform float uTime;
        uniform float uOsSway;
        varying vec3 vOsWorldPos;
-       varying vec3 vOsWorldNormal;\n` +
+       varying vec3 vOsWorldNormal;
+       varying vec3 vOsLocalNormal;
+       varying vec3 vOsLocalPos;
+       varying float vOsLocalY;\n` +
       shader.vertexShader
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
+          vOsLocalPos = position;
+          vOsLocalY = position.y;
+          vOsLocalNormal = normalize(objectNormal);
           if (uOsSway > 0.0001) {
             float osH = clamp(position.y, 0.0, 1.3);
             float osPh = position.x * 2.1 + position.z * 1.9;
@@ -704,11 +776,23 @@ function createCalibratedToonMaterial(
 
     const glowSnippet =
       glowMode === 1
-        ? `// Restrained turquoise-mist rune glow (emissive x0.7, low-sat, zero fluorescent blowout!)
-           float cDiffG = texCol.g - texCol.r;
-           float cDiffB = texCol.b - texCol.r;
-           float gMask = smoothstep(0.18, 0.34, cDiffG) * smoothstep(0.20, 0.36, cDiffB) * smoothstep(0.54, 0.84, max(texCol.g, texCol.b));
-           totalEmissiveRadiance += vec3(0.36, 0.72, 0.78) * gMask * uOsGlowStr;`
+        ? colorModeNum === 6
+          ? `// #03 Front-face-only glowing aqua-cyan carved leaf rune strokes on stone-emblem (crisp glowing leaf, zero halo wash!)
+             float frontFace = smoothstep(0.28, 0.62, vOsLocalNormal.z);
+             float centerOval = 1.0 - smoothstep(0.14, 0.25, length(vec2(vOsLocalPos.x * 1.15, (vOsLocalPos.y - 0.45) * 0.92)));
+             float texLum = dot(texCol, vec3(0.299, 0.587, 0.114));
+             float cDiffG = texCol.g - texCol.r;
+             float cDiffB = texCol.b - texCol.r;
+             float engraveStroke = (1.0 - smoothstep(0.28, 0.52, texLum)) * frontFace * centerOval;
+             float haloSoft = smoothstep(0.16, 0.30, cDiffG) * smoothstep(0.18, 0.34, cDiffB) * 0.20 * frontFace * centerOval;
+             float gMask = clamp(engraveStroke * 1.15 + haloSoft, 0.0, 1.0);
+             osRuneGlowMask = gMask;
+             totalEmissiveRadiance += vec3(0.16, 0.90, 0.98) * gMask * uOsGlowStr;`
+          : `// Restrained turquoise-mist rune glow (emissive x0.7, low-sat, zero fluorescent blowout!)
+             float cDiffG = texCol.g - texCol.r;
+             float cDiffB = texCol.b - texCol.r;
+             float gMask = smoothstep(0.16, 0.32, cDiffG) * smoothstep(0.18, 0.34, cDiffB) * smoothstep(0.48, 0.80, max(texCol.g, texCol.b));
+             totalEmissiveRadiance += vec3(0.36, 0.76, 0.84) * gMask * uOsGlowStr;`
         : glowMode === 2
           ? `// Restrained dusty-rose crystal glow inside cave (emissive x0.7, zero neon magenta halo!)
              float gMask = smoothstep(0.22, 0.40, texCol.r - texCol.g * 0.95) * smoothstep(0.18, 0.36, texCol.b - texCol.g * 0.85) * smoothstep(0.50, 0.86, texCol.r);
@@ -747,11 +831,17 @@ function createCalibratedToonMaterial(
                    vec3 ceruleanShift = vec3(osC.r * 1.04 + 0.04, min(1.0, osC.g * 1.12 + 0.05), min(1.0, osC.b * 1.02 + 0.02));
                    osC = mix(osC, ceruleanShift, blueRockMask * 0.68);`
                 : colorModeNum === 6
-                  ? `// Keep emblem-slab stone body matte dusty slate-lilac + soft turquoise rune (no neon blowout!)
-                     float isRuneLine = smoothstep(0.22, 0.38, osRawTexCol.g - osRawTexCol.r) * smoothstep(0.24, 0.40, osRawTexCol.b - osRawTexCol.r);
-                     float clampedLum = min(osLum, 0.78);
-                     vec3 slateStone = vec3(0.70, 0.74, 0.84) * (0.44 + 0.50 * clampedLum);
-                     vec3 runeCyan = vec3(0.46, 0.76, 0.82);
+                  ? `// #03 Emblem-slab: clean matte slate-lilac stone + luminous front-only cyan carved leaf strokes (ZERO back-face ghost!)
+                     float frontMask = smoothstep(0.28, 0.62, vOsLocalNormal.z);
+                     float centerOval = 1.0 - smoothstep(0.14, 0.25, length(vec2(vOsLocalPos.x * 1.15, (vOsLocalPos.y - 0.45) * 0.92)));
+                     float strokeMask = (1.0 - smoothstep(0.28, 0.52, osLum)) * frontMask * centerOval;
+                     float haloMask = smoothstep(0.16, 0.30, osRawTexCol.g - osRawTexCol.r) * smoothstep(0.18, 0.34, osRawTexCol.b - osRawTexCol.r) * 0.22 * frontMask * centerOval;
+                     float isRuneLine = clamp(strokeMask * 1.15 + haloMask, 0.0, 1.0);
+                     osRuneGlowMask = isRuneLine;
+                     // Clean matte slate stone on both front & rear (eliminates rear ghosting and flat white blowout)
+                     float cleanLum = mix(mix(0.42, 0.68, smoothstep(0.15, 0.85, osLum)), clamp(osLum, 0.36, 0.72), frontMask);
+                     vec3 slateStone = vec3(0.64, 0.72, 0.86) * (0.44 + 0.50 * cleanLum);
+                     vec3 runeCyan = vec3(0.24, 0.90, 0.98);
                      osC = mix(slateStone, runeCyan, isRuneLine);`
                   : '';
 
@@ -790,14 +880,34 @@ function createCalibratedToonMaterial(
        uniform float uOsGlowStr;
        uniform float uOsCausticStr;
        uniform float uOsRockDetail;
+       uniform float uOsSssStr;
+       uniform vec3 uOsSssCol;
+       uniform float uOsIridStr;
+       uniform float uOsIridIor;
+       uniform float uOsIridThickness;
+       uniform float uOsSandBurial;
        varying vec3 vOsWorldPos;
        varying vec3 vOsWorldNormal;
+       varying vec3 vOsLocalNormal;
+       varying vec3 vOsLocalPos;
+       varying float vOsLocalY;
        vec3 osRawTexCol = vec3(1.0);
+       float osRuneGlowMask = 0.0;
        ${OS_SAT_CLAMP_GLSL}
        float osHash21(vec2 p) {
          p = fract(p * vec2(123.34, 456.21));
          p += dot(p, p + 45.32);
          return fract(p.x * p.y);
+       }
+       float osSmoothNoise(vec2 p) {
+         vec2 i = floor(p);
+         vec2 f = fract(p);
+         f = f * f * (3.0 - 2.0 * f);
+         return mix(
+           mix(osHash21(i), osHash21(i + vec2(1.0, 0.0)), f.x),
+           mix(osHash21(i + vec2(0.0, 1.0)), osHash21(i + vec2(1.0, 1.0)), f.x),
+           f.y
+         );
        }
        vec3 glbTriColor(sampler2D tex, vec3 p, vec3 bw, float sc) {
          return texture2D(tex, p.zy * sc).rgb * bw.x
@@ -869,60 +979,86 @@ function createCalibratedToonMaterial(
             float relMod = clamp((dot(osN, osSunDir) - dot(osGeomN, osSunDir)) * 1.35 * rdMask, -0.20, 0.22);
             gl_FragColor.rgb *= (1.0 + relMod);
 
-            // Strata band variation & reinforced ARM crevice AO darkening (rock class preset!)
-            float aoFactor = mix(1.0, clamp(arm.r * (1.0 - strataGroove * 0.26), 0.42, 1.0), rdMask * clamp(uOsCreviceAo * 1.28, 0.4, 0.95));
-            float bandTint = 1.0 + strataW * 0.075 * rdMask;
+            // Strata band variation & ARM + pit cavity AO darkening + vertical sea-cliff fracture detail (#03 + diag + A38 ③ crevice AO)
+            float pitDark = smoothstep(0.10, 0.36, dot(osRawTexCol, vec3(0.299, 0.587, 0.114)));
+            float vertCrackG = (1.0 - abs(sin((vOsWorldPos.x * 1.15 + vOsWorldPos.z * 0.95 + sin(vOsWorldPos.y * 0.9) * 0.8) * 3.14159))) - 0.5;
+            float aoFactor = mix(1.0, clamp(arm.r * (0.68 + 0.32 * pitDark) * (1.0 - strataGroove * 0.25), 0.42, 1.0), rdMask * clamp(uOsCreviceAo * 1.28, 0.4, 0.95));
+            float bandTint = 1.0 + (strataW * 0.105 + vertCrackG * 0.080) * rdMask;
             gl_FragColor.rgb *= aoFactor * bandTint;
 
-            // Screen-space curvature edge-wear highlight on sculpted rock ridges/bevels
-            float ssCurv = length(fwidth(osGeomN)) / max(length(fwidth(vOsWorldPos)), 0.008);
-            float wearEdge = smoothstep(0.55, 2.35, ssCurv) * smoothstep(-0.1, 0.55, dot(osN, osSunDir));
-            gl_FragColor.rgb += gl_FragColor.rgb * (0.22 * wearEdge * rdMask) + vec3(0.04, 0.06, 0.09) * wearEdge * rdMask;
+            // Smooth triplanar ARM ridge wear highlight (zero screen-space normal derivative wireframe creases! #03)
+            float ridgeWear = smoothstep(0.62, 0.90, arm.r) * smoothstep(0.05, 0.65, dot(osN, osSunDir)) * smoothstep(0.15, 0.70, osN.y);
+            gl_FragColor.rgb += gl_FragColor.rgb * (0.16 * ridgeWear * rdMask) + vec3(0.028, 0.038, 0.052) * ridgeWear * rdMask;
           }
 
           float osNdl = dot(osN, osSunDir);
           float sunLit = smoothstep(-0.14, 0.34, osNdl);
           float shadowMask = 1.0 - sunLit;
 
-          // Low-saturation cool-blue shadow shift (warm-gold key vs muted cool-blue shadow, A40; preserves deep cave recess shadows)
+          // #09/#10 + diag: Rich cool-indigo underwater shadow shift + rock overhang strata relief + translucent deep-sea floor lift
           float glbShLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-          float recessFloor = smoothstep(0.015, 0.14, glbShLuma);
-          vec3 glbShDesat = mix(vec3(glbShLuma), gl_FragColor.rgb, 0.76);
-          vec3 coolShadowTint = glbShDesat * vec3(0.76, 0.84, 0.96) + vec3(0.012, 0.020, 0.036) * recessFloor;
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, coolShadowTint, shadowMask * uOsCoolShadow);
+          vec3 glbShDesat = mix(vec3(glbShLuma), gl_FragColor.rgb, 0.78);
+          vec3 coolShadowTint = glbShDesat * vec3(0.58, 0.70, 1.00) + vec3(0.010, 0.018, 0.042);
+          if (uOsRockDetail > 0.001) {
+            float shStrata = sin(vOsWorldPos.y * 2.5 + vOsWorldPos.x * 0.45 - vOsWorldPos.z * 0.38);
+            float shCrease = (1.0 - abs(sin((vOsWorldPos.x * 1.35 + vOsWorldPos.z * 1.15) * 3.14159))) - 0.5;
+            float shGrain = (osSmoothNoise(vOsWorldPos.xz * 2.4 + vec2(vOsWorldPos.y * 2.1, -vOsWorldPos.y * 1.5)) - 0.5) * 2.0;
+            float shRelief = (shStrata * 0.16 + shCrease * 0.14 + shGrain * 0.09) * uOsRockDetail;
+            coolShadowTint = (coolShadowTint + vec3(0.014, 0.020, 0.032) * uOsRockDetail) * clamp(1.0 + shRelief, 0.72, 1.32);
+          }
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, coolShadowTint, shadowMask * uOsCoolShadow * (1.0 - osRuneGlowMask * 0.9));
+          // Translucent deep-ocean indigo ambient lift prevents pitch-black charcoal shadows on mobile/deep trenches
+          gl_FragColor.rgb = max(gl_FragColor.rgb, vec3(0.005, 0.012, 0.028));
 
-          // Hand-painted micro-brush variation
-          float brush = (osHash21(floor(vOsWorldPos.xz * 8.0 + vOsWorldPos.y * 5.0)) - 0.5) * 2.0;
-          gl_FragColor.rgb *= (1.0 + brush * 0.022);
+          // Smooth continuous painterly brushwork modulation (ZERO quantized 12.5cm voxel stripes! #03)
+          float brush = (osSmoothNoise(vOsWorldPos.xz * 2.2 + vec2(vOsWorldPos.y * 1.6, -vOsWorldPos.y * 1.1)) - 0.5) * 2.0;
+          gl_FragColor.rgb *= (1.0 + brush * 0.018);
 
           // Per-class roughness/metalness-modulated underwater specular sheen
           vec3 osHalf = normalize(osSunDir + osViewDirW);
-          float specPow = mix(52.0, 9.0, clamp(osMicroRough, 0.08, 0.98));
-          float specScale = mix(1.40, 0.38, clamp(osMicroRough, 0.08, 0.98));
+          float osNdv = clamp(dot(osN, osViewDirW), 0.0, 1.0);
+          float specRough = uOsIridStr > 0.01 ? 0.22 : clamp(osMicroRough, 0.08, 0.98);
+          float specPow = mix(42.0, 9.0, specRough);
+          float specScale = mix(1.50, 0.38, specRough);
           float osSpec = smoothstep(0.50, 0.92, pow(max(dot(osN, osHalf), 0.0), specPow)) * uOsSpecStr * specScale * sunLit;
-          vec3 osSpecCol = mix(vec3(0.96, 0.91, 0.78), gl_FragColor.rgb * 1.15 + vec3(0.18), clamp(uOsMatMetalness * 1.2, 0.0, 0.75));
+          vec3 osSpecCol = mix(vec3(0.94, 0.96, 0.98), gl_FragColor.rgb * 1.15 + vec3(0.18), clamp(uOsMatMetalness * 1.2, 0.0, 0.75));
           gl_FragColor.rgb += osSpecCol * osSpec;
 
-          // Restrained directional Fresnel rim light shaped by per-class uOsRimPow & uOsRimStr (tight curve prevents fluorescent halo)
-          float osNdv = clamp(dot(osN, osViewDirW), 0.0, 1.0);
-          float osRim = pow(1.0 - osNdv, max(1.8, uOsRimPow)) * smoothstep(0.55, 0.95, 1.0 - osNdv) * (0.38 + 0.62 * sunLit) * uOsRimStr;
-          gl_FragColor.rgb += uOsRimCol * osRim;
-
-          // A38 ③ Coral matte subsurface scattering translucency (low-sat warm hue)
-          if (uOsSubsurfaceStr > 0.001) {
+          // #04 + A38 ③ View-dependent underwater subsurface translucency for corals (fleshy backlit coral tips & branches)
+          if (uOsSssStr > 0.001) {
+            vec3 sssHalf = normalize(osSunDir + osN * 0.42);
+            float sssBack = pow(clamp(dot(osViewDirW, -sssHalf), 0.0, 1.0), 2.6);
+            float sssWrap = clamp((osNdl + 0.48) / 1.48, 0.0, 1.0);
+            float sssGrazing = 0.45 + 0.55 * pow(1.0 - osNdv, 1.7);
+            float tipBoost = 0.62 + 0.38 * smoothstep(0.20, 0.92, vOsLocalY);
+            float sssTerm = (sssBack * 0.80 + sssWrap * 0.28) * sssGrazing * tipBoost * uOsSssStr;
+            gl_FragColor.rgb += uOsSssCol * sssTerm;
+          } else if (uOsSubsurfaceStr > 0.001) {
             float sssWrap = clamp((osNdl + 0.55) / 1.55, 0.0, 1.0);
             float sssBack = pow(clamp(dot(osViewDirW, -osSunDir + osN * 0.46), 0.0, 1.0), 2.3);
             vec3 sssTint = gl_FragColor.rgb * vec3(1.04, 1.00, 0.92) + vec3(0.012, 0.010, 0.006);
             gl_FragColor.rgb += sssTint * (sssBack * 0.22 + sssWrap * (1.0 - osNdv) * 0.14) * uOsSubsurfaceStr;
           }
 
-          // A38 ③ Shell low-roughness thin-film nacre iridescence (delicate pearlescent shimmer, low-sat)
-          if (uOsIridescenceStr > 0.001) {
+          // #04 + A38 ③ Thin-film mother-of-pearl iridescence Fresnel + half-buried wet-sand root grounding for seashells
+          if (uOsIridStr > 0.001) {
+            float cosTheta = clamp(sqrt(max(0.0, 1.0 - (1.0 - osNdv * osNdv) / (uOsIridIor * uOsIridIor))), 0.05, 1.0);
+            float opd = 2.0 * uOsIridIor * (uOsIridThickness * 0.001) * cosTheta;
+            vec3 iridSpectrum = 0.52 + 0.48 * cos(6.28318 * (opd * 1.85 + vec3(0.0, 0.33, 0.67)));
+            float iridFresnel = pow(1.0 - osNdv, 2.0) * 0.72 + 0.28;
+            float nacreSpec = pow(max(dot(osN, osHalf), 0.0), 28.0) * 0.45 + 0.22;
+            gl_FragColor.rgb += iridSpectrum * iridFresnel * (0.45 + 0.55 * sunLit) * uOsIridStr * (0.42 + nacreSpec);
+          } else if (uOsIridescenceStr > 0.001) {
             float iriPh = (1.0 - osNdv) * 2.25 + dot(vOsWorldPos.xz, vec2(0.55, 0.42));
             vec3 rawNacre = 0.56 + 0.44 * cos(6.28318 * (iriPh + vec3(0.0, 0.33, 0.67)));
             vec3 nacreCol = mix(vec3(0.72), rawNacre, 0.42);
             float iriFres = pow(1.0 - osNdv, 1.9) * (0.45 + 0.55 * sunLit);
             gl_FragColor.rgb += nacreCol * iriFres * uOsIridescenceStr * 0.42;
+          }
+          if (uOsSandBurial > 0.001) {
+            float burialMask = 1.0 - smoothstep(0.0, uOsSandBurial, vOsLocalY);
+            vec3 buriedSandCol = vec3(0.42, 0.36, 0.26);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, buriedSandCol, burialMask * 0.62);
           }
 
           // A38 ③ Seagrass double-sided backlit leaf translucency (natural muted sage-gold)
@@ -933,29 +1069,36 @@ function createCalibratedToonMaterial(
             gl_FragColor.rgb += leafCol * (leafBack * 0.46 + backLift * (0.35 + 0.65 * sunLit)) * uOsTranslucencyStr * 0.38;
           }
 
-          // Organic flowing underwater caustic blotches projected onto upward-facing rock/cliff/terrace planes (REF5!)
-          // Modulated physically by water-column depth (sharper & brighter near upper cliff/terrace shelves, softer near floor)
+          // Restrained directional Fresnel rim light shaped by per-class uOsRimPow & uOsRimStr
+          float osRim = pow(1.0 - osNdv, max(1.8, uOsRimPow)) * smoothstep(0.58, 0.95, 1.0 - osNdv) * (0.38 + 0.62 * sunLit) * uOsRimStr;
+          gl_FragColor.rgb += uOsRimCol * osRim;
+
+          // #06 Delicate Voronoi filament underwater caustics projected onto upward-facing rock/cliff/terrace planes
           if (uOsCausticStr > 0.001) {
             vec3 sDirG = normalize(uSunDirWorld);
             float wDepth = max(0.6, uWaterSurfaceY - vOsWorldPos.y);
-            float depthAtten = clamp(exp(-max(0.0, wDepth - 6.5) * 0.082), 0.32, 1.36);
+            float depthAtten = clamp(exp(-max(0.0, wDepth - 6.5) * 0.082), 0.32, 1.08);
             float shallowK = clamp(1.0 - (wDepth - 5.5) / 14.0, 0.0, 1.0);
             vec2 projXZ = vOsWorldPos.xz - (sDirG.xz / max(sDirG.y, 0.35)) * vOsWorldPos.y;
-            vec2 gWarp = vec2(sin(projXZ.y * 0.34 + uTime * 0.55) * 0.06, cos(projXZ.x * 0.32 - uTime * 0.48) * 0.06);
-            vec2 cUv1 = projXZ * 0.13 + gWarp + vec2(uTime * 0.020, uTime * 0.014);
-            vec2 cUv2 = mat2(0.75, -0.66, 0.66, 0.75) * projXZ * 0.17 - gWarp * 0.8 + vec2(-uTime * 0.016, uTime * 0.018) + vec2(0.31, 0.67);
+            vec2 gWarp = vec2(sin(projXZ.y * 0.34 + uTime * 0.55) * 0.036, cos(projXZ.x * 0.32 - uTime * 0.48) * 0.036);
+            vec2 cUv1 = projXZ * 0.14 + gWarp + vec2(uTime * 0.018, uTime * 0.013);
+            vec2 cUv2 = mat2(0.75, -0.66, 0.66, 0.75) * projXZ * 0.185 - gWarp * 0.8 + vec2(-uTime * 0.015, uTime * 0.016) + vec2(0.31, 0.67);
             vec3 cs1 = texture2D(uCausticMap, cUv1).rgb;
             vec3 cs2 = texture2D(uCausticMap, cUv2).rgb;
             float pEnv = smoothstep(0.20, 0.82, cs1.g * 0.55 + cs2.g * 0.45);
-            float cWeb = (smoothstep(0.16, 0.84, cs1.r * 0.54 + cs2.r * 0.50 + cs1.r * cs2.r * 0.82) * mix(0.65, 1.05, shallowK) + cs1.b * cs2.b * 0.38 * shallowK) * (0.28 + 0.72 * pEnv);
+            float cWeb = (max(cs1.r * 0.78, cs2.r * 0.72) + cs1.r * cs2.r * 0.42 + cs1.b * cs2.b * 0.24 * shallowK) * (0.34 + 0.66 * pEnv);
             float upMask = smoothstep(0.18, 0.74, osN.y);
             float cFade = 1.0 - smoothstep(14.0, 32.0, length(cameraPosition - vOsWorldPos));
-            vec3 cTint = mix(vec3(0.68, 0.84, 0.90), vec3(0.84, 0.90, 0.92), shallowK);
-            gl_FragColor.rgb += cTint * cWeb * uOsCausticStr * depthAtten * upMask * (0.30 + 0.70 * cFade) * (0.45 + 0.55 * sunLit);
+            vec3 cTint = mix(vec3(0.76, 0.86, 0.90), vec3(0.92, 0.90, 0.76), shallowK);
+            vec3 cAdd = cTint * cWeb * uOsCausticStr * min(depthAtten, 0.85) * upMask * (0.30 + 0.70 * cFade) * (0.45 + 0.55 * sunLit);
+            gl_FragColor.rgb += cAdd / (vec3(1.0) + cAdd * 0.90);
           }
 
           // Enforce per-category saturation cap at the material layer prior to distance desaturation & fog (A40)
-          gl_FragColor.rgb = osClampSrgbSaturation(gl_FragColor.rgb, uOsMaxSat);
+          // Protect luminous front emblem cyan rune from being desaturated back into dark grey rock (#03)!
+          vec3 osClamped = osClampSrgbSaturation(gl_FragColor.rgb, uOsMaxSat);
+          vec3 osRuneClamped = osClampSrgbSaturation(gl_FragColor.rgb, 0.62);
+          gl_FragColor.rgb = mix(osClamped, osRuneClamped, osRuneGlowMask);
 
           // Unified underwater height fog + 8%/20m distance desaturation + 3-layer pelagic scattering
           ${buildUnderwaterHeightFogGlsl({
@@ -963,9 +1106,19 @@ function createCalibratedToonMaterial(
             midStrength: 0.22,
             midClamp: 0.32,
             farStrength: 0.52,
-            farClamp: 0.68,
+            farClamp: 0.62,
             heightScale: 0.90,
           })}
+          // Preserve subtle geological stone strata & fracture texture on outer rock GLBs (e.g. arches & cliffs) through mist
+          if (uOsRockDetail > 0.001) {
+            float glbFarDist = length(cameraPosition - vOsWorldPos);
+            float glbFarPres = smoothstep(10.0, 26.0, glbFarDist);
+            float glbStrata = sin((vOsWorldPos.y * 2.1 + vOsWorldPos.x * 0.42 - vOsWorldPos.z * 0.36) * 3.14159);
+            float glbCrack = (1.0 - abs(sin((vOsWorldPos.x * 1.1 + vOsWorldPos.z * 0.95) * 3.14159))) - 0.5;
+            float glbGrain = (osSmoothNoise(vOsWorldPos.xz * 2.0 + vec2(vOsWorldPos.y * 1.8, -vOsWorldPos.y * 1.2)) - 0.5) * 2.0;
+            float glbPostRel = (glbStrata * 0.11 + glbCrack * 0.12 + glbGrain * 0.10) * uOsRockDetail * glbFarPres;
+            gl_FragColor.rgb *= clamp(1.0 + glbPostRel, 0.78, 1.26);
+          }
           #include <dithering_fragment>`,
         );
   };
@@ -1199,16 +1352,20 @@ export function loadCc0ShellAsset(mats: OceanStarMaterials): Promise<LoadedGlbAs
     category: 'sand',
     baseRotY: 0,
     materialClass: 'shell',
-    tint: 0xeee2d4,
-    satBoost: 0.64,
-    brightness: 1.04,
-    albedoFloor: 0.16,
-    rimColor: 0xc8d8e0,
-    rimStrength: 0.24,
-    coolShadowStrength: 0.36,
-    specStrength: 0.46,
-    causticStrength: 0.12,
+    tint: 0xf4e8dc,
+    satBoost: 0.78,
+    brightness: 1.08,
+    albedoFloor: 0.18,
+    rimColor: 0xd8e8f0,
+    rimStrength: 0.16,
+    coolShadowStrength: 0.34,
+    specStrength: 0.28,
+    causticStrength: 0.10,
     normalScale: 0.45,
+    iridescenceStrength: 0.44,
+    iridescenceIor: 1.38,
+    iridescenceThicknessNm: 380,
+    sandBurialHeight: 0.18,
   };
 
   cc0ShellPromise = new Promise<LoadedGlbAsset | null>((resolve) => {

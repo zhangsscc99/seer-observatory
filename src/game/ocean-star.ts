@@ -707,10 +707,10 @@ export const BIOME_SPECS: Record<BiomeId, BiomeSpec> = {
     groundRockTint: [1.0, 1.0, 1.0],
     groundRoughness: 0.52,
     sandRippleAmp: 1.0,
-    fogColorHex: 0x7694b4,
-    fogMidHex: 0x7496b8,
-    fogFarHex: 0x7692b2,
-    heightFogHex: 0x7492b2,
+    fogColorHex: 0x6698bc,
+    fogMidHex: 0x6c9ec2,
+    fogFarHex: 0x5c8eb2,
+    heightFogHex: 0x6092b6,
     fogDensityMul: 0.96,
     lightIntensity: 1.18,
     sunColorHex: 0xf6e8ca,
@@ -777,10 +777,10 @@ export const BIOME_SPECS: Record<BiomeId, BiomeSpec> = {
     groundRockTint: [0.22, 0.24, 1.02],
     groundRoughness: 0.88,
     sandRippleAmp: 0.45,
-    fogColorHex: 0x3a4664,
-    fogMidHex: 0x425070,
-    fogFarHex: 0x303c58,
-    heightFogHex: 0x384460,
+    fogColorHex: 0x344666,
+    fogMidHex: 0x3c4e70,
+    fogFarHex: 0x2a3a58,
+    heightFogHex: 0x324260,
     fogDensityMul: 1.78,
     lightIntensity: 0.24,
     sunColorHex: 0xc2c8dc,
@@ -812,10 +812,10 @@ export const BIOME_SPECS: Record<BiomeId, BiomeSpec> = {
     groundRockTint: [1.10, 0.88, 0.56],
     groundRoughness: 0.42,
     sandRippleAmp: 2.35,
-    fogColorHex: 0x7a8e8e,
-    fogMidHex: 0x849694,
-    fogFarHex: 0x687e84,
-    heightFogHex: 0x7c8e8a,
+    fogColorHex: 0x547886,
+    fogMidHex: 0x5c808c,
+    fogFarHex: 0x46687a,
+    heightFogHex: 0x527684,
     fogDensityMul: 0.78,
     lightIntensity: 0.82,
     sunColorHex: 0xf4e4c2,
@@ -3400,7 +3400,8 @@ export function buildCameraObstacles(world: OceanStarWorld): CameraObstacleVolum
     ) {
       continue;
     }
-    if (p.size.y < 0.65) continue;
+    const minPropHeight = p.kind === 'boulder-blue' || p.kind === 'boulder-grey' ? 0.42 : 0.65;
+    if (p.size.y < minPropHeight) continue;
     const rad = Math.max(p.size.x, p.size.z) * 0.38;
     out.push({
       kind: 'cylinder',
@@ -3682,10 +3683,38 @@ export interface CameraArmSolution {
 }
 
 /**
+ * Check if any terrain hump or walk-step crest rises into the sightline between hero and camera.
+ * Returns the maximum vertical penetration depth (m) above the sightline ray (0 if clear).
+ */
+export function sweepCameraTerrainCrest(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  world: OceanStarWorld,
+  margin = 0.16,
+  steps = 16,
+): number {
+  let maxPen = 0;
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const px = ax + (bx - ax) * t;
+    const py = ay + (by - ay) * t;
+    const pz = az + (bz - az) * t;
+    const surfY = supportHeightAt(px, pz, world);
+    const pen = surfY + margin - py;
+    if (pen > maxPen) maxPen = pen;
+  }
+  return maxPen;
+}
+
+/**
  * Solve ideal spring-arm length & vertical lift to keep hero unobstructed and camera clear of all obstacles.
- * - Low foreground obstacles: lifts camera smoothly over them while preserving nominal distance.
+ * - Terrain crests & low foreground obstacles: lifts camera smoothly over them while preserving nominal distance.
  * - Tall obstacles (blob-coral, emblem-slab, cliffs, terrace walls): pulls camera in front of obstacle
- *   and adds subtle lift so hero stays cleanly visible (>= 12% screen & unoccluded).
+ *   and adds subtle lift so hero stays cleanly visible (14–30% screen & unoccluded).
  */
 export function solveCameraArmOcclusion(
   heroPos: Vec3,
@@ -3708,7 +3737,29 @@ export function solveCameraArmOcclusion(
   });
 
   const idealPos = camAt(nominalDist, 0);
-  // Check two sightline rays: hero torso (0.62m) and hero head/shoulders (1.04m)
+  // Check terrain ridge/crest obstruction between hero lower-body and camera
+  const terrainPen = sweepCameraTerrainCrest(
+    heroPos.x,
+    heroPos.y + 0.34,
+    heroPos.z,
+    idealPos.x,
+    idealPos.y,
+    idealPos.z,
+    world,
+    0.16,
+    16,
+  );
+  // Check three sightline rays: hero lower body (0.34m), torso (0.62m), and head/shoulders (1.04m)
+  const hitLower = sweepCameraRayObstacles(
+    heroPos.x,
+    heroPos.y + 0.34,
+    heroPos.z,
+    idealPos.x,
+    idealPos.y,
+    idealPos.z,
+    obstacles,
+    { radius: 0.18, includeProps: true },
+  );
   const hitTorso = sweepCameraRayObstacles(
     heroPos.x,
     heroPos.y + 0.62,
@@ -3743,14 +3794,20 @@ export function solveCameraArmOcclusion(
     worstHitT = hitHead.t;
     hitVol = hitHead.volume;
   }
+  if (hitLower.hit && hitLower.t < worstHitT) {
+    worstHitT = hitLower.t;
+    hitVol = hitLower.volume;
+  }
 
-  // Case 1: Ray is clear, only endpoint is slightly close to a low rock or terrain -> gentle lift!
-  if (!hitVol && endClear.minClearance < safeClear) {
-    const neededLift = clamp(safeClear - endClear.minClearance + 0.04, 0, 1.15);
+  // Case 1: Ray is clear of solid obstacles, only terrain crest or endpoint clearance needs gentle lift!
+  if (!hitVol && (endClear.minClearance < safeClear || terrainPen > 0.02)) {
+    const endpointLift = endClear.minClearance < safeClear ? safeClear - endClear.minClearance + 0.04 : 0;
+    const crestLift = terrainPen > 0.02 ? terrainPen * 1.45 + 0.08 : 0;
+    const neededLift = clamp(Math.max(endpointLift, crestLift), 0, 1.45);
     const liftedPos = camAt(nominalDist, neededLift);
     const liftedClear = evaluateCameraClearance(liftedPos.x, liftedPos.y, liftedPos.z, world, obstacles);
     if (liftedClear.minClearance >= safeClear - 0.02) {
-      return { armDist: nominalDist, extraLift: neededLift, occluded: false, hitId: endClear.source };
+      return { armDist: nominalDist, extraLift: neededLift, occluded: false, hitId: terrainPen > 0.02 ? 'terrain-crest' : endClear.source };
     }
     // Endpoint is inside/against a tall obstacle even after lifting: pull in until clear
     for (let s = 1; s <= 18; s++) {
@@ -3767,23 +3824,41 @@ export function solveCameraArmOcclusion(
     return { armDist: nominalDist, extraLift: 0, occluded: false, hitId: '' };
   }
 
-  // Case 2: Low-to-mid obstacle intersecting sightline — try lifting smoothly first (up to +1.35m)
-  if (hitVol.maxY <= idealPos.y + 0.55 && hitVol.maxY <= heroPos.y + 2.6) {
-    const tryLift = clamp(hitVol.maxY + safeClear - idealPos.y + 0.16, 0.25, 1.35);
-    const liftedPos = camAt(nominalDist, tryLift);
-    const reTorso = sweepCameraRayObstacles(
-      heroPos.x,
-      heroPos.y + 0.62,
-      heroPos.z,
-      liftedPos.x,
-      liftedPos.y,
-      liftedPos.z,
-      obstacles,
-      { radius: 0.22, includeProps: true },
+  // Case 2: Low-to-mid obstacle or decorative coral bush intersecting sightline —
+  // prefer lifting cleanly over it (up to +2.35m) while preserving nominal distance & 14-30% hero framing!
+  if (!hitVol.isCollider || (hitVol.maxY <= idealPos.y + 1.15 && hitVol.maxY <= heroPos.y + 2.9)) {
+    const targetLift = clamp(
+      Math.max(hitVol.maxY + safeClear - idealPos.y + 0.30, terrainPen * 1.45 + 0.12),
+      0.32,
+      2.35,
     );
-    const reClear = evaluateCameraClearance(liftedPos.x, liftedPos.y, liftedPos.z, world, obstacles);
-    if (!reTorso.hit && reClear.minClearance >= safeClear) {
-      return { armDist: nominalDist, extraLift: tryLift, occluded: true, hitId: hitVol.id };
+    for (const tryLift of [targetLift, Math.min(2.45, targetLift + 0.55)]) {
+      const liftedPos = camAt(nominalDist, tryLift);
+      if (liftedPos.y > CAMERA_COLLISION.maxCameraY - 0.15) continue;
+      const reLower = sweepCameraRayObstacles(
+        heroPos.x,
+        heroPos.y + 0.34,
+        heroPos.z,
+        liftedPos.x,
+        liftedPos.y,
+        liftedPos.z,
+        obstacles,
+        { radius: 0.16, includeProps: true },
+      );
+      const reTorso = sweepCameraRayObstacles(
+        heroPos.x,
+        heroPos.y + 0.62,
+        heroPos.z,
+        liftedPos.x,
+        liftedPos.y,
+        liftedPos.z,
+        obstacles,
+        { radius: 0.22, includeProps: true },
+      );
+      const reClear = evaluateCameraClearance(liftedPos.x, liftedPos.y, liftedPos.z, world, obstacles);
+      if (!reTorso.hit && !reLower.hit && reClear.minClearance >= safeClear) {
+        return { armDist: nominalDist, extraLift: tryLift, occluded: true, hitId: hitVol.id };
+      }
     }
   }
 

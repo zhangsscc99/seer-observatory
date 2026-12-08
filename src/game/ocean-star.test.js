@@ -310,10 +310,10 @@ var BIOME_SPECS = {
     groundRockTint: [1, 1, 1],
     groundRoughness: 0.52,
     sandRippleAmp: 1,
-    fogColorHex: 7771316,
-    fogMidHex: 7640760,
-    fogFarHex: 7770802,
-    heightFogHex: 7639730,
+    fogColorHex: 6723772,
+    fogMidHex: 7118530,
+    fogFarHex: 6065842,
+    heightFogHex: 6329014,
     fogDensityMul: 0.96,
     lightIntensity: 1.18,
     sunColorHex: 16181450,
@@ -380,10 +380,10 @@ var BIOME_SPECS = {
     groundRockTint: [0.22, 0.24, 1.02],
     groundRoughness: 0.88,
     sandRippleAmp: 0.45,
-    fogColorHex: 3819108,
-    fogMidHex: 4345968,
-    fogFarHex: 3161176,
-    heightFogHex: 3687520,
+    fogColorHex: 3425894,
+    fogMidHex: 3952240,
+    fogFarHex: 2767448,
+    heightFogHex: 3293792,
     fogDensityMul: 1.78,
     lightIntensity: 0.24,
     sunColorHex: 12765404,
@@ -415,10 +415,10 @@ var BIOME_SPECS = {
     groundRockTint: [1.1, 0.88, 0.56],
     groundRoughness: 0.42,
     sandRippleAmp: 2.35,
-    fogColorHex: 8031886,
-    fogMidHex: 8689300,
-    fogFarHex: 6848132,
-    heightFogHex: 8162954,
+    fogColorHex: 5535878,
+    fogMidHex: 6062220,
+    fogFarHex: 4614266,
+    heightFogHex: 5404292,
     fogDensityMul: 0.78,
     lightIntensity: 0.82,
     sunColorHex: 16049346,
@@ -2650,7 +2650,8 @@ function buildCameraObstacles(world2) {
     if (p.role === "solid" || p.role === "hybrid" || p.role === "backdrop" || p.kind === "grass-tuft" || p.kind === "seagrass-blade" || p.kind === "pebble" || p.kind === "seashell" || p.kind === "starfish" || p.kind === "ridge-backdrop") {
       continue;
     }
-    if (p.size.y < 0.65) continue;
+    const minPropHeight = p.kind === "boulder-blue" || p.kind === "boulder-grey" ? 0.42 : 0.65;
+    if (p.size.y < minPropHeight) continue;
     const rad = Math.max(p.size.x, p.size.z) * 0.38;
     out.push({
       kind: "cylinder",
@@ -2845,6 +2846,19 @@ function enforceCameraClearance(pos, heroPos, world2, obstacles, minClear = CAME
   }
   return { x: px, y: py, z: pz };
 }
+function sweepCameraTerrainCrest(ax, ay, az, bx, by, bz, world2, margin = 0.16, steps = 16) {
+  let maxPen = 0;
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const px = ax + (bx - ax) * t;
+    const py = ay + (by - ay) * t;
+    const pz = az + (bz - az) * t;
+    const surfY = supportHeightAt(px, pz, world2);
+    const pen = surfY + margin - py;
+    if (pen > maxPen) maxPen = pen;
+  }
+  return maxPen;
+}
 function solveCameraArmOcclusion(heroPos, pivot, orbitDirX, orbitDirY, orbitDirZ, eyeHeightOffset, nominalDist, world2, obstacles) {
   const safeClear = CAMERA_COLLISION.safeClearance;
   const minDist = CAMERA_COLLISION.minArmDist;
@@ -2854,6 +2868,27 @@ function solveCameraArmOcclusion(heroPos, pivot, orbitDirX, orbitDirY, orbitDirZ
     z: pivot.z + orbitDirZ * dist
   });
   const idealPos = camAt(nominalDist, 0);
+  const terrainPen = sweepCameraTerrainCrest(
+    heroPos.x,
+    heroPos.y + 0.34,
+    heroPos.z,
+    idealPos.x,
+    idealPos.y,
+    idealPos.z,
+    world2,
+    0.16,
+    16
+  );
+  const hitLower = sweepCameraRayObstacles(
+    heroPos.x,
+    heroPos.y + 0.34,
+    heroPos.z,
+    idealPos.x,
+    idealPos.y,
+    idealPos.z,
+    obstacles,
+    { radius: 0.18, includeProps: true }
+  );
   const hitTorso = sweepCameraRayObstacles(
     heroPos.x,
     heroPos.y + 0.62,
@@ -2885,12 +2920,18 @@ function solveCameraArmOcclusion(heroPos, pivot, orbitDirX, orbitDirY, orbitDirZ
     worstHitT = hitHead.t;
     hitVol = hitHead.volume;
   }
-  if (!hitVol && endClear.minClearance < safeClear) {
-    const neededLift = clamp(safeClear - endClear.minClearance + 0.04, 0, 1.15);
+  if (hitLower.hit && hitLower.t < worstHitT) {
+    worstHitT = hitLower.t;
+    hitVol = hitLower.volume;
+  }
+  if (!hitVol && (endClear.minClearance < safeClear || terrainPen > 0.02)) {
+    const endpointLift = endClear.minClearance < safeClear ? safeClear - endClear.minClearance + 0.04 : 0;
+    const crestLift = terrainPen > 0.02 ? terrainPen * 1.45 + 0.08 : 0;
+    const neededLift = clamp(Math.max(endpointLift, crestLift), 0, 1.45);
     const liftedPos = camAt(nominalDist, neededLift);
     const liftedClear = evaluateCameraClearance(liftedPos.x, liftedPos.y, liftedPos.z, world2, obstacles);
     if (liftedClear.minClearance >= safeClear - 0.02) {
-      return { armDist: nominalDist, extraLift: neededLift, occluded: false, hitId: endClear.source };
+      return { armDist: nominalDist, extraLift: neededLift, occluded: false, hitId: terrainPen > 0.02 ? "terrain-crest" : endClear.source };
     }
     for (let s = 1; s <= 18; s++) {
       const testDist = nominalDist - (nominalDist - minDist) * s / 18;
@@ -2904,22 +2945,39 @@ function solveCameraArmOcclusion(heroPos, pivot, orbitDirX, orbitDirY, orbitDirZ
   if (!hitVol) {
     return { armDist: nominalDist, extraLift: 0, occluded: false, hitId: "" };
   }
-  if (hitVol.maxY <= idealPos.y + 0.55 && hitVol.maxY <= heroPos.y + 2.6) {
-    const tryLift = clamp(hitVol.maxY + safeClear - idealPos.y + 0.16, 0.25, 1.35);
-    const liftedPos = camAt(nominalDist, tryLift);
-    const reTorso = sweepCameraRayObstacles(
-      heroPos.x,
-      heroPos.y + 0.62,
-      heroPos.z,
-      liftedPos.x,
-      liftedPos.y,
-      liftedPos.z,
-      obstacles,
-      { radius: 0.22, includeProps: true }
+  if (!hitVol.isCollider || hitVol.maxY <= idealPos.y + 1.15 && hitVol.maxY <= heroPos.y + 2.9) {
+    const targetLift = clamp(
+      Math.max(hitVol.maxY + safeClear - idealPos.y + 0.3, terrainPen * 1.45 + 0.12),
+      0.32,
+      2.35
     );
-    const reClear = evaluateCameraClearance(liftedPos.x, liftedPos.y, liftedPos.z, world2, obstacles);
-    if (!reTorso.hit && reClear.minClearance >= safeClear) {
-      return { armDist: nominalDist, extraLift: tryLift, occluded: true, hitId: hitVol.id };
+    for (const tryLift of [targetLift, Math.min(2.45, targetLift + 0.55)]) {
+      const liftedPos = camAt(nominalDist, tryLift);
+      if (liftedPos.y > CAMERA_COLLISION.maxCameraY - 0.15) continue;
+      const reLower = sweepCameraRayObstacles(
+        heroPos.x,
+        heroPos.y + 0.34,
+        heroPos.z,
+        liftedPos.x,
+        liftedPos.y,
+        liftedPos.z,
+        obstacles,
+        { radius: 0.16, includeProps: true }
+      );
+      const reTorso = sweepCameraRayObstacles(
+        heroPos.x,
+        heroPos.y + 0.62,
+        heroPos.z,
+        liftedPos.x,
+        liftedPos.y,
+        liftedPos.z,
+        obstacles,
+        { radius: 0.22, includeProps: true }
+      );
+      const reClear = evaluateCameraClearance(liftedPos.x, liftedPos.y, liftedPos.z, world2, obstacles);
+      if (!reTorso.hit && !reLower.hit && reClear.minClearance >= safeClear) {
+        return { armDist: nominalDist, extraLift: tryLift, occluded: true, hitId: hitVol.id };
+      }
     }
   }
   const hitDist = nominalDist * worstHitT;
@@ -5068,4 +5126,73 @@ test("A38 \u2464+\u2465 water reflection shaders & camera framing (height lowere
   assert.equal(framing.blocksHero, false, `foreground frame must not block hero: ${JSON.stringify(framing)}`);
   assert.equal(framing.heroOverlap, false, `foreground frame must not overlap hero AABB: ${JSON.stringify(framing)}`);
   assert.equal(framing.sightlineAlignedToLandmark, true, `sightline must point to orange-coral: ${JSON.stringify(framing)}`);
+});
+test("Quality review #01/#02/#03/#04/#06/#10 + A44: multi-scale sand ripples, Voronoi caustics, coral SSS, shell iridescence, zero voxel stripes, 6 hi-poly GLBs, 2048 shadows & SSAO", () => {
+  const root = process.cwd();
+  const matSrc = readFileSync(path.resolve(root, "src/render/assets/ocean-star/materials.ts"), "utf8");
+  const glbSrc = readFileSync(path.resolve(root, "src/render/assets/ocean-star/glb-loader.ts"), "utf8");
+  const lmSrc = readFileSync(path.resolve(root, "src/render/assets/ocean-star/landmarks.ts"), "utf8");
+  const postSrc = readFileSync(path.resolve(root, "src/render/postprocess.ts"), "utf8");
+  assert.ok(
+    matSrc.includes("scaleCount: 3") && matSrc.includes("singleSine: false") && matSrc.includes("domainWarped: true") && matSrc.includes("macroDune") && matSrc.includes("mesoRipple") && matSrc.includes("microRipple"),
+    "materials.ts must implement >=3-scale domain-warped non-single-sine sand ripples"
+  );
+  assert.ok(matSrc.includes("skirtBlend"), "materials.ts rock shader must include seabed skirt transition blend");
+  assert.ok(
+    lmSrc.includes("evalStoneBlock") && lmSrc.includes("mortarRecess") && lmSrc.includes("mossCrevice"),
+    "landmarks.ts sandstone terrace must generate interlocking stone blocks with mortar joints & moss crevices"
+  );
+  assert.equal(
+    glbSrc.includes("osHash21(floor("),
+    false,
+    "glb-loader.ts must not contain quantized osHash21(floor(...)) voxel stripes"
+  );
+  assert.equal(
+    matSrc.includes("osHash21(floor("),
+    false,
+    "materials.ts must not contain quantized osHash21(floor(...)) voxel stripes"
+  );
+  assert.equal(
+    glbSrc.includes("fwidth(osGeomN)"),
+    false,
+    "glb-loader.ts must not highlight low-poly triangle edges with fwidth(osGeomN)"
+  );
+  assert.ok(
+    glbSrc.includes("subsurfaceScattering") && glbSrc.includes("viewDependent: true") && glbSrc.includes("dot(osViewDirW, -sssHalf)"),
+    "glb-loader.ts must implement view-dependent coral subsurface scattering"
+  );
+  assert.ok(
+    glbSrc.includes("iridescenceStrength") && glbSrc.includes("iridescenceIor") && glbSrc.includes("iridescenceThicknessNm") && glbSrc.includes("iridSpectrum"),
+    "glb-loader.ts must configure thin-film iridescence parameters on seashells"
+  );
+  assert.ok(
+    matSrc.includes("type: 'voronoi-filament'") && matSrc.includes("worleyEdge") && matSrc.includes("const size = 1024;") && matSrc.includes("min(0.85,"),
+    "materials.ts must implement 1024px Voronoi filament caustics with <=0.85 boost clamp"
+  );
+  assert.ok(
+    (postSrc.includes("SceneAndSSAOPass") || postSrc.includes("DepthAwareSSAOPass")) && (postSrc.includes("4096") || postSrc.includes("2048")),
+    "postprocess.ts must wire SSAO pass and >=2048 shadow map on high tier"
+  );
+  const hiFiles = [
+    "rock-pitted-a.glb",
+    "coral-orange.glb",
+    "stone-emblem.glb",
+    "plateau-a.glb",
+    "cave-glow.glb",
+    "stairs.glb"
+  ];
+  for (const file of hiFiles) {
+    const buf = readFileSync(path.resolve(root, "public/models/oceanstar", file));
+    const jsonLen = buf.readUInt32LE(12);
+    const json = JSON.parse(buf.subarray(20, 20 + jsonLen).toString("utf8"));
+    let tris = 0;
+    for (const m of json.meshes ?? []) {
+      for (const p of m.primitives ?? []) {
+        if (p.indices != null) tris += json.accessors[p.indices].count / 3;
+        else if (p.attributes?.POSITION != null) tris += json.accessors[p.attributes.POSITION].count / 3;
+      }
+    }
+    tris = Math.round(tris);
+    assert.ok(tris >= 11e3, `hi-poly asset ${file} expected >= 11000 tris, got ${tris}`);
+  }
 });

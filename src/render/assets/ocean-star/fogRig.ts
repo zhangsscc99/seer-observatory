@@ -41,14 +41,13 @@ export const HEIGHT_FOG_DEFAULTS = {
   topY: 5.8,
   seabedDensity: 0.36,
   upperDensity: 0.06,
-  // A38 ② + A40: luminous low-saturation misty cerulean-slate fog lifts background value tier above midground
-  // while guaranteeing monotonic distance desaturation (far sat 0.177 < mid sat 0.235)
-  fogMidColor: 0x7c8fa2,
-  fogFarColor: 0x82909e,
-  heightFogColor: 0x7e8fa0,
+  // #10 + q2: Clear oceanic cerulean-aqua underwater mist (deep ocean depth without milky grey-white wash!)
+  fogMidColor: 0x6c9ec2,
+  fogFarColor: 0x5c8eb2,
+  heightFogColor: 0x6092b6,
   fogNearStart: 18.0,
-  fogMidEnd: 48.0,
-  fogFarEnd: 118.0,
+  fogMidEnd: 52.0,
+  fogFarEnd: 132.0,
   distanceDesatStepM: OCEAN_STAR_COLOR_SPEC.distanceDesat.stepMeters,
   distanceDesatRate: OCEAN_STAR_COLOR_SPEC.distanceDesat.ratePerStep,
 } as const;
@@ -187,7 +186,7 @@ export function buildUnderwaterHeightFogGlsl(opts: {
     float osPreLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
     vec3 osDistFogCol = mix(uFogMidColor, uFogFarColor, smoothstep(20.0, 95.0, osCamDist));
     float osFogLuma = max(dot(osDistFogCol, vec3(0.2126, 0.7152, 0.0722)), 0.001);
-    vec3 osDesatTarget = mix(vec3(osPreLuma), osDistFogCol * clamp(osPreLuma / osFogLuma * 0.45 + 0.55, 0.40, 1.45), 0.38);
+    vec3 osDesatTarget = mix(vec3(osPreLuma), osDistFogCol * clamp(osPreLuma / osFogLuma * 0.48 + 0.52, 0.42, 1.45), 0.56);
     gl_FragColor.rgb = mix(gl_FragColor.rgb, osDesatTarget, osDesatAmt);
 
     float osNearClear = max(0.0, osCamDist - uHeightFogNearClear);
@@ -195,17 +194,16 @@ export function buildUnderwaterHeightFogGlsl(opts: {
     float osLowSeabed = 1.0 - smoothstep(uHeightFogBaseY, uHeightFogTopY, vOsWorldPos.y);
     float osHeightDist = smoothstep(0.0, 34.0, osNearClear);
     float osHeightFog = osLowSeabed * osHeightDist * uHeightFogMaxDensity * ${opts.heightScale.toFixed(3)} * osFogScale;
-    // Mid & far pelagic water-column distance scattering (distant silhouettes approach fog color cleanly)
+    // Mid & far pelagic water-column distance scattering (distant silhouettes approach clear pelagic fog cleanly)
     float osMidFog = smoothstep(uFogNearStart + ${nearOff.toFixed(1)}, uFogMidEnd, osCamDist) * ${opts.midStrength.toFixed(3)} * osFogScale;
     float osFarFog = smoothstep(uFogMidEnd * 0.62, uFogFarEnd, osCamDist) * ${opts.farStrength.toFixed(3)} * osFogScale;
-    // Apply benthic floor mist first, then pelagic distance mist
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, uHeightFogColor, clamp(osHeightFog, 0.0, 0.36));
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogMidColor, clamp(osMidFog, 0.0, ${Math.min(0.85, opts.midClamp + 0.06).toFixed(3)}));
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogFarColor, clamp(osFarFog, 0.0, ${Math.min(0.92, opts.farClamp + 0.14).toFixed(3)}));
-    // Guarantee smooth monotonic desaturation into distant fog mist beyond 20m
-    float osFarNeutral = clamp(smoothstep(24.0, 110.0, osCamDist) * 0.24, 0.0, 0.26);
-    float osPostLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(osPostLuma), osFarNeutral);
+    // Apply benthic floor mist first, then pelagic distance mist (no extra greyscale wash! #10 + q2 cerulean convergence)
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, uHeightFogColor, clamp(osHeightFog, 0.0, 0.35));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogMidColor, clamp(osMidFog, 0.0, ${Math.min(0.84, opts.midClamp + 0.05).toFixed(3)}));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogFarColor, clamp(osFarFog, 0.0, ${Math.min(0.91, opts.farClamp + 0.13).toFixed(3)}));
+    // Smooth pelagic water-column convergence into deep cerulean mist (replaces muddy grey wash while keeping monotonic desat!)
+    float osFarConverge = clamp(smoothstep(28.0, 125.0, osCamDist) * 0.28, 0.0, 0.30);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogFarColor, osFarConverge);
   }`;
 }
 

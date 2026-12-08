@@ -43,6 +43,7 @@ import {
   SEAGRASS_ZONE_IDS,
   solveCameraArmOcclusion,
   supportHeightAt,
+  sweepCameraRayObstacles,
   terrainHeightAt,
   WATER_DEPTH_BANDS,
   WORLD_EXPANSION_SPEC,
@@ -893,6 +894,7 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): { mesh: THREE.Instanc
   ];
 
   // ── Mid-Lagoon 360° Volumetric Shafts (12 shafts at r = 28..44m across E/SE/S/SW/W/NW/NE) ──
+  // Tops extend cleanly above waterSurfaceY (16.5m) so suspended high-altitude views never see flat mid-water cutoffs
   const midAngles = [
     -Math.PI * 0.68, -Math.PI * 0.52, -Math.PI * 0.36, -Math.PI * 0.20,
     -Math.PI * 0.06, Math.PI * 0.08, Math.PI * 0.22, Math.PI * 0.36,
@@ -903,16 +905,17 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): { mesh: THREE.Instanc
     const rad = 30.0 + (i % 3) * 6.5;
     const x = Math.sin(ang) * rad;
     const z = 6.0 + Math.cos(ang) * rad;
+    const h = 23.5 + (i % 2) * 2.5;
     specs.push({
-      pos: [x, 11.8 + (i % 2) * 1.2, z],
-      topScale: 1.45 + (i % 3) * 0.28,
-      height: 21.5 + (i % 2) * 2.5,
-      rotZ: Math.sin(ang) * 0.18 - 0.08,
-      rotX: Math.cos(ang) * 0.14,
+      pos: [x, 10.6 + (i % 2) * 0.8, z],
+      topScale: 1.55 + (i % 3) * 0.30,
+      height: h,
+      rotZ: Math.sin(ang) * 0.16 - 0.07,
+      rotX: Math.cos(ang) * 0.12,
       phase: 0.7 + i * 1.13,
-      depthWeight: 0.84 + (i % 3) * 0.10,
-      swayAmp: 0.28,
-      brightness: 0.96,
+      depthWeight: 0.78 + (i % 3) * 0.08,
+      swayAmp: 0.30,
+      brightness: 0.86,
     });
   }
 
@@ -928,20 +931,20 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): { mesh: THREE.Instanc
     const x = Math.sin(ang) * rad;
     const z = 6.0 + Math.cos(ang) * rad;
     specs.push({
-      pos: [x, 17.5 + (i % 2) * 2.5, z],
-      topScale: 2.35 + (i % 3) * 0.45,
-      height: 33.0 + (i % 2) * 4.5,
-      rotZ: Math.sin(ang) * 0.16 - 0.06,
-      rotX: Math.cos(ang) * 0.12,
+      pos: [x, 14.5 + (i % 2) * 1.5, z],
+      topScale: 2.65 + (i % 3) * 0.50,
+      height: 36.0 + (i % 2) * 4.5,
+      rotZ: Math.sin(ang) * 0.14 - 0.05,
+      rotX: Math.cos(ang) * 0.10,
       phase: 1.4 + i * 0.91,
-      depthWeight: 0.68 + (i % 2) * 0.12,
-      swayAmp: 0.42,
-      brightness: 0.94,
+      depthWeight: 0.58 + (i % 2) * 0.10,
+      swayAmp: 0.44,
+      brightness: 0.80,
     });
   }
 
-  // Open tapered cylinder (top radius 0.52 -> bottom radius 1.35, unit height, 12 radial x 4 height segs)
-  const geo = new THREE.CylinderGeometry(0.52, 1.35, 1.0, 12, 4, true);
+  // Smooth 24-sided open tapered cylinder (24 radial x 8 height segs for silk-smooth volumetric edges from every angle)
+  const geo = new THREE.CylinderGeometry(0.58, 1.58, 1.0, 24, 8, true);
   const shaftParams = new Float32Array(specs.length * 4);
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
@@ -956,6 +959,8 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): { mesh: THREE.Instanc
   mesh.name = 'volumetric-god-rays';
   mesh.renderOrder = 3;
   mesh.frustumCulled = false;
+  // Layer 2: rendered in dedicated VolumetricGodRayPass with scene DepthTexture + Sun ShadowMap (#05)
+  mesh.layers.set(2);
 
   const dummy = new THREE.Object3D();
   for (let i = 0; i < specs.length; i++) {
@@ -978,18 +983,27 @@ function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.Instance
   const mat = mats.godRay.clone();
   mat.uniforms.uTime = mats.shared.uTime;
   mat.uniforms.uQualityLevel = mats.shared.uQualityLevel;
+  mat.uniforms.uWaterSurfaceY = mats.shared.uWaterSurfaceY;
+  mat.uniforms.uSceneDepth = mats.shared.uSceneDepth;
+  mat.uniforms.uUseSceneDepth = mats.shared.uUseSceneDepth;
+  mat.uniforms.uResolution = mats.shared.uResolution;
+  mat.uniforms.uCameraNear = mats.shared.uCameraNear;
+  mat.uniforms.uCameraFar = mats.shared.uCameraFar;
+  mat.uniforms.uSunShadowMap = mats.shared.uSunShadowMap;
+  mat.uniforms.uSunShadowMatrix = mats.shared.uSunShadowMatrix;
+  mat.uniforms.uHasShadowMap = mats.shared.uHasShadowMap;
   mat.uniforms.uBiomeGodRayMul = { value: 1.0 };
-  mat.uniforms.uColorDeep = { value: new THREE.Color(0x6478a4) };
-  mat.uniforms.uColorSurface = { value: new THREE.Color(0xb8c4da) };
-  mat.uniforms.uOpacity = { value: 0.06 };
+  mat.uniforms.uColorDeep = { value: new THREE.Color(0x6e92b4) };
+  mat.uniforms.uColorSurface = { value: new THREE.Color(0xc4d8e8) };
+  mat.uniforms.uOpacity = { value: 0.05 };
 
   const specs: GodRaySpec[] = [
-    { pos: [7.4, 7.6, -1.6], topScale: 1.55, height: 15.8, rotZ: 0.16, rotX: 0.05, phase: 0.8, depthWeight: 1.45, swayAmp: 0.22, brightness: 1.45 },
-    { pos: [9.4, 7.8, 0.8], topScale: 1.75, height: 16.4, rotZ: 0.20, rotX: -0.04, phase: 2.4, depthWeight: 1.55, swayAmp: 0.24, brightness: 1.55 },
-    { pos: [6.8, 7.5, 2.2], topScale: 1.42, height: 15.4, rotZ: 0.12, rotX: 0.04, phase: 4.1, depthWeight: 1.35, swayAmp: 0.20, brightness: 1.35 },
+    { pos: [7.4, 9.2, -1.6], topScale: 1.75, height: 19.6, rotZ: 0.16, rotX: 0.05, phase: 0.8, depthWeight: 1.15, swayAmp: 0.26, brightness: 1.15 },
+    { pos: [9.4, 9.4, 0.8], topScale: 1.95, height: 20.2, rotZ: 0.20, rotX: -0.04, phase: 2.4, depthWeight: 1.25, swayAmp: 0.28, brightness: 1.22 },
+    { pos: [6.8, 9.0, 2.2], topScale: 1.62, height: 19.2, rotZ: 0.12, rotX: 0.04, phase: 4.1, depthWeight: 1.08, swayAmp: 0.24, brightness: 1.08 },
   ];
 
-  const geo = new THREE.CylinderGeometry(0.62, 1.85, 1.0, 12, 4, true);
+  const geo = new THREE.CylinderGeometry(0.68, 2.05, 1.0, 24, 8, true);
   const shaftParams = new Float32Array(specs.length * 4);
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
@@ -1004,6 +1018,7 @@ function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.Instance
   mesh.name = 'east-cliff-volumetric-god-rays';
   mesh.renderOrder = 3;
   mesh.frustumCulled = false;
+  mesh.layers.set(2);
 
   const dummy = new THREE.Object3D();
   for (let i = 0; i < specs.length; i++) {
@@ -1213,6 +1228,8 @@ export interface OceanStarRuntimeReport {
     shadowMapEnabled: boolean;
     shadowLightEnabled: boolean;
     shadowMapType: string;
+    shadowMapSize: number;
+    shadowCoverageSpanM: number;
     shadowRadius: number;
     contactShadowCount: number;
     radialContactCount: number;
@@ -1234,6 +1251,12 @@ export interface OceanStarRuntimeReport {
     strength: number;
     depthModulated: boolean;
     waterSurfaceY: number;
+    spec: {
+      type: string;
+      resolution: number;
+      chromaticDispersion: boolean;
+      maxBoost: number;
+    };
   };
   postProcess: PostProcessStatus | null;
   lod: {
@@ -1279,6 +1302,39 @@ export interface OceanStarRuntimeReport {
     cc0TexturesLoaded: boolean;
     maxWalkableSlopeDeg: number;
     vertexCount: number;
+    sandRipples: {
+      scaleCount: number;
+      scales: string[];
+      domainWarped: boolean;
+      singleSine: boolean;
+    };
+  };
+  materials: {
+    coralSss: {
+      enabled: boolean;
+      viewDependent: boolean;
+      coralCount: number;
+      maxStrength: number;
+    };
+    shellIridescence: {
+      enabled: boolean;
+      strength: number;
+      ior: number;
+      thicknessNm: number;
+      sandBurial: boolean;
+    };
+    sandstoneMasonry: {
+      interlockingSlabs: boolean;
+      hasMortarJoints: boolean;
+      hasMossCrevices: boolean;
+    };
+    hiAssets: {
+      required: string[];
+      loadedCount: number;
+      minTriangles: number;
+      trianglesById: Record<string, number>;
+      allHighPoly: boolean;
+    };
   };
   density: {
     totalPlacements: number;
@@ -1295,6 +1351,8 @@ export interface OceanStarRuntimeReport {
     freePlayEyeHeightOffset: number;
     baselineEyeHeightOffset: number;
     foregroundFraming: ForegroundFramingReport;
+    minClearance: number;
+    minClearanceSource: string;
   };
   worldExpansion: {
     walkableAreaM2: number;
@@ -1407,7 +1465,11 @@ export class OceanStarController {
   private readonly waterReflectionCamera = new THREE.PerspectiveCamera(40, 16 / 9, 0.12, 320);
   private readonly reflDirTmp = new THREE.Vector3();
   private readonly reflLookTmp = new THREE.Vector3();
-  private waterReflectionPlaneY = 7.8;
+  private waterReflectionPlaneY = OCEAN_STAR.waterSurfaceY;
+  private readonly waterReflectionClipPlane = new THREE.Plane(
+    new THREE.Vector3(0, -1, 0),
+    OCEAN_STAR.waterSurfaceY + 0.15,
+  );
   private waterReflectionFrames = 0;
   private readonly terrainSystem: ChunkedTerrainSystem;
   private readonly groundMesh: THREE.Mesh;
@@ -1473,6 +1535,8 @@ export class OceanStarController {
   private distantBackdropMeta: DistantBackdropMeta = { layerCount: 0, layerNames: [], hasAbyssalBasin: false };
   private instancedElementsCount = 0;
   private cc0ShellLoaded = false;
+  private cc0ShellMat: THREE.Material | null = null;
+  private sandstoneMasonryMeta = { interlockingSlabs: false, hasMortarJoints: false, hasMossCrevices: false };
   private assembled = false;
   private assembledGroup: THREE.Group | null = null;
 
@@ -1556,34 +1620,35 @@ export class OceanStarController {
     this.group.name = 'ocean-star-scene';
     this.group.visible = false;
 
-    // ── Warm golden underwater sunlight (hue-driven, low-sat) + subdued low-sat cool blue-slate ambient (A39 + A40) ──
+    // ── #09: Balanced 3-tier underwater lighting (warm golden key + crisp cool-indigo shadows, zero flat grey wash!) ──
     const hemi = new THREE.HemisphereLight(
       OCEAN_STAR_COLOR_SPEC.lighting.hemiSkyHex,
-      OCEAN_STAR_COLOR_SPEC.lighting.hemiGroundHex,
-      0.86,
+      0x445e80,
+      0.72,
     );
     hemi.position.set(0, 32, 0);
     this.group.add(hemi);
     this.hemiLight = hemi;
 
-    const sun = new THREE.DirectionalLight(0xffcf8f, 2.55);
-    sun.position.set(-7.5, 29.0, 9.0);
+    // ── #18 + A44: Full-map 4096x4096 directional shadow coverage ([-115, 115] = 230x230m) along exact golden sun vector ──
+    const sun = new THREE.DirectionalLight(0xffcf8f, 2.88);
+    sun.position.set(-32.0, 123.7, 38.4);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.near = 4;
-    sun.shadow.camera.far = 76;
-    sun.shadow.camera.left = -20;
-    sun.shadow.camera.right = 20;
-    sun.shadow.camera.top = 20;
-    sun.shadow.camera.bottom = -18;
-    sun.shadow.bias = -0.0007;
+    sun.shadow.mapSize.set(4096, 4096);
+    sun.shadow.camera.near = 10;
+    sun.shadow.camera.far = 260;
+    sun.shadow.camera.left = -115;
+    sun.shadow.camera.right = 115;
+    sun.shadow.camera.top = 115;
+    sun.shadow.camera.bottom = -115;
+    sun.shadow.bias = -0.00045;
     sun.shadow.normalBias = 0.085;
     sun.shadow.radius = 4.5;
     this.group.add(sun);
     this.sunLight = sun;
     this.mats.shared.uSunDirWorld.value.copy(sun.position).normalize();
 
-    const scatterFill = new THREE.DirectionalLight(OCEAN_STAR_COLOR_SPEC.lighting.scatterFillHex, 0.34);
+    const scatterFill = new THREE.DirectionalLight(OCEAN_STAR_COLOR_SPEC.lighting.scatterFillHex, 0.22);
     scatterFill.position.set(12, 14, -15);
     this.group.add(scatterFill);
     this.scatterFill = scatterFill;
@@ -1593,8 +1658,8 @@ export class OceanStarController {
     this.waterSurfaceDome.name = 'underwater-surface-dome';
     this.group.add(this.waterSurfaceDome);
 
-    // Live planar reflection target (384x216 RGBA) reflecting real 3D landmarks into water dome & wet sand (A38 ⑤)
-    this.waterReflectionRT = new THREE.WebGLRenderTarget(384, 216, {
+    // High-res live planar reflection target (768x432 RGBA, A44 quality-first) reflecting real 3D landmarks into water dome TIR mirror (#07)
+    this.waterReflectionRT = new THREE.WebGLRenderTarget(768, 432, {
       type: THREE.UnsignedByteType,
       format: THREE.RGBAFormat,
       minFilter: THREE.LinearFilter,
@@ -1836,7 +1901,8 @@ export class OceanStarController {
       this.sunLight.castShadow = false;
       this.rendererRef.shadowMap.enabled = false;
     } else {
-      const sz = tier === 'high' ? 2048 : 1024;
+      const maxTex = this.rendererRef.capabilities.maxTextureSize || 4096;
+      const sz = Math.min(tier === 'high' ? 4096 : 2048, maxTex);
       this.sunLight.castShadow = true;
       this.rendererRef.shadowMap.enabled = true;
       this.rendererRef.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -2062,6 +2128,13 @@ export class OceanStarController {
     {
       const grp = makeAnchorContainer('sandstone-terrace');
       const monolithicGeo = buildMonolithicSandstoneTerraceGeometry();
+      if (monolithicGeo.userData?.masonryBlocks) {
+        this.sandstoneMasonryMeta = {
+          interlockingSlabs: Boolean(monolithicGeo.userData.masonryBlocks.interlockingSlabs),
+          hasMortarJoints: Boolean(monolithicGeo.userData.masonryBlocks.hasMortarJoints),
+          hasMossCrevices: Boolean(monolithicGeo.userData.masonryBlocks.hasMossCrevices),
+        };
+      }
       const terraceMesh = new THREE.Mesh(monolithicGeo, this.mats.sandstoneTerrace);
       terraceMesh.name = 'sandstone-terrace-monolithic';
       terraceMesh.castShadow = true;
@@ -2256,10 +2329,13 @@ export class OceanStarController {
           sz: p.scale.z * 1.08,
         }));
         addInstancedBatch(`boulder-blue-outer-v${v}`, geo, this.mats.boulderBlue, transforms, {
-          castShadow: false,
+          castShadow: true,
           receiveShadow: true,
           lodDist: 92,
         });
+        for (const p of subset) {
+          addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.4, p.scale.z * 1.4, 0.024, p.rotY);
+        }
       }
     }
 
@@ -2323,10 +2399,13 @@ export class OceanStarController {
           sz: p.scale.z,
         }));
         addInstancedBatch(`boulder-grey-outer-v${v}`, geo, this.mats.boulderGrey, transforms, {
-          castShadow: false,
+          castShadow: true,
           receiveShadow: true,
           lodDist: 90,
         });
+        for (const p of midGrey) {
+          addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.85, p.scale.z * 1.75, 0.024, p.rotY);
+        }
       }
     }
 
@@ -2349,7 +2428,7 @@ export class OceanStarController {
         lodDist: 40,
       });
       for (const p of list) {
-        if (p.tier === 'near') addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.2, p.scale.z * 1.2);
+        addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.2, p.scale.z * 1.2);
       }
     }
 
@@ -2372,7 +2451,7 @@ export class OceanStarController {
         lodDist: 40,
       });
       for (const p of list) {
-        if (p.tier === 'near') addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.1, p.scale.z * 1.1);
+        addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.1, p.scale.z * 1.1);
       }
     }
 
@@ -2395,7 +2474,7 @@ export class OceanStarController {
         lodDist: 40,
       });
       for (const p of list) {
-        if (p.tier === 'near') addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.02, p.scale.z * 1.02);
+        addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.02, p.scale.z * 1.02);
       }
     }
 
@@ -2418,7 +2497,7 @@ export class OceanStarController {
         lodDist: 40,
       });
       for (const p of list) {
-        if (p.tier === 'near') addContactShadow(p.pos.x, p.pos.z, p.scale.x * 0.9, p.scale.z * 0.9);
+        addContactShadow(p.pos.x, p.pos.z, p.scale.x * 0.9, p.scale.z * 0.9);
       }
     }
 
@@ -2506,10 +2585,13 @@ export class OceanStarController {
           sz: p.scale.z,
         }));
         addInstancedBatch('far-horizon-reefs-instanced', farRockGeo, this.mats.ridgeNear, transforms, {
-          castShadow: false,
-          receiveShadow: false,
+          castShadow: true,
+          receiveShadow: true,
           lodDist: 175,
         });
+        for (const p of farRocks) {
+          addContactShadow(p.pos.x, p.pos.z, p.scale.x * 2.1, p.scale.z * 2.1, 0.028, p.rotY);
+        }
       }
       const farCorals = byKindFar('small-coral');
       if (farCorals.length) {
@@ -2675,12 +2757,12 @@ export class OceanStarController {
       });
     }
 
-    // Poly Haven CC0 Seashells (`lambis_shell.glb`)
+    // Poly Haven CC0 Seashells (`lambis_shell.glb`) — nestled half-buried in sand with nacreous iridescence (#04)
     {
       const shells = byKindNonFar('seashell');
       const transforms: InstanceTransform[] = shells.map((p, idx) => ({
         x: p.pos.x,
-        y: p.pos.y,
+        y: p.pos.y - 0.035,
         z: p.pos.z,
         rotY: p.rotY,
         rotX: Math.sin(idx * 2.13) * 0.14,
@@ -2691,6 +2773,7 @@ export class OceanStarController {
       }));
       const shellGeo = cc0Shell ? cc0Shell.geometry : createSeashellFallbackGeometry();
       const shellMat = cc0Shell ? cc0Shell.material : this.mats.shell;
+      this.cc0ShellMat = cc0Shell ? cc0Shell.material : null;
       addInstancedBatch('cc0-seashells-instanced', shellGeo, shellMat, transforms, {
         castShadow: false,
         receiveShadow: true,
@@ -2797,8 +2880,8 @@ export class OceanStarController {
           pos: [-19.0, -0.4, -18.8],
           rot: [0, 0.52, 0],
           scale: [9.2, 9.2, 9.2],
-          castShadow: false,
-          receiveShadow: false,
+          castShadow: true,
+          receiveShadow: true,
         }),
       );
       vistaGroup.add(
@@ -2807,8 +2890,8 @@ export class OceanStarController {
           pos: [-9.2, 0.0, -17.2],
           rot: [0, 0.22, 0],
           scale: [5.0, 5.0, 5.0],
-          castShadow: false,
-          receiveShadow: false,
+          castShadow: true,
+          receiveShadow: true,
         }),
       );
       vistaGroup.add(
@@ -2817,8 +2900,8 @@ export class OceanStarController {
           pos: [19.8, 0.2, -12.5],
           rot: [0, -0.78, 0],
           scale: [6.4, 6.4, 6.4],
-          castShadow: false,
-          receiveShadow: false,
+          castShadow: true,
+          receiveShadow: true,
         }),
       );
       vistaGroup.add(
@@ -2827,8 +2910,8 @@ export class OceanStarController {
           pos: [-13.5, 0.1, -12.8],
           rot: [0, 0.4, 0],
           scale: [4.6, 4.6, 4.6],
-          castShadow: false,
-          receiveShadow: false,
+          castShadow: true,
+          receiveShadow: true,
         }),
       );
       vistaGroup.add(
@@ -2837,8 +2920,8 @@ export class OceanStarController {
           pos: [15.4, 0.0, 5.8],
           rot: [0, -1.9, 0],
           scale: [4.8, 4.8, 4.8],
-          castShadow: false,
-          receiveShadow: false,
+          castShadow: true,
+          receiveShadow: true,
         }),
       );
 
@@ -2879,13 +2962,16 @@ export class OceanStarController {
         container.position.set(lm.pos.x, lm.pos.y, lm.pos.z);
         container.rotation.y = lm.rotY;
 
-        // (A) Far 3D silhouette proxy (shown when camera dist > lm.switchDist)
+        // (A) Far 3D silhouette proxy (shown when camera dist > lm.switchDist — casts full-map shadow too! #18)
         const farMesh = new THREE.Mesh(getSilGeo(lm.kind), this.mats.distantSilhouette);
         farMesh.name = `${lm.id}-far-silhouette`;
         farMesh.scale.setScalar(lm.scale);
-        farMesh.castShadow = false;
-        farMesh.receiveShadow = false;
+        farMesh.castShadow = true;
+        farMesh.receiveShadow = true;
         container.add(farMesh);
+
+        // Full-map grounded contact shadow for every outer proximity landmark (#18)
+        addContactShadow(lm.pos.x, lm.pos.z, 7.6 * lm.scale, 6.8 * lm.scale, 0.032, lm.rotY);
 
         // (B) Full detailed real 3D geometry (shown when player/camera approaches within lm.switchDist!)
         const nearGroup = new THREE.Group();
@@ -2898,7 +2984,7 @@ export class OceanStarController {
               name: `${lm.id}-arch-glb`,
               pos: [0, -0.25, 0],
               scale: [7.6 * s, 7.4 * s, 7.4 * s],
-              castShadow: false,
+              castShadow: true,
               receiveShadow: true,
             }),
           );
@@ -2926,7 +3012,7 @@ export class OceanStarController {
               name: `${lm.id}-coral-main-glb`,
               pos: [0, -0.1, 0],
               scale: [5.4 * s, 5.6 * s, 5.2 * s],
-              castShadow: false,
+              castShadow: true,
               receiveShadow: true,
             }),
           );
@@ -2986,7 +3072,7 @@ export class OceanStarController {
               name: `${lm.id}-gate-glb`,
               pos: [0, -0.1, 0],
               scale: [6.4 * s, 6.4 * s, 6.4 * s],
-              castShadow: false,
+              castShadow: true,
               receiveShadow: true,
             }),
           );
@@ -3014,7 +3100,7 @@ export class OceanStarController {
               name: `${lm.id}-cave-crystal-glb`,
               pos: [0, -0.1, 0],
               scale: [4.8 * s, 4.8 * s, 4.8 * s],
-              castShadow: false,
+              castShadow: true,
               receiveShadow: true,
             }),
           );
@@ -3043,7 +3129,7 @@ export class OceanStarController {
               name: `${lm.id}-spire-glb`,
               pos: [0, -0.15, 0],
               scale: [5.2 * s, 5.8 * s, 5.2 * s],
-              castShadow: false,
+              castShadow: true,
               receiveShadow: true,
             }),
           );
@@ -3093,7 +3179,7 @@ export class OceanStarController {
 
     this.group.add(root);
 
-    // Cache static hero-landmark solid meshes with world AABBs for fast secondary raycast occlusion
+    // Cache static hero-landmark & solid outer proximity-landmark meshes with world AABBs for fast secondary raycast occlusion
     this.group.updateMatrixWorld(true);
     this.camOccluderEntries.length = 0;
     const occluderNames = new Set([
@@ -3112,6 +3198,23 @@ export class OceanStarController {
         }
       }
     });
+    for (const entry of this.proximityLodEntries) {
+      if (
+        entry.spec.kind === 'rock-spire' ||
+        entry.spec.kind === 'crystal-reef' ||
+        entry.spec.kind === 'reef-arch' ||
+        entry.spec.kind === 'ruin-gate'
+      ) {
+        entry.nearGroup.traverse((child) => {
+          if ((child as THREE.Mesh).isMesh) {
+            const box = new THREE.Box3().setFromObject(child);
+            if (!box.isEmpty()) {
+              this.camOccluderEntries.push({ mesh: child, box });
+            }
+          }
+        });
+      }
+    }
   }
 
   private animateUnderwaterLife(time: number, dt = 0): void {
@@ -3355,24 +3458,24 @@ export class OceanStarController {
     const depthFrac = clamp((surfY - this.walker.y) / surfY, 0, 1);
     const depthSunMul = 1.0 + (1.0 - depthFrac) * 0.22;
 
-    // Warm golden sunlight (#ffc472 in #ffb85c..#ffcf8f range) as dominant color source in core & south
     // Warm golden sunlight (#ffcf8f: golden hue at low saturation) as dominant color source in core & south
     const coreGoldenSunHex = 0xffcf8f;
     const southGoldenSunHex = 0xffd296;
-    this.sunLight.intensity = 2.55 * normLightMul * depthSunMul;
+    this.sunLight.intensity = 2.88 * normLightMul * depthSunMul;
     mixColor(this.sunLight.color, coreGoldenSunHex, north.sunColorHex, east.sunColorHex, southGoldenSunHex);
     this.mats.shared.uSunColor.value.copy(this.sunLight.color);
 
-    // Subdued low-saturation cool blue-slate ambient ratio in core so golden sun dominates lit areas while shadows stay cool
-    const coreHemiIntensity = 0.84;
+    // #09/#10: Crisp 3-tier value hierarchy — balanced ambient fill in core (0.72) so SSAO & cast shadows stay sculpted,
+    // while giving East trench enough translucent indigo ambient (0.38) to never crush to #000 charcoal!
+    const coreHemiIntensity = 0.72;
     const coreHemiSkyHex = OCEAN_STAR_COLOR_SPEC.lighting.hemiSkyHex;
-    const coreHemiGroundHex = 0x5c6d88;
+    const coreHemiGroundHex = 0x445e80;
     this.hemiLight.intensity =
-      wc * coreHemiIntensity + wn * north.hemiIntensity * 0.85 + we * east.hemiIntensity + ws * south.hemiIntensity * 0.78;
+      wc * coreHemiIntensity + wn * north.hemiIntensity * 0.74 + we * Math.max(east.hemiIntensity, 0.38) + ws * south.hemiIntensity * 0.72;
     mixColor(this.hemiLight.color, coreHemiSkyHex, north.hemiSkyHex, east.hemiSkyHex, south.hemiSkyHex);
     mixColor(this.hemiLight.groundColor, coreHemiGroundHex, north.hemiGroundHex, east.hemiGroundHex, south.hemiGroundHex);
 
-    this.scatterFill.intensity = 0.34 * (wc * 1.0 + wn * 0.72 + we * 0.48 + ws * 0.88);
+    this.scatterFill.intensity = 0.22 * (wc * 1.0 + wn * 0.72 + we * 0.62 + ws * 0.88);
 
     // Unified fog colors & density shift per biome (A40 low-sat misty slate-cerulean so distance desat stays monotonic!)
     const fogDensityMul =
@@ -3394,7 +3497,7 @@ export class OceanStarController {
         this.sceneRef.fog.density = 0.0046 * fogDensityMul;
       }
       if (this.sceneRef.background instanceof THREE.Color) {
-        mixColor(this.tmpColorB, 0x788a9c, 0x766480, 0x364460, 0x7c9092);
+        mixColor(this.tmpColorB, 0x4b87ae, 0x6b5c7e, 0x2c3c5a, 0x5d8d94);
         this.sceneRef.background.copy(this.tmpColorB);
       }
     }
@@ -3407,7 +3510,7 @@ export class OceanStarController {
     const godRayBoost =
       wc * core.godRayBoost + wn * north.godRayBoost + we * east.godRayBoost + ws * south.godRayBoost;
     this.mats.shared.uBiomeGodRayMul.value = godRayBoost;
-    this.eastGodRayMat.uniforms.uOpacity.value = we * 0.62;
+    this.eastGodRayMat.uniforms.uOpacity.value = we * 0.20;
     this.eastGodRayMesh.visible = we > 0.04;
   }
 
@@ -3703,7 +3806,8 @@ export class OceanStarController {
     this.camSidestepVelZ.v = 0;
   }
 
-  /** Secondary visual-mesh raycast check (AABB broadphase) against major hero rock/coral/terrace GLBs. */
+  /** Secondary visual-mesh raycast check (AABB broadphase) against major hero rock/coral/terrace GLBs.
+   * Casts both hero->camera AND camera->hero so single-sided (FrontSide) cliff overhangs facing the camera are ALWAYS caught! */
   private raycastLandmarkOcclusion(
     ox: number,
     oy: number,
@@ -3734,6 +3838,26 @@ export class OceanStarController {
         bestName = entry.mesh.name;
       }
     }
+
+    // Reverse ray (camera -> hero) catches single-sided FrontSide cliff walls/overhangs facing the camera
+    this.camRayOrigin.set(tx, ty, tz);
+    this.camRayDir.negate();
+    this.camRaycaster.set(this.camRayOrigin, this.camRayDir);
+    this.camRaycaster.near = 0.05;
+    this.camRaycaster.far = Math.max(0.06, len - nearSkip);
+    for (let i = 0; i < this.camOccluderEntries.length; i++) {
+      const entry = this.camOccluderEntries[i];
+      if (!this.camRaycaster.ray.intersectsBox(entry.box)) continue;
+      const hits = this.camRaycaster.intersectObject(entry.mesh, false);
+      if (hits.length > 0) {
+        const distFromHero = len - hits[0].distance;
+        if (distFromHero < bestDist) {
+          bestDist = distFromHero;
+          bestName = entry.mesh.name;
+        }
+      }
+    }
+
     return bestDist < len ? { hit: true, dist: bestDist, name: bestName } : { hit: false, dist: Infinity, name: '' };
   }
 
@@ -4170,17 +4294,15 @@ export class OceanStarController {
         this.camFovSmooth = targetFov;
         this.resetCameraSprings();
       } else {
-        // Critically damped pivot in XZ & Y (zero overshoot, converges <= 0.4s on stop, tightens on sprint)
+        // Critically damped pivot in XZ & Y (zero overshoot, converges <= 0.4s on stop, tightens on sprint & vertical swim)
         const pivotXZSmooth = CAM_PIVOT_XZ_SMOOTH * (1 - 0.28 * this.smoothRun);
+        const pivotYSmooth = this.walker.grounded ? CAM_PIVOT_Y_SMOOTH : 0.052;
         this.camPivot.x = smoothDampScalar(this.camPivot.x, this.heroPos.x, this.camPivotVelX, pivotXZSmooth, safeDt);
-        this.camPivot.y = smoothDampScalar(this.camPivot.y, this.heroPos.y, this.camPivotVelY, CAM_PIVOT_Y_SMOOTH, safeDt);
+        this.camPivot.y = smoothDampScalar(this.camPivot.y, this.heroPos.y, this.camPivotVelY, pivotYSmooth, safeDt);
         this.camPivot.z = smoothDampScalar(this.camPivot.z, this.heroPos.z, this.camPivotVelZ, pivotXZSmooth, safeDt);
         // Critically damped shortest-arc orbit angles (no chord-cutting, no tail-whip)
         this.camYawSmooth = smoothDampAngle(this.camYawSmooth, camState.yaw, this.camYawVel, CAM_ANGLE_SMOOTH, safeDt);
         this.camPitchSmooth = smoothDampScalar(this.camPitchSmooth, targetPitch, this.camPitchVel, CAM_ANGLE_SMOOTH, safeDt);
-        // Critically damped FOV transition: fast <=0.3s sprint push/return, smooth non-jumping portrait<->landscape blend
-        const fovSmooth = Math.abs(targetFov - this.camFovSmooth) > 5.0 ? CAM_FOV_ORIENT_SMOOTH : CAM_FOV_SPRINT_SMOOTH;
-        this.camFovSmooth = smoothDampScalar(this.camFovSmooth, targetFov, this.camFovVel, fovSmooth, safeDt, 75);
       }
 
       // C1-smooth orbit pitch floor & look-up transition (no C0 derivative kink at pitch=0.02)
@@ -4209,6 +4331,7 @@ export class OceanStarController {
       let desiredLift = armSol.extraLift;
       let occluded = armSol.occluded;
       let hitId = armSol.hitId;
+      const minFrameDist = portrait ? 4.55 : 6.45;
       {
         const candX = this.camPivot.x + orbitDirX * desiredArmDist;
         const candY = this.camPivot.y + orbitDirY * desiredArmDist + fp.eyeHeightOffset + desiredLift;
@@ -4236,17 +4359,58 @@ export class OceanStarController {
           const hitName = meshHitChest.dist <= meshHitHead.dist ? meshHitChest.name : meshHitHead.name;
           const safeMeshDist = clamp(bestHitDist - CAMERA_COLLISION.safeClearance - 0.12, CAMERA_COLLISION.minArmDist, desiredArmDist);
           if (safeMeshDist < desiredArmDist) {
-            desiredArmDist = safeMeshDist;
-            const pullF = clamp(
-              1 - (desiredArmDist - CAMERA_COLLISION.minArmDist) / Math.max(0.5, nominalDist - CAMERA_COLLISION.minArmDist),
-              0,
-              1,
-            );
-            desiredLift = Math.max(desiredLift, pullF * 0.28);
-            occluded = true;
-            hitId = `mesh:${hitName}`;
+            // Before collapsing armDist below minFrameDist (which zooms in past 30% hero height),
+            // test if a smooth upward lift over the landmark clears the sightline while keeping nominal framing!
+            let clearedByLift = false;
+            if (safeMeshDist < minFrameDist && this.camPivot.y + fp.eyeHeightOffset < CAMERA_COLLISION.maxCameraY - 2.4) {
+              for (const tryLift of [1.1, 1.85, 2.55]) {
+                const lx = this.camPivot.x + orbitDirX * nominalDist;
+                const ly = Math.min(CAMERA_COLLISION.maxCameraY - 0.1, this.camPivot.y + orbitDirY * nominalDist + fp.eyeHeightOffset + tryLift);
+                const lz = this.camPivot.z + orbitDirZ * nominalDist;
+                const clL = evaluateCameraClearance(lx, ly, lz, this.world, this.camObstacles);
+                const reC = this.raycastLandmarkOcclusion(this.heroPos.x, this.heroPos.y + 0.74, this.heroPos.z, lx, ly, lz, 0.72);
+                const reH = this.raycastLandmarkOcclusion(this.heroPos.x, this.heroPos.y + 1.12, this.heroPos.z, lx, ly, lz, 0.72);
+                if (clL.minClearance >= CAMERA_COLLISION.safeClearance && !reC.hit && !reH.hit) {
+                  desiredArmDist = nominalDist;
+                  desiredLift = Math.max(desiredLift, tryLift);
+                  occluded = true;
+                  hitId = `lift:${hitName}`;
+                  clearedByLift = true;
+                  break;
+                }
+              }
+            }
+            if (!clearedByLift) {
+              desiredArmDist = safeMeshDist;
+              const pullF = clamp(
+                1 - (desiredArmDist - CAMERA_COLLISION.minArmDist) / Math.max(0.5, nominalDist - CAMERA_COLLISION.minArmDist),
+                0,
+                1,
+              );
+              desiredLift = Math.max(desiredLift, pullF * 0.35);
+              occluded = true;
+              hitId = `mesh:${hitName}`;
+            }
           }
         }
+      }
+
+      // If still pulled below minFrameDist by an obstacle behind camera, gently widen FOV
+      // so protagonist screen height stays inside 14%–30% even in tight corners!
+      const effCloseDist = this.camInitialized ? Math.min(desiredArmDist, this.camArmDistSmooth) : desiredArmDist;
+      const actualCloseFovBoost =
+        effCloseDist < minFrameDist
+          ? clamp(((minFrameDist / Math.max(effCloseDist, 1.85)) - 1.0) * (portrait ? 38 : 28), 0, portrait ? 24 : 18)
+          : 0;
+      const effTargetFov = targetFov + actualCloseFovBoost;
+      if (this.camInitialized) {
+        const fovSmooth =
+          actualCloseFovBoost > 0.05
+            ? 0.055
+            : Math.abs(effTargetFov - this.camFovSmooth) > 5.0
+              ? CAM_FOV_ORIENT_SMOOTH
+              : CAM_FOV_SPRINT_SMOOTH;
+        this.camFovSmooth = smoothDampScalar(this.camFovSmooth, effTargetFov, this.camFovVel, fovSmooth, safeDt, 140);
       }
 
       if (!this.camInitialized) {
@@ -4267,13 +4431,14 @@ export class OceanStarController {
         );
 
         const liftSmooth = desiredLift > this.camLiftSmooth ? CAM_LIFT_UP_SMOOTH : CAM_LIFT_DOWN_SMOOTH;
+        const liftMaxSpeed = this.walker.grounded ? 0.85 : 1.4;
         this.camLiftSmooth = smoothDampScalar(
           this.camLiftSmooth,
           desiredLift,
           this.camLiftVel,
           liftSmooth,
           safeDt,
-          1.2,
+          liftMaxSpeed,
         );
       }
 
@@ -4297,12 +4462,10 @@ export class OceanStarController {
       const effLookAhead = fp.lookAheadDist * (1 - closeFactor) + 1.4 * closeFactor;
       const effLookHeight = fp.lookHeightOffset * (1 - closeFactor) + OCEAN_STAR.heroVisualHeight * 0.68 * closeFactor;
 
+      const desiredRawCamY = this.camPivot.y + orbitDirY * this.camArmDistSmooth + effEyeHeight + this.camLiftSmooth;
       const rawCamPos = {
         x: this.camPivot.x + orbitDirX * this.camArmDistSmooth,
-        y: Math.min(
-          CAMERA_COLLISION.maxCameraY,
-          this.camPivot.y + orbitDirY * this.camArmDistSmooth + effEyeHeight + this.camLiftSmooth,
-        ),
+        y: Math.min(CAMERA_COLLISION.maxCameraY, desiredRawCamY),
         z: this.camPivot.z + orbitDirZ * this.camArmDistSmooth,
       };
       // Hard post-damping clearance guarantee: strictly >= 0.35m from terrain/steps/rocks/props on EVERY frame!
@@ -4314,13 +4477,19 @@ export class OceanStarController {
         CAMERA_COLLISION.safeClearance,
       );
 
-      // If backed tightly against a sheer wall/cliff (e.g. pitted-cliff) so clearance pushed camera
-      // within 1.25m horizontally of the hero (or a close-range cliff lobe blocks sightline within 2.0m),
-      // evaluate open tangent candidates and smoothly damp a sidestep offset so hero stays cleanly framed!
+      // Orbital obstacle avoidance: if a coral bush, rock, or cliff wall pulled the camera inside minFrameDist
+      // OR still blocks the lower/torso sightline to the hero, evaluate smooth orbital arc candidates around
+      // the hero at comfortable framing distance so hero stays 100% visible (>=60% px) and within 14–30% height!
       const pushedHorizDist = Math.hypot(safeCamPos.x - this.heroPos.x, safeCamPos.z - this.heroPos.z);
+      const pushed3dDist = Math.hypot(
+        safeCamPos.x - this.heroPos.x,
+        safeCamPos.y - (this.heroPos.y + 0.64),
+        safeCamPos.z - this.heroPos.z,
+      );
+      const tooClose = pushed3dDist < (portrait ? 3.65 : 2.35);
       const closeWallBlocked =
-        pushedHorizDist < 2.0 &&
-        this.raycastLandmarkOcclusion(
+        (pushedHorizDist < 2.2 || tooClose) &&
+        (this.raycastLandmarkOcclusion(
           this.heroPos.x,
           this.heroPos.y + 0.78,
           this.heroPos.z,
@@ -4328,50 +4497,127 @@ export class OceanStarController {
           safeCamPos.y,
           safeCamPos.z,
           0.45,
-        ).hit;
+        ).hit ||
+          sweepCameraRayObstacles(
+            this.heroPos.x,
+            this.heroPos.y + 0.62,
+            this.heroPos.z,
+            safeCamPos.x,
+            safeCamPos.y,
+            safeCamPos.z,
+            this.camObstacles,
+            { radius: 0.18, includeProps: true, steps: 20 },
+          ).hit);
       let wantSideX = 0;
       let wantSideY = 0;
       let wantSideZ = 0;
-      if (pushedHorizDist < 1.25 || closeWallBlocked) {
-        const tanX = Math.cos(this.camYawSmooth);
-        const tanZ = -Math.sin(this.camYawSmooth);
-        const fwdOpenX = -Math.sin(this.camYawSmooth);
-        const fwdOpenZ = -Math.cos(this.camYawSmooth);
-        const offsets: Array<[number, number, number]> = [
-          [tanX * 1.45, 0.15, tanZ * 1.45],
-          [-tanX * 1.45, 0.15, -tanZ * 1.45],
-          [fwdOpenX * 1.15 + tanX * 1.15, 0.25, fwdOpenZ * 1.15 + tanZ * 1.15],
-          [fwdOpenX * 1.15 - tanX * 1.15, 0.25, fwdOpenZ * 1.15 - tanZ * 1.15],
-          [fwdOpenX * 1.65, 0.35, fwdOpenZ * 1.65],
+      if (pushedHorizDist < 1.25 || closeWallBlocked || tooClose) {
+        const candDist = Math.max(minFrameDist + 0.05, nominalDist * 0.86);
+        const arcOffsets: Array<[number, number, number]> = [
+          // [yawDeltaRad, liftY, explicitOrScaleDist (negative => absolute meters from hero!)]
+          [0.0, 1.05, 0.96],
+          [0.42, 0.72, 0.98],
+          [-0.42, 0.72, 0.98],
+          [0.78, 0.85, 0.95],
+          [-0.78, 0.85, 0.95],
+          [1.22, 0.92, 0.92],
+          [-1.22, 0.92, 0.92],
+          [1.70, 0.95, 0.90],
+          [-1.70, 0.95, 0.90],
+          [Math.PI, 0.90, 0.88],
+          // Close-quarters open tangent / alcove escape candidates (absolute radius 1.35..1.65m)
+          [1.57, 0.15, -1.45],
+          [-1.57, 0.15, -1.45],
+          [2.36, 0.25, -1.55],
+          [-2.36, 0.25, -1.55],
+          [Math.PI, 0.30, -1.45],
+          [Math.PI, 0.35, -1.65],
         ];
+        const tightWallTrap = pushedHorizDist < 2.2;
         let bestCand = safeCamPos;
         let bestScore = -1e9;
-        for (const [ox, oy, oz] of offsets) {
+        for (const [dYaw, liftY, dScale] of arcOffsets) {
+          if (dScale < 0 && !tightWallTrap) continue;
+          const yAng = this.camYawSmooth + dYaw;
+          const rDist = dScale < 0 ? -dScale : candDist * dScale;
+          const rawX = this.heroPos.x + Math.sin(yAng) * cp * rDist;
+          const rawY = Math.min(
+            CAMERA_COLLISION.maxCameraY - 0.08,
+            this.heroPos.y + Math.sin(orbitPitch) * rDist + effEyeHeight + liftY,
+          );
+          const rawZ = this.heroPos.z + Math.cos(yAng) * cp * rDist;
           const cand = enforceCameraClearance(
-            { x: this.heroPos.x + ox, y: safeCamPos.y + oy, z: this.heroPos.z + oz },
+            { x: rawX, y: rawY, z: rawZ },
             this.heroPos,
             this.world,
             this.camObstacles,
             CAMERA_COLLISION.safeClearance,
           );
-          const blocked = this.raycastLandmarkOcclusion(
+          const meshBlocked = this.raycastLandmarkOcclusion(
             this.heroPos.x,
-            this.heroPos.y + 0.78,
+            this.heroPos.y + 0.74,
             this.heroPos.z,
             cand.x,
             cand.y,
             cand.z,
             0.35,
           ).hit;
+          const meshLowerBlocked = this.raycastLandmarkOcclusion(
+            this.heroPos.x,
+            this.heroPos.y + 0.34,
+            this.heroPos.z,
+            cand.x,
+            cand.y,
+            cand.z,
+            0.35,
+          ).hit;
+          const lowerBlocked = sweepCameraRayObstacles(
+            this.heroPos.x,
+            this.heroPos.y + 0.36,
+            this.heroPos.z,
+            cand.x,
+            cand.y,
+            cand.z,
+            this.camObstacles,
+            { radius: 0.16, includeProps: true, steps: 20 },
+          ).hit;
+          const torsoBlocked = sweepCameraRayObstacles(
+            this.heroPos.x,
+            this.heroPos.y + 0.74,
+            this.heroPos.z,
+            cand.x,
+            cand.y,
+            cand.z,
+            this.camObstacles,
+            { radius: 0.18, includeProps: true, steps: 20 },
+          ).hit;
           const cl = evaluateCameraClearance(cand.x, cand.y, cand.z, this.world, this.camObstacles).minClearance;
-          const hDist = Math.hypot(cand.x - this.heroPos.x, cand.z - this.heroPos.z);
-          const score = (blocked ? -100 : 10) + Math.min(cl, 1.2) * 3 + Math.min(hDist, 2.2) * 2;
+          const d3 = Math.hypot(cand.x - this.heroPos.x, cand.y - (this.heroPos.y + 0.64), cand.z - this.heroPos.z);
+          const distPenalty = tightWallTrap
+            ? d3 < 1.15
+              ? (1.15 - d3) * 14
+              : 0
+            : d3 < minFrameDist
+              ? (minFrameDist - d3) * 18
+              : d3 > nominalDist * 1.08
+                ? (d3 - nominalDist * 1.08) * 10
+                : 0;
+          const yawPenalty = tightWallTrap ? 0 : Math.abs(dYaw) * 2.2;
+          const clearanceBonus = tightWallTrap ? Math.min(cl, 2.0) * 6 : Math.min(cl, 1.2) * 3;
+          const score =
+            (meshBlocked ? -120 : 25) +
+            (meshLowerBlocked ? -45 : 15) +
+            (torsoBlocked ? -90 : 20) +
+            (lowerBlocked ? -45 : 15) +
+            clearanceBonus -
+            distPenalty -
+            yawPenalty;
           if (score > bestScore) {
             bestScore = score;
             bestCand = cand;
           }
         }
-        const blend = closeWallBlocked ? 1.0 : clamp((1.25 - pushedHorizDist) / 0.45, 0, 1);
+        const blend = closeWallBlocked || tooClose ? 1.0 : clamp((1.25 - pushedHorizDist) / 0.45, 0, 1);
         wantSideX = (bestCand.x - safeCamPos.x) * blend;
         wantSideY = (bestCand.y - safeCamPos.y) * blend;
         wantSideZ = (bestCand.z - safeCamPos.z) * blend;
@@ -4380,10 +4626,13 @@ export class OceanStarController {
       if (!this.camInitialized) {
         this.camSidestep.set(wantSideX, wantSideY, wantSideZ);
       } else {
-        const sideSmooth = wantSideX !== 0 || wantSideZ !== 0 ? 0.08 : 0.14;
-        this.camSidestep.x = smoothDampScalar(this.camSidestep.x, wantSideX, this.camSidestepVelX, sideSmooth, safeDt);
-        this.camSidestep.y = smoothDampScalar(this.camSidestep.y, wantSideY, this.camSidestepVelY, sideSmooth, safeDt);
-        this.camSidestep.z = smoothDampScalar(this.camSidestep.z, wantSideZ, this.camSidestepVelZ, sideSmooth, safeDt);
+        const trappedEscape = pushedHorizDist < 1.55 || closeWallBlocked;
+        const sideSmooth = trappedEscape ? 0.09 : wantSideX !== 0 || wantSideZ !== 0 ? 0.14 : 0.18;
+        const sideMaxSpeed = trappedEscape ? 6.5 : 2.8;
+        const sideMaxSpeedY = this.walker.grounded ? 0.85 : 1.5;
+        this.camSidestep.x = smoothDampScalar(this.camSidestep.x, wantSideX, this.camSidestepVelX, sideSmooth, safeDt, sideMaxSpeed);
+        this.camSidestep.y = smoothDampScalar(this.camSidestep.y, wantSideY, this.camSidestepVelY, sideSmooth, safeDt, sideMaxSpeedY);
+        this.camSidestep.z = smoothDampScalar(this.camSidestep.z, wantSideZ, this.camSidestepVelZ, sideSmooth, safeDt, sideMaxSpeed);
       }
 
       if (this.camSidestep.lengthSq() > 1e-6) {
@@ -4400,19 +4649,63 @@ export class OceanStarController {
         );
       }
 
+      // Smooth grounded micro-step vertical discontinuities (e.g. stair risers) while strictly preserving >= 0.365m clearance!
+      if (this.camInitialized && this.walker.grounded) {
+        const maxGroundedDY = Math.max(0.012, safeDt * 2.35); // <= 0.039m at 60fps
+        const clampedY = clamp(safeCamPos.y, this.camCurPos.y - maxGroundedDY, this.camCurPos.y + maxGroundedDY);
+        if (
+          clampedY !== safeCamPos.y &&
+          evaluateCameraClearance(safeCamPos.x, clampedY, safeCamPos.z, this.world, this.camObstacles).minClearance >=
+            CAMERA_COLLISION.minClearance + 0.015
+        ) {
+          safeCamPos = { x: safeCamPos.x, y: clampedY, z: safeCamPos.z };
+        }
+      }
+
       this.camCurPos.set(safeCamPos.x, safeCamPos.y, safeCamPos.z);
 
-      // Compute final look target using ACTUAL post-clearance distance to hero so hero NEVER crops out!
+      // Final exact hero-height FOV safeguard: if actual post-sidestep distance is still tighter than
+      // minFrameDist, ensure wantFov keeps protagonist projected height <= 29% (strictly inside 14%–30%)!
+      const finalDistToHero = Math.hypot(
+        this.camCurPos.x - this.heroPos.x,
+        this.camCurPos.y - (this.heroPos.y + OCEAN_STAR.heroVisualHeight * 0.5),
+        this.camCurPos.z - this.heroPos.z,
+      );
+      const minTanHalfFor30 = OCEAN_STAR.heroVisualHeight / (2 * Math.max(finalDistToHero, 1.6) * 0.285);
+      const minFovFor30 = (Math.atan(minTanHalfFor30) * 360) / Math.PI;
+      if (minFovFor30 > this.camFovSmooth) {
+        this.camFovSmooth = Math.min(76, minFovFor30);
+      }
+
+      // Compute final look target coupled to orbit pitch, underwater ceiling pin, and actual distance to hero:
+      // - At defaultPitch (0.088) on seabed, preserves exact REF1/spawn look framing.
+      // - When pitching higher (looking downward) OR approaching water ceiling (+10..+13.5m), smoothly
+      //   re-centers gaze toward hero torso so the protagonist NEVER slides off the bottom of the screen!
       const actualHorizDist = Math.hypot(safeCamPos.x - this.heroPos.x, safeCamPos.z - this.heroPos.z);
       const tightT = clamp((2.4 - actualHorizDist) / 1.3, 0, 1);
       const tightFactor = tightT * tightT * (3 - 2 * tightT);
-      const finalLookAhead = effLookAhead * (1 - tightFactor) + 0.35 * tightFactor;
-      const finalLookHeight = effLookHeight * (1 - tightFactor) + OCEAN_STAR.heroVisualHeight * 0.66 * tightFactor;
+      const pitchDownRaw = clamp((this.camPitchSmooth - fp.defaultPitch) / 0.30, 0, 1);
+      const pitchDownFactor = pitchDownRaw * pitchDownRaw * (3 - 2 * pitchDownRaw);
+      const ceilingPinRaw = clamp((desiredRawCamY - (CAMERA_COLLISION.maxCameraY - 1.6)) / 1.6, 0, 1);
+      const ceilingPinFactor = ceilingPinRaw * ceilingPinRaw * (3 - 2 * ceilingPinRaw);
+      const liftPullRaw = clamp((this.camLiftSmooth - 0.35) / 1.0, 0, 1);
+      const liftPullFactor = liftPullRaw * liftPullRaw * (3 - 2 * liftPullRaw) * 0.65;
+      const sideMag = this.camSidestep.length();
+      const sideFocusRaw = clamp(sideMag / 1.2, 0, 1);
+      const sideFocusFactor = sideFocusRaw * sideFocusRaw * (3 - 2 * sideFocusRaw);
+      const focusHeroFactor = Math.max(tightFactor, pitchDownFactor, ceilingPinFactor, liftPullFactor, sideFocusFactor);
+
+      // When camera sidesteps around a sheer cliff (even to hero's front/side), aim directly at hero so hero is NEVER behind camera!
+      const heroCenterY = OCEAN_STAR.heroVisualHeight * 0.64;
+      const lookAheadBase = effLookAhead * (1 - focusHeroFactor) + 0.55 * focusHeroFactor;
+      const finalLookAhead = lookAheadBase * (1 - sideFocusFactor);
+      const finalLookHeight = effLookHeight * (1 - focusHeroFactor) + heroCenterY * focusHeroFactor;
 
       const fwdX = -Math.sin(this.camYawSmooth) * finalLookAhead;
       const fwdZ = -Math.cos(this.camYawSmooth) * finalLookAhead;
       const lookUpT = clamp((0.02 - this.camPitchSmooth) / 0.24, 0, 1);
-      const lookUpExtra = lookUpT * lookUpT * (3 - 2 * lookUpT) * 5.2 * (1 - tightFactor);
+      const lookUpScale = portrait ? 2.1 : 3.2;
+      const lookUpExtra = lookUpT * lookUpT * (3 - 2 * lookUpT) * lookUpScale * (1 - focusHeroFactor);
       const targetLookX = this.camPivot.x + fwdX;
       const targetLookY = Math.min(
         OCEAN_STAR.waterSurfaceY - 0.35,
@@ -4420,21 +4713,110 @@ export class OceanStarController {
       );
       const targetLookZ = this.camPivot.z + fwdZ;
 
-      const camLookSmooth = CAM_LOOK_SMOOTH * (1 - 0.28 * this.smoothRun);
+      const camLookSmoothXZ = CAM_LOOK_SMOOTH * (1 - 0.28 * this.smoothRun);
+      const camLookSmoothY = this.walker.grounded ? camLookSmoothXZ : 0.052;
 
       if (!this.camInitialized) {
         this.camCurLook.set(targetLookX, targetLookY, targetLookZ);
         this.camInitialized = true;
       } else {
-        this.camCurLook.x = smoothDampScalar(this.camCurLook.x, targetLookX, this.camLookVelX, camLookSmooth, safeDt);
-        this.camCurLook.y = smoothDampScalar(this.camCurLook.y, targetLookY, this.camLookVelY, camLookSmooth, safeDt);
-        this.camCurLook.z = smoothDampScalar(this.camCurLook.z, targetLookZ, this.camLookVelZ, camLookSmooth, safeDt);
+        this.camCurLook.x = smoothDampScalar(this.camCurLook.x, targetLookX, this.camLookVelX, camLookSmoothXZ, safeDt);
+        this.camCurLook.y = smoothDampScalar(this.camCurLook.y, targetLookY, this.camLookVelY, camLookSmoothY, safeDt);
+        this.camCurLook.z = smoothDampScalar(this.camCurLook.z, targetLookZ, this.camLookVelZ, camLookSmoothXZ, safeDt);
+      }
+
+      // Hard analytical viewport framing guardrail: guarantees protagonist feet clear bottom edge/HUD
+      // and head clears top banner on EVERY frame across walking, swimming, pitching, and occlusion!
+      wantFov = this.camFovSmooth;
+      this.tmpLook.copy(this.camCurLook);
+      {
+        const cx = this.camCurPos.x;
+        const cy = this.camCurPos.y;
+        const cz = this.camCurPos.z;
+        let fx = this.tmpLook.x - cx;
+        let fy = this.tmpLook.y - cy;
+        let fz = this.tmpLook.z - cz;
+        const distLook = Math.hypot(fx, fy, fz);
+        if (distLook > 1e-3) {
+          fx /= distLook;
+          fy /= distLook;
+          fz /= distLook;
+          // Right vector R = normalize(F x (0,1,0)) = (-fz, 0, fx) / hypot
+          const rLen = Math.hypot(fz, fx);
+          if (rLen > 1e-4) {
+            const rx = -fz / rLen;
+            const rz = fx / rLen;
+            // Camera Up vector U = R x F
+            const ux = -rz * fy;
+            const uy = rz * fx - rx * fz;
+            const uz = rx * fy;
+            const tanHalfV = Math.tan((wantFov * Math.PI) / 360);
+            const aspectNow = Math.max(0.3, camera.aspect || 1);
+            const tanHalfH = tanHalfV * aspectNow;
+
+            const hfx = this.heroPos.x - cx;
+            const hfy = this.heroPos.y - cy;
+            const hfz = this.heroPos.z - cz;
+            const hhy = this.heroPos.y + OCEAN_STAR.heroVisualHeight - cy;
+
+            const zFeet = hfx * fx + hfy * fy + hfz * fz;
+            const zHead = hfx * fx + hhy * fy + hfz * fz;
+
+            if (zFeet > 0.25 && zHead > 0.25) {
+              const yFeet = hfx * ux + hfy * uy + hfz * uz;
+              const yHead = hfx * ux + hhy * uy + hfz * uz;
+              const ndcFeetY = yFeet / (zFeet * tanHalfV);
+              const ndcHeadY = yHead / (zHead * tanHalfV);
+              // Portrait leaves clean margin above bottom action buttons (-0.62 => feet y<=81%, full 3D bbox y<=91%);
+              // landscape preserves exact REF1 spawn (-0.798 >= -0.82) while preventing edge clipping.
+              const minFeetNdcY = portrait ? -0.62 : -0.82;
+              const maxHeadNdcY = portrait ? 0.66 : 0.74;
+
+              let deltaPitch = 0;
+              if (ndcFeetY < minFeetNdcY) {
+                const alphaFeet = Math.atan2(yFeet, zFeet);
+                const targetAlphaFeet = Math.atan(minFeetNdcY * tanHalfV);
+                deltaPitch = targetAlphaFeet - alphaFeet; // positive => pitch camera downward
+              } else if (ndcHeadY > maxHeadNdcY) {
+                const alphaHead = Math.atan2(yHead, zHead);
+                const targetAlphaHead = Math.atan(maxHeadNdcY * tanHalfV);
+                deltaPitch = targetAlphaHead - alphaHead; // negative => pitch camera upward
+              }
+
+              if (Math.abs(deltaPitch) > 1e-4) {
+                const cpD = Math.cos(deltaPitch);
+                const spD = Math.sin(deltaPitch);
+                const nfx = fx * cpD - ux * spD;
+                const nfy = fy * cpD - uy * spD;
+                const nfz = fz * cpD - uz * spD;
+                this.tmpLook.set(cx + nfx * distLook, cy + nfy * distLook, cz + nfz * distLook);
+                fx = nfx;
+                fy = nfy;
+                fz = nfz;
+              }
+
+              // Horizontal safety guardrail (prevents hero clipping left/right edges during wall sidestep)
+              const xMid = hfx * rx + hfz * rz;
+              const zMid = 0.5 * (zFeet + zHead);
+              const ndcMidX = xMid / (zMid * tanHalfH);
+              const maxAbsNdcX = 0.52;
+              if (Math.abs(ndcMidX) > maxAbsNdcX) {
+                const alphaX = Math.atan2(xMid, zMid);
+                const targetAlphaX = Math.atan(Math.sign(ndcMidX) * maxAbsNdcX * tanHalfH);
+                const deltaYaw = alphaX - targetAlphaX;
+                const cyD = Math.cos(deltaYaw);
+                const syD = Math.sin(deltaYaw);
+                const nfx = fx * cyD + rx * syD;
+                const nfz = fz * cyD + rz * syD;
+                this.tmpLook.set(cx + nfx * distLook, cy + fy * distLook, cz + nfz * distLook);
+              }
+            }
+          }
+        }
       }
 
       camera.position.copy(this.camCurPos);
-      this.tmpLook.copy(this.camCurLook);
       camera.lookAt(this.tmpLook);
-      wantFov = this.camFovSmooth;
 
       const finalCl = evaluateCameraClearance(
         this.camCurPos.x,
@@ -4707,6 +5089,51 @@ export class OceanStarController {
   }
 
   /**
+   * Synchronizes volumetric god-ray depth soft-intersection & real sun shadow-map occlusion uniforms (#05).
+   * Called right before VolumetricGodRayPass renders Layer 2 in OceanStarPostPipeline.
+   */
+  syncVolumetricUniforms(
+    camera: THREE.PerspectiveCamera,
+    depthTex: THREE.DepthTexture | null,
+    width: number,
+    height: number,
+  ): void {
+    const sh = this.mats.shared;
+    sh.uResolution.value.set(Math.max(1, width), Math.max(1, height));
+    sh.uCameraNear.value = camera.near;
+    sh.uCameraFar.value = camera.far;
+
+    if (depthTex) {
+      sh.uSceneDepth.value = depthTex;
+      sh.uUseSceneDepth.value = 1.0;
+      this.mats.godRay.depthTest = false;
+      this.eastGodRayMat.depthTest = false;
+    } else {
+      sh.uUseSceneDepth.value = 0.0;
+      this.mats.godRay.depthTest = true;
+      this.eastGodRayMat.depthTest = true;
+    }
+
+    const shadowDepthTex = this.sunLight.shadow.map?.depthTexture ?? null;
+    if (this.sunLight.castShadow && shadowDepthTex && this.rendererRef?.shadowMap.enabled) {
+      sh.uSunShadowMap.value = shadowDepthTex;
+      sh.uSunShadowMatrix.value.copy(this.sunLight.shadow.matrix);
+      sh.uHasShadowMap.value = 1.0;
+    } else {
+      sh.uHasShadowMap.value = 0.0;
+    }
+  }
+
+  /** Dynamic focus target distance (in meters) for depth-aware DOF (#11). */
+  getFocusTargetDistance(camera: THREE.PerspectiveCamera): number {
+    if (this.camOverride) {
+      return clamp(camera.position.distanceTo(this.camOverride.lookAt), 4.0, 28.0);
+    }
+    const dist = camera.position.distanceTo(this.heroPos);
+    return clamp(dist + 2.2, 4.5, 22.0);
+  }
+
+  /**
    * Renders the live mirrored 3D scene into `waterReflectionRT` so the overhead water surface dome
    * and shallow-water seabed pools reflect actual scene landmarks (corals, cliffs, stairs, ridges)
    * rather than purely procedural waves (A38 ⑤).
@@ -4717,23 +5144,32 @@ export class OceanStarController {
     if (!renderer || !scene || !this.revealed) return;
 
     this.lastCameraRef = camera;
-    const planeY = clamp(Math.max(camera.position.y + 2.8, 7.2), 4.5, OCEAN_STAR.waterSurfaceY - 0.5);
+    // #07: Lock planar reflection mirror strictly to the true physical water surface y = 16.5m
+    const planeY = OCEAN_STAR.waterSurfaceY;
     this.waterReflectionPlaneY = planeY;
+    this.mats.shared.uReflPlaneY.value = planeY;
+    this.waterReflectionClipPlane.constant = planeY + 0.15;
 
     camera.updateMatrixWorld();
     camera.getWorldDirection(this.reflDirTmp);
-    this.reflLookTmp.copy(camera.position).addScaledVector(this.reflDirTmp, 22.0);
+    this.reflLookTmp.copy(camera.position).addScaledVector(this.reflDirTmp, 24.0);
 
     const rc = this.waterReflectionCamera;
     rc.fov = camera.fov;
     rc.aspect = camera.aspect || 16 / 9;
     rc.near = camera.near;
-    rc.far = Math.min(camera.far, 280);
+    rc.far = Math.min(camera.far, 320);
     rc.position.set(camera.position.x, 2 * planeY - camera.position.y, camera.position.z);
-    rc.up.set(0, 1, 0);
+    // Avoid gimbal lock when looking nearly straight up at the Snell window
+    if (Math.abs(this.reflDirTmp.y) > 0.96) {
+      rc.up.set(0, 0, -1);
+    } else {
+      rc.up.set(0, 1, 0);
+    }
     rc.lookAt(this.reflLookTmp.x, 2 * planeY - this.reflLookTmp.y, this.reflLookTmp.z);
     rc.updateProjectionMatrix();
     rc.updateMatrixWorld();
+    this.mats.shared.uReflViewProj.value.multiplyMatrices(rc.projectionMatrix, rc.matrixWorldInverse);
 
     // Hide dome & tiny atmospheric overlays during reflection pass for speed and crisp landmark silhouettes
     const prevDomeVis = this.waterSurfaceDome.visible;
@@ -4749,6 +5185,8 @@ export class OceanStarController {
     renderer.getClearColor(prevClearCol);
     const prevClearAlpha = renderer.getClearAlpha();
     const prevToneMapping = renderer.toneMapping;
+    const prevClipPlanes = renderer.clippingPlanes;
+    const prevLocalClip = renderer.localClippingEnabled;
 
     this.waterSurfaceDome.visible = false;
     this.godRayMesh.visible = false;
@@ -4764,12 +5202,16 @@ export class OceanStarController {
     try {
       renderer.shadowMap.enabled = false;
       renderer.toneMapping = THREE.NoToneMapping;
+      renderer.localClippingEnabled = true;
+      renderer.clippingPlanes = [this.waterReflectionClipPlane];
       renderer.setRenderTarget(this.waterReflectionRT);
       renderer.setClearColor(0x041a42, 0.0);
       renderer.clear(true, true, true);
       renderer.render(scene, rc);
       this.waterReflectionFrames++;
     } finally {
+      renderer.clippingPlanes = prevClipPlanes;
+      renderer.localClippingEnabled = prevLocalClip;
       renderer.setRenderTarget(prevTarget);
       renderer.setClearColor(prevClearCol, prevClearAlpha);
       renderer.toneMapping = prevToneMapping;
@@ -5010,6 +5452,8 @@ export class OceanStarController {
           (this.rendererRef?.shadowMap.type === THREE.PCFShadowMap && this.sunLight.shadow.radius >= 2.0)
             ? 'PCFSoftShadowMap'
             : String(this.rendererRef?.shadowMap.type ?? 'none'),
+        shadowMapSize: this.sunLight.shadow.mapSize.x,
+        shadowCoverageSpanM: Math.round(this.sunLight.shadow.camera.right - this.sunLight.shadow.camera.left),
         shadowRadius: this.sunLight.shadow.radius,
         contactShadowCount: this.contactShadowCount,
         radialContactCount: this.contactShadowResult?.radialCount ?? 0,
@@ -5031,6 +5475,12 @@ export class OceanStarController {
         strength: cStr,
         depthModulated: Boolean(gMat.userData?.depthModulatedCaustics),
         waterSurfaceY: this.mats.shared.uWaterSurfaceY.value,
+        spec: {
+          type: String(gMat.userData?.causticSpec?.type ?? 'unknown'),
+          resolution: Number(gMat.userData?.causticSpec?.resolution ?? 0),
+          chromaticDispersion: Boolean(gMat.userData?.causticSpec?.chromaticDispersion),
+          maxBoost: Number(gMat.userData?.causticSpec?.maxBoost ?? 1),
+        },
       },
       postProcess: this.getPostStatus?.() ?? null,
       lod: {
@@ -5078,7 +5528,80 @@ export class OceanStarController {
         cc0TexturesLoaded: this.mats.terrainTextures.loaded,
         maxWalkableSlopeDeg: Number(walkability.maxWalkableSlopeDeg.toFixed(2)),
         vertexCount: terrainChunks.activeVertexCount,
+        sandRipples: {
+          scaleCount: Number(gMat.userData?.sandRipples?.scaleCount ?? 0),
+          scales: Array.isArray(gMat.userData?.sandRipples?.scales)
+            ? [...(gMat.userData.sandRipples.scales as string[])]
+            : [],
+          domainWarped: Boolean(gMat.userData?.sandRipples?.domainWarped),
+          singleSine: Boolean(gMat.userData?.sandRipples?.singleSine ?? true),
+        },
       },
+      materials: (() => {
+        const coralMats: THREE.Material[] = [
+          this.mats.smallCoralPink,
+          this.mats.smallCoralPurple,
+          this.mats.smallCoralOrange,
+          this.mats.smallCoralCyan,
+        ];
+        for (const id of ['coral-orange', 'coral-pink', 'coral-purple', 'coral-blue', 'blob-green', 'starfish', 'mushroom-pink'] as const) {
+          const a = oceanStarGlbBank.getCached(id);
+          if (a) coralMats.push(a.material);
+        }
+        let coralCount = 0;
+        let viewDepAll = true;
+        let maxStr = 0;
+        for (const m of coralMats) {
+          const sss = m.userData?.subsurfaceScattering as { enabled?: boolean; viewDependent?: boolean; strength?: number } | undefined;
+          if (sss?.enabled) {
+            coralCount++;
+            if (!sss.viewDependent) viewDepAll = false;
+            if ((sss.strength ?? 0) > maxStr) maxStr = sss.strength ?? 0;
+          }
+        }
+        const irid = (this.cc0ShellMat?.userData?.iridescence ?? {}) as {
+          enabled?: boolean;
+          strength?: number;
+          ior?: number;
+          thicknessNm?: number;
+          sandBurial?: boolean;
+        };
+        const hiIds = ['rock-pitted-a', 'coral-orange', 'stone-emblem', 'plateau-a', 'cave-glow', 'stairs'] as const;
+        const trianglesById: Record<string, number> = {};
+        let minTriangles = Infinity;
+        let loadedCount = 0;
+        for (const id of hiIds) {
+          const a = oceanStarGlbBank.getCached(id);
+          const tris = a?.triangles ?? 0;
+          trianglesById[id] = tris;
+          if (a) loadedCount++;
+          if (tris < minTriangles) minTriangles = tris;
+        }
+        if (!Number.isFinite(minTriangles)) minTriangles = 0;
+        return {
+          coralSss: {
+            enabled: coralCount >= 8,
+            viewDependent: coralCount >= 8 && viewDepAll,
+            coralCount,
+            maxStrength: Number(maxStr.toFixed(3)),
+          },
+          shellIridescence: {
+            enabled: Boolean(irid.enabled),
+            strength: Number((irid.strength ?? 0).toFixed(3)),
+            ior: Number((irid.ior ?? 0).toFixed(3)),
+            thicknessNm: Number(irid.thicknessNm ?? 0),
+            sandBurial: Boolean(irid.sandBurial),
+          },
+          sandstoneMasonry: { ...this.sandstoneMasonryMeta },
+          hiAssets: {
+            required: [...hiIds],
+            loadedCount,
+            minTriangles,
+            trianglesById,
+            allHighPoly: loadedCount === 6 && minTriangles >= 11000,
+          },
+        };
+      })(),
       density: {
         totalPlacements: this.world.placements.length,
         visibleInRef1: visRef1.visibleCount,
@@ -5094,6 +5617,8 @@ export class OceanStarController {
         freePlayEyeHeightOffset: OCEAN_STAR_CAMERAS.freePlay.eyeHeightOffset,
         baselineEyeHeightOffset: OCEAN_STAR_CAMERA_BASELINE.eyeHeightOffset,
         foregroundFraming: this.measureForegroundFraming(),
+        minClearance: Number(this.camLastDiag.minClearance.toFixed(4)),
+        minClearanceSource: this.camLastDiag.minClearanceSource,
       },
       worldExpansion: {
         walkableAreaM2: Number(walkability.walkableAreaM2.toFixed(2)),

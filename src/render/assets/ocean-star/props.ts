@@ -492,113 +492,234 @@ export function createPebbleGeometry(variant = 0): THREE.BufferGeometry {
   });
 }
 
-/** Stylized swaying underwater coastal grass / moss tuft bordering rocks & sand edges (REF5/REF6). */
-export function createGrassTuftGeometry(bladeCount = 10, height = 0.54): THREE.BufferGeometry {
+/** Stylized swaying underwater coastal grass / moss tuft with 5-seg arched V-midrib blades (#04). */
+export function createGrassTuftGeometry(bladeCount = 12, height = 0.56): THREE.BufferGeometry {
+  const rng = mulberry32(4109);
   const parts: THREE.BufferGeometry[] = [];
+  const segs = 5;
   for (let i = 0; i < bladeCount; i++) {
-    const a = (i / bladeCount) * Math.PI * 2 + (i % 2) * 0.28;
-    const h = height * (0.68 + (i % 3) * 0.22);
-    const w = 0.078;
+    const a = (i / bladeCount) * Math.PI * 2 + (rng() - 0.5) * 0.42;
+    const h = height * (0.62 + rng() * 0.52);
+    const w0 = 0.044 + rng() * 0.022;
+    const arch = 0.16 + rng() * 0.22;
+    const twist = (rng() - 0.5) * 0.55;
+    const verts: number[] = [];
+
+    const sampleRow = (t: number): [number, number, number, number, number, number] => {
+      const y = t * h * (1.0 - 0.14 * t * t);
+      const hw = w0 * Math.pow(1.0 - t, 0.72);
+      const bendZ = arch * Math.pow(t, 1.55);
+      const midRib = 0.014 * (1.0 - t * 0.7);
+      const tw = twist * t;
+      const cT = Math.cos(tw);
+      const sT = Math.sin(tw);
+      // Left, center-midrib, right in local blade frame with subtle 3D V-trough & tip twist
+      const lx = -hw * cT;
+      const lz = bendZ - hw * sT;
+      const rx = hw * cT;
+      const rz = bendZ + hw * sT;
+      return [lx, y, lz, rx, rz, bendZ - midRib];
+    };
+
+    for (let s = 0; s < segs; s++) {
+      const t0 = s / segs;
+      const t1 = (s + 1) / segs;
+      const [lx0, y0, lz0, rx0, rz0, cz0] = sampleRow(t0);
+      const [lx1, y1, lz1, rx1, rz1, cz1] = sampleRow(t1);
+      if (s < segs - 1) {
+        // Left half of V-midrib blade
+        verts.push(lx0, y0, lz0, 0, y0, cz0, 0, y1, cz1);
+        verts.push(lx0, y0, lz0, 0, y1, cz1, lx1, y1, lz1);
+        // Right half of V-midrib blade
+        verts.push(0, y0, cz0, rx0, y0, rz0, rx1, y1, rz1);
+        verts.push(0, y0, cz0, rx1, y1, rz1, 0, y1, cz1);
+      } else {
+        // Tapered curved tip
+        verts.push(lx0, y0, lz0, 0, y0, cz0, 0, y1, cz1);
+        verts.push(0, y0, cz0, rx0, y0, rz0, 0, y1, cz1);
+      }
+    }
     const blade = new THREE.BufferGeometry();
-    const lean = 0.20 + (i % 2) * 0.15;
-    const verts = new Float32Array([
-      -w, 0, 0,
-      w, 0, 0,
-      w * 0.58, h * 0.55, lean * 0.38,
-      -w, 0, 0,
-      w * 0.58, h * 0.55, lean * 0.38,
-      -w * 0.58, h * 0.55, lean * 0.38,
-      -w * 0.58, h * 0.55, lean * 0.38,
-      w * 0.58, h * 0.55, lean * 0.38,
-      0, h, lean,
-    ]);
-    blade.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    blade.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts), 3));
     blade.rotateY(a);
-    blade.translate(Math.cos(a) * 0.12, -0.02, Math.sin(a) * 0.12);
+    const rad = 0.05 + rng() * 0.13;
+    blade.translate(Math.cos(a) * rad, -0.02, Math.sin(a) * rad);
     blade.computeVertexNormals();
     parts.push(blade);
   }
   const merged = safeMerge(parts, true);
   for (const p of parts) p.dispose();
-  return paintVerticalGradient(merged, 0x6a8252, 0xb0c888, 0, height);
+  return paintVerticalGradient(merged, 0x5c7c4e, 0xacc886, 0, height);
 }
 
-/** Taller multi-segmented undulating underwater seagrass / kelp ribbon cluster (REF5/REF6). */
-export function createSeagrassBladeGeometry(ribbonCount = 6, height = 1.05): THREE.BufferGeometry {
+/**
+ * Taller 7-segment arched underwater seagrass / kelp ribbon cluster (#04):
+ * Replaces 4-seg flat paper strips with 8 organic varied-width 3D midrib blades
+ * featuring natural S-curve arch, helical tip twist, and root-to-tip translucency gradient.
+ */
+export function createSeagrassBladeGeometry(ribbonCount = 8, height = 1.12): THREE.BufferGeometry {
+  const rng = mulberry32(4327);
   const parts: THREE.BufferGeometry[] = [];
-  const segs = 4;
+  const segs = 7;
   for (let i = 0; i < ribbonCount; i++) {
-    const angle = (i / ribbonCount) * Math.PI * 2 + (i % 2) * 0.35;
-    const h = height * (0.72 + (i % 3) * 0.18);
-    const w0 = 0.088;
-    const curve = 0.22 + (i % 2) * 0.12;
+    const angle = (i / ribbonCount) * Math.PI * 2 + (rng() - 0.5) * 0.48;
+    const h = height * (0.64 + rng() * 0.48);
+    const w0 = 0.056 + rng() * 0.032;
+    const curve = 0.24 + rng() * 0.24;
+    const sWave = 0.06 + rng() * 0.08;
+    const twist = (rng() - 0.5) * 0.95;
     const verts: number[] = [];
+
+    const rowAt = (t: number) => {
+      const y = t * h * (1.0 - 0.11 * t * t);
+      const hw = w0 * Math.pow(1.0 - t * 0.88, 0.76);
+      const bendZ = Math.pow(t, 1.45) * curve + Math.sin(t * Math.PI * 1.45) * sWave;
+      const swayX = Math.sin(t * Math.PI * 1.15 + i * 1.3) * 0.06 * t;
+      const ribDepth = 0.018 * (1.0 - t * 0.65);
+      const cT = Math.cos(twist * t);
+      const sT = Math.sin(twist * t);
+      return {
+        y,
+        cx: swayX,
+        cz: bendZ - ribDepth,
+        lx: swayX - hw * cT,
+        lz: bendZ - hw * sT,
+        rx: swayX + hw * cT,
+        rz: bendZ + hw * sT,
+      };
+    };
+
     for (let s = 0; s < segs; s++) {
-      const t0 = s / segs;
-      const t1 = (s + 1) / segs;
-      const y0 = t0 * h;
-      const y1 = t1 * h;
-      const hw0 = w0 * (1 - t0 * 0.85);
-      const hw1 = w0 * (1 - t1 * 0.85);
-      const z0 = Math.sin(t0 * Math.PI * 0.9) * curve;
-      const z1 = Math.sin(t1 * Math.PI * 0.9) * curve;
-      verts.push(-hw0, y0, z0, hw0, y0, z0, hw1, y1, z1);
+      const r0 = rowAt(s / segs);
+      const r1 = rowAt((s + 1) / segs);
       if (s < segs - 1) {
-        verts.push(-hw0, y0, z0, hw1, y1, z1, -hw1, y1, z1);
+        verts.push(r0.lx, r0.y, r0.lz, r0.cx, r0.y, r0.cz, r1.cx, r1.y, r1.cz);
+        verts.push(r0.lx, r0.y, r0.lz, r1.cx, r1.y, r1.cz, r1.lx, r1.y, r1.lz);
+        verts.push(r0.cx, r0.y, r0.cz, r0.rx, r0.y, r0.rz, r1.rx, r1.y, r1.rz);
+        verts.push(r0.cx, r0.y, r0.cz, r1.rx, r1.y, r1.rz, r1.cx, r1.y, r1.cz);
+      } else {
+        verts.push(r0.lx, r0.y, r0.lz, r0.cx, r0.y, r0.cz, r1.cx, r1.y, r1.cz);
+        verts.push(r0.cx, r0.y, r0.cz, r0.rx, r0.y, r0.rz, r1.cx, r1.y, r1.cz);
       }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts), 3));
     g.rotateY(angle);
-    g.translate(Math.cos(angle) * 0.14, -0.02, Math.sin(angle) * 0.14);
+    const rad = 0.07 + rng() * 0.14;
+    g.translate(Math.cos(angle) * rad, -0.025, Math.sin(angle) * rad);
     g.computeVertexNormals();
     parts.push(g);
   }
   const merged = safeMerge(parts, true);
   for (const p of parts) p.dispose();
-  return paintVerticalGradient(merged, 0x5a7e60, 0x96ba8c, 0, height);
+  return paintVerticalGradient(merged, 0x4c7458, 0x9ec48e, 0, height);
 }
 
 /**
- * 4 stylized small seabed coral cluster geometries (branching fan, antler buds, reef polyps, tubes)
- * to boost reef detail density around rock bases & margins without adding draw calls.
+ * 4 organic multi-branching seabed coral cluster geometries (#04):
+ * Replaces rigid 7-sided cylinder+sphere "bowling-pin/matchstick" shapes with curved
+ * tapered spline trunks that fork recursively into secondary branches & cupped/rounded tips.
  */
 export function createSmallCoralGeometry(variant: number): THREE.BufferGeometry {
   const rng = mulberry32(3100 + variant * 71);
   const parts: THREE.BufferGeometry[] = [];
-  const branches = variant === 3 ? 5 : 6;
+  const radialSegs = 10;
 
-  for (let i = 0; i < branches; i++) {
-    const a = (i / branches) * Math.PI * 2 + rng() * 0.35;
-    const tilt = 0.24 + rng() * 0.34;
-    const h = (variant === 2 ? 0.42 : 0.56) * (0.7 + rng() * 0.48);
-    const rBot = variant === 3 ? 0.085 : 0.068;
-    const rTop = variant === 3 ? 0.072 : 0.042;
+  const buildCurvedLimb = (
+    p0: THREE.Vector3,
+    p1: THREE.Vector3,
+    p2: THREE.Vector3,
+    r0: number,
+    r1: number,
+    tubularSegs: number,
+    flaredCup: boolean,
+  ): THREE.BufferGeometry => {
+    const curve = new THREE.QuadraticBezierCurve3(p0, p1, p2);
+    const tube = new THREE.TubeGeometry(curve, tubularSegs, 1.0, radialSegs, false);
+    const pos = tube.attributes.position;
+    const center = new THREE.Vector3();
+    const v = new THREE.Vector3();
+    const cols = radialSegs + 1;
+    for (let i = 0; i <= tubularSegs; i++) {
+      const t = i / tubularSegs;
+      curve.getPointAt(t, center);
+      let r = r0 + (r1 - r0) * Math.pow(t, 0.85);
+      // Slight organic coral node swelling & flared cup rim for tube coral variant
+      r *= 1.0 + Math.sin(t * Math.PI * 3.0) * 0.08;
+      if (flaredCup && t > 0.78) {
+        const cupT = (t - 0.78) / 0.22;
+        r *= 1.0 + cupT * 0.38;
+      }
+      for (let j = 0; j < cols; j++) {
+        const idx = i * cols + j;
+        v.fromBufferAttribute(pos, idx).sub(center);
+        const theta = (j / radialSegs) * Math.PI * 2;
+        const rib = 1.0 + Math.sin(theta * 5.0 + t * 4.0) * 0.06;
+        v.multiplyScalar(r * rib).add(center);
+        pos.setXYZ(idx, v.x, v.y, v.z);
+      }
+    }
+    tube.computeVertexNormals();
+    if (flaredCup) {
+      return tube;
+    }
+    const cap = new THREE.SphereGeometry(r1 * 1.08, 10, 7);
+    cap.translate(p2.x, p2.y, p2.z);
+    const out = safeMerge([tube, cap], false);
+    tube.dispose();
+    cap.dispose();
+    return out;
+  };
 
-    const stem = new THREE.CylinderGeometry(rTop, rBot, h, 7, 1);
-    stem.translate(0, h * 0.5, 0);
+  const trunkCount = variant === 3 ? 5 : 4;
+  const isTube = variant === 3;
 
-    // Rounded coral bulb tip (or flared cup for tube coral variant 3)
-    const tip =
-      variant === 3
-        ? new THREE.CylinderGeometry(rTop * 1.35, rTop * 0.9, 0.08, 7)
-        : new THREE.SphereGeometry(rTop * 1.45, 7, 6);
-    tip.translate(0, h, 0);
+  for (let i = 0; i < trunkCount; i++) {
+    const a = (i / trunkCount) * Math.PI * 2 + rng() * 0.45;
+    const h = (variant === 2 ? 0.46 : 0.62) * (0.76 + rng() * 0.42);
+    const spread = (0.14 + rng() * 0.14) * (isTube ? 0.8 : 1.15);
+    const baseR = isTube ? 0.072 : 0.064;
+    const tipR = isTube ? 0.052 : 0.032;
 
-    const branch = safeMerge([stem, tip], false);
-    stem.dispose();
-    tip.dispose();
-    branch.rotateZ(tilt);
-    branch.rotateY(a);
-    branch.translate(Math.cos(a) * 0.06, -0.02, Math.sin(a) * 0.06);
-    parts.push(branch);
+    const p0 = new THREE.Vector3(Math.cos(a) * 0.05, -0.02, Math.sin(a) * 0.05);
+    const p1 = new THREE.Vector3(
+      p0.x + Math.cos(a + 0.18) * spread * 0.48,
+      h * 0.52,
+      p0.z + Math.sin(a + 0.18) * spread * 0.48,
+    );
+    const p2 = new THREE.Vector3(
+      p0.x + Math.cos(a - 0.12) * spread,
+      h,
+      p0.z + Math.sin(a - 0.12) * spread,
+    );
+    parts.push(buildCurvedLimb(p0, p1, p2, baseR, tipR, 6, isTube));
+
+    // Organic secondary forks sprouting mid-trunk (eliminates bowling-pin silhouette!)
+    const subCount = isTube ? 1 : 2;
+    for (let s = 0; s < subCount; s++) {
+      const forkT = 0.36 + s * 0.24 + rng() * 0.10;
+      const forkOrigin = new THREE.QuadraticBezierCurve3(p0, p1, p2).getPoint(forkT);
+      const subA = a + (s === 0 ? 1 : -1) * (0.65 + rng() * 0.55);
+      const subLen = h * (0.34 + rng() * 0.22);
+      const subMid = new THREE.Vector3(
+        forkOrigin.x + Math.cos(subA) * subLen * 0.55,
+        forkOrigin.y + subLen * 0.52,
+        forkOrigin.z + Math.sin(subA) * subLen * 0.55,
+      );
+      const subTip = new THREE.Vector3(
+        forkOrigin.x + Math.cos(subA + 0.14) * subLen * 0.82,
+        forkOrigin.y + subLen * 0.96,
+        forkOrigin.z + Math.sin(subA + 0.14) * subLen * 0.82,
+      );
+      parts.push(buildCurvedLimb(forkOrigin, subMid, subTip, baseR * 0.58, tipR * 0.78, 4, isTube));
+    }
   }
 
   const merged = safeMerge(parts, true);
   for (const p of parts) p.dispose();
-  const botCols = [0x86566a, 0x68567e, 0x92644e, 0x4a6e7c];
-  const topCols = [0xdcb6c4, 0xc8b6d4, 0xdec4a4, 0xa8ccd6];
-  return paintVerticalGradient(merged, botCols[variant % 4], topCols[variant % 4], 0, 0.72);
+  const botCols = [0x8c566c, 0x6e5684, 0x9c684c, 0x467082];
+  const topCols = [0xe8bccb, 0xd4bce0, 0xeccea8, 0xaed4de];
+  return paintVerticalGradient(merged, botCols[variant % 4], topCols[variant % 4], 0, 0.76);
 }
 
 /** Stylized scallop seashell fallback (used only if CC0 lambis_shell.glb fetch is unavailable). */

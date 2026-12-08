@@ -1037,3 +1037,41 @@
 | **竖屏水中悬浮 (`390×844`)** | [os-swim-hover-390x844.png](./reference/oceanstar/shots/os-swim-hover-390x844.png) | 离地 **`+4.301 m`**（`vy = 0.000 m/s`）、左上 `水中悬浮 · +4.3m`、水面折射波纹倒影 + 暖金光柱 + 水母群同框、`calls = 105` | **PASS** |
 | **竖屏下沉落地 (`390×844`)** | [os-swim-descend-land-390x844.png](./reference/oceanstar/shots/os-swim-descend-land-390x844.png) | 稳落海床（`y = 0.113 m`、`grounded = true`）、海床焦散 + 岸边蕾丝泡沫清晰、自动恢复地面行走、`calls = 108` | **PASS** |
 | **全量工程与画面门禁** | — | `tsc --noEmit`、`build-tests.sh`、`60/60` 单测、`npm run build`、`e2e/smoke.mjs`（`SMOKE OK`）、`SEER_FAST=1` & 全量 `measure-look.mjs`（`LOOK OK`）全绿 | **PASS** |
+
+
+---
+
+## 27. Round 5 三车道总合入与 Mac GPU 实拍验收（`ocean-star-round5`：`os-q1` + `os-q2` + `os-diag`）
+
+基于 `origin/ocean-star-round4` 依次无损合入 `origin/os-q1`（地形与材质大改 #01/#02/#03/#04/#06/#10 + 6 件高面数 GLB 资产替换）、`origin/os-q2`（GLSL3 体积光柱加色混合 + 深度软交 + 6 步阴影截断 / 48.6° Snell 窗与 TIR 平面倒影 / 12-sample 靛蓝 SSAO / 2-tap 彩色轮廓线 + 8-tap 景深 DOF / 4096 全图阴影）与 `origin/os-diag`（竖屏相机安全框与遮挡求解强化 + 远景岩体层理/高分辨率地平线/光柱水面羽化修复），完整保留全部三方改动、历史轮次记录及全部机器断言。
+
+### 27.1 三方语义融合要点
+
+1. **光柱加色混合 × q1 材质自定义 × diag 水面羽化**：保留 `os-q2` GLSL3 `AdditiveBlending` + `VolumetricGodRayPass`（Layer 2）+ 场景 `DepthTexture` 软交与 6 步 `sampler2DShadow` 阴影截断，同时融进 `os-diag` 的 `uWaterSurfaceY` 水面羽化与多丝束轮廓柔化（消除 `+10m/+12m` 悬浮平顶截断）和指数强度压缩（防止过曝纸带感），并与 `os-q1` 材质色彩校准及 `uGlobalSat = 1.22` 分级一致。
+2. **diag 相机安全框 × A28 既定不变量并存**：保留 `os-diag` 的地形脊线扫掠（`sweepCameraTerrainCrest`）、低障碍优先抬升、双向（正向+反向）地标网格射线检测、`minFrameDist` + 紧角 FOV 补偿、轨道逃逸候选与屏幕分析安全框（`minFeetNdcY` / `maxHeadNdcY` / `maxAbsNdcX`），与 A28 六大不变量（`minClear ≥ 0.35m`、步进 `ΔY` 平滑、停步收敛、无轨道漂移、遮挡可见度、模式切换逃逸）完全共存。
+3. **q1 6 件高面数 GLB × diag 远景岩体层理 × 零像素条纹不变量**：6 件高面数 GLB（`rock-pitted-a` / `coral-orange` / `stone-emblem` / `plateau-a` / `cave-glow` / `stairs`，均 `≥ 11,800 tris`）同步更新并通过 `glb-loader` 与单测断言；将 `os-diag` 远景悬崖阴影/雾后岩体层理颗粒改用 `os-q1` 的连续 `osSmoothNoise`（彻底杜绝 `osHash21(floor(...))` 体素条纹与 `fwidth(geomN)` 低模线框）；同时合并 `os-q1` 三尺度域扭曲有机沙纹 + 1024px Voronoi 焦散、`os-diag` 陡坡三平面岩层映射 + 10 行阶梯海崖烘焙曲率、与 `os-q2` 全图 4096 阴影与冷靛暗部托底。
+
+### 27.2 Mac Metal GPU 全套实拍与 REF5/REF6 三栏对照
+
+#### REF5 ｜ Round 5 (`q1 + q2 + diag`) ｜ REF6 三栏对照
+
+![REF5 / Round 5 / REF6 三栏对照](./reference/oceanstar/shots/round5-ref5-ref6-cmp.png)
+
+#### 四生态带实拍（Core / North / East / South）
+
+![Round 5 四生态带实拍](./reference/oceanstar/shots/biome-4zone-cmp.png)
+
+| 画面 / 门禁项 | 存档链接 | Round 5 实测结果（Mac Metal GPU） | 结论 |
+| --- | --- | --- | :---: |
+| **主视角 Hero (`1280×720`)** | [ocean-star-hero-1280x720.png](./reference/oceanstar/shots/ocean-star-hero-1280x720.png) | `medSat = 0.303 / ref6 0.439`（**`ratio = 0.692 ≤ 0.950`**）、`highSat = 0.50% ≤ 2.00%`、5 区色相 Δ **`0.7° / 8.5° / 9.9° / 22.8° / 3.9°`**（均值 `9.2°`，全 `≤ 25°`） | **PASS** |
+| **金色日光与冷暖光照门禁** | [round5-ref5-ref6-cmp.png](./reference/oceanstar/shots/round5-ref5-ref6-cmp.png) | 光柱 **`R/B = 1.195 ≥ 1.150`**、阴影 **`B/R = 1.702 ≥ 1.100`**、5 带垂直亮度严格单调 **`[168.37 > 149.37 > 104.21 > 103.34 > 88.12]`**、`4096×4096` 全图软阴影 + 12-tap 靛蓝 SSAO | **PASS** |
+| **地形/材质/高面数资产断言** | [round5-rock-closeup-1280x720.png](./reference/oceanstar/shots/round5-rock-closeup-1280x720.png) | Voronoi 1024px 焦散过曝 **`0.01% ≤ 5.00%`**、岩体体素条纹 `meanVertDiff = 4.73 ≤ 6.0` / `highJump = 1.52% ≤ 2.5%`、3 尺度域扭曲沙纹、`coralSSS = 11`、贝壳虹彩（`str=0.44, ior=1.38, 380nm`）、6 件高面数 GLB（`min = 11,800 tris`） | **PASS** |
+| **横屏实玩 (`844×390`)** | [ocean-star-landscape-844x390.png](./reference/oceanstar/shots/ocean-star-landscape-844x390.png) | `mean = 120.97`、`p95 = 207.76`、`darkFrac = 0.00`、`highSat = 0.56%`、`calls = 169`、`tris = 2,043,266`、`FOV = 36.5°`、`heroH = 23.1%`、`ao = 432` | **PASS** |
+| **竖屏实玩 (`390×844`)** | [ocean-star-portrait-390x844.png](./reference/oceanstar/shots/ocean-star-portrait-390x844.png) | `mean = 130.36`、`p95 = 216.10`、`darkFrac = 0.00`、`highSat = 0.97%`、`calls = 138`、`tris = 1,842,284`、`FOV = 51.0°`、`heroH = 23.1%` | **PASS** |
+| **抬头水面 (`1280×720`)** | [round5-lookup-water-1280x720.png](./reference/oceanstar/shots/round5-lookup-water-1280x720.png) | 48.6° 物理 Snell 窗通透清晰 + 窗外暗宝石蓝 TIR 平面镜反射真实阶梯与珊瑚（零窗内油泥重影） | **PASS** |
+| **悬浮 +10m (`1280×720`)** | [round5-hover-10m-1280x720.png](./reference/oceanstar/shots/round5-hover-10m-1280x720.png) | 角色稳悬 `+10m`，体积光柱近水面自然羽化消融（无平顶截断），底部珊瑚与远景山脊清晰入画 | **PASS** |
+| **四生态带 (`1280×720`)** | [biome-4zone-cmp.png](./reference/oceanstar/shots/biome-4zone-cmp.png) | Core / North / East / South 四区色相、密度与光照氛围分化清晰，东断崖冷靛暗部无 `#000` 死黑 | **PASS** |
+| **岩体近景 (`1280×720`)** | [round5-rock-closeup-1280x720.png](./reference/oceanstar/shots/round5-rock-closeup-1280x720.png) | 高面数符文石正面青蓝光符 + 多孔崖体零体素条纹 + 珊瑚逆光 SSS + 半埋虹彩贝壳 + Voronoi 焦散 | **PASS** |
+| **远景平视 (`1280×720`)** | [round5-far-level-1280x720.png](./reference/oceanstar/shots/round5-far-level-1280x720.png) | 360° 多层阶梯海崖与岩拱门具备真实层理起伏与雾后肌理，远景光柱柔边无硬边纸片感 | **PASS** |
+| **diag 专项门禁 (`diag-verify.mjs`)** | [diag-after](./reference/oceanstar/shots/diag-after/after-c1-pitch-walk.png) | 8s 竖屏连续审计 `heroH=[17.9%..27.0%]`、`minClear=1.136m`、`pixelVis=85.0%–99.0%`、远景 Sobel 比 `93.6% / 69.6% ≥ 60%`、`maxFlat=3.10% / 1.35% ≤ 8%`、光柱边缘硬度 `p95=0.0613 / 0.0158 ≤ 0.15`（**`DIAG_VERIFY OK`**） | **PASS** |
+| **全量工程与画面门禁** | — | `tsc --noEmit`、`build-tests.sh`、`62/62` 单测、`npm run build`、`e2e/smoke.mjs`（`SMOKE OK`）、`SEER_FAST=1` & 全量 `measure-look.mjs`（`LOOK OK`）、`e2e/diag-verify.mjs`（`DIAG_VERIFY OK`）全绿 | **PASS** |
