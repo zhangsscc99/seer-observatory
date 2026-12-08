@@ -313,8 +313,8 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
     const nearRaw = safeMerge(nearParts, true);
     for (const g of nearParts) g.dispose();
     const nearMerged = bakeRockCurvatureAttributes(nearRaw, {
-      botHex: 0x526b88,
-      topHex: 0x829ebc,
+      botHex: 0x627c9c,
+      topHex: 0x96b2d0,
       strataFreq: 0.78,
       seed: 12.4,
     });
@@ -397,8 +397,8 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
     const midRaw = safeMerge(midParts, true);
     for (const g of midParts) g.dispose();
     const midMerged = bakeRockCurvatureAttributes(midRaw, {
-      botHex: 0x587090,
-      topHex: 0x86a2be,
+      botHex: 0x6882a2,
+      topHex: 0x9ab6d2,
       strataFreq: 0.64,
       seed: 27.8,
     });
@@ -438,8 +438,8 @@ export function buildRidgeBackdrop(mats: OceanStarMaterials): THREE.Group {
     const farRaw = safeMerge(farParts, true);
     for (const g of farParts) g.dispose();
     const farMerged = bakeRockCurvatureAttributes(farRaw, {
-      botHex: 0x56708e,
-      topHex: 0x829eb8,
+      botHex: 0x66809e,
+      topHex: 0x94b0ca,
       strataFreq: 0.56,
       seed: 41.2,
     });

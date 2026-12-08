@@ -42,9 +42,9 @@ export const HEIGHT_FOG_DEFAULTS = {
   seabedDensity: 0.36,
   upperDensity: 0.06,
   // #10 + q2: Clear oceanic cerulean-aqua underwater mist (deep ocean depth without milky grey-white wash!)
-  fogMidColor: 0x6296ba,
-  fogFarColor: 0x5486aa,
-  heightFogColor: 0x5a8cb0,
+  fogMidColor: 0x6c9ec2,
+  fogFarColor: 0x5c8eb2,
+  heightFogColor: 0x6092b6,
   fogNearStart: 18.0,
   fogMidEnd: 52.0,
   fogFarEnd: 132.0,
