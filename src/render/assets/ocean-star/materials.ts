@@ -503,12 +503,15 @@ export function enhanceGlbUnderwaterLighting(
           gl_FragColor.rgb += uwGoldCaustic * uwCBlotch * 0.19 * (1.0 - uUwWarmPreserve * 0.50) * uwCDepthAtten * uwTopMask * smoothstep(0.15, 0.80, uwSunLit) * (0.32 + 0.68 * uwCFade);
         }
 
-        // Low-saturation cool blue-violet shadow & underside shift (crisp warm-gold vs cool-shadow contrast without neon)
+        // Low-saturation cool blue-violet shadow & underside shift (crisp warm-gold vs cool-shadow contrast without flat dark slabs)
         float uwShLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
         vec3 uwShDesat = mix(vec3(uwShLuma), gl_FragColor.rgb, 0.78);
-        vec3 uwCoolShadow = uwShDesat * vec3(0.58, 0.68, 1.08) + vec3(0.012, 0.020, 0.064);
+        float uwStoneGrain =
+          sin(vOsWorldPos.x * 2.4 + vOsWorldPos.y * 3.1) * cos(vOsWorldPos.z * 2.2 - vOsWorldPos.y * 1.7) * 0.065 +
+          sin(vOsWorldPos.y * 5.2 + vOsWorldPos.x * 1.4 - vOsWorldPos.z * 1.3) * 0.045;
+        vec3 uwCoolShadow = (uwShDesat * vec3(0.58, 0.68, 1.08) + vec3(0.016, 0.024, 0.070)) * (1.0 + uwStoneGrain);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uwCoolShadow, uwShadowMask * mix(0.42, 0.24, uUwWarmPreserve));
-        vec3 uwUnderFactor = mix(vec3(1.0), vec3(0.46, 0.52, 0.74), uwUnderMask * uUwUnderDarken);
+        vec3 uwUnderFactor = mix(vec3(1.0), vec3(0.50, 0.56, 0.78), uwUnderMask * uUwUnderDarken);
         gl_FragColor.rgb *= uwUnderFactor;
 
         // Beer-Lambert water-depth attenuation: upper/mid reef luminous, seabed floor smoothly attenuated
@@ -976,6 +979,7 @@ export interface StratifiedRockOptions {
   depthAttenScale?: number;
   depthCyanShift?: number;
   warmPreserve?: number;
+  side?: THREE.Side;
 }
 
 /**
@@ -995,6 +999,7 @@ export function createStratifiedRockMaterial(
     color: 0xffffff,
     gradientMap: grad,
     vertexColors: opts.vertexColors ?? true,
+    side: opts.side ?? THREE.FrontSide,
   });
 
   const hasRockInfo = opts.hasRockInfo ?? true;
@@ -1237,40 +1242,49 @@ export function createStratifiedRockMaterial(
            // Multi-scale triplanar CC0 rock & sandstone albedo + ARM (AO/Roughness)
            vec3 wpShift = vOsWorldPos + vec3(vInstSeed * 7.3, vInstSeed * 2.1, -vInstSeed * 5.9);
            vec3 rkRawA = sampleTriColor(uRockDiff, wpShift, triW, uTriScale);
-           vec3 rkRawB = sampleTriColor(uRockDiff, wpShift * 1.85 + vec3(3.1), triW, uTriScale);
-           vec3 stRaw  = sampleTriColor(uStoneDiff, wpShift, triW, uTriScale * 1.12);
+           vec3 rkRawB = sampleTriColor(uRockDiff, wpShift * 2.35 + vec3(3.1), triW, uTriScale);
+           vec3 stRaw  = sampleTriColor(uStoneDiff, wpShift, triW, uTriScale * 1.18);
            vec3 rkArm  = sampleTriColor(uRockArm, wpShift, triW, uTriScale);
-           vec3 stArm  = sampleTriColor(uStoneArm, wpShift, triW, uTriScale * 1.12);
+           vec3 stArm  = sampleTriColor(uStoneArm, wpShift, triW, uTriScale * 1.18);
 
-           vec3 mixRaw = mix(mix(rkRawA, rkRawB, 0.34), stRaw, uSandstoneMix);
+           vec3 mixRaw = mix(mix(rkRawA, rkRawB, 0.42), stRaw, uSandstoneMix);
            float texVal = dot(mixRaw, vec3(0.30, 0.59, 0.11));
+           float texDetail = dot(rkRawB, vec3(0.30, 0.59, 0.11));
            float texAo = mix(rkArm.r, stArm.r, uSandstoneMix);
 
-           // Geological sedimentary bedding strata + macro mineral mottling within the same rock
+           // Geological sedimentary bedding strata + vertical sea-cliff erosion fluting + fracture crevices
            float macroMottle = rkFbm(vOsWorldPos.xz * 0.45 + vec2(vOsWorldPos.y * 0.28 + vInstSeed * 6.0, -vInstSeed * 4.0));
-           float fineMottle = rkFbm(vOsWorldPos.xz * 1.35 - vec2(vOsWorldPos.y * 0.7, vInstSeed * 3.0));
-           float strataWarp = macroMottle * 1.65 + fineMottle * 0.45;
+           float fineMottle = rkFbm(vOsWorldPos.xz * 1.45 - vec2(vOsWorldPos.y * 0.72, vInstSeed * 3.0));
+           float strataWarp = macroMottle * 1.65 + fineMottle * 0.52;
            float strataPh = vOsWorldPos.y * uStrataFreq + (vOsWorldPos.x * 0.22 - vOsWorldPos.z * 0.18) + strataWarp;
            float strataBand = 0.5 + 0.5 * sin(strataPh * 3.14159);
-           float strataCrease = pow(max(0.0, 1.0 - abs(sin(strataPh * 3.14159))), 5.0);
+           float strataCrease = pow(max(0.0, 1.0 - abs(sin(strataPh * 3.14159))), 4.5);
+           // Vertical fault/fluting channels break up tall steep cliff walls so they never flatten into monochrome slabs
+           float vertFlutePh = (vOsWorldPos.x * 0.62 + vOsWorldPos.z * 0.58) * max(0.35, uStrataFreq * 0.65) + macroMottle * 2.4;
+           float vertFlute = (1.0 - abs(sin(vertFlutePh * 3.14159))) * (1.0 - abs(triGeomN.y) * 0.75);
+           float vertCrease = pow(clamp(1.0 - vertFlute, 0.0, 1.0), 4.0) * (1.0 - abs(triGeomN.y) * 0.7);
 
-           // Stylized geological color palette modulated by texture value, strata bands & per-rock temperature shift
-           float toneT = clamp(texVal * 1.18 + (strataBand - 0.5) * uStrataStr + (macroMottle - 0.5) * 0.26, 0.0, 1.0);
+           // Stylized geological color palette modulated by dual-scale texture value, strata bands & vertical fluting
+           float toneT = clamp(
+             texVal * 0.92 + texDetail * 0.34 + (strataBand - 0.5) * (uStrataStr * 1.18) + (vertFlute - 0.5) * 0.22 + (macroMottle - 0.5) * 0.28,
+             0.0,
+             1.0
+           );
            vec3 rockBase = mix(uRockDarkCol, uRockLightCol, toneT);
            // Subtle per-rock & intra-rock mineral hue variation (cooler slate vs warmer dusty ochre vein)
-           float tempShift = (vInstSeed - 0.5) * 2.0 * uColorVar + (fineMottle - 0.5) * 0.10;
+           float tempShift = (vInstSeed - 0.5) * 2.0 * uColorVar + (fineMottle - 0.5) * 0.12;
            rockBase *= vec3(1.0 + tempShift * 0.55, 1.0 + tempShift * 0.18, 1.0 - tempShift * 0.48);
-           // Preserve slight mineral grain contrast from CC0 photo texture
-           rockBase *= mix(0.84, 1.16, clamp(texVal * 1.35, 0.0, 1.0));
+           // Preserve crisp mineral grain & ledge contrast from CC0 photo texture
+           rockBase *= mix(0.80, 1.22, clamp(texVal * 0.85 + texDetail * 0.55, 0.0, 1.0));
 
            // Top-facing seabed moss / sediment accumulation in sheltered pockets (REF5/REF6!)
            float mossPocket = smoothstep(0.46, 0.86, triGeomN.y) * smoothstep(0.40, 0.74, macroMottle * 0.65 + fineMottle * 0.35);
            rockBase = mix(rockBase, uRockMossCol * (0.78 + 0.40 * texVal), mossPocket * uRockMossStr);
 
-           // Crevice AO darkening (baked concave curvature + strata seam + CC0 ARM AO)
-           float bakedAo = mix(1.0, vRockInfo.y, 0.85);
-           float creviceDark = clamp(bakedAo * mix(1.0, texAo, 0.55) * (1.0 - strataCrease * 0.24), 0.36, 1.0);
-           rockBase *= mix(1.0, creviceDark, uCreviceStr * 1.35);
+           // Crevice AO darkening (baked concave curvature + strata seam + vertical fissure + CC0 ARM AO, never pitch-black!)
+           float bakedAo = mix(1.0, vRockInfo.y, 0.82);
+           float creviceDark = clamp(bakedAo * mix(1.0, texAo, 0.58) * (1.0 - strataCrease * 0.26 - vertCrease * 0.20), 0.46, 1.0);
+           rockBase *= mix(1.0, creviceDark, uCreviceStr * 1.25);
 
            // #01 Organic terrain-rock skirt blend near seabed level (eliminates hard horizontal cut at ridge/boulder feet!)
            float skirtWarp = rkFbm(vOsWorldPos.xz * 0.55 + vec2(3.1, -2.4)) * 0.55;
@@ -1304,9 +1318,10 @@ export function createStratifiedRockMaterial(
            float geomNdl = dot(geomN, sunDir);
            float detailNdl = dot(osN, sunDir);
 
-           // Crisp directional lighting modulation from triplanar normal relief
-           float reliefBoost = clamp((detailNdl - geomNdl) * 1.35, -0.22, 0.24);
-           gl_FragColor.rgb *= (1.0 + reliefBoost);
+           // Crisp directional lighting modulation from triplanar normal relief + fine strata & vertical fracture detail
+           float reliefBoost = clamp((detailNdl - geomNdl) * 1.55, -0.26, 0.28);
+           float fineStrataLedge = sin(stPh * 6.28318) * 0.065 * uStrataStr + (rkFbm(vOsWorldPos.xz * 2.1 + vOsWorldPos.y * 1.15) - 0.5) * 0.14;
+           gl_FragColor.rgb *= (1.0 + reliefBoost + fineStrataLedge);
 
            float rkDirectLuma = dot(reflectedLight.directDiffuse, vec3(0.30, 0.59, 0.11));
            float rkDirectWarm = max(0.0, reflectedLight.directDiffuse.r - reflectedLight.directDiffuse.b * 0.45);
@@ -1314,30 +1329,32 @@ export function createStratifiedRockMaterial(
            float sunLit = smoothstep(-0.12, 0.36, detailNdl) * mix(0.24, 1.0, rkCastVis);
            float shadowMask = 1.0 - sunLit;
 
-           // Smooth baked curvature & triplanar relief edge-wear (NO fwidth low-poly wireframe highlighting! #03 + q2)
-           float bakedConvex = smoothstep(0.10, 0.62, vRockInfo.x);
+           // Smooth baked curvature & triplanar relief edge-wear (NO fwidth low-poly wireframe highlighting! #03 + q2 + diag)
+           float bakedConvex = smoothstep(0.08, 0.58, vRockInfo.x);
            float bakedConcave = smoothstep(0.08, 0.55, -vRockInfo.x);
 
            // Sample ARM roughness + AO for per-surface roughness variation (worn glossy edges vs matte crevices)
            vec3 armR = mix(
              sampleTriColor(uRockArm, wpN, triWN, uTriScale),
-             sampleTriColor(uStoneArm, wpN, triWN, uTriScale * 1.12),
+             sampleTriColor(uStoneArm, wpN, triWN, uTriScale * 1.18),
              uSandstoneMix
            );
            float microRough = clamp(armR.g * 0.72 + (1.0 - bakedConvex) * 0.22 + (stMottle - 0.5) * 0.18, 0.22, 0.96);
 
-           // Low-saturation cool blue-violet shadow shift + crevice occlusion (warm-gold vs cool-shadow, A39+A40)
-           float creviceTotal = clamp(bakedConcave * 0.75 + (1.0 - armR.r) * 0.55, 0.0, 1.0);
+           // Low-saturation cool blue-violet shadow shift + crevice occlusion (lifted floor prevents pitch-black boulders!)
+           float creviceTotal = clamp(bakedConcave * 0.75 + (1.0 - armR.r) * 0.58, 0.0, 1.0);
            float rkShLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-           vec3 rkShDesat = mix(vec3(rkShLuma), gl_FragColor.rgb, 0.82);
-           vec3 coolShadowTint = rkShDesat * vec3(0.52, 0.64, 1.08) + vec3(0.010, 0.016, 0.062);
-           gl_FragColor.rgb = mix(gl_FragColor.rgb, coolShadowTint, clamp(shadowMask * uCoolShadow + creviceTotal * uCreviceStr * 0.58, 0.0, 0.86));
+           vec3 rkShDesat = mix(vec3(rkShLuma), gl_FragColor.rgb, 0.78);
+           vec3 coolShadowTint = rkShDesat * vec3(0.56, 0.67, 1.09) + vec3(0.016, 0.024, 0.072);
+           // Retain subtle geological grain inside shadowed cliff walls so distant shadow faces never flatten!
+           coolShadowTint *= (0.90 + 0.20 * armR.r + 0.10 * sin(stPh * 3.14159));
+           gl_FragColor.rgb = mix(gl_FragColor.rgb, coolShadowTint, clamp(shadowMask * uCoolShadow + creviceTotal * uCreviceStr * 0.52, 0.0, 0.82));
 
            // Weathered convex edge-wear highlight driven purely by smooth baked curvature + ARM cavity (zero triangle creases)
-           float armRidge = smoothstep(0.58, 0.88, armR.r) * 0.32;
-           float edgeWearMask = clamp(bakedConvex * 0.86 + armRidge, 0.0, 1.0) * (0.30 + 0.70 * sunLit) * smoothstep(0.06, 0.35, vRockInfo.w);
+           float armRidge = smoothstep(0.58, 0.88, armR.r) * 0.34;
+           float edgeWearMask = clamp(bakedConvex * 0.88 + armRidge, 0.0, 1.0) * (0.34 + 0.66 * sunLit) * smoothstep(0.06, 0.35, vRockInfo.w);
            vec3 sunEdgeCol = mix(uRockEdgeCol, uRockEdgeCol * vec3(1.06, 0.99, 0.86), sunLit * 0.55);
-           gl_FragColor.rgb = mix(gl_FragColor.rgb, max(gl_FragColor.rgb * 1.20, sunEdgeCol * (0.65 + 0.35 * sunLit)), edgeWearMask * uRockEdgeStr);
+           gl_FragColor.rgb = mix(gl_FragColor.rgb, max(gl_FragColor.rgb * 1.22, sunEdgeCol * (0.65 + 0.35 * sunLit)), edgeWearMask * uRockEdgeStr);
 
            // Roughness-driven warm golden underwater wet specular on sunlit rock ridges
            vec3 osHalf = normalize(sunDir + osViewDirW);
@@ -1346,21 +1363,22 @@ export function createStratifiedRockMaterial(
            float osSpec = smoothstep(0.48, 0.92, pow(max(dot(osN, osHalf), 0.0), specExp)) * uSpecStr * specIntensity * sunLit;
            gl_FragColor.rgb += vec3(0.98, 0.90, 0.72) * osSpec;
 
-           // Restrained warm-golden sunlit top-down boost & rim vs cool undersides + stratified depth attenuation
+           // Restrained warm-golden sunlit top-down boost & noise-broken rim (prevents solid cyan-white ridge stripes!)
            float osNdv = clamp(dot(osN, osViewDirW), 0.0, 1.0);
-           float uwTopMask = smoothstep(0.24, 0.84, osN.y);
+           float topNoiseBreak = 0.58 + 0.42 * smoothstep(0.24, 0.78, stMottle);
+           float uwTopMask = smoothstep(0.32, 0.88, osN.y) * topNoiseBreak;
            float uwUnderMask = smoothstep(0.08, -0.52, osN.y);
            float uwDepth = clamp((uWaterSurfaceY - vOsWorldPos.y) / max(uWaterSurfaceY, 1.0), 0.0, 1.0);
            vec2 uwSurfHit = vOsWorldPos.xz + sunDir.xz * ((uWaterSurfaceY - vOsWorldPos.y) / max(sunDir.y, 0.30));
            float uwPoolDist = length((uwSurfHit - uSnellCenterXZ) * vec2(0.095, 0.075));
            float uwShaftPool = exp(-uwPoolDist * uwPoolDist * 0.95);
-           float uwShallowBoost = mix(1.0, 1.28, 1.0 - uwDepth);
+           float uwShallowBoost = mix(1.0, 1.24, 1.0 - uwDepth);
 
            gl_FragColor.rgb *= 1.0 + uwTopMask * sunLit * uUwTopBoost * uwShallowBoost * (0.82 + 0.28 * uwShaftPool);
-           gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.44, 0.50, 0.74), uwUnderMask * uUwUnderDarken);
+           gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.50, 0.56, 0.78), uwUnderMask * uUwUnderDarken);
 
-           float osRim = smoothstep(0.60, 0.95, 1.0 - osNdv) * (0.28 + 0.72 * sunLit) * uRimStr * (1.0 - creviceTotal * 0.50);
-           float uwTopEdge = smoothstep(0.52, 0.93, 1.0 - osNdv) * smoothstep(0.20, 0.80, osN.y) * (0.25 + 0.75 * sunLit) * (1.0 - creviceTotal * 0.45);
+           float osRim = smoothstep(0.62, 0.95, 1.0 - osNdv) * (0.28 + 0.72 * sunLit) * uRimStr * (1.0 - creviceTotal * 0.50);
+           float uwTopEdge = smoothstep(0.56, 0.94, 1.0 - osNdv) * smoothstep(0.26, 0.84, osN.y) * topNoiseBreak * (0.25 + 0.75 * sunLit) * (1.0 - creviceTotal * 0.45);
            vec3 uwTopTint = mix(vec3(0.96, 0.89, 0.74), vec3(1.00, 0.92, 0.76), uUwWarmPreserve);
            gl_FragColor.rgb += uRimCol * osRim + uwTopTint * uwTopEdge * uUwTopRim * uwShallowBoost;
 
@@ -1384,14 +1402,51 @@ export function createStratifiedRockMaterial(
            gl_FragColor.rgb = osClampSrgbSaturation(gl_FragColor.rgb, uMaxSaturation);
 
            // Unified underwater height fog + 8%/20m distance desaturation + 3-layer pelagic scattering
+           // Balanced pelagic fog preserves underwater depth while post-fog rkAtmoRelief keeps rock strata crisp!
            ${buildUnderwaterHeightFogGlsl({
              fogScaleExpr: 'uFogScale',
              midStrength: 0.22,
-             midClamp: 0.36,
-             farStrength: 0.54,
-             farClamp: 0.72,
-             heightScale: 0.95,
+             midClamp: 0.34,
+             farStrength: 0.50,
+             farClamp: 0.58,
+             heightScale: 0.90,
            })}
+           // Post-fog atmospheric rock-strata, weathered sea-cliff ledges & organic fracture relief
+           // Uses domain-warped multi-octave FBM + gentle sedimentary shelves (organic painted rock, zero sine-zebra!)
+           {
+             float rkFarDist = length(cameraPosition - vOsWorldPos);
+             float rkFarPresence = smoothstep(14.0, 42.0, rkFarDist);
+             float rkSlopeWall = 0.58 + 0.42 * (1.0 - abs(geomN.y));
+             float rkWallCoord = (vOsWorldPos.x * 0.72 + vOsWorldPos.z * 0.69);
+             vec2 rkP = vec2(rkWallCoord, vOsWorldPos.y);
+             // Domain-warped organic geological distortion (breaks every trace of regular sine banding)
+             vec2 rkWarpV = vec2(
+               rkFbm(rkP * 0.085 + vec2(1.7, 3.2)),
+               rkFbm(rkP * 0.095 + vec2(-2.4, 5.1))
+             );
+             vec2 rkWp = rkP + (rkWarpV - 0.5) * 7.5;
+             // Irregular sedimentary rock strata shelves & organic eroded crevices
+             float rkStrataPh = rkWp.y * max(0.36, uStrataFreq * 0.72) + rkFbm(rkWp * 0.18) * 1.4;
+             float rkMacroStrata = sin(rkStrataPh * 3.14159) * (0.55 + 0.45 * rkWarpV.x);
+             float rkStrataSeam = pow(clamp(1.0 - abs(sin(rkStrataPh * 3.14159)), 0.0, 1.0), 4.5) * (0.5 + 0.5 * rkWarpV.y);
+             // Non-periodic multi-scale angular rock facets & cliff crag texture
+             float rkCragMed = (rkFbm(rkWp * 0.28 + vec2(4.1, -1.9)) - 0.5) * 2.0;
+             float rkCragFine = (rkFbm(rkWp * 0.74 - vec2(2.3, 6.4)) - 0.5) * 2.0;
+             float rkCragMicro = (rkFbm(rkWp * 1.65 + vec2(8.2, 3.7)) - 0.5) * 2.0;
+             // Ridged FBM vertical/oblique rock fractures (non-repeating sharp rock cracks)
+             float rkRidgedA = 1.0 - abs((rkFbm(rkWp * vec2(0.42, 0.22) + vec2(-5.1, 2.8)) - 0.5) * 2.0);
+             float rkRidgedCrease = pow(clamp(rkRidgedA, 0.0, 1.0), 3.0) - 0.35;
+             float rkAtmoRelief =
+               (rkMacroStrata * 0.15 -
+                rkStrataSeam * 0.21 +
+                rkCragMed * 0.28 +
+                rkCragFine * 0.34 +
+                rkCragMicro * 0.30 +
+                rkRidgedCrease * 0.32) *
+               rkFarPresence *
+               rkSlopeWall;
+             gl_FragColor.rgb *= clamp(1.0 + rkAtmoRelief, 0.48, 1.52);
+           }
            #include <dithering_fragment>`,
         );
   };
@@ -1608,7 +1663,12 @@ function createSeabedTerrainMaterial(
            wMod.w *= (0.78 + macroA * 0.46);
            vec4 w = wMod / max(dot(wMod, vec4(1.0)), 0.0001);
 
-           // World-space tri-scale UVs (primary + rotated anti-tile secondary)
+           // World-space tri-scale UVs (primary + rotated anti-tile secondary) + triplanar rock/stone for steep walls!
+           vec3 trGeomN = normalize(vOsWorldNormal);
+           vec3 trTriW = pow(abs(trGeomN), vec3(3.5));
+           trTriW /= max(trTriW.x + trTriW.y + trTriW.z, 0.0001);
+           float trSteep = 1.0 - smoothstep(0.58, 0.92, trGeomN.y);
+
            vec2 uvSand1  = vOsWorldPos.xz * 0.20;
            vec2 uvSand2  = mat2(0.8, -0.6, 0.6, 0.8) * vOsWorldPos.xz * 0.075 + vec2(0.31, 0.67);
            vec2 uvWet1   = vOsWorldPos.xz * 0.22;
@@ -1616,11 +1676,21 @@ function createSeabedTerrainMaterial(
            vec2 uvStone1 = vOsWorldPos.xz * 0.18;
            vec2 uvRock1  = vOsWorldPos.xz * 0.16;
 
-           // Sample CC0 diffuse textures & extract painterly micro-value detail (avoid muddy photoreal grey!)
+           // Sample CC0 diffuse textures & extract painterly micro-value detail (triplanar on steep slopes -> zero vertical stretching!)
            vec3 rawSand  = mix(texture2D(uSandDiff, uvSand1).rgb, texture2D(uSandDiff, uvSand2).rgb, 0.38);
            vec3 rawWet   = mix(texture2D(uWetDiff, uvWet1).rgb, texture2D(uWetDiff, uvWet2).rgb, 0.35);
-           vec3 rawStone = texture2D(uStoneDiff, uvStone1).rgb;
-           vec3 rawRock  = texture2D(uRockDiff, uvRock1).rgb;
+           vec3 rawStoneFlat = texture2D(uStoneDiff, uvStone1).rgb;
+           vec3 rawRockFlat  = texture2D(uRockDiff, uvRock1).rgb;
+           vec3 rawStoneTri =
+             texture2D(uStoneDiff, vOsWorldPos.zy * 0.22).rgb * trTriW.x +
+             rawStoneFlat * trTriW.y +
+             texture2D(uStoneDiff, vOsWorldPos.xy * 0.22).rgb * trTriW.z;
+           vec3 rawRockTri =
+             texture2D(uRockDiff, vOsWorldPos.zy * 0.22).rgb * trTriW.x +
+             rawRockFlat * trTriW.y +
+             texture2D(uRockDiff, vOsWorldPos.xy * 0.22).rgb * trTriW.z;
+           vec3 rawStone = mix(rawStoneFlat, rawStoneTri, trSteep);
+           vec3 rawRock  = mix(rawRockFlat, rawRockTri, trSteep);
 
            float sandVal  = dot(rawSand, vec3(0.3, 0.59, 0.11));
            float wetVal   = dot(rawWet, vec3(0.3, 0.59, 0.11));
@@ -1666,10 +1736,12 @@ function createSeabedTerrainMaterial(
            float dapple = smoothstep(0.24, 0.80, macroA * 0.64 + macroB * 0.36);
            blendedAlbedo *= mix(0.84, 1.11, dapple);
 
-           // #01 Multi-scale domain-warped organic underwater sand ripples (3 distinct scales, ZERO 1D barcode stripes!)
+           // #01 + diag: Multi-scale domain-warped organic underwater sand ripples (3 distinct scales, ZERO 1D barcode stripes, faded beyond 16m!)
            // Scale 1 (Macro ~7m): broad drifting sand-bar undulation aligned gently with ocean current
            // Scale 2 (Meso ~1.6m): bifurcating cross-current wave pair (±32°) with strong 2D fBm domain warp
            // Scale 3 (Micro ~0.42m): fine cross-grain ripple shimmer fading softly with camera distance
+           float ripCamDist = length(cameraPosition - vOsWorldPos);
+           float ripDistFade = 1.0 - smoothstep(16.0, 46.0, ripCamDist) * 0.74;
            vec2 flowBasis = normalize(uCurrentDir);
            vec2 crossA = mat2(0.848, -0.530, 0.530, 0.848) * flowBasis;  // +32 deg
            vec2 crossB = mat2(0.848,  0.530, -0.530, 0.848) * flowBasis; // -32 deg
@@ -1685,22 +1757,28 @@ function createSeabedTerrainMaterial(
            float mesoWaveB = sin(dot(warpedXZ, crossB) * 2.95 - macroA * 3.2 + 1.4);
            float bifurMix = smoothstep(0.22, 0.78, tFbm(vOsWorldPos.xz * 0.14 + vec2(-5.2, 2.7)));
            float mesoRipple = mix(mesoWaveA, mesoWaveB, bifurMix) * 0.68 + (mesoWaveA * mesoWaveB) * 0.32;
-           float microFade = 1.0 - smoothstep(8.0, 26.0, length(cameraPosition - vOsWorldPos));
+           float microFade = 1.0 - smoothstep(8.0, 26.0, ripCamDist);
            float microRipple = (tNoise(warpedXZ * 5.4) * 2.0 - 1.0) * 0.52 * microFade
                              + sin(dot(warpedXZ, crossB) * 7.8 + tNoise(vOsWorldPos.xz * 2.2) * 3.2) * 0.26 * microFade;
 
            float ripH = macroDune * 0.42 + mesoRipple * 0.44 + microRipple * 0.24;
-           float sandPresence = clamp(w.x + w.y + bw.w * 0.55, 0.0, 1.0);
+           float sandPresence = clamp(w.x + w.y + bw.w * 0.55, 0.0, 1.0) * ripDistFade;
            // Natural rock-foot gravel/sediment blend breaks any hard seabed<->ridge cut (#01)
            float rockFootMask = clamp((w.x + w.y) * (w.z + w.w) * 3.6, 0.0, 1.0);
            float gravelMottle = tFbm(vOsWorldPos.xz * 1.85 + vec2(macroB * 2.2, -macroA * 1.9));
            blendedAlbedo = mix(blendedAlbedo, mix(colWet * 0.84, colStone * 0.92, gravelMottle), rockFootMask * 0.58);
 
-           float biomeRipBoost = bw.x * 0.88 + bw.y * 0.62 + bw.z * 0.44 + bw.w * 1.12;
+           float biomeRipBoost = bw.x * 0.88 + bw.y * 0.62 + bw.z * 0.44 + bw.w * 1.10;
            float troughMask = smoothstep(0.18, -0.82, ripH) * sandPresence;
            float crestMask = smoothstep(-0.18, 0.84, ripH) * sandPresence;
            blendedAlbedo *= mix(1.0, clamp(1.0 - 0.095 * biomeRipBoost, 0.86, 0.98), troughMask);
            blendedAlbedo *= mix(1.0, 1.0 + 0.055 * biomeRipBoost, crestMask);
+           // Steep rocky terrain bedding strata & weathering break-up (eliminates flat smeared ramp walls!)
+           if (w.w + w.z > 0.05) {
+             float trStrata = 0.5 + 0.5 * sin((vOsWorldPos.y * 1.45 + macroA * 1.8) * 3.14159);
+             float trRockMask = clamp(w.w + w.z * 0.45, 0.0, 1.0) * (0.35 + 0.65 * trSteep);
+             blendedAlbedo *= mix(1.0, 0.86 + 0.28 * trStrata, trRockMask * 0.65);
+           }
            float gritSpark = smoothstep(0.78, 0.96, tNoise(vOsWorldPos.xz * 14.5)) * troughMask * microFade;
            blendedAlbedo += vec3(0.06, 0.055, 0.04) * gritSpark * (1.0 - bw.z * 0.8);
 
@@ -1720,13 +1798,26 @@ function createSeabedTerrainMaterial(
            float biomeRipNormalBoost = bwN.x * 0.92 + bwN.y * 0.65 + bwN.z * 0.45 + bwN.w * 1.18;
 
            vec2 dRot = mat2(0.798, -0.602, 0.602, 0.798) * vOsWorldPos.xz;
+           vec3 geomN = normalize(vOsWorldNormal);
+           float steepN = 1.0 - smoothstep(0.58, 0.92, geomN.y);
+           vec2 steepUv = abs(geomN.x) > abs(geomN.z) ? vOsWorldPos.zy : vOsWorldPos.xy;
            vec3 nSand  = sampleDetailNormal(uSandNor,  vOsWorldPos.xz * 0.24, dRot * 0.76, 0.56);
            vec3 nWet   = sampleDetailNormal(uWetNor,   vOsWorldPos.xz * 0.26, dRot * 0.82, 0.62);
-           vec3 nStone = sampleDetailNormal(uStoneNor, vOsWorldPos.xz * 0.20, dRot * 0.64, 0.68);
-           vec3 nRock  = sampleDetailNormal(uRockNor,  vOsWorldPos.xz * 0.18, dRot * 0.58, 0.76);
+           vec3 nStone = mix(
+             sampleDetailNormal(uStoneNor, vOsWorldPos.xz * 0.20, dRot * 0.64, 0.68),
+             sampleDetailNormal(uStoneNor, steepUv * 0.24, steepUv * 0.58, 0.76),
+             steepN
+           );
+           vec3 nRock  = mix(
+             sampleDetailNormal(uRockNor,  vOsWorldPos.xz * 0.18, dRot * 0.58, 0.76),
+             sampleDetailNormal(uRockNor,  steepUv * 0.24, steepUv * 0.58, 0.84),
+             steepN
+           );
            vec3 tNor = normalize(nSand * wN.x + nWet * wN.y + nStone * wN.z + nRock * wN.w);
 
-           // Analytical multi-scale normal perturbation from 3-scale domain-warped organic ripples (#01)
+           // Analytical multi-scale normal perturbation from 3-scale domain-warped organic ripples (#01 + diag far attenuation)
+           float ripCamDistN = length(cameraPosition - vOsWorldPos);
+           float ripDistFadeN = 1.0 - smoothstep(16.0, 46.0, ripCamDistN) * 0.74;
            vec2 flowDir = normalize(uCurrentDir);
            float flowP = dot(vOsWorldPos.xz, flowDir);
            vec2 crossAN = mat2(0.848, -0.530, 0.530, 0.848) * flowDir;
@@ -1742,20 +1833,19 @@ function createSeabedTerrainMaterial(
            float dMacro = cos(dot(warpedXZN, flowDir) * 0.62 + macroAN * 3.4) * 0.22;
            float dMesoA = cos(dot(warpedXZN, crossAN) * 2.45 + macroBN * 3.6) * (1.0 - bifN * 0.65);
            float dMesoB = cos(dot(warpedXZN, crossBN) * 2.95 - macroAN * 3.2 + 1.4) * (0.35 + bifN * 0.65);
-           float microFadeN = 1.0 - smoothstep(8.0, 26.0, length(cameraPosition - vOsWorldPos));
+           float microFadeN = 1.0 - smoothstep(8.0, 26.0, ripCamDistN);
            float dMicro = cos(dot(warpedXZN, crossBN) * 7.8 + tNoise(vOsWorldPos.xz * 2.2) * 3.2) * 0.34 * microFadeN;
-           float ripAmpN = 0.16 * clamp(sandMaskN + bwN.w * 0.45, 0.0, 1.0) * biomeRipNormalBoost;
+           float ripAmpN = 0.16 * clamp(sandMaskN + bwN.w * 0.45, 0.0, 1.0) * biomeRipNormalBoost * ripDistFadeN;
            vec2 ripNormalXZ = -(flowDir * dMacro + crossAN * dMesoA * 0.58 + crossBN * (dMesoB * 0.58 + dMicro)) * ripAmpN;
 
            // Sample blended CC0 ARM (AO = r, Roughness = g) for authentic micro-occlusion & wet roughness contrast
            vec3 armSand  = texture2D(uSandArm,  vOsWorldPos.xz * 0.22).rgb;
            vec3 armWet   = texture2D(uWetArm,   vOsWorldPos.xz * 0.24).rgb;
-           vec3 armStone = texture2D(uStoneArm, vOsWorldPos.xz * 0.18).rgb;
-           vec3 armRock  = texture2D(uRockArm,  vOsWorldPos.xz * 0.16).rgb;
+           vec3 armStone = mix(texture2D(uStoneArm, vOsWorldPos.xz * 0.18).rgb, texture2D(uStoneArm, steepUv * 0.22).rgb, steepN);
+           vec3 armRock  = mix(texture2D(uRockArm,  vOsWorldPos.xz * 0.16).rgb, texture2D(uRockArm,  steepUv * 0.22).rgb, steepN);
            vec3 armBlend = armSand * wN.x + armWet * wN.y + armStone * wN.z + armRock * wN.w;
 
            // Convert tangent-space detail normal + current sand-ripple normal into world-space seabed normal
-           vec3 geomN = normalize(vOsWorldNormal);
            vec3 osN = normalize(vec3(
              geomN.x + tNor.x * 0.46 + ripNormalXZ.x,
              geomN.y,
@@ -1935,13 +2025,29 @@ function createSeabedTerrainMaterial(
            // Unified underwater seabed height fog + 8%/20m distance desaturation
            ${buildUnderwaterHeightFogGlsl({
              fogScaleExpr: '1.0',
-             midStrength: 0.17,
-             midClamp: 0.28,
-             farStrength: 0.52,
-             farClamp: 0.68,
-             heightScale: 0.85,
+             midStrength: 0.16,
+             midClamp: 0.26,
+             farStrength: 0.44,
+             farClamp: 0.44,
+             heightScale: 0.78,
              nearStartOffset: 2.0,
            })}
+           // Mid-far seabed geological relief so deep outer basins retain layered sandbars, rock shelves & seabed grain through mist
+           {
+             float bedFarPresence = smoothstep(12.0, 38.0, camDist);
+             vec2 bedWarpV = vec2(
+               tFbm(vOsWorldPos.xz * 0.11 + vec2(1.2, -0.9)),
+               tFbm(vOsWorldPos.xz * 0.12 + vec2(-2.7, 3.4))
+             );
+             vec2 bedWp = vOsWorldPos.xz + (bedWarpV - 0.5) * 6.0;
+             float bedDune = sin((bedWp.x * 0.30 + bedWp.y * 0.24) * 3.14159);
+             float bedShelf = sin((vOsWorldPos.y * 1.05 + bedWarpV.x * 2.2) * 3.14159) * (0.45 + 0.55 * steepN);
+             float bedGravel = (tFbm(bedWp * 0.58 + vec2(3.1, -2.4)) - 0.5) * 2.0;
+             float bedMicro = (tFbm(bedWp * 1.55 - vec2(1.7, 2.8)) - 0.5) * 2.0;
+             float bedRidge = (1.0 - abs((tFbm(bedWp * 0.36 + vec2(-4.2, 1.8)) - 0.5) * 2.0)) * 2.0 - 1.0;
+             float bedRel = (bedDune * 0.18 + bedShelf * 0.16 + bedGravel * 0.34 + bedMicro * 0.30 + bedRidge * 0.24) * bedFarPresence;
+             gl_FragColor.rgb *= clamp(1.0 + bedRel, 0.52, 1.52);
+           }
            #include <dithering_fragment>`,
         );
   };
@@ -1969,6 +2075,7 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
       uBiomeLightMul: shared.uBiomeLightMul,
       uBiomeWaterTint: shared.uBiomeWaterTint,
       uWaterIor: { value: 1.333 },
+      uFogFarColor: shared.uFogFarColor,
       uSceneReflectionMap: shared.uSceneReflectionMap,
       uReflectionStrength: shared.uReflectionStrength,
       uReflViewProj: shared.uReflViewProj,
@@ -1991,6 +2098,7 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
       uniform float uBiomeLightMul;
       uniform vec3 uBiomeWaterTint;
       uniform float uWaterIor;
+      uniform vec3 uFogFarColor;
       uniform sampler2D uSceneReflectionMap;
       uniform float uReflectionStrength;
       uniform mat4 uReflViewProj;
@@ -2228,6 +2336,10 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
         float pelagicHaze = exp(-pow((d.y - 0.07) / 0.11, 2.0)) * (0.65 + 0.35 * sin(az360 * 5.0 + uTime * 0.18));
         col += vec3(0.04, 0.10, 0.16) * pelagicHaze * (0.20 + 0.80 * backWeight) * 0.30;
 
+        // Soft pelagic horizon mist harmonizing distant ridges & outer seabed cleanly into water dome perspective
+        float horizonFogBand = exp(-pow((d.y - 0.025) / 0.095, 2.0));
+        col = mix(col, uFogFarColor * 0.88, horizonFogBand * 0.36);
+
         // Apply active biome water-column shift
         col *= mix(vec3(1.0), uBiomeWaterTint, 0.65);
         col *= mix(1.0, uBiomeLightMul, 0.58);
@@ -2283,6 +2395,7 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
       uTime: shared.uTime,
       uQualityLevel: shared.uQualityLevel,
       uBiomeGodRayMul: shared.uBiomeGodRayMul,
+      uWaterSurfaceY: shared.uWaterSurfaceY,
       uSceneDepth: shared.uSceneDepth,
       uUseSceneDepth: shared.uUseSceneDepth,
       uResolution: shared.uResolution,
@@ -2293,7 +2406,7 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
       uHasShadowMap: shared.uHasShadowMap,
       uColorDeep: { value: new THREE.Color(0xe2b858) },
       uColorSurface: { value: new THREE.Color(0xffe89e) },
-      uOpacity: { value: 0.41 },
+      uOpacity: { value: 0.42 },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
@@ -2346,6 +2459,7 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
       uniform float uTime;
       uniform float uQualityLevel;
       uniform float uBiomeGodRayMul;
+      uniform float uWaterSurfaceY;
       uniform sampler2D uSceneDepth;
       uniform float uUseSceneDepth;
       uniform vec2 uResolution;
@@ -2380,8 +2494,15 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
         vec3 V = normalize(cameraPosition - vWorldPos);
         float ndv = clamp(dot(N, V), 0.0, 1.0);
 
+        // Soft multi-strand volumetric sunlight filaments break up straight cylinder borders into ethereal wisps!
+        float fil1 = 0.5 + 0.5 * sin(vUv.x * 6.283 + uTime * 0.45 + phase + vUv.y * 0.9);
+        float fil2 = 0.5 + 0.5 * cos(vUv.x * 12.566 - uTime * 0.36 + phase * 1.7 - vUv.y * 1.3);
+        float fil3 = 0.5 + 0.5 * sin(vUv.x * 6.283 - uTime * 0.28 + phase * 0.7);
+        float filamentMask = mix(0.84, 1.08, fil1 * 0.48 + fil2 * 0.30 + fil3 * 0.22);
+
         // Ultra-silky volumetric edge profile: zero visible quad/cylinder edge at any grazing angle
-        float radial = pow(ndv, 3.15) * smoothstep(0.0, 0.28, ndv);
+        float ndvSoft = clamp(ndv - (1.0 - filamentMask) * 0.04, 0.0, 1.0);
+        float radial = pow(ndvSoft, 3.45) * smoothstep(0.0, 0.34, ndvSoft);
         if (radial <= 0.001) discard;
 
         // 1) Soft depth-buffer intersection fading against opaque rocks, corals & seabed (#05)
@@ -2426,35 +2547,39 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
         // 3) Animated internal refracted caustic curtain strands descending along each beam
         float shimmer;
         if (uQualityLevel >= 0.5) {
-          float s1 = 0.72 + 0.28 * sin(vUv.x * 12.566 + uTime * 0.68 + phase);
-          float s2 = 0.76 + 0.24 * sin(vUv.x * 25.132 - uTime * 0.52 + phase * 1.7 + vUv.y * 2.4);
-          float s3 = 0.86 + 0.14 * cos(vUv.x * 37.699 + uTime * 0.95 - vUv.y * 3.1 + phase);
-          float pulse = 0.92 + 0.08 * sin(uTime * 1.05 + phase * 2.1);
-          shimmer = mix(0.76, 1.18, s1 * s2 * s3) * pulse;
+          float s1 = 0.76 + 0.24 * sin(vUv.x * 12.566 + uTime * 0.62 + phase);
+          float s2 = 0.80 + 0.20 * sin(vUv.x * 25.132 - uTime * 0.48 + phase * 1.7 + vUv.y * 2.0);
+          float s3 = 0.88 + 0.12 * cos(vUv.x * 37.699 + uTime * 0.90 - vUv.y * 2.6 + phase);
+          float pulse = 0.93 + 0.07 * sin(uTime * 1.05 + phase * 2.1);
+          shimmer = mix(0.82, 1.14, s1 * s2 * s3) * pulse * filamentMask;
         } else {
-          shimmer = 0.90 + 0.10 * sin(uTime * 0.9 + phase * 1.8);
+          shimmer = (0.92 + 0.08 * sin(uTime * 0.9 + phase * 1.8)) * filamentMask;
         }
 
-        // Smooth top-and-bottom volumetric envelope (zero sharp cylinder cap boundaries!)
-        float topFeather = 1.0 - smoothstep(0.72, 0.98, vUv.y);
-        float bottomFade = pow(smoothstep(0.02, 0.40, vUv.y), 0.96);
-        float surfaceSoften = mix(1.0, 0.68, smoothstep(0.46, 0.62, vUv.y));
-        float midPeak = 0.68 + 0.58 * exp(-pow((vUv.y - 0.40) / 0.19, 2.0));
-        float verticalProfile = topFeather * bottomFade * midPeak * surfaceSoften;
+        // Long smooth vertical feather + world-Y water-surface melt (zero mid-water flat-top cutoffs at +10m/+12m!)
+        float topUvFeather = 1.0 - smoothstep(0.68, 0.98, vUv.y);
+        float worldSurfFeather = 1.0 - smoothstep(uWaterSurfaceY - 4.2, uWaterSurfaceY + 0.8, vWorldPos.y);
+        float bottomFade = pow(smoothstep(0.02, 0.42, vUv.y), 1.0);
+        float surfaceSoften = mix(1.0, 0.72, smoothstep(0.46, 0.62, vUv.y));
+        float midPeak = 0.70 + 0.52 * exp(-pow((vUv.y - 0.40) / 0.19, 2.0));
+        float verticalProfile = topUvFeather * worldSurfFeather * bottomFade * midPeak * surfaceSoften;
 
         // Near-bright / far-dim water-column attenuation ("近亮远淡") + camera proximity safety fade
         float camDist = length(cameraPosition - vWorldPos);
-        float nearGuard = smoothstep(2.4, 7.2, camDist);
-        float distAtten = 1.0 - smoothstep(22.0, 44.0, camDist) * 0.54 - smoothstep(44.0, 120.0, camDist) * 0.30;
+        float nearGuard = smoothstep(2.5, 7.5, camDist);
+        float distAtten = 1.0 - smoothstep(22.0, 44.0, camDist) * 0.54 - smoothstep(44.0, 118.0, camDist) * 0.32;
 
-        float intensity =
+        // Soft exponential tone-compression on volumetric intensity (never hard-clips into opaque flat tape!)
+        float rawIntensity =
           radial * verticalProfile * shimmer * depthWeight * brightness *
-          nearGuard * distAtten * softDepth * shadowVis * uOpacity * uBiomeGodRayMul;
+          nearGuard * distAtten * softDepth * shadowVis * uOpacity * min(uBiomeGodRayMul, 1.45);
+        float maxI = 0.68;
+        float intensity = maxI * (1.0 - exp(-rawIntensity / maxI));
 
         // Luminous warm-golden additive sunbeam scatter (high R/B warm sunlight over turquoise water, never opaque mustard!)
         vec3 baseGold = mix(uColorDeep, uColorSurface, smoothstep(0.14, 0.70, vUv.y));
-        vec3 scatterTint = mix(vec3(1.58, 1.02, 0.00), vec3(2.18, 1.46, 0.00), smoothstep(0.15, 0.68, vUv.y) * pow(ndv, 1.1));
-        vec3 radiance = baseGold * scatterTint * clamp(intensity, 0.0, 0.72);
+        vec3 scatterTint = mix(vec3(1.58, 1.02, 0.00), vec3(2.18, 1.46, 0.00), smoothstep(0.15, 0.68, vUv.y) * pow(ndvSoft, 1.1));
+        vec3 radiance = baseGold * scatterTint * intensity;
         fragColor = vec4(radiance, 1.0);
       }
     `,
@@ -3624,238 +3749,244 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       },
     ),
     ridgeNear: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x627ea0,
-      lightColor: 0x8eaeca,
-      edgeWearColor: 0xa4bed6,
-      edgeWearStrength: 0.03,
-      mossColor: 0x648896,
-      mossStrength: 0.10,
-      triplanarScale: 0.14,
-      strataFreq: 0.78,
-      strataStrength: 0.36,
-      normalStrength: 0.78,
-      creviceAoStrength: 0.34,
-      colorVariation: 0.07,
-      specStrength: 0.04,
-      coolShadowStrength: 0.32,
-      rimColor: 0x9ebad2,
-      rimStrength: 0.04,
-      topBoost: 0.16,
-      topRimStrength: 0.04,
-      fogScale: 0.68,
-      sandstoneMix: 0.14,
-      hasRockInfo: false,
+      darkColor: 0x567294,
+      lightColor: 0x86a4c2,
+      edgeWearColor: 0xaac2d8,
+      edgeWearStrength: 0.12,
+      mossColor: 0x5c808e,
+      mossStrength: 0.12,
+      triplanarScale: 0.19,
+      strataFreq: 0.84,
+      strataStrength: 0.42,
+      normalStrength: 0.88,
+      creviceAoStrength: 0.44,
+      colorVariation: 0.08,
+      specStrength: 0.06,
+      coolShadowStrength: 0.34,
+      rimColor: 0xa2bed4,
+      rimStrength: 0.06,
+      topBoost: 0.14,
+      topRimStrength: 0.05,
+      fogScale: 0.62,
+      sandstoneMix: 0.16,
+      hasRockInfo: true,
       vertexColors: true,
     }),
     ridgeMid: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x6684a6,
-      lightColor: 0x92b2d0,
-      edgeWearColor: 0xa8c2d8,
-      edgeWearStrength: 0.025,
-      mossColor: 0x688c9e,
-      mossStrength: 0.06,
-      triplanarScale: 0.11,
-      strataFreq: 0.62,
-      strataStrength: 0.32,
-      normalStrength: 0.64,
-      creviceAoStrength: 0.28,
-      colorVariation: 0.06,
-      specStrength: 0.03,
-      coolShadowStrength: 0.26,
-      rimColor: 0xa2bed6,
-      rimStrength: 0.03,
-      topBoost: 0.14,
-      topRimStrength: 0.03,
-      fogScale: 0.94,
-      sandstoneMix: 0.10,
-      hasRockInfo: false,
+      darkColor: 0x5a7698,
+      lightColor: 0x8aa8c6,
+      edgeWearColor: 0xacc4da,
+      edgeWearStrength: 0.10,
+      mossColor: 0x608294,
+      mossStrength: 0.08,
+      triplanarScale: 0.15,
+      strataFreq: 0.68,
+      strataStrength: 0.38,
+      normalStrength: 0.78,
+      creviceAoStrength: 0.38,
+      colorVariation: 0.07,
+      specStrength: 0.04,
+      coolShadowStrength: 0.30,
+      rimColor: 0xa6c0d6,
+      rimStrength: 0.05,
+      topBoost: 0.12,
+      topRimStrength: 0.05,
+      fogScale: 0.86,
+      sandstoneMix: 0.12,
+      hasRockInfo: true,
       vertexColors: true,
     }),
     ridgeFar: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x547292,
-      lightColor: 0x7c9cb8,
-      edgeWearColor: 0x84a0b8,
-      edgeWearStrength: 0.02,
-      mossColor: 0x4d6c80,
-      mossStrength: 0.04,
-      triplanarScale: 0.085,
-      strataFreq: 0.46,
-      strataStrength: 0.28,
-      normalStrength: 0.54,
-      creviceAoStrength: 0.32,
-      colorVariation: 0.05,
-      specStrength: 0.0,
-      coolShadowStrength: 0.32,
-      rimColor: 0x86a2b8,
-      rimStrength: 0.04,
-      topBoost: 0.06,
-      topRimStrength: 0.03,
-      underDarken: 0.30,
-      depthAttenScale: 0.88,
-      depthCyanShift: 0.18,
-      fogScale: 1.12,
-      sandstoneMix: 0.06,
-      hasRockInfo: false,
+      darkColor: 0x567494,
+      lightColor: 0x84a2be,
+      edgeWearColor: 0xa2bcd2,
+      edgeWearStrength: 0.08,
+      mossColor: 0x567488,
+      mossStrength: 0.06,
+      triplanarScale: 0.13,
+      strataFreq: 0.56,
+      strataStrength: 0.34,
+      normalStrength: 0.70,
+      creviceAoStrength: 0.34,
+      colorVariation: 0.06,
+      specStrength: 0.02,
+      coolShadowStrength: 0.28,
+      rimColor: 0x9ab4ca,
+      rimStrength: 0.05,
+      topBoost: 0.09,
+      topRimStrength: 0.04,
+      underDarken: 0.28,
+      depthAttenScale: 0.86,
+      depthCyanShift: 0.16,
+      fogScale: 1.08,
+      sandstoneMix: 0.10,
+      hasRockInfo: true,
       vertexColors: true,
     }),
     ridgeAbyss: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x405c7a,
-      lightColor: 0x5f7b98,
-      edgeWearColor: 0x7a96ae,
-      edgeWearStrength: 0.015,
-      mossColor: 0x48667c,
-      mossStrength: 0.02,
-      triplanarScale: 0.07,
-      strataFreq: 0.38,
-      strataStrength: 0.24,
-      normalStrength: 0.42,
-      creviceAoStrength: 0.26,
-      colorVariation: 0.04,
-      specStrength: 0.0,
-      coolShadowStrength: 0.26,
-      rimColor: 0x7e9ab2,
-      rimStrength: 0.03,
-      topBoost: 0.04,
-      topRimStrength: 0.02,
-      underDarken: 0.26,
-      depthAttenScale: 0.90,
-      depthCyanShift: 0.20,
-      fogScale: 1.38,
-      sandstoneMix: 0.04,
-      hasRockInfo: false,
+      darkColor: 0x4c6a88,
+      lightColor: 0x7694b0,
+      edgeWearColor: 0x98b2c6,
+      edgeWearStrength: 0.06,
+      mossColor: 0x547286,
+      mossStrength: 0.04,
+      triplanarScale: 0.10,
+      strataFreq: 0.44,
+      strataStrength: 0.30,
+      normalStrength: 0.62,
+      creviceAoStrength: 0.30,
+      colorVariation: 0.05,
+      specStrength: 0.01,
+      coolShadowStrength: 0.22,
+      rimColor: 0x90aac0,
+      rimStrength: 0.04,
+      topBoost: 0.07,
+      topRimStrength: 0.03,
+      underDarken: 0.24,
+      depthAttenScale: 0.88,
+      depthCyanShift: 0.19,
+      fogScale: 1.34,
+      sandstoneMix: 0.06,
+      hasRockInfo: true,
       vertexColors: true,
     }),
-    // 360° expanded horizon layered materials: world-space triplanar stratified rock dissolving cleanly into ocean fog (ZERO UV stretch or snow-cap crease!)
+    // 360° expanded horizon layered materials: sculpted multi-scale geological rock dissolving naturally into mist (zero flat slabs or snow-cap creases!)
     horizonNear: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x3e5672,
-      lightColor: 0x65809c,
-      edgeWearColor: 0x829cb4,
-      edgeWearStrength: 0.03,
-      mossColor: 0x486874,
-      mossStrength: 0.14,
-      triplanarScale: 0.12,
-      strataFreq: 0.72,
-      strataStrength: 0.40,
-      normalStrength: 0.86,
+      darkColor: 0x48627e,
+      lightColor: 0x7490ac,
+      edgeWearColor: 0x9ab2c6,
+      edgeWearStrength: 0.12,
+      mossColor: 0x52727e,
+      mossStrength: 0.15,
+      triplanarScale: 0.17,
+      strataFreq: 0.76,
+      strataStrength: 0.42,
+      normalStrength: 0.90,
       creviceAoStrength: 0.44,
-      colorVariation: 0.08,
-      specStrength: 0.03,
-      coolShadowStrength: 0.30,
-      rimColor: 0x829cb4,
-      rimStrength: 0.04,
+      colorVariation: 0.09,
+      specStrength: 0.05,
+      coolShadowStrength: 0.28,
+      rimColor: 0x92acc2,
+      rimStrength: 0.05,
       fogScale: 0.64,
-      sandstoneMix: 0.16,
-      topBoost: 0.06,
-      topRimStrength: 0.03,
-      underDarken: 0.28,
-      depthAttenScale: 0.72,
-      depthCyanShift: 0.14,
-      hasRockInfo: false,
+      sandstoneMix: 0.18,
+      topBoost: 0.09,
+      topRimStrength: 0.04,
+      underDarken: 0.26,
+      depthAttenScale: 0.70,
+      depthCyanShift: 0.13,
+      hasRockInfo: true,
       vertexColors: true,
     }),
     horizonMid: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x415a76,
-      lightColor: 0x67829e,
-      edgeWearColor: 0x849eb6,
-      edgeWearStrength: 0.02,
-      mossColor: 0x4b6a7c,
-      mossStrength: 0.08,
-      triplanarScale: 0.09,
-      strataFreq: 0.54,
-      strataStrength: 0.34,
-      normalStrength: 0.70,
-      creviceAoStrength: 0.36,
-      colorVariation: 0.06,
-      specStrength: 0.02,
-      coolShadowStrength: 0.24,
-      rimColor: 0x849eb6,
-      rimStrength: 0.03,
-      fogScale: 0.92,
-      sandstoneMix: 0.10,
-      topBoost: 0.05,
-      topRimStrength: 0.02,
-      underDarken: 0.22,
-      depthAttenScale: 0.76,
-      depthCyanShift: 0.18,
-      hasRockInfo: false,
+      darkColor: 0x4b6682,
+      lightColor: 0x7692ae,
+      edgeWearColor: 0x9cb4c8,
+      edgeWearStrength: 0.09,
+      mossColor: 0x547484,
+      mossStrength: 0.09,
+      triplanarScale: 0.14,
+      strataFreq: 0.60,
+      strataStrength: 0.38,
+      normalStrength: 0.78,
+      creviceAoStrength: 0.37,
+      colorVariation: 0.07,
+      specStrength: 0.03,
+      coolShadowStrength: 0.23,
+      rimColor: 0x96b0c4,
+      rimStrength: 0.04,
+      fogScale: 0.90,
+      sandstoneMix: 0.12,
+      topBoost: 0.08,
+      topRimStrength: 0.035,
+      underDarken: 0.21,
+      depthAttenScale: 0.74,
+      depthCyanShift: 0.16,
+      hasRockInfo: true,
       vertexColors: true,
     }),
     horizonFar: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x405a76,
-      lightColor: 0x627e9a,
-      edgeWearColor: 0x7e98b0,
-      edgeWearStrength: 0.015,
-      mossColor: 0x49687c,
-      mossStrength: 0.04,
-      triplanarScale: 0.072,
-      strataFreq: 0.42,
-      strataStrength: 0.28,
-      normalStrength: 0.52,
-      creviceAoStrength: 0.30,
+      darkColor: 0x4c6884,
+      lightColor: 0x7490ac,
+      edgeWearColor: 0x98b0c4,
+      edgeWearStrength: 0.07,
+      mossColor: 0x547284,
+      mossStrength: 0.05,
+      triplanarScale: 0.11,
+      strataFreq: 0.48,
+      strataStrength: 0.34,
+      normalStrength: 0.68,
+      creviceAoStrength: 0.32,
       colorVariation: 0.05,
-      specStrength: 0.0,
-      coolShadowStrength: 0.20,
-      rimColor: 0x7e98b0,
-      rimStrength: 0.025,
-      fogScale: 1.24,
-      sandstoneMix: 0.06,
-      topBoost: 0.04,
-      topRimStrength: 0.015,
-      underDarken: 0.18,
-      depthAttenScale: 0.80,
-      depthCyanShift: 0.22,
-      hasRockInfo: false,
+      specStrength: 0.01,
+      coolShadowStrength: 0.19,
+      rimColor: 0x92acc0,
+      rimStrength: 0.04,
+      topRimStrength: 0.03,
+      fogScale: 1.18,
+      sandstoneMix: 0.08,
+      topBoost: 0.07,
+      underDarken: 0.17,
+      depthAttenScale: 0.78,
+      depthCyanShift: 0.20,
+      hasRockInfo: true,
       vertexColors: true,
     }),
     horizonAbyss: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x3d5672,
-      lightColor: 0x5c7894,
-      edgeWearColor: 0x7690a8,
-      edgeWearStrength: 0.01,
-      mossColor: 0x46647a,
-      mossStrength: 0.02,
-      triplanarScale: 0.058,
-      strataFreq: 0.34,
-      strataStrength: 0.22,
-      normalStrength: 0.40,
-      creviceAoStrength: 0.24,
+      darkColor: 0x4b6682,
+      lightColor: 0x728ea8,
+      edgeWearColor: 0x94acc0,
+      edgeWearStrength: 0.05,
+      mossColor: 0x526e82,
+      mossStrength: 0.03,
+      triplanarScale: 0.09,
+      strataFreq: 0.40,
+      strataStrength: 0.28,
+      normalStrength: 0.56,
+      creviceAoStrength: 0.26,
       colorVariation: 0.04,
       specStrength: 0.0,
-      coolShadowStrength: 0.16,
-      rimColor: 0x7892aa,
-      rimStrength: 0.02,
-      fogScale: 1.54,
-      sandstoneMix: 0.04,
-      topBoost: 0.03,
-      topRimStrength: 0.01,
+      coolShadowStrength: 0.15,
+      rimColor: 0x8ea6ba,
+      rimStrength: 0.03,
+      topRimStrength: 0.025,
+      fogScale: 1.46,
+      sandstoneMix: 0.06,
+      topBoost: 0.05,
       underDarken: 0.14,
-      depthAttenScale: 0.84,
-      depthCyanShift: 0.24,
-      hasRockInfo: false,
+      depthAttenScale: 0.82,
+      depthCyanShift: 0.23,
+      hasRockInfo: true,
       vertexColors: true,
     }),
-    distantSilhouette: stylizeGenshinToon(
-      new THREE.MeshToonMaterial({
-        color: 0xffffff,
-        gradientMap: grad,
-        vertexColors: true,
-        side: THREE.DoubleSide,
-      }),
-      shared,
-      {
-        colorCategory: 'rock',
-        rimColor: 0xa6bccd,
-        rimStrength: 0.09,
-        coolShadowStrength: 0.22,
-        specStrength: 0.03,
-        painterlyGrain: 0.015,
-        fogScale: 1.12,
-        topBoost: 0.16,
-        underDarken: 0.24,
-        depthAttenScale: 0.82,
-        depthCyanShift: 0.18,
-      },
-    ),
+    distantSilhouette: createStratifiedRockMaterial(grad, shared, {
+      darkColor: 0x506a84,
+      lightColor: 0x809ab6,
+      edgeWearColor: 0xa8bed2,
+      edgeWearStrength: 0.12,
+      mossColor: 0x567a82,
+      mossStrength: 0.14,
+      triplanarScale: 0.24,
+      strataFreq: 0.92,
+      strataStrength: 0.36,
+      normalStrength: 0.80,
+      creviceAoStrength: 0.38,
+      colorVariation: 0.08,
+      specStrength: 0.04,
+      coolShadowStrength: 0.24,
+      rimColor: 0x9cb4c8,
+      rimStrength: 0.06,
+      topRimStrength: 0.05,
+      fogScale: 1.02,
+      sandstoneMix: 0.16,
+      topBoost: 0.10,
+      underDarken: 0.22,
+      depthAttenScale: 0.80,
+      depthCyanShift: 0.16,
+      hasRockInfo: false,
+      vertexColors: true,
+      side: THREE.DoubleSide,
+    }),
     caveApron: createStratifiedRockMaterial(grad, shared, {
       darkColor: 0x627086,
       lightColor: 0xaebad0,

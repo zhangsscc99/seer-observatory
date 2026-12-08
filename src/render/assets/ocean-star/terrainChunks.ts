@@ -251,10 +251,10 @@ export function buildChunkedTerrainSystem(
       const isInnerRing = Math.abs(gx) <= 1 && Math.abs(gz) <= 1;
 
       // Center chunk uses higher LOD0 resolution (76x76) for razor-sharp REF1 sand ripples;
-      // outer chunks use 40/20/10 segs across LOD0/LOD1/LOD2 to keep total tris super lean!
-      const s0 = isCenter ? 76 : isInnerRing ? 40 : 28;
-      const s1 = isCenter ? 34 : 20;
-      const s2 = isCenter ? 16 : 10;
+      // outer chunks use 44/32/20 segs across LOD0/LOD1/LOD2 so outer reef rims never facet into low-poly craters!
+      const s0 = isCenter ? 76 : isInnerRing ? 44 : 32;
+      const s1 = isCenter ? 36 : 32;
+      const s2 = isCenter ? 20 : 20;
 
       const geo0 = buildTerrainChunkGeometry(cx, cz, chunkSize, s0, rockOccl, isInnerRing);
       const geo1 = buildTerrainChunkGeometry(cx, cz, chunkSize, s1, rockOccl, isCenter);

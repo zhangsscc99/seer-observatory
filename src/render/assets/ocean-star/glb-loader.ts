@@ -286,12 +286,14 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       baseRotY: -Math.PI / 2,
       tint: 0x9aaec8,
       satBoost: 0.56,
-      brightness: 0.92,
+      brightness: 0.94,
       rimColor: 0xb8c8da,
-      rimStrength: 0.10,
+      rimStrength: 0.11,
       coolShadowStrength: 0.42,
-      specStrength: 0.04,
-      normalScale: 0.38,
+      specStrength: 0.05,
+      causticStrength: 0.08,
+      normalScale: 0.52,
+      rockDetail: 0.86,
     },
   },
   {
@@ -303,12 +305,14 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       baseRotY: -Math.PI / 2,
       tint: 0xa0b0c8,
       satBoost: 0.56,
-      brightness: 0.94,
+      brightness: 0.96,
       rimColor: 0xbdcadd,
-      rimStrength: 0.10,
+      rimStrength: 0.11,
       coolShadowStrength: 0.40,
-      specStrength: 0.04,
-      normalScale: 0.36,
+      specStrength: 0.05,
+      causticStrength: 0.08,
+      normalScale: 0.50,
+      rockDetail: 0.82,
     },
   },
   {
@@ -320,14 +324,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       baseRotY: -Math.PI / 2,
       tint: 0xa2b0c6,
       satBoost: 0.54,
-      brightness: 0.94,
+      brightness: 0.95,
       glowKind: 'cyan',
       glowStrength: 0.85 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
       rimColor: 0xb6cad8,
       rimStrength: 0.11,
       coolShadowStrength: 0.42,
       specStrength: 0.05,
-      normalScale: 0.38,
+      causticStrength: 0.07,
+      normalScale: 0.50,
+      rockDetail: 0.78,
     },
   },
   {
@@ -339,14 +345,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       baseRotY: -Math.PI / 2,
       tint: 0xa4b4c8,
       satBoost: 0.54,
-      brightness: 0.94,
+      brightness: 0.95,
       glowKind: 'cyan',
       glowStrength: 0.5 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
       rimColor: 0xbed0dc,
       rimStrength: 0.10,
       coolShadowStrength: 0.38,
-      specStrength: 0.04,
-      normalScale: 0.36,
+      specStrength: 0.05,
+      causticStrength: 0.08,
+      normalScale: 0.48,
+      rockDetail: 0.78,
     },
   },
   {
@@ -358,14 +366,16 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
       baseRotY: -Math.PI / 2,
       tint: 0xaab4c8,
       satBoost: 0.52,
-      brightness: 0.94,
+      brightness: 0.95,
       glowKind: 'cyan',
       glowStrength: 0.72 * OCEAN_STAR_COLOR_SPEC.emissiveScale,
       rimColor: 0xb8cad8,
       rimStrength: 0.11,
       coolShadowStrength: 0.42,
       specStrength: 0.05,
-      normalScale: 0.38,
+      causticStrength: 0.07,
+      normalScale: 0.50,
+      rockDetail: 0.76,
     },
   },
   {
@@ -925,25 +935,33 @@ function createCalibratedToonMaterial(
             float relMod = clamp((dot(osN, osSunDir) - dot(osGeomN, osSunDir)) * 1.35 * rdMask, -0.20, 0.22);
             gl_FragColor.rgb *= (1.0 + relMod);
 
-            // Strata band variation & ARM + pit cavity AO darkening (deepens pitted-cliff pores cleanly! #03)
+            // Strata band variation & ARM + pit cavity AO darkening + vertical sea-cliff fracture detail (#03 + diag)
             float pitDark = smoothstep(0.10, 0.36, dot(osRawTexCol, vec3(0.299, 0.587, 0.114)));
-            float aoFactor = mix(1.0, clamp(arm.r * (0.68 + 0.32 * pitDark) * (1.0 - strataGroove * 0.24), 0.40, 1.0), rdMask * 0.82);
-            float bandTint = 1.0 + strataW * 0.075 * rdMask;
+            float vertCrackG = (1.0 - abs(sin((vOsWorldPos.x * 1.15 + vOsWorldPos.z * 0.95 + sin(vOsWorldPos.y * 0.9) * 0.8) * 3.14159))) - 0.5;
+            float aoFactor = mix(1.0, clamp(arm.r * (0.68 + 0.32 * pitDark) * (1.0 - strataGroove * 0.25), 0.42, 1.0), rdMask * 0.82);
+            float bandTint = 1.0 + (strataW * 0.105 + vertCrackG * 0.080) * rdMask;
             gl_FragColor.rgb *= aoFactor * bandTint;
 
             // Smooth triplanar ARM ridge wear highlight (zero screen-space normal derivative wireframe creases! #03)
             float ridgeWear = smoothstep(0.62, 0.90, arm.r) * smoothstep(0.05, 0.65, dot(osN, osSunDir)) * smoothstep(0.15, 0.70, osN.y);
-            gl_FragColor.rgb += gl_FragColor.rgb * (0.14 * ridgeWear * rdMask) + vec3(0.025, 0.035, 0.048) * ridgeWear * rdMask;
+            gl_FragColor.rgb += gl_FragColor.rgb * (0.16 * ridgeWear * rdMask) + vec3(0.028, 0.038, 0.052) * ridgeWear * rdMask;
           }
 
           float osNdl = dot(osN, osSunDir);
           float sunLit = smoothstep(-0.14, 0.34, osNdl);
           float shadowMask = 1.0 - sunLit;
 
-          // #09/#10: Rich cool-indigo underwater shadow shift + translucent deep-sea floor lift (preserves front rune glow, prevents flat grey AND #000 charcoal!)
+          // #09/#10 + diag: Rich cool-indigo underwater shadow shift + rock overhang strata relief + translucent deep-sea floor lift
           float glbShLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
           vec3 glbShDesat = mix(vec3(glbShLuma), gl_FragColor.rgb, 0.78);
-          vec3 coolShadowTint = glbShDesat * vec3(0.58, 0.70, 1.00) + vec3(0.008, 0.016, 0.040);
+          vec3 coolShadowTint = glbShDesat * vec3(0.58, 0.70, 1.00) + vec3(0.010, 0.018, 0.042);
+          if (uOsRockDetail > 0.001) {
+            float shStrata = sin(vOsWorldPos.y * 2.5 + vOsWorldPos.x * 0.45 - vOsWorldPos.z * 0.38);
+            float shCrease = (1.0 - abs(sin((vOsWorldPos.x * 1.35 + vOsWorldPos.z * 1.15) * 3.14159))) - 0.5;
+            float shGrain = (osSmoothNoise(vOsWorldPos.xz * 2.4 + vec2(vOsWorldPos.y * 2.1, -vOsWorldPos.y * 1.5)) - 0.5) * 2.0;
+            float shRelief = (shStrata * 0.16 + shCrease * 0.14 + shGrain * 0.09) * uOsRockDetail;
+            coolShadowTint = (coolShadowTint + vec3(0.014, 0.020, 0.032) * uOsRockDetail) * clamp(1.0 + shRelief, 0.72, 1.32);
+          }
           gl_FragColor.rgb = mix(gl_FragColor.rgb, coolShadowTint, shadowMask * uOsCoolShadow * (1.0 - osRuneGlowMask * 0.9));
           // Translucent deep-ocean indigo ambient lift prevents pitch-black charcoal shadows on mobile/deep trenches
           gl_FragColor.rgb = max(gl_FragColor.rgb, vec3(0.005, 0.012, 0.028));
@@ -1024,9 +1042,19 @@ function createCalibratedToonMaterial(
             midStrength: 0.22,
             midClamp: 0.32,
             farStrength: 0.52,
-            farClamp: 0.68,
+            farClamp: 0.62,
             heightScale: 0.90,
           })}
+          // Preserve subtle geological stone strata & fracture texture on outer rock GLBs (e.g. arches & cliffs) through mist
+          if (uOsRockDetail > 0.001) {
+            float glbFarDist = length(cameraPosition - vOsWorldPos);
+            float glbFarPres = smoothstep(10.0, 26.0, glbFarDist);
+            float glbStrata = sin((vOsWorldPos.y * 2.1 + vOsWorldPos.x * 0.42 - vOsWorldPos.z * 0.36) * 3.14159);
+            float glbCrack = (1.0 - abs(sin((vOsWorldPos.x * 1.1 + vOsWorldPos.z * 0.95) * 3.14159))) - 0.5;
+            float glbGrain = (osSmoothNoise(vOsWorldPos.xz * 2.0 + vec2(vOsWorldPos.y * 1.8, -vOsWorldPos.y * 1.2)) - 0.5) * 2.0;
+            float glbPostRel = (glbStrata * 0.11 + glbCrack * 0.12 + glbGrain * 0.10) * uOsRockDetail * glbFarPres;
+            gl_FragColor.rgb *= clamp(1.0 + glbPostRel, 0.78, 1.26);
+          }
           #include <dithering_fragment>`,
         );
   };
