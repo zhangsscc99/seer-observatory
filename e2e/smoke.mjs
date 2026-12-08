@@ -510,12 +510,12 @@ try {
       return { meanLuma, darkFrac, midLuma, fgLuma, fgDropPct };
     }, heroPng.toString('base64'));
     assert.ok(
-      valMetrics.meanLuma >= 110 && valMetrics.meanLuma <= 215,
-      `A38 ② meanLuma ${valMetrics.meanLuma.toFixed(2)} outside 110..215`,
+      valMetrics.meanLuma >= 135 && valMetrics.meanLuma <= 155,
+      `A45 meanLuma ${valMetrics.meanLuma.toFixed(2)} outside 135..155`,
     );
     assert.ok(
-      valMetrics.darkFrac >= 0.02 && valMetrics.darkFrac <= 0.06,
-      `A38 ② darkFrac ${(valMetrics.darkFrac * 100).toFixed(2)}% outside 2..6%`,
+      valMetrics.darkFrac <= 0.015,
+      `A45 darkFrac ${(valMetrics.darkFrac * 100).toFixed(2)}% > 1.5%`,
     );
     assert.ok(
       valMetrics.fgDropPct >= 12.0,
@@ -530,7 +530,7 @@ try {
     const rf = await E(() => window.__frames);
     await page.waitForFunction((target) => window.__frames >= target, rf + 2, { timeout: 15000 });
     step(
-      `A38 ② value hierarchy ok (1280x720 meanLuma=${valMetrics.meanLuma.toFixed(1)}, darkFrac=${(valMetrics.darkFrac * 100).toFixed(2)}% in 2-6%, fg=${valMetrics.fgLuma.toFixed(1)} vs mid=${valMetrics.midLuma.toFixed(1)} [-${valMetrics.fgDropPct.toFixed(1)}% >= 12%])`,
+      `A45/A38 ② brightness & value hierarchy ok (1280x720 meanLuma=${valMetrics.meanLuma.toFixed(1)} in 135-155, darkFrac=${(valMetrics.darkFrac * 100).toFixed(2)}% <= 1.5%, fg=${valMetrics.fgLuma.toFixed(1)} vs mid=${valMetrics.midLuma.toFixed(1)} [-${valMetrics.fgDropPct.toFixed(1)}% >= 12%])`,
     );
   }
 

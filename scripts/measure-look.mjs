@@ -36,10 +36,10 @@ const LAUNCH_ARGS =
       ];
 
 const THRESH = {
-  meanMin: 110,
-  meanMax: 215,
-  darkFracMin: 0.02,
-  darkFracMax: 0.06,
+  meanMin: 135,
+  meanMax: 155,
+  darkFracMax: 0.015,
+  p99Max: 250,
   fgDropMinPct: 12.0,
   p95: 175,
 };
@@ -233,6 +233,7 @@ async function stats(page, png) {
       darkFrac: dark / n,
       highSatFrac: highSat / n,
       p95: luma[Math.floor(0.95 * (n - 1))],
+      p99: luma[Math.floor(0.99 * (n - 1))],
       midLuma,
       fgLuma,
       fgDropPct,
@@ -245,12 +246,8 @@ function report(label, s, gate = true) {
     ['mean', s.mean, `${THRESH.meanMin}..${THRESH.meanMax}`, s.mean >= THRESH.meanMin && s.mean <= THRESH.meanMax],
     ['top30', s.top30, 'info', true],
     ['p95', s.p95, `>= ${THRESH.p95}`, s.p95 >= THRESH.p95],
-    [
-      'darkFrac',
-      s.darkFrac,
-      `${THRESH.darkFracMin}..${THRESH.darkFracMax}`,
-      s.darkFrac >= THRESH.darkFracMin && s.darkFrac <= THRESH.darkFracMax,
-    ],
+    ['p99', s.p99, `<= ${THRESH.p99Max}`, s.p99 <= THRESH.p99Max],
+    ['darkFrac', s.darkFrac, `<= ${THRESH.darkFracMax}`, s.darkFrac <= THRESH.darkFracMax],
     ['highSat%', s.highSatFrac * 100, '<= 2.00%', s.highSatFrac <= 0.02],
   ];
   let ok = true;
@@ -429,16 +426,18 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
       const heroPng = await page.screenshot({ timeout: 120000 });
       writeFileSync(path.join(DOC_SHOTS, 'ocean-star-hero-1280x720.png'), heroPng);
       const heroSt = await stats(page, heroPng);
-      const heroDarkPass = heroSt.darkFrac >= THRESH.darkFracMin && heroSt.darkFrac <= THRESH.darkFracMax;
+      const heroDarkPass = heroSt.darkFrac <= THRESH.darkFracMax;
       const heroFgPass = heroSt.fgDropPct >= THRESH.fgDropMinPct;
       const heroMeanPass = heroSt.mean >= THRESH.meanMin && heroSt.mean <= THRESH.meanMax;
-      console.log('── A38 ② value hierarchy gate (1280x720)');
+      const heroP99Pass = heroSt.p99 <= THRESH.p99Max;
+      console.log('── A45/A38 ② brightness & value hierarchy gate (1280x720)');
       console.log(`${heroMeanPass ? 'PASS' : 'FAIL'}  meanLuma ${heroSt.mean.toFixed(2).padStart(7)}  ${THRESH.meanMin}..${THRESH.meanMax}`);
-      console.log(`${heroDarkPass ? 'PASS' : 'FAIL'}  darkFrac ${heroSt.darkFrac.toFixed(4).padStart(7)}  ${THRESH.darkFracMin}..${THRESH.darkFracMax}`);
+      console.log(`${heroDarkPass ? 'PASS' : 'FAIL'}  darkFrac ${heroSt.darkFrac.toFixed(4).padStart(7)}  <= ${THRESH.darkFracMax}`);
+      console.log(`${heroP99Pass ? 'PASS' : 'FAIL'}  p99Luma  ${heroSt.p99.toFixed(2).padStart(7)}  <= ${THRESH.p99Max}`);
       console.log(
         `${heroFgPass ? 'PASS' : 'FAIL'}  fg<mid   ${heroSt.fgDropPct.toFixed(2).padStart(6)}%  >= ${THRESH.fgDropMinPct}% (fg=${heroSt.fgLuma.toFixed(1)}, mid=${heroSt.midLuma.toFixed(1)})`,
       );
-      if (!heroMeanPass || !heroDarkPass || !heroFgPass) {
+      if (!heroMeanPass || !heroDarkPass || !heroFgPass || !heroP99Pass) {
         viewOk = false;
       }
 
@@ -558,6 +557,58 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
           const monotonic =
             bands[0] > bands[1] && bands[1] > bands[2] && bands[2] > bands[3] && bands[3] > bands[4];
 
+          // 4) A46 pixel-level volumetric shaft edge gradient width check (horizontal scan across upper-mid water y=14%..28%)
+          // Measures transition width from 15% to 85% of peak ray delta as fraction of detected beam FWHM (>= 15% of diameter!)
+          const scanY0 = Math.floor(h * 0.14);
+          const scanY1 = Math.floor(h * 0.28);
+          const prof = new Float32Array(w);
+          const scanRows = Math.max(1, scanY1 - scanY0);
+          for (let y = scanY0; y < scanY1; y++) {
+            for (let x = 0; x < w; x++) {
+              const i = (y * w + x) * 4;
+              const dL =
+                0.299 * Math.max(0, on.data[i] - off.data[i]) +
+                0.587 * Math.max(0, on.data[i + 1] - off.data[i + 1]) +
+                0.114 * Math.max(0, on.data[i + 2] - off.data[i + 2]);
+              prof[x] += dL / scanRows;
+            }
+          }
+          // Smooth 5px box filter to reject noise spikes
+          const smooth = new Float32Array(w);
+          for (let x = 2; x < w - 2; x++) {
+            smooth[x] = (prof[x - 2] + prof[x - 1] + prof[x] + prof[x + 1] + prof[x + 2]) * 0.2;
+          }
+          let maxProf = 0;
+          let maxX = 0;
+          for (let x = 40; x < w - 40; x++) {
+            if (smooth[x] > maxProf) {
+              maxProf = smooth[x];
+              maxX = x;
+            }
+          }
+          let edgeGradFrac = 0;
+          let beamWidthPx = 0;
+          if (maxProf > 6.0) {
+            const loCut = maxProf * 0.15;
+            const hiCut = maxProf * 0.85;
+            const midCut = maxProf * 0.50;
+            let lMid = maxX;
+            while (lMid > 10 && smooth[lMid] > midCut) lMid--;
+            let rMid = maxX;
+            while (rMid < w - 10 && smooth[rMid] > midCut) rMid++;
+            beamWidthPx = Math.max(1, rMid - lMid);
+            let lHi = maxX;
+            while (lHi > 10 && smooth[lHi] > hiCut) lHi--;
+            let lLo = lHi;
+            while (lLo > 10 && smooth[lLo] > loCut) lLo--;
+            let rHi = maxX;
+            while (rHi < w - 10 && smooth[rHi] > hiCut) rHi++;
+            let rLo = rHi;
+            while (rLo < w - 10 && smooth[rLo] > loCut) rLo++;
+            const avgEdgePx = ((lHi - lLo) + (rLo - rHi)) * 0.5;
+            edgeGradFrac = avgEdgePx / beamWidthPx;
+          }
+
           return {
             godRayCoreCount: coreN,
             godRayTotalLit: raySamples.length,
@@ -571,6 +622,8 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
             shadowBR: Number(shadowBR.toFixed(3)),
             bands,
             monotonic,
+            beamWidthPx,
+            edgeGradFrac: Number(edgeGradFrac.toFixed(3)),
           };
         },
         { b64On: heroPng.toString('base64'), b64Off: heroNoRaysPng.toString('base64') },
@@ -589,14 +642,54 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
       console.log(
         `${monoPass ? 'PASS' : 'FAIL'}  vertical↓   [${sunMetrics.bands.join(' > ')}] (monotonic surface -> seabed)`,
       );
-      if (!godRayPass || !shadowPass || !monoPass) {
+
+      // A46 Volumetric god-ray randomness, clustering, depth-layering & soft-edge assertions
+      const gr = runtime.underwater?.godRaysA46;
+      const grDiamVarPass = (gr?.diameterNormVariance ?? 0) >= 0.25;
+      const grPairDiffPass = (gr?.minPairwiseDiameterDiffPct ?? 0) >= 5.0;
+      const grTiltVarPass = (gr?.tiltAngleVarianceDeg ?? 0) >= 2.0 && (gr?.tiltAngleStdDeg ?? 0) >= 2.0;
+      const grIntVarPass = (gr?.intensityVariance ?? 0) >= 0.15 && (gr?.intensityNormVariance ?? 0) >= 0.15;
+      const grClusterPass = (gr?.coreCount ?? 0) >= 8 && (gr?.clusterCount ?? 0) >= 2 && (gr?.depthLayers?.length ?? 0) >= 3;
+      const grEdgePass = (gr?.minEdgeSoftnessFrac ?? 0) >= 0.15 && sunMetrics.edgeGradFrac >= 0.15;
+      const grDustPass = (gr?.dustMoteCount ?? 0) >= 80;
+      console.log('── A46 Organic volumetric god-ray gate (1280x720)');
+      console.log(
+        `${grDiamVarPass && grPairDiffPass ? 'PASS' : 'FAIL'}  diamVar   normVar=${gr?.diameterNormVariance?.toFixed(4)} >= 0.25 (std=${gr?.diameterNormStd?.toFixed(3)}, range=${gr?.diameterMin}x..${gr?.diameterMax}x, minPairDiff=${gr?.minPairwiseDiameterDiffPct}% >= 5%)`,
+      );
+      console.log(
+        `${grTiltVarPass ? 'PASS' : 'FAIL'}  tiltVar   var=${gr?.tiltAngleVarianceDeg} >= 2.0 (std=${gr?.tiltAngleStdDeg}° >= 2.0°, range=[${gr?.tiltRangeDeg?.join('..')}]°)`,
+      );
+      console.log(
+        `${grIntVarPass ? 'PASS' : 'FAIL'}  intVar    var=${gr?.intensityVariance?.toFixed(4)} >= 0.15 (normVar=${gr?.intensityNormVariance?.toFixed(4)} >= 0.15, std=${gr?.intensityStd?.toFixed(3)})`,
+      );
+      console.log(
+        `${grClusterPass ? 'PASS' : 'FAIL'}  clusters  core=${gr?.coreCount} >= 8, clusters=${gr?.clusterCount} >= 2, depthLayers=${gr?.depthLayers?.length} (${gr?.depthLayers?.join('/')})`,
+      );
+      console.log(
+        `${grEdgePass ? 'PASS' : 'FAIL'}  edgeGrad  specMin=${((gr?.minEdgeSoftnessFrac ?? 0) * 100).toFixed(1)}% >= 15%, pixelGrad=${(sunMetrics.edgeGradFrac * 100).toFixed(1)}% >= 15% (beamFWHM=${sunMetrics.beamWidthPx}px)`,
+      );
+      console.log(
+        `${grDustPass ? 'PASS' : 'FAIL'}  dustMotes count=${gr?.dustMoteCount} >= 80, flickerHz=[${gr?.flickerFreqRangeHz?.join('..')}], palette=#ffe0b0->#9fd8ff`,
+      );
+      if (
+        !godRayPass ||
+        !shadowPass ||
+        !monoPass ||
+        !grDiamVarPass ||
+        !grPairDiffPass ||
+        !grTiltVarPass ||
+        !grIntVarPass ||
+        !grClusterPass ||
+        !grEdgePass ||
+        !grDustPass
+      ) {
         viewOk = false;
       }
 
       const cmp = await compareWithRef1(page, heroPng, { makeSideBySide: false });
-      console.log('── REF5/REF6 underwater colorimetric gate (1280x720, A40)');
+      console.log('── REF5/REF6 underwater colorimetric gate (1280x720, A45)');
       console.log(
-        `${cmp.satPass ? 'PASS' : 'FAIL'}  medSat   ${cmp.shotMedianSat.toFixed(3)} / ref6 ${cmp.refMedianSat.toFixed(3)} (ratio ${cmp.satRatio.toFixed(3)} <= 0.950)`,
+        `${cmp.satPass ? 'PASS' : 'FAIL'}  medSat   ${cmp.shotMedianSat.toFixed(3)} / ref6 ${cmp.refMedianSat.toFixed(3)} (ratio ${cmp.satRatio.toFixed(3)} in 1.000..1.120)`,
       );
       console.log(
         `${cmp.highSatPass ? 'PASS' : 'FAIL'}  highSat  ${cmp.highSatPct.toFixed(2)}% >0.85 (<= 2.00%)`,
@@ -607,18 +700,18 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
         );
       }
 
-      // A40 per-category material saturation cap & bloom/emissive runtime audit
+      // A45 per-category material saturation cap & bloom/emissive runtime audit
       const cc = runtime.colorCalibration;
       const matAuditPass =
         Boolean(cc?.materialAudit?.allWithinCaps) &&
-        (cc?.materialAudit?.maxMeasuredByCategory?.coral ?? 1) <= 0.45 &&
-        (cc?.materialAudit?.maxMeasuredByCategory?.rock ?? 1) <= 0.30 &&
-        (cc?.materialAudit?.maxMeasuredByCategory?.sand ?? 1) <= 0.25 &&
-        (cc?.materialAudit?.maxMeasuredByCategory?.seagrass ?? 1) <= 0.40;
+        (cc?.materialAudit?.maxMeasuredByCategory?.coral ?? 1) <= 0.64 &&
+        (cc?.materialAudit?.maxMeasuredByCategory?.rock ?? 1) <= 0.46 &&
+        (cc?.materialAudit?.maxMeasuredByCategory?.sand ?? 1) <= 0.42 &&
+        (cc?.materialAudit?.maxMeasuredByCategory?.seagrass ?? 1) <= 0.56;
       const bloomPass = (cc?.bloom?.threshold ?? 0) >= 1.20 && (cc?.bloom?.strength ?? 1) <= 0.10;
       const emissivePass = (cc?.emissiveScale ?? 1) <= 0.701;
       console.log(
-        `${matAuditPass ? 'PASS' : 'FAIL'}  catCaps  coral=${cc?.materialAudit?.maxMeasuredByCategory?.coral?.toFixed(3)}<=0.45  rock=${cc?.materialAudit?.maxMeasuredByCategory?.rock?.toFixed(3)}<=0.30  sand=${cc?.materialAudit?.maxMeasuredByCategory?.sand?.toFixed(3)}<=0.25  seagrass=${cc?.materialAudit?.maxMeasuredByCategory?.seagrass?.toFixed(3)}<=0.40 (checked=${cc?.materialAudit?.checkedMaterials})`,
+        `${matAuditPass ? 'PASS' : 'FAIL'}  catCaps  coral=${cc?.materialAudit?.maxMeasuredByCategory?.coral?.toFixed(3)}<=0.64  rock=${cc?.materialAudit?.maxMeasuredByCategory?.rock?.toFixed(3)}<=0.46  sand=${cc?.materialAudit?.maxMeasuredByCategory?.sand?.toFixed(3)}<=0.42  seagrass=${cc?.materialAudit?.maxMeasuredByCategory?.seagrass?.toFixed(3)}<=0.56 (checked=${cc?.materialAudit?.checkedMaterials})`,
       );
       if (cc?.materialAudit?.violations?.length) {
         console.log(`       violations: ${cc.materialAudit.violations.join('; ')}`);

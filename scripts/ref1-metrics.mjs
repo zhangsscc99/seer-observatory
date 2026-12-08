@@ -177,7 +177,8 @@ export async function compareWithRef1(page, shotPngBuffer, opts = {}) {
       }
 
       const satRatio = shotStats.medianSat / Math.max(1e-5, ref6Stats.medianSat);
-      const satPass = satRatio <= 0.95;
+      // A45: Restore clean vivid saturation band 1.00..1.12 x REF6 (supersedes A40 over-desaturated <= 0.95)
+      const satPass = satRatio >= 1.0 && satRatio <= 1.12;
       const highSatFrac = shotStats.highSatFrac;
       const highSatPass = highSatFrac <= 0.02;
       const avgHueDelta = sumHueDelta / regions.length;

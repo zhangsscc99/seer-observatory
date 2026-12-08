@@ -76,8 +76,8 @@ const UnderwaterSSAOShader = {
     uCameraFar: { value: 480.0 },
     uProjScale: { value: new THREE.Vector2(1.0, 1.0) },
     uAoEnabled: { value: 1.0 },
-    uAoStrength: { value: 0.80 },
-    uAoRadius: { value: 0.90 },
+    uAoStrength: { value: 0.56 },
+    uAoRadius: { value: 0.82 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -164,12 +164,12 @@ const UnderwaterSSAOShader = {
           occ += max(0.0, nDot - 0.14) * rangeAtten;
         }
       }
-      float aoFactor = clamp((occ / 12.0) * 2.85 * uAoStrength * distFade, 0.0, 0.78);
-      // Keep sunlit horizontal sand warm & bright while giving caves, overhangs & rock crevices rich sculpted depth (#09)
-      aoFactor *= mix(0.32, 1.0, 1.0 - max(0.0, nV.y));
+      float aoFactor = clamp((occ / 12.0) * 2.55 * uAoStrength * distFade, 0.0, 0.66);
+      // Keep sunlit horizontal sand warm & bright while giving caves, overhangs & rock crevices rich sculpted depth (#09/A45)
+      aoFactor *= mix(0.26, 1.0, 1.0 - max(0.0, nV.y));
 
-      // Tint crevice occlusion toward deep cool-slate submarine shadow (strong value depth without violet hue shift on warm sand!)
-      vec3 indigoShadow = base.rgb * vec3(0.37, 0.37, 0.39) + vec3(0.006, 0.008, 0.013);
+      // Tint crevice occlusion toward luminous cool-indigo submarine shadow (clean depth without dark mud!)
+      vec3 indigoShadow = base.rgb * vec3(0.46, 0.49, 0.56) + vec3(0.010, 0.016, 0.028);
       vec3 shaded = mix(base.rgb, indigoShadow, aoFactor);
       gl_FragColor = vec4(shaded, base.a);
     }
@@ -429,11 +429,11 @@ const OceanStarColorGradeShader = {
     uDofQuality: { value: 2.0 },
     uDofMaxRadius: { value: POST_PROCESS_DEFAULTS.dofMaxRadiusHigh },
     uVignetteStrength: { value: POST_PROCESS_DEFAULTS.vignetteStrength },
-    uGlobalSat: { value: 1.22 },
-    uWarmHighlightTint: { value: new THREE.Vector3(1.055, 1.015, 0.935) },
-    uCoolShadowTint: { value: new THREE.Vector3(0.922, 0.968, 1.074) },
-    uSoftSatKnee: { value: 0.68 },
-    uSoftSatCap: { value: 0.81 },
+    uGlobalSat: { value: 1.66 },
+    uWarmHighlightTint: { value: new THREE.Vector3(1.105, 1.036, 0.888) },
+    uCoolShadowTint: { value: new THREE.Vector3(0.936, 0.978, 1.064) },
+    uSoftSatKnee: { value: 0.65 },
+    uSoftSatCap: { value: 0.785 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -530,13 +530,18 @@ const OceanStarColorGradeShader = {
         }
       }
 
-      // 2) Warm-gold highlight & cool-indigo shadow split-toning (A39+A40)
+      // 2) Warm-gold highlight & cool-indigo shadow split-toning (A39+A45) + natural underwater downwelling depth gradient + highlight rolloff (p99 <= 250)
+      float downwellGrad = mix(0.91, 1.08, smoothstep(0.18, 0.64, vUv.y));
+      col *= 1.15 * downwellGrad;
       float lumLin = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      float hiWeight = smoothstep(0.22, 0.74, lumLin);
-      float shWeight = 1.0 - smoothstep(0.02, 0.28, lumLin);
-      vec3 splitTint = mix(vec3(1.0), uCoolShadowTint, shWeight * 0.74);
-      splitTint = mix(splitTint, uWarmHighlightTint, hiWeight * 0.68);
+      float hiWeight = smoothstep(0.20, 0.72, lumLin);
+      float shWeight = 1.0 - smoothstep(0.02, 0.26, lumLin);
+      vec3 splitTint = mix(vec3(1.0), uCoolShadowTint, shWeight * 0.64);
+      splitTint = mix(splitTint, uWarmHighlightTint, hiWeight * 0.80);
       col *= splitTint;
+      // Soft highlight knee prevents top 1% overexposure clipping while letting warm golden sunbeam cores shine
+      vec3 hiExcess = max(col - vec3(1.16), vec3(0.0));
+      col = min(col, vec3(1.16)) + hiExcess / (vec3(1.0) + hiExcess * 0.50);
 
       // 3) Soft cinematic luminance vignette (~8.5% gentle corner framing, hue-preserving on foreground sand, never harsh black!) (#11)
       if (uVignetteStrength > 0.001) {
@@ -547,20 +552,25 @@ const OceanStarColorGradeShader = {
         col *= vigMul;
       }
 
-      // 4) Global saturation discipline + soft high-saturation shoulder preventing >0.85 neon artifacts (A40)
+      // 4) Luminance-aware global saturation + ACES-toe-compensated soft saturation shoulder (A45: vivid clean REF6 midtones, zero >0.85 neon or dark-toe spikes!)
       vec3 srgb = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
       float sLuma = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
-      srgb = mix(vec3(sLuma), srgb, uGlobalSat);
+      float midtoneMask = smoothstep(0.14, 0.36, sLuma);
+      float satMul = mix(1.04, uGlobalSat, midtoneMask);
+      srgb = max(mix(vec3(sLuma), srgb, satMul), vec3(0.0));
+      sLuma = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
 
       float mx = max(srgb.r, max(srgb.g, srgb.b));
       float mn = min(srgb.r, min(srgb.g, srgb.b));
       float delta = mx - mn;
       if (mx > 1e-5) {
         float sat = delta / mx;
-        if (sat > uSoftSatKnee) {
-          float excess = sat - uSoftSatKnee;
-          float span = max(uSoftSatCap - uSoftSatKnee, 1e-4);
-          float targetSat = uSoftSatKnee + span * (excess / (excess + span));
+        float localKnee = mix(0.46, uSoftSatKnee, midtoneMask);
+        float localCap = mix(0.58, uSoftSatCap, midtoneMask);
+        if (sat > localKnee) {
+          float excess = sat - localKnee;
+          float span = max(localCap - localKnee, 1e-4);
+          float targetSat = localKnee + span * (excess / (excess + span));
           float denom = max(delta - targetSat * (mx - sLuma), 1e-5);
           float k = clamp((targetSat * sLuma) / denom, 0.0, 1.0);
           srgb = mix(vec3(sLuma), srgb, k);

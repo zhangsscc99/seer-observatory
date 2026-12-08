@@ -584,21 +584,21 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     return { h, wL, wR, riserMask, treadInnerCrevice, tierIdx, walkable };
   };
 
-  // Deterministic per-tier staggered sandstone block partitioning (3-5 interlocking slabs per step)
+  // Deterministic per-tier staggered sandstone block partitioning (chunky carved blocks, never stretched grey ribbons!)
   const evalStoneBlock = (
     relU: number,
     tierIdx: number,
   ): { blockId: number; blockHash: number; jointGroove: number; edgeBevel: number } => {
-    const stagger = ((tierIdx * 0.6180339887) % 1) * 1.55;
-    const slabWidth = 1.48 + 0.18 * Math.sin(tierIdx * 2.13);
+    const stagger = ((tierIdx * 0.6180339887) % 1) * 1.18;
+    const slabWidth = 1.12 + 0.16 * Math.sin(tierIdx * 2.13);
     const uShifted = relU + stagger + 12.0;
     const blockIdx = Math.floor(uShifted / slabWidth);
     const localF = uShifted / slabWidth - blockIdx; // 0..1 across individual stone block
     // Distance from nearest vertical mortar joint (0 at joint center, 0.5 at block middle)
     const distEdge = Math.min(localF, 1 - localF);
-    // Sharp 4-6cm recessed mortar seam + gentle hand-beveled slab shoulder
-    const jointGroove = Math.pow(1 - sstep(0.0, 0.085, distEdge), 2.1);
-    const edgeBevel = 1 - sstep(0.05, 0.20, distEdge);
+    // Crisp recessed mortar seam + hand-chiselled slab shoulder bevel
+    const jointGroove = Math.pow(1 - sstep(0.0, 0.105, distEdge), 1.9);
+    const edgeBevel = 1 - sstep(0.06, 0.24, distEdge);
     const hRaw = Math.sin(blockIdx * 127.1 + tierIdx * 311.7) * 43758.5453123;
     const blockHash = hRaw - Math.floor(hRaw);
     return { blockId: blockIdx + tierIdx * 17, blockHash, jointGroove, edgeBevel };
@@ -609,6 +609,7 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
   const blockHashPerVert: number[] = [];
   const jointMaskPerVert: number[] = [];
   const mossCrevicePerVert: number[] = [];
+  const riserMaskPerVert: number[] = [];
   const indices: number[] = [];
 
   const sMin = -1.15;
@@ -658,10 +659,11 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
         const cragLedge = Math.sin(s * 1.1 + distOut * 2.4) * 0.09 * rightSlope;
         flankFactor = clamp01(rightSlope + cragLedge);
         y = floorY + (y - floorY) * Math.pow(flankFactor, 0.86);
-        seamToSlate = Math.max(seamToSlate, sstep(-0.35, 1.35, distOut) * 0.88);
+        seamToSlate = Math.max(seamToSlate, sstep(0.10, 1.85, distOut) * 0.84);
       } else {
-        const rightShoulderT = sstep(stLocal.wR - 1.9, stLocal.wR + 0.1, relU);
-        seamToSlate = Math.max(seamToSlate, rightShoulderT * 0.64);
+        // Keep main stair treads warm golden sandstone — only blend to slate right at the outer cave seam!
+        const rightShoulderT = sstep(stLocal.wR - 0.85, stLocal.wR + 0.35, relU);
+        seamToSlate = Math.max(seamToSlate, rightShoulderT * 0.48);
       }
 
       // Interlocking stone slab relief:
@@ -699,8 +701,9 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
       positions.push(lx, y, lz);
       seamBlendPerVert.push(clamp01(seamToSlate));
       blockHashPerVert.push(blk.blockHash);
-      jointMaskPerVert.push(clamp01(blk.jointGroove * 0.85 + stLocal.treadInnerCrevice * 0.55));
+      jointMaskPerVert.push(clamp01(blk.jointGroove * 0.90 + stLocal.treadInnerCrevice * 0.62));
       mossCrevicePerVert.push(mossCrevice);
+      riserMaskPerVert.push(clamp01(stLocal.riserMask));
     }
   }
 
@@ -721,22 +724,23 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
 
   // Bake Laplacian curvature, crevice AO & smooth welded normals
   const baked = bakeRockCurvatureAttributes(rawGeo, {
-    botHex: 0xa4927c,
-    topHex: 0xf6ebd4,
-    strataFreq: 3.4,
+    botHex: 0xb6986c,
+    topHex: 0xffefc6,
+    strataFreq: 3.6,
     strataTiltX: 0.08,
     strataTiltZ: -0.06,
     seed: 73.1,
   });
 
-  // Paint per-block travertine warmth variation, recessed mortar joint AO, mossy crevices,
-  // and smooth sandstone-to-slate seam blending into vertex color & aRockInfo.
+  // Paint rich REF6 warm-cream sunlit sandstone blocks, darker shaded risers, recessed mortar AO,
+  // vibrant mossy crevices, and clean sandstone-to-periwinkle-slate outer seam transition!
   const posAttr = baked.attributes.position;
   const colAttr = baked.attributes.color;
   const rockInfoAttr = baked.attributes.aRockInfo;
-  const warmSandstone = new THREE.Color(0xefe4d0);
-  const coolSeamRock = new THREE.Color(0x8898b0);
-  const mossTint = new THREE.Color(0x637e58);
+  const warmSandstone = new THREE.Color(0xfae5bc);
+  const riserShadeCol = new THREE.Color(0xb49472);
+  const coolSeamRock = new THREE.Color(0x7c92be);
+  const mossTint = new THREE.Color(0x6e9846);
   const tmpC = new THREE.Color();
 
   for (let i = 0; i < posAttr.count; i++) {
@@ -746,29 +750,32 @@ export function buildMonolithicSandstoneTerraceGeometry(): THREE.BufferGeometry 
     const sApprox = 2.65 - lz;
     const centerU = -2.85 + sApprox * 0.42 + Math.sin(sApprox * 0.28) * 0.22;
     const relU = lx - centerU;
-    const rightBlend = sstep(2.4, 4.7, relU) * 0.88;
-    const baseBlend = (1 - sstep(-0.35, 0.45, ly)) * 0.44;
+    // Only transition to cool slate right where the terrace joins the right cave rock massif
+    const rightBlend = sstep(3.6, 5.6, relU) * 0.78;
+    const baseBlend = (1 - sstep(-0.35, 0.30, ly)) * 0.34;
     const seamT = clamp01(Math.max(rightBlend, baseBlend, seamBlendPerVert[i] ?? 0));
     const bHash = blockHashPerVert[i] ?? 0.5;
     const jMask = jointMaskPerVert[i] ?? 0;
     const mMask = mossCrevicePerVert[i] ?? 0;
+    const rMask = riserMaskPerVert[i] ?? 0;
 
-    // Subtle per-slab warm/cool mineral variation (±7%) + recessed joint darkening
-    const slabShift = (bHash - 0.5) * 0.14;
+    // Distinct per-slab ochre/cream mineral variation (±11%) + crisp sunlit tread vs shaded riser contrast!
+    const slabShift = (bHash - 0.5) * 0.22;
     tmpC.setRGB(colAttr.getX(i), colAttr.getY(i), colAttr.getZ(i));
     tmpC.multiply(warmSandstone);
-    tmpC.r = clamp01(tmpC.r * (1 + slabShift * 0.65));
-    tmpC.g = clamp01(tmpC.g * (1 + slabShift * 0.30));
-    tmpC.b = clamp01(tmpC.b * (1 - slabShift * 0.45));
-    tmpC.multiplyScalar(1 - jMask * 0.34);
-    tmpC.lerp(mossTint, mMask * 0.42 * (1 - seamT * 0.6));
+    tmpC.r = clamp01(tmpC.r * (1 + slabShift * 0.75));
+    tmpC.g = clamp01(tmpC.g * (1 + slabShift * 0.38));
+    tmpC.b = clamp01(tmpC.b * (1 - slabShift * 0.52));
+    tmpC.lerp(riserShadeCol, rMask * 0.42);
+    tmpC.multiplyScalar(1 - jMask * 0.38);
+    tmpC.lerp(mossTint, mMask * 0.44 * (1 - seamT * 0.55));
     tmpC.lerp(coolSeamRock, seamT);
     colAttr.setXYZ(i, tmpC.r, tmpC.g, tmpC.b);
 
     if (rockInfoAttr) {
       // Deepen crevice AO inside stone mortar joints & riser corners so sandstone shader shades real masonry depth
       const origAo = rockInfoAttr.getY(i);
-      rockInfoAttr.setY(i, clamp01(origAo * (1 - jMask * 0.48)));
+      rockInfoAttr.setY(i, clamp01(origAo * (1 - jMask * 0.52 - rMask * 0.14)));
     }
   }
   colAttr.needsUpdate = true;
