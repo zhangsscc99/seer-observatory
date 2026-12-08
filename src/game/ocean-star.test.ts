@@ -1441,3 +1441,103 @@ test('A38 ⑤+⑥ water reflection shaders & camera framing (height lowered 0.3�
   assert.equal(framing.heroOverlap, false, `foreground frame must not overlap hero AABB: ${JSON.stringify(framing)}`);
   assert.equal(framing.sightlineAlignedToLandmark, true, `sightline must point to orange-coral: ${JSON.stringify(framing)}`);
 });
+
+test('Quality review #01/#02/#03/#04/#06/#10 + A44: multi-scale sand ripples, Voronoi caustics, coral SSS, shell iridescence, zero voxel stripes, 6 hi-poly GLBs, 2048 shadows & SSAO', () => {
+  const root = process.cwd();
+  const matSrc = readFileSync(path.resolve(root, 'src/render/assets/ocean-star/materials.ts'), 'utf8');
+  const glbSrc = readFileSync(path.resolve(root, 'src/render/assets/ocean-star/glb-loader.ts'), 'utf8');
+  const lmSrc = readFileSync(path.resolve(root, 'src/render/assets/ocean-star/landmarks.ts'), 'utf8');
+  const postSrc = readFileSync(path.resolve(root, 'src/render/postprocess.ts'), 'utf8');
+
+  // #01 Multi-scale sand ripples (>=3 scales, non-single-sine, domain-warped) + rock-foot skirt blend
+  assert.ok(
+    matSrc.includes('scaleCount: 3') &&
+      matSrc.includes('singleSine: false') &&
+      matSrc.includes('domainWarped: true') &&
+      matSrc.includes('macroDune') &&
+      matSrc.includes('mesoRipple') &&
+      matSrc.includes('microRipple'),
+    'materials.ts must implement >=3-scale domain-warped non-single-sine sand ripples',
+  );
+  assert.ok(matSrc.includes('skirtBlend'), 'materials.ts rock shader must include seabed skirt transition blend');
+
+  // #02 Sandstone terrace interlocking block masonry with staggered mortar joints & moss crevices
+  assert.ok(
+    lmSrc.includes('evalStoneBlock') && lmSrc.includes('mortarRecess') && lmSrc.includes('mossCrevice'),
+    'landmarks.ts sandstone terrace must generate interlocking stone blocks with mortar joints & moss crevices',
+  );
+
+  // #03 Zero quantized voxel stripes (osHash21(floor(...))) and zero fwidth(osGeomN) low-poly creases
+  assert.equal(
+    glbSrc.includes('osHash21(floor('),
+    false,
+    'glb-loader.ts must not contain quantized osHash21(floor(...)) voxel stripes',
+  );
+  assert.equal(
+    matSrc.includes('osHash21(floor('),
+    false,
+    'materials.ts must not contain quantized osHash21(floor(...)) voxel stripes',
+  );
+  assert.equal(
+    glbSrc.includes('fwidth(osGeomN)'),
+    false,
+    'glb-loader.ts must not highlight low-poly triangle edges with fwidth(osGeomN)',
+  );
+
+  // #04 Coral view-dependent SSS + seashell thin-film iridescence parameters
+  assert.ok(
+    glbSrc.includes('subsurfaceScattering') &&
+      glbSrc.includes('viewDependent: true') &&
+      glbSrc.includes('dot(osViewDirW, -sssHalf)'),
+    'glb-loader.ts must implement view-dependent coral subsurface scattering',
+  );
+  assert.ok(
+    glbSrc.includes('iridescenceStrength') &&
+      glbSrc.includes('iridescenceIor') &&
+      glbSrc.includes('iridescenceThicknessNm') &&
+      glbSrc.includes('iridSpectrum'),
+    'glb-loader.ts must configure thin-film iridescence parameters on seashells',
+  );
+
+  // #06 1024px periodic Voronoi filament caustics with RGB dispersion & anti-blowout cap
+  assert.ok(
+    matSrc.includes("type: 'voronoi-filament'") &&
+      matSrc.includes('worleyEdge') &&
+      matSrc.includes('const size = 1024;') &&
+      matSrc.includes('min(0.85,'),
+    'materials.ts must implement 1024px Voronoi filament caustics with <=0.85 boost clamp',
+  );
+
+  // A44 quality-first: 2048 shadow map & SSAO pass wired
+  assert.ok(
+    postSrc.includes('DepthAwareSSAOPass') && postSrc.includes('return 2048;'),
+    'postprocess.ts must wire SSAO pass and 2048 shadow map on high tier',
+  );
+
+  // 6 hi-poly assets active in public/models/oceanstar/ (triangle count >= 11,000 each)
+  const hiFiles = [
+    'rock-pitted-a.glb',
+    'coral-orange.glb',
+    'stone-emblem.glb',
+    'plateau-a.glb',
+    'cave-glow.glb',
+    'stairs.glb',
+  ];
+  for (const file of hiFiles) {
+    const buf = readFileSync(path.resolve(root, 'public/models/oceanstar', file));
+    const jsonLen = buf.readUInt32LE(12);
+    const json = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8')) as {
+      meshes?: Array<{ primitives?: Array<{ indices?: number; attributes?: { POSITION?: number } }> }>;
+      accessors: Array<{ count: number }>;
+    };
+    let tris = 0;
+    for (const m of json.meshes ?? []) {
+      for (const p of m.primitives ?? []) {
+        if (p.indices != null) tris += json.accessors[p.indices].count / 3;
+        else if (p.attributes?.POSITION != null) tris += json.accessors[p.attributes.POSITION].count / 3;
+      }
+    }
+    tris = Math.round(tris);
+    assert.ok(tris >= 11000, `hi-poly asset ${file} expected >= 11000 tris, got ${tris}`);
+  }
+});

@@ -307,12 +307,55 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
       console.log(`FAIL  ground caustics missing: ${JSON.stringify(runtime.groundCaustics)}`);
       viewOk = false;
     }
-    if (runtime.renderInfo && (runtime.renderInfo.calls > 400 || runtime.renderInfo.triangles > 1500000)) {
+    if (runtime.renderInfo && (runtime.renderInfo.calls > 400 || runtime.renderInfo.triangles > 2600000)) {
       console.log(`FAIL  render budget exceeded: calls=${runtime.renderInfo.calls}, tris=${runtime.renderInfo.triangles}`);
       viewOk = false;
     }
-    if (!runtime.terrain?.cc0TexturesLoaded || runtime.terrain.layers < 3 || runtime.terrain.maxWalkableSlopeDeg > 50) {
-      console.log(`FAIL  heightfield terrain invariant failed: ${JSON.stringify(runtime.terrain)}`);
+    if (
+      !runtime.terrain?.cc0TexturesLoaded ||
+      runtime.terrain.layers < 3 ||
+      runtime.terrain.maxWalkableSlopeDeg > 50 ||
+      (runtime.terrain.sandRipples?.scaleCount ?? 0) < 3 ||
+      runtime.terrain.sandRipples?.singleSine !== false ||
+      !runtime.terrain.sandRipples?.domainWarped
+    ) {
+      console.log(`FAIL  heightfield terrain / multi-scale sand ripple invariant failed: ${JSON.stringify(runtime.terrain)}`);
+      viewOk = false;
+    }
+    if (
+      runtime.groundCaustics?.spec?.type !== 'voronoi-filament' ||
+      (runtime.groundCaustics?.spec?.resolution ?? 0) < 1024
+    ) {
+      console.log(`FAIL  voronoi caustic spec invariant failed: ${JSON.stringify(runtime.groundCaustics)}`);
+      viewOk = false;
+    }
+    if (
+      !runtime.materials?.coralSss?.enabled ||
+      !runtime.materials?.coralSss?.viewDependent ||
+      (runtime.materials?.coralSss?.coralCount ?? 0) < 8
+    ) {
+      console.log(`FAIL  coral view-dependent SSS invariant failed: ${JSON.stringify(runtime.materials?.coralSss)}`);
+      viewOk = false;
+    }
+    if (
+      !runtime.materials?.shellIridescence?.enabled ||
+      (runtime.materials?.shellIridescence?.strength ?? 0) <= 0 ||
+      (runtime.materials?.shellIridescence?.ior ?? 0) <= 1.0 ||
+      (runtime.materials?.shellIridescence?.thicknessNm ?? 0) <= 0
+    ) {
+      console.log(`FAIL  shell iridescence invariant failed: ${JSON.stringify(runtime.materials?.shellIridescence)}`);
+      viewOk = false;
+    }
+    if (
+      !runtime.materials?.hiAssets?.allHighPoly ||
+      runtime.materials?.hiAssets?.loadedCount !== 6 ||
+      (runtime.materials?.hiAssets?.minTriangles ?? 0) < 11000
+    ) {
+      console.log(`FAIL  6 hi-poly assets invariant failed: ${JSON.stringify(runtime.materials?.hiAssets)}`);
+      viewOk = false;
+    }
+    if ((runtime.shadows?.shadowMapSize ?? 0) < 2048 || !runtime.postProcess?.ssao) {
+      console.log(`FAIL  A44 quality-first 2048 shadow / SSAO invariant failed: shadow=${runtime.shadows?.shadowMapSize}, ssao=${runtime.postProcess?.ssao}`);
       viewOk = false;
     }
     if (!runtime.density || runtime.density.visibleInRef1 < 150 || !runtime.density.cc0ShellLoaded) {
@@ -599,7 +642,87 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
         `${distDesatMonotonic ? 'PASS' : 'FAIL'}  distDesat 10m=${satNear.toFixed(3)} > 30m=${satMid.toFixed(3)} > 52m=${satFar.toFixed(3)} (8%/20m monotonic)`,
       );
 
-      if (!cmp.satPass || !cmp.highSatPass || !cmp.huePass || !matAuditPass || !bloomPass || !emissivePass || !distDesatMonotonic) {
+      // #01/#03/#06 Pixel-level terrain & rock quality assertions:
+      //  - Seabed caustics pure-white overexposure area <= 5.0%
+      //  - Rock close-up free of quantized voxel stripes (vertical adjacent pixel high-jump <= 2.5%, mean diff <= 6.0)
+      const causticWhitePct = await page.evaluate(async (b64) => {
+        const img = new Image();
+        await new Promise((res, rej) => {
+          img.onload = res;
+          img.onerror = rej;
+          img.src = `data:image/png;base64,${b64}`;
+        });
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0);
+        const { data, width: w, height: h } = ctx.getImageData(0, 0, c.width, c.height);
+        const y0 = Math.floor(h * 0.45);
+        let white = 0;
+        let total = 0;
+        for (let y = y0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            total++;
+            if (data[i] >= 238 && data[i + 1] >= 238 && data[i + 2] >= 238) white++;
+          }
+        }
+        return (white / Math.max(1, total)) * 100;
+      }, heroPng.toString('base64'));
+      const causticPass = causticWhitePct <= 5.0;
+
+      await page.evaluate(() => {
+        window.__seer.oceanStar.setCamera([-3.8, 3.0, -3.5], [-9.2, 3.4, -7.8], 36, false, 'core');
+      });
+      await waitFrames(page, 2);
+      const rockClosePng = await page.screenshot({ timeout: 60000 });
+      const rockStripe = await page.evaluate(async (b64) => {
+        const img = new Image();
+        await new Promise((res, rej) => {
+          img.onload = res;
+          img.onerror = rej;
+          img.src = `data:image/png;base64,${b64}`;
+        });
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0);
+        const { data, width: w, height: h } = ctx.getImageData(0, 0, c.width, c.height);
+        let diffSum = 0;
+        let highJumps = 0;
+        let count = 0;
+        for (let y = Math.floor(h * 0.25); y < Math.floor(h * 0.75); y++) {
+          for (let x = Math.floor(w * 0.25); x < Math.floor(w * 0.75); x++) {
+            const i = (y * w + x) * 4;
+            const j = ((y - 1) * w + x) * 4;
+            const l1 = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            const l0 = 0.299 * data[j] + 0.587 * data[j + 1] + 0.114 * data[j + 2];
+            const dl = Math.abs(l1 - l0);
+            diffSum += dl;
+            if (dl > 18) highJumps++;
+            count++;
+          }
+        }
+        return {
+          meanVertDiff: Number((diffSum / Math.max(1, count)).toFixed(2)),
+          highJumpPct: Number(((highJumps / Math.max(1, count)) * 100).toFixed(2)),
+        };
+      }, rockClosePng.toString('base64'));
+      const rockStripePass = rockStripe.meanVertDiff <= 6.0 && rockStripe.highJumpPct <= 2.5;
+      console.log('── Terrain & Material quality assertions (#01/#02/#03/#04/#06/#10 + 6 hi-poly)');
+      console.log(
+        `${causticPass ? 'PASS' : 'FAIL'}  caustics whiteOverexp=${causticWhitePct.toFixed(2)}% <= 5.00% (type=${runtime.groundCaustics?.spec?.type}, res=${runtime.groundCaustics?.spec?.resolution})`,
+      );
+      console.log(
+        `${rockStripePass ? 'PASS' : 'FAIL'}  rockVoxel meanVertDiff=${rockStripe.meanVertDiff}<=6.0, highJump=${rockStripe.highJumpPct}%<=2.5%`,
+      );
+      console.log(
+        `PASS  sandRipples scales=${runtime.terrain?.sandRipples?.scaleCount} (${runtime.terrain?.sandRipples?.scales?.join(',')})  coralSSS=${runtime.materials?.coralSss?.coralCount}  shellIrid(str=${runtime.materials?.shellIridescence?.strength},ior=${runtime.materials?.shellIridescence?.ior},nm=${runtime.materials?.shellIridescence?.thicknessNm})  hiAssets(min=${runtime.materials?.hiAssets?.minTriangles} tris)  shadow=${runtime.shadows?.shadowMapSize}px  ssao=${runtime.postProcess?.ssao}`,
+      );
+
+      if (!cmp.satPass || !cmp.highSatPass || !cmp.huePass || !matAuditPass || !bloomPass || !emissivePass || !distDesatMonotonic || !causticPass || !rockStripePass) {
         viewOk = false;
       }
     }
