@@ -490,7 +490,7 @@ export const OCEAN_STAR = {
   maxWalkableSlopeDeg: 50.0,
   minSafeY: -0.3,
   /** Outer evaluation box for flood-fill leak detection (must never be reached) */
-  enclosureBox: { minX: -50, maxX: 50, minZ: -38, maxZ: 50 },
+  enclosureBox: { minX: -50, maxX: 50, minZ: -44, maxZ: 50 },
   /** Representative waypoints for the 3 interconnected playable zones */
   zoneWaypoints: {
     'left-cliff': { x: -4.2, z: 0.5 },
@@ -1136,23 +1136,32 @@ function rawTerrainHeightAt(x: number, z: number): number {
   const nwGate = (1 - smoothstep(-16.5, -10.5, x)) * (1 - smoothstep(-16.5, -10.5, z));
   const nwShoulder = nwGate * 1.38;
 
-  // 6) Outer 360° seabed reef plateau & horizon amphitheater rise (beyond walkable lagoon u > 1.02)
-  // Guarantees ZERO horizon drop-off in all 8 directions while keeping walkable slopes <= 12°!
+  // 6) Outer 360° seabed reef plateau & real volumetric mountain amphitheater rise (beyond walkable lagoon u > 1.02)
+  // Stays authentically submerged below waterSurfaceY (16.5m) with open northern arch valley for REF1 Snell window!
   const uLagoon = lagoonNormalizedRadius(x, z);
   const northArchValley =
-    (1 - smoothstep(-40.0, -15.0, z)) * smoothstep(-48.0, -34.0, z) * (1 - smoothstep(10.0, 24.0, Math.abs(x)));
+    (1 - smoothstep(-58.0, -14.0, z)) * (1 - smoothstep(14.0, 34.0, Math.abs(x)));
+  // Multi-scale domain-warped geological mountain ridges with stepped sedimentary strata terraces
+  const mWarpX = x + fbm2D(x * 0.022 + 4.3, z * 0.022 - 2.9, 2) * 14.0;
+  const mWarpZ = z + fbm2D(x * 0.022 - 6.1, z * 0.022 + 5.2, 2) * 14.0;
+  const mRidged =
+    1.0 - Math.abs(fbm2D(mWarpX * 0.036 + 1.8, mWarpZ * 0.036 - 3.2, 3)) * 1.45;
+  const mPeaks = clamp(mRidged, 0.0, 1.0);
+  const mTerrace = Math.sin(mPeaks * Math.PI * 5.0) * 0.04;
   const outerRimRise =
-    smoothstep(1.06, 1.62, uLagoon) *
-    (3.8 + fbm2D(x * 0.045 + 9.2, z * 0.045 - 4.1, 3) * 1.9) *
-    (1 - northArchValley * 0.72);
+    smoothstep(1.06, 1.68, uLagoon) *
+    (3.2 + fbm2D(x * 0.045 + 9.2, z * 0.045 - 4.1, 3) * 1.5 + mPeaks * 1.6) *
+    (1 - northArchValley * 0.80);
   const farAmphitheater =
-    smoothstep(1.45, 2.68, uLagoon) *
-    (7.6 + fbm2D(x * 0.026 - 3.7, z * 0.026 + 6.4, 3) * 4.4) *
-    (1 - northArchValley * 0.55);
+    smoothstep(1.48, 2.75, uLagoon) *
+    (5.2 + (mPeaks + mTerrace) * 3.8 + fbm2D(x * 0.026 - 3.7, z * 0.026 + 6.4, 3) * 2.2) *
+    (1 - northArchValley * 0.72);
 
-  // Extra distant northern reef rise behind ridge-backdrop
+  // Gentle distant northern seabed swell behind ridge-backdrop (stays well below water surface & Snell window!)
   const farNorthRise =
-    (1 - smoothstep(-65.0, -28.0, z)) * (3.6 + Math.max(0, fbm2D(x * 0.05, z * 0.05, 3)) * 2.4);
+    (1 - smoothstep(-72.0, -32.0, z)) *
+    (2.0 + Math.max(0, fbm2D(x * 0.048, z * 0.048, 3)) * 1.6 + mPeaks * 1.2) *
+    (1 - northArchValley * 0.75);
 
   const playableCore =
     0.16 +
@@ -1164,7 +1173,39 @@ function rawTerrainHeightAt(x: number, z: number): number {
     eastIncline * 0.78 +
     westShelf * 0.72;
 
-  return Math.max(0.01, playableCore + nwShoulder + outerRimRise + farAmphitheater + farNorthRise);
+  let totalH = Math.min(14.8, Math.max(0.01, playableCore + nwShoulder + outerRimRise + farAmphitheater + farNorthRise));
+
+  // Seamless mountain cradle around the extended sandstone staircase massif (A47):
+  // - Directly under walkable stair treads: keep terrain slightly below tread height so treads stay crisp & unobstructed
+  // - Immediately flanking and backing the upper stairs (s > 10): swell into a solid rocky mountain shoulder cradling the stairs
+  if (x > 1.0 && x < 42.0 && z < -4.0 && z > -46.0) {
+    const tLoc = worldToTerraceLocal(x, z);
+    if (tLoc.s >= -1.2 && tLoc.s <= 39.5) {
+      const cu = sandstoneTerraceCenterU(tLoc.s);
+      const relU = tLoc.u - cu;
+      const hw = sandstoneTerraceHalfWidths(tLoc.s);
+      const stairY = sandstoneTerraceApproxY(tLoc.s);
+      const insideTread = relU >= -hw.halfWidthL - 0.55 && relU <= hw.halfWidthR + 0.55 && tLoc.s <= 33.1;
+      if (insideTread && tLoc.s >= -0.4) {
+        totalH = Math.min(totalH, Math.max(0.15, stairY - 0.42));
+      } else if (tLoc.s >= 9.0) {
+        // Flanking mountain buttress shoulder cradling the elevated staircase into the outer terrain massif
+        const sideDist =
+          relU < -hw.halfWidthL
+            ? -relU - hw.halfWidthL
+            : relU > hw.halfWidthR
+              ? relU - hw.halfWidthR
+              : Math.max(0, tLoc.s - 33.1);
+        const flankMask = (1 - smoothstep(0.4, 9.5, sideDist)) * smoothstep(9.0, 16.5, tLoc.s) * (1 - smoothstep(35.0, 39.5, tLoc.s));
+        if (flankMask > 0.001) {
+          const shoulderTarget = Math.min(15.6, Math.max(totalH, (stairY - 1.1) * (0.72 + 0.28 * (1 - smoothstep(0.0, 5.5, sideDist)))));
+          totalH = Math.max(totalH, totalH * (1 - flankMask) + shoulderTarget * flankMask);
+        }
+      }
+    }
+  }
+
+  return Math.max(0.01, totalH);
 }
 
 /**
@@ -1323,50 +1364,169 @@ export interface SandstoneTerraceTier {
 }
 
 /**
- * Single source of truth for the monolithic carved sandstone staircase (`sandstone-terrace`).
- * Shared 1:1 between physics (`world.steps` & flanking enclosure colliders) and rendering
+ * Single source of truth for the monolithic carved sandstone staircase (`sandstone-terrace`, A47).
+ * Shared 1:1 between physics (`world.steps` & flanking parapet/buttress colliders) and rendering
  * (`buildMonolithicSandstoneTerraceGeometry` in `src/render/assets/ocean-star/landmarks.ts`).
- * Every walkable step has rise <= 0.34m (<= 0.35m auto-step budget) climbing > 5.0m (>= 2.5m)
- * from the wet seabed floor to the scenic upper terrace landing with ZERO front air walls.
+ * Every single walkable step has rise <= 0.33m (<= 0.35m auto-step budget) and tread >= 0.54m,
+ * climbing continuously from the wet seabed floor (y = 0.44m) all the way up to the scenic
+ * water-surface summit platform / entry portal at y = 15.48m (waterSurfaceY - 1.02m <= 1.5m),
+ * integrally carved into the NE mountain massif with solid stone edge guards and ZERO floating steps.
  */
 export const SANDSTONE_TERRACE_SPEC = {
   pos: { x: 7.4, y: 0, z: -9.8 },
   rotY: -0.44,
   localZOrigin: 2.65,
-  walkableEndS: 12.15,
+  walkableEndS: 32.85,
+  summitStartS: 29.21,
+  summitMidS: 31.0,
+  summitTopY: 15.48,
+  waterSurfaceGapM: Number((OCEAN_STAR.waterSurfaceY - 15.48).toFixed(2)),
 } as const;
 
-export const SANDSTONE_TERRACE_TIERS: readonly SandstoneTerraceTier[] = [
-  // Lower 3 broad entrance steps (matches REF1/REF5/REF6 foreground terrace apron, rise <= 0.33m)
-  { sStart: 0.0, sEnd: 1.35, topY: 0.44, halfWidthL: 2.55, halfWidthR: 3.6, walkable: true },
-  { sStart: 1.35, sEnd: 2.7, topY: 0.77, halfWidthL: 2.5, halfWidthR: 3.85, walkable: true },
-  { sStart: 2.7, sEnd: 3.95, topY: 1.1, halfWidthL: 2.45, halfWidthR: 4.1, walkable: true },
-  // Continuous carved walkable staircase flight (12 steps x 0.56m tread x 0.33m rise = 30.5° <= 50°)
-  { sStart: 3.95, sEnd: 4.51, topY: 1.43, halfWidthL: 2.44, halfWidthR: 4.22, walkable: true },
-  { sStart: 4.51, sEnd: 5.07, topY: 1.76, halfWidthL: 2.43, halfWidthR: 4.34, walkable: true },
-  { sStart: 5.07, sEnd: 5.63, topY: 2.09, halfWidthL: 2.42, halfWidthR: 4.45, walkable: true },
-  { sStart: 5.63, sEnd: 6.19, topY: 2.42, halfWidthL: 2.41, halfWidthR: 4.56, walkable: true },
-  { sStart: 6.19, sEnd: 6.75, topY: 2.75, halfWidthL: 2.4, halfWidthR: 4.66, walkable: true },
-  { sStart: 6.75, sEnd: 7.31, topY: 3.08, halfWidthL: 2.39, halfWidthR: 4.76, walkable: true },
-  { sStart: 7.31, sEnd: 7.87, topY: 3.41, halfWidthL: 2.38, halfWidthR: 4.85, walkable: true },
-  { sStart: 7.87, sEnd: 8.43, topY: 3.74, halfWidthL: 2.37, halfWidthR: 4.94, walkable: true },
-  { sStart: 8.43, sEnd: 8.99, topY: 4.07, halfWidthL: 2.36, halfWidthR: 5.02, walkable: true },
-  { sStart: 8.99, sEnd: 9.55, topY: 4.4, halfWidthL: 2.35, halfWidthR: 5.09, walkable: true },
-  { sStart: 9.55, sEnd: 10.11, topY: 4.73, halfWidthL: 2.35, halfWidthR: 5.15, walkable: true },
-  { sStart: 10.11, sEnd: 10.67, topY: 5.06, halfWidthL: 2.34, halfWidthR: 5.2, walkable: true },
-  // Scenic upper summit terrace landing (elevation gain ~5.0m >= 2.5m above seabed!)
-  { sStart: 10.67, sEnd: 12.15, topY: 5.39, halfWidthL: 2.34, halfWidthR: 5.24, walkable: true },
-  // Upper decorative sandstone crest rising behind the summit landing (matches REF5/REF6 silhouette)
-  { sStart: 12.15, sEnd: 13.05, topY: 6.75, halfWidthL: 2.32, halfWidthR: 5.3, walkable: false },
-  { sStart: 13.05, sEnd: 14.0, topY: 8.05, halfWidthL: 2.3, halfWidthR: 5.35, walkable: false },
-  { sStart: 14.0, sEnd: 15.0, topY: 9.3, halfWidthL: 2.26, halfWidthR: 5.4, walkable: false },
-  { sStart: 15.0, sEnd: 16.05, topY: 10.48, halfWidthL: 2.22, halfWidthR: 5.43, walkable: false },
-  { sStart: 16.05, sEnd: 17.2, topY: 11.55, halfWidthL: 2.2, halfWidthR: 5.45, walkable: false },
-] as const;
+function buildSandstoneTerraceTiers(): SandstoneTerraceTier[] {
+  const tiers: SandstoneTerraceTier[] = [
+    // Lower 3 broad entrance steps (matches REF1/REF5/REF6 foreground terrace apron, rise <= 0.33m)
+    { sStart: 0.0, sEnd: 1.35, topY: 0.44, halfWidthL: 2.55, halfWidthR: 3.6, walkable: true },
+    { sStart: 1.35, sEnd: 2.7, topY: 0.77, halfWidthL: 2.5, halfWidthR: 3.85, walkable: true },
+    { sStart: 2.7, sEnd: 3.95, topY: 1.1, halfWidthL: 2.45, halfWidthR: 4.1, walkable: true },
+    // Lower ascending staircase flight (12 steps x 0.56m tread x 0.33m rise = 30.5° <= 50°)
+    { sStart: 3.95, sEnd: 4.51, topY: 1.43, halfWidthL: 2.44, halfWidthR: 4.22, walkable: true },
+    { sStart: 4.51, sEnd: 5.07, topY: 1.76, halfWidthL: 2.43, halfWidthR: 4.34, walkable: true },
+    { sStart: 5.07, sEnd: 5.63, topY: 2.09, halfWidthL: 2.42, halfWidthR: 4.45, walkable: true },
+    { sStart: 5.63, sEnd: 6.19, topY: 2.42, halfWidthL: 2.41, halfWidthR: 4.56, walkable: true },
+    { sStart: 6.19, sEnd: 6.75, topY: 2.75, halfWidthL: 2.4, halfWidthR: 4.66, walkable: true },
+    { sStart: 6.75, sEnd: 7.31, topY: 3.08, halfWidthL: 2.39, halfWidthR: 4.76, walkable: true },
+    { sStart: 7.31, sEnd: 7.87, topY: 3.41, halfWidthL: 2.38, halfWidthR: 4.85, walkable: true },
+    { sStart: 7.87, sEnd: 8.43, topY: 3.74, halfWidthL: 2.37, halfWidthR: 4.94, walkable: true },
+    { sStart: 8.43, sEnd: 8.99, topY: 4.07, halfWidthL: 2.36, halfWidthR: 5.02, walkable: true },
+    { sStart: 8.99, sEnd: 9.55, topY: 4.4, halfWidthL: 2.35, halfWidthR: 5.09, walkable: true },
+    { sStart: 9.55, sEnd: 10.11, topY: 4.73, halfWidthL: 2.35, halfWidthR: 5.15, walkable: true },
+    { sStart: 10.11, sEnd: 10.67, topY: 5.06, halfWidthL: 2.34, halfWidthR: 5.2, walkable: true },
+    // Mid-terrace scenic landing 1 (y = 5.39m)
+    { sStart: 10.67, sEnd: 12.15, topY: 5.39, halfWidthL: 2.34, halfWidthR: 5.24, walkable: true },
+  ];
+
+  // Middle ascending flight (15 walkable steps x 0.54m tread x 0.33m rise -> y = 5.72..10.34m)
+  let s = 12.15;
+  let y = 5.39;
+  for (let i = 0; i < 15; i++) {
+    const t = (i + 1) / 15;
+    const sNext = Number((s + 0.54).toFixed(3));
+    y = Number((y + 0.33).toFixed(3));
+    tiers.push({
+      sStart: s,
+      sEnd: sNext,
+      topY: y,
+      halfWidthL: Number((2.34 - t * 0.14).toFixed(3)),
+      halfWidthR: Number((5.24 - t * 1.94).toFixed(3)),
+      walkable: true,
+    });
+    s = sNext;
+  }
+
+  // Mid-upper scenic overlook landing 2 (s = 20.25..21.65, y = 10.67m)
+  const landing2End = Number((s + 1.4).toFixed(3));
+  y = Number((y + 0.33).toFixed(3));
+  tiers.push({
+    sStart: s,
+    sEnd: landing2End,
+    topY: y,
+    halfWidthL: 2.24,
+    halfWidthR: 3.3,
+    walkable: true,
+  });
+  s = landing2End;
+
+  // Final upper flight toward the water surface (14 walkable steps x 0.54m tread x 0.32m rise -> y = 10.99..15.15m)
+  for (let i = 0; i < 14; i++) {
+    const t = (i + 1) / 14;
+    const sNext = Number((s + 0.54).toFixed(3));
+    y = Number((y + 0.32).toFixed(3));
+    tiers.push({
+      sStart: s,
+      sEnd: sNext,
+      topY: y,
+      halfWidthL: Number((2.24 + t * 0.22).toFixed(3)),
+      halfWidthR: Number((3.3 - t * 0.12).toFixed(3)),
+      walkable: true,
+    });
+    s = sNext;
+  }
+
+  // Summit Water-Surface Platform / 入水口观景台 (s = 29.21..32.85, y = 15.48m = waterSurfaceY - 1.02m!)
+  tiers.push({
+    sStart: s,
+    sEnd: SANDSTONE_TERRACE_SPEC.walkableEndS,
+    topY: SANDSTONE_TERRACE_SPEC.summitTopY,
+    halfWidthL: 2.75,
+    halfWidthR: 3.25,
+    walkable: true,
+  });
+
+  // Low natural mountain backrest rim strictly behind the summit platform (stays <= 16.05m < waterSurfaceY so Snell window stays 100% open!)
+  tiers.push({
+    sStart: SANDSTONE_TERRACE_SPEC.walkableEndS,
+    sEnd: 34.8,
+    topY: 16.02,
+    halfWidthL: 2.65,
+    halfWidthR: 3.35,
+    walkable: false,
+  });
+
+  return tiers;
+}
+
+export const SANDSTONE_TERRACE_TIERS: readonly SandstoneTerraceTier[] = buildSandstoneTerraceTiers();
 
 /** Diagonal staircase centerline local X (`u`) as a function of ascending distance `s`. */
 export function sandstoneTerraceCenterU(s: number): number {
-  return -2.85 + s * 0.44 + Math.sin(s * 0.26) * 0.24;
+  if (s <= 12.15) {
+    return -2.85 + s * 0.44 + Math.sin(s * 0.26) * 0.24;
+  }
+  const baseU = -2.85 + 12.15 * 0.44 + Math.sin(12.15 * 0.26) * 0.24;
+  const baseSlope = 0.44 + Math.cos(12.15 * 0.26) * 0.24 * 0.26;
+  const ds = s - 12.15;
+  const targetSlope = 0.2;
+  const blendLen = 6.0;
+  const integral = targetSlope * ds + (baseSlope - targetSlope) * blendLen * (1 - Math.exp(-ds / blendLen));
+  return baseU + integral + Math.sin(ds * 0.24) * 0.16;
+}
+
+/** Interpolated staircase half-widths (left/right of `centerU`) at ascending coordinate `s`. */
+export function sandstoneTerraceHalfWidths(s: number): { halfWidthL: number; halfWidthR: number } {
+  const tiers = SANDSTONE_TERRACE_TIERS;
+  if (s <= tiers[0].sStart) {
+    return { halfWidthL: tiers[0].halfWidthL, halfWidthR: tiers[0].halfWidthR };
+  }
+  for (let i = 0; i < tiers.length; i++) {
+    const t = tiers[i];
+    if (s <= t.sEnd) {
+      return { halfWidthL: t.halfWidthL, halfWidthR: t.halfWidthR };
+    }
+  }
+  const last = tiers[tiers.length - 1];
+  return { halfWidthL: last.halfWidthL, halfWidthR: last.halfWidthR };
+}
+
+/** Smooth approximate elevation of the sandstone staircase at ascending coordinate `s`. */
+export function sandstoneTerraceApproxY(s: number): number {
+  const tiers = SANDSTONE_TERRACE_TIERS;
+  if (s <= 0) return 0.44;
+  for (let i = 0; i < tiers.length; i++) {
+    const t = tiers[i];
+    if (s <= t.sEnd) return t.topY;
+  }
+  return SANDSTONE_TERRACE_SPEC.summitTopY;
+}
+
+/** True when world (x, z) lies within the walkable staircase corridor (plus optional padding). */
+export function isInsideStaircaseCorridor(x: number, z: number, padU = 0.65, padS = 0.65): boolean {
+  const { u, s } = worldToTerraceLocal(x, z);
+  if (s < -padS || s > SANDSTONE_TERRACE_SPEC.walkableEndS + padS) return false;
+  const cu = sandstoneTerraceCenterU(clamp(s, 0, SANDSTONE_TERRACE_SPEC.walkableEndS));
+  const hw = sandstoneTerraceHalfWidths(clamp(s, 0, SANDSTONE_TERRACE_SPEC.walkableEndS));
+  const relU = u - cu;
+  return relU >= -hw.halfWidthL - padU && relU <= hw.halfWidthR + padU;
 }
 
 /** Right-handed Three.js Y-rotation: world offset (dx, dz) -> local (lx, lz). */
@@ -1750,7 +1910,7 @@ export function buildOceanStarWorld(): OceanStarWorld {
     zone: 'center-path',
   };
 
-  // 4) sandstone-terrace (right-center warm cream stepped sandstone terrace)
+  // 4) sandstone-terrace (right-center warm cream stepped sandstone terrace extending continuously to water surface y=15.48m)
   const sandstoneTerrace = addPlacement(
     {
       name: 'sandstone-terrace',
@@ -1761,12 +1921,12 @@ export function buildOceanStarWorld(): OceanStarWorld {
       pos: { ...SANDSTONE_TERRACE_SPEC.pos },
       rotY: SANDSTONE_TERRACE_SPEC.rotY,
       scale: { x: 1, y: 1, z: 1 },
-      size: { x: 9.6, y: 6.4, z: 10.4 },
+      size: { x: 14.0, y: 16.2, z: 36.0 },
     },
     'anchor-sandstone-terrace',
   );
-  // 16 walkable carved sandstone steps (1:1 aligned with visual monolithic terrace mesh, single rise <= 0.33m <= 0.35m,
-  // climbing > 5.0m from seabed to upper scenic terrace landing with ZERO invisible air walls at front or mid-flight!)
+  // 47 continuous walkable carved sandstone steps (1:1 aligned with visual monolithic terrace mesh, single rise <= 0.33m <= 0.35m,
+  // climbing 15.0m+ from seabed all the way to the water-surface summit platform at y = 15.48m with ZERO air walls!)
   let terraceStepIdx = 0;
   for (const tier of SANDSTONE_TERRACE_TIERS) {
     if (!tier.walkable) continue;
@@ -1788,41 +1948,44 @@ export function buildOceanStarWorld(): OceanStarWorld {
       topY: tier.topY,
     });
   }
-  // Physical retaining rock colliders strictly OUTSIDE the walkable staircase corridor (left/right buttress walls &
-  // upper summit backdrop cliff behind s >= 12.15) — zero air wall at stair entrance or treads, 0 enclosure leaks!
+  // Physical retaining rock & carved stone edge-guard colliders strictly OUTSIDE the walkable staircase corridor
+  // (left/right carved parapets + solid mountain buttresses along s = 3.2..33.4 & summit back cliff behind s >= 32.85)
+  // — zero air wall at stair entrance or treads, 0 enclosure leaks, player protected from falling off elevated sides!
   {
-    const backMidS = 14.9;
-    const backCenterU = sandstoneTerraceCenterU(backMidS) + 1.4;
+    const backMidS = 34.45;
+    const backCenterU = sandstoneTerraceCenterU(SANDSTONE_TERRACE_SPEC.walkableEndS) + 0.25;
     const backW = terraceLocalToWorld(backCenterU, backMidS);
-    addBox(sandstoneTerrace.id, backW.x, backW.z, 5.8, 2.75, SANDSTONE_TERRACE_SPEC.rotY, -0.5, 12.2);
+    addBox(sandstoneTerrace.id, backW.x, backW.z, 5.6, 1.65, SANDSTONE_TERRACE_SPEC.rotY, -1.5, 17.5);
 
-    // Left buttress cliff retaining walls (outside relU < -wL along upper stairs s=2.2..13.0, sealing to perimeter-rock-4)
-    const leftWallSegs: Array<[number, number, number]> = [
-      [3.8, 1.35, 1.45],
-      [6.4, 1.4, 1.55],
-      [9.1, 1.45, 1.65],
-      [11.7, 1.5, 1.75],
-    ];
-    for (const [segS, halfW, halfD] of leftWallSegs) {
-      const uEdge = sandstoneTerraceCenterU(segS) - 2.45 - halfW - 0.12;
+    // Continuous overlapping left edge-guard parapet + mountain buttress colliders (s = 3.6 .. 33.4)
+    for (let segS = 3.8; segS <= 33.4; segS += 2.2) {
+      const hw = sandstoneTerraceHalfWidths(Math.min(segS, SANDSTONE_TERRACE_SPEC.walkableEndS));
+      const approxY = sandstoneTerraceApproxY(Math.min(segS, SANDSTONE_TERRACE_SPEC.walkableEndS));
+      const halfW = 1.55;
+      const halfD = 1.55;
+      const uEdge = sandstoneTerraceCenterU(segS) - hw.halfWidthL - halfW - 0.14;
       const lw = terraceLocalToWorld(uEdge, segS);
-      addBox(sandstoneTerrace.id, lw.x, lw.z, halfW, halfD, SANDSTONE_TERRACE_SPEC.rotY, -0.5, 7.5);
+      addBox(sandstoneTerrace.id, lw.x, lw.z, halfW, halfD, SANDSTONE_TERRACE_SPEC.rotY, -1.5, Math.max(7.5, approxY + 2.4));
     }
-    // Bridge rock shoulder sealing between left stair cliff root and perimeter-rock-4 (behind orange-coral, never in front of stairs)
+    // Bridge rock shoulder sealing between left stair cliff root and northern lagoon perimeter (behind orange-coral, never in front of stairs)
     const nwBridge = terraceLocalToWorld(sandstoneTerraceCenterU(4.6) - 4.5, 4.6);
-    addBox(sandstoneTerrace.id, nwBridge.x, nwBridge.z, 2.1, 2.2, SANDSTONE_TERRACE_SPEC.rotY, -0.5, 5.5);
+    addBox(sandstoneTerrace.id, nwBridge.x, nwBridge.z, 2.2, 2.3, SANDSTONE_TERRACE_SPEC.rotY, -1.5, 6.5);
+    const nwBridge2 = terraceLocalToWorld(sandstoneTerraceCenterU(8.4) - 4.6, 8.4);
+    addBox(sandstoneTerrace.id, nwBridge2.x, nwBridge2.z, 2.2, 2.3, SANDSTONE_TERRACE_SPEC.rotY, -1.5, 9.0);
 
-    // Right buttress retaining wall (outside relU > wR along upper stairs s=5.0..13.0, sealing cleanly to cave/perimeter-rock-5)
-    const rightWallSegs: Array<[number, number, number]> = [
-      [6.2, 1.4, 1.85],
-      [9.4, 1.4, 1.95],
-      [12.1, 1.4, 1.8],
-    ];
-    for (const [segS, halfW, halfD] of rightWallSegs) {
-      const uEdge = sandstoneTerraceCenterU(segS) + 4.95 + halfW;
+    // Continuous overlapping right edge-guard parapet + mountain buttress colliders (s = 5.6 .. 33.4)
+    for (let segS = 5.8; segS <= 33.4; segS += 2.2) {
+      const hw = sandstoneTerraceHalfWidths(Math.min(segS, SANDSTONE_TERRACE_SPEC.walkableEndS));
+      const approxY = sandstoneTerraceApproxY(Math.min(segS, SANDSTONE_TERRACE_SPEC.walkableEndS));
+      const halfW = 1.6;
+      const halfD = 1.65;
+      const uEdge = sandstoneTerraceCenterU(segS) + hw.halfWidthR + halfW + 0.14;
       const rw = terraceLocalToWorld(uEdge, segS);
-      addBox(sandstoneTerrace.id, rw.x, rw.z, halfW, halfD, SANDSTONE_TERRACE_SPEC.rotY, -0.5, 8.5);
+      addBox(sandstoneTerrace.id, rw.x, rw.z, halfW, halfD, SANDSTONE_TERRACE_SPEC.rotY, -1.5, Math.max(8.5, approxY + 2.4));
     }
+    // Right flank root seal connecting staircase right buttress to cave-opening / eastern perimeter ring
+    const neBridge = terraceLocalToWorld(sandstoneTerraceCenterU(10.5) + 6.2, 10.5);
+    addBox(sandstoneTerrace.id, neBridge.x, neBridge.z, 2.2, 2.4, SANDSTONE_TERRACE_SPEC.rotY, -1.5, 9.5);
   }
   anchors['sandstone-terrace'] = {
     name: 'sandstone-terrace',
@@ -1951,8 +2114,8 @@ export function buildOceanStarWorld(): OceanStarWorld {
     { x: -14.2, z: -14.2, sx: 4.4, sy: 3.2, sz: 4.2, rotY: 0.25, blue: true, solid: true },
     // North-center bridge (behind orange-coral to sandstone-terrace — closes gap behind orange-coral into ridge-backdrop)
     { x: 1.4, z: -13.2, sx: 3.0, sy: 2.2, sz: 2.6, rotY: -0.3, solid: true },
-    // East-north gap (between sandstone-terrace and cave-opening)
-    { x: 11.4, z: -8.6, sx: 3.6, sy: 3.0, sz: 3.4, rotY: 0.4, blue: true, solid: true },
+    // East-north gap (between sandstone-terrace right flank and cave-opening — clear of stair treads!)
+    { x: 12.6, z: -8.2, sx: 3.4, sy: 2.8, sz: 3.2, rotY: 0.4, blue: true, solid: true },
     // Framing corner stones flanking the wide south/SW/SE lagoon passes (keep REF1 bottom corners grounded!)
     { x: 10.6, z: 7.4, sx: 2.4, sy: 1.5, sz: 2.2, rotY: 0.25, solid: true },
     { x: -8.8, z: 8.4, sx: 2.6, sy: 1.55, sz: 2.3, rotY: 0.5, solid: true },
@@ -1985,6 +2148,8 @@ export function buildOceanStarWorld(): OceanStarWorld {
   for (let i = 0; i < outerRingCount; i++) {
     const ang = (i / outerRingCount) * Math.PI * 2;
     const bp = lagoonBoundaryPointAt(ang);
+    // Keep the extended walkable sandstone staircase corridor 100% clear of obstructing perimeter boulders!
+    if (isInsideStaircaseCorridor(bp.x, bp.z, 2.4, 1.2)) continue;
     // Keep northern REF1 sightline rocks behind orange-coral low enough not to intrude into REF1 view
     const isNorthCenter = bp.z < -12.0 && Math.abs(bp.x) < 13.5;
     const sx = isNorthCenter ? 3.2 : 3.7 + (i % 3) * 0.55;
@@ -2574,8 +2739,8 @@ export function buildOceanStarWorld(): OceanStarWorld {
     // North-West sector (beyond pitted-cliff flank)
     { id: 'pl-nw-coral', name: 'nw-coral-forest', kind: 'coral-forest', sector: 'NW', pos: { x: -24.5, y: terrainHeightAt(-24.5, -13.0), z: -13.0 }, rotY: 0.65, scale: 1.1, switchDist: 26, walkableApproach: { x: -25.0, z: -6.5 } },
     { id: 'pl-nw-spire', name: 'nw-reef-spire', kind: 'rock-spire', sector: 'NW', pos: { x: -19.0, y: terrainHeightAt(-19.0, -17.5), z: -17.5 }, rotY: -0.4, scale: 1.0, switchDist: 26, walkableApproach: { x: -24.0, z: -7.5 } },
-    // North outer flank (visible through / beside REF1 corridor without crowding REF1 center)
-    { id: 'pl-north-east-arch', name: 'ne-outer-arch', kind: 'reef-arch', sector: 'N', pos: { x: 16.5, y: terrainHeightAt(16.5, -15.5), z: -15.5 }, rotY: -0.62, scale: 1.0, switchDist: 25, walkableApproach: { x: 18.5, z: -9.5 } },
+    // North outer flank (framed beside the sandstone staircase right flank without overlapping treads)
+    { id: 'pl-north-east-arch', name: 'ne-outer-arch', kind: 'reef-arch', sector: 'N', pos: { x: 20.5, y: terrainHeightAt(20.5, -13.5), z: -13.5 }, rotY: -0.62, scale: 1.0, switchDist: 25, walkableApproach: { x: 20.0, z: -9.0 } },
     // North-East sector (around cave-opening flank)
     { id: 'pl-ne-crystal', name: 'ne-crystal-reef', kind: 'crystal-reef', sector: 'NE', pos: { x: 25.5, y: terrainHeightAt(25.5, -11.5), z: -11.5 }, rotY: -0.75, scale: 1.15, switchDist: 26, walkableApproach: { x: 23.5, z: -8.5 } },
     { id: 'pl-ne-spire', name: 'ne-reef-spire', kind: 'rock-spire', sector: 'NE', pos: { x: 29.0, y: terrainHeightAt(29.0, -3.5), z: -3.5 }, rotY: -1.1, scale: 1.1, switchDist: 26, walkableApproach: { x: 24.5, z: -2.0 } },
@@ -3342,7 +3507,7 @@ export const CAMERA_COLLISION = {
   /** Minimum third-person spring-arm distance (m) when pulled in to avoid occlusion/walls. */
   minArmDist: 1.85,
   /** Safe underwater ceiling for camera Y so camera never pierces above the 16.5m water surface dome. */
-  maxCameraY: 15.85,
+  maxCameraY: 16.15,
 } as const;
 
 export interface CameraObstacleVolume {
@@ -4393,13 +4558,19 @@ export class OceanStarWalker {
       if (targetVy === 0 && Math.abs(this.vy) < 0.018) {
         this.vy = 0;
       }
-      if (vertDir > 0 && this.y >= OCEAN_STAR.maxSwimY - 1e-4 && this.vy > 0) {
+      // Standard mid-water swim ceiling is maxSwimY (13.5m); if hero stepped off the high water-surface stair platform
+      // (> 13.5m), never snap them downward — gently cap at waterSurfaceY - 0.65m instead.
+      const activeSwimCeil =
+        this.y > OCEAN_STAR.maxSwimY + 0.05
+          ? Math.min(OCEAN_STAR.waterSurfaceY - 0.65, Math.max(this.y, groundBefore))
+          : OCEAN_STAR.maxSwimY;
+      if (vertDir > 0 && this.y >= activeSwimCeil - 1e-4 && this.vy > 0) {
         this.vy = 0;
       }
 
       this.y += 0.5 * (prevVy + this.vy) * safeDt;
-      if (this.y > OCEAN_STAR.maxSwimY) {
-        this.y = OCEAN_STAR.maxSwimY;
+      if (this.y > activeSwimCeil) {
+        this.y = activeSwimCeil;
         if (this.vy > 0) this.vy = 0;
       }
     } else {
