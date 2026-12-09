@@ -654,6 +654,8 @@ export function stylizeGenshinToon(
   const shadowFloorScale = opts.shadowFloorScale ?? 1.0;
 
   mat.userData.materialClass = matClass;
+  // Bound the vertex shader's strongest current surge and flutter at maximum blade height.
+  mat.userData.maxHorizontalSway = sway * (currentAligned ? 5.65 : 2.52);
   mat.userData.materialPreset = {
     ...preset,
     roughness: matRoughness,

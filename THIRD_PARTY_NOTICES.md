@@ -19,7 +19,7 @@ Local license archive: `assets-src/third-party/polyhaven/LICENSE-CC0.txt`
 
 | Component | Author / Project | Source URL | License | Usage |
 | --- | --- | --- | --- | --- |
-| `three` (`r187`) & `three/addons` (`GLTFLoader`, `DRACOLoader`, `KTX2Loader`, `EffectComposer`, `UnrealBloomPass`, `SMAAPass`, `OutputPass`, `FXAAShader`, `BufferGeometryUtils`, `MeshoptDecoder`) | Three.js Contributors | https://github.com/mrdoob/three.js | MIT | WebGL2 rendering, post-processing pipeline, Draco/Meshopt/KTX2 loaders |
+| `three` (`r187`) & `three/addons` (`GLTFLoader`, `DRACOLoader`, `KTX2Loader`, `EffectComposer`, `UnrealBloomPass`, `SMAAPass`, `OutputPass`, `FXAAShader`, `BufferGeometryUtils`, `MeshoptDecoder`, `MeshoptSimplifier`) | Three.js Contributors | https://github.com/mrdoob/three.js | MIT | WebGL2 rendering, post-processing, Draco/Meshopt/KTX2 loading, and geometry simplification |
 
 ## First-Party Internal Adaptations — `web3A` (Authorized per Directive A24)
 

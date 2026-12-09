@@ -3,7 +3,7 @@
 //   1. Waits strictly on `ocean-star:ready` event (zero waitForTimeout guessing)
 //   2. On first visible frame: heroSource==='express', glbs===20/20, ZERO primitive robot nodes,
 //      loading screen (#osLoadingScreen) hidden after ready
-//   3. All 8 REF1 anchors (= 1 each), walkability >= 90%, draw calls <= 320, triangles <= 700k,
+//   3. All 8 REF1 anchors (= 1 each), walkability >= 90%, main + shadow <= 190 calls and 1.8M triangles at spawn,
 //      real-time shadows + contact AO decals enabled, ground caustics uniform/map present,
 //      EffectComposer postprocess (ACES + bloom + outline + SMAA/FXAA) & quality tier switching
 //   4. Hero movement with keyboard controls, HUD reset/mute persistence, portrait 390x844 no-scroll & >=48px
@@ -212,10 +212,9 @@ try {
   for (const a of ANCHORS) {
     assert.equal(report.anchors[a], 1, `anchor ${a} count=${report.anchors[a]}`);
   }
-  if (report.renderInfo) {
-    assert.ok(report.renderInfo.calls <= 400, `draw calls ${report.renderInfo.calls} > 400`);
-    assert.ok(report.renderInfo.triangles <= 2600000, `triangles ${report.renderInfo.triangles} > 2.6M (A44 quality-first)`);
-  }
+  assert.ok(report.renderInfo, 'missing main + shadow draw counts');
+  assert.ok(report.renderInfo.calls <= 190, `main + shadow draw calls ${report.renderInfo.calls} > 190`);
+  assert.ok(report.renderInfo.triangles <= 1800000, `main + shadow triangles ${report.renderInfo.triangles} > 1.8M`);
   // Heightfield terrain, multi-scale sand ripples, Voronoi caustics, coral SSS, shell iridescence & 6 hi-poly assets
   assert.ok(report.terrain?.layers >= 3, `terrain layers ${report.terrain?.layers} < 3`);
   assert.ok(
@@ -666,8 +665,8 @@ try {
       assert.ok(stats.lumaStd >= 14, `dir ${dir.id} flat/invalid render (lumaStd=${stats.lumaStd.toFixed(1)})`);
       assert.ok(stats.blankPct <= 15.0, `dir ${dir.id} blank background ${stats.blankPct.toFixed(2)}% > 15%`);
       if (dirRt.renderInfo) {
-        assert.ok(dirRt.renderInfo.calls <= 400, `dir ${dir.id} draw calls ${dirRt.renderInfo.calls} > 400`);
-        assert.ok(dirRt.renderInfo.triangles <= 2600000, `dir ${dir.id} tris ${dirRt.renderInfo.triangles} > 2.6M (A44)`);
+        assert.ok(dirRt.renderInfo.calls <= 190, `dir ${dir.id} draw calls ${dirRt.renderInfo.calls} > 190`);
+        assert.ok(dirRt.renderInfo.triangles <= 1800000, `dir ${dir.id} tris ${dirRt.renderInfo.triangles} > 1.8M`);
         maxCalls8 = Math.max(maxCalls8, dirRt.renderInfo.calls);
         maxTris8 = Math.max(maxTris8, dirRt.renderInfo.triangles);
       }
@@ -704,7 +703,7 @@ try {
     const fRest = await E(() => window.__frames);
     await page.waitForFunction((t) => window.__frames >= t, fRest + 2, { timeout: 15000 });
     step(
-      `360° 8-dir horizon & proximity-LOD ok (maxBlank=${maxBlankPct.toFixed(1)}%<=15%, maxCalls=${maxCalls8}<=400, maxTris=${maxTris8}<=2.6M, pl-south-arch ${farArch.mode}@${farArch.distM}m -> ${nearArch.mode}@${nearArch.distM}m)`,
+      `360° 8-dir horizon & proximity-LOD ok (maxBlank=${maxBlankPct.toFixed(1)}%<=15%, maxCalls=${maxCalls8}<=190, maxTris=${maxTris8}<=1.8M, pl-south-arch ${farArch.mode}@${farArch.distM}m -> ${nearArch.mode}@${nearArch.distM}m)`,
     );
   }
 
@@ -2126,8 +2125,10 @@ try {
 
     const blockHero = (route) => route.abort();
     const blockStarfish = (route) => route.abort();
+    const blockShell = (route) => route.abort();
     await page.route('**/models/seer-express.glb', blockHero);
     await page.route('**/models/oceanstar/starfish.glb', blockStarfish);
+    await page.route('**/models/cc0/lambis_shell.glb', blockShell);
 
     await page.goto(rootUrl, { waitUntil: 'commit', timeout: 20000 });
     await page.waitForFunction(() => Boolean(window.__osErrFired), undefined, { timeout: 60000 });
@@ -2155,9 +2156,14 @@ try {
     assert.equal(failState.retryVisible, true, 'retry button must be visible on failure');
     assert.ok(failState.errorText.length > 0, 'error message must be shown');
 
-    // Unblock and click Retry — must succeed cleanly without reloading page
+    // The textured shell is part of the first-frame barrier even after the hero and catalog recover.
     await page.unroute('**/models/seer-express.glb', blockHero);
     await page.unroute('**/models/oceanstar/starfish.glb', blockStarfish);
+    await page.click('#osRetryBtn');
+    await page.waitForFunction(() => window.__seer.lastLoadError?.includes('lambis_shell.glb'), undefined, { timeout: 120000 });
+    assert.equal(await page.evaluate(() => window.__seer.oceanStar.revealed), false, 'the scene must wait for the textured shell');
+
+    await page.unroute('**/models/cc0/lambis_shell.glb', blockShell);
     await page.click('#osRetryBtn');
     await page.waitForFunction(() => Boolean(window.__osReadyFired), undefined, { timeout: 120000 });
 
@@ -2169,8 +2175,9 @@ try {
     assert.equal(recovered.rt.assets.loaded, 20);
     assert.equal(recovered.rt.assets.failed, 0);
     assert.equal(recovered.rt.hasPrimitiveRobotNodes, false);
+    assert.equal(recovered.rt.density.cc0ShellLoaded, true);
     assert.equal(recovered.loadingVisible, false);
-    step('§0 failure-to-retry flow ok (stays on loading screen with 0 placeholders, retries cleanly to 20/20 + express)');
+    step('§0 failure-to-retry flow ok (20/20 + express + textured shell before reveal)');
   } finally {
     await browser.close().catch(() => {});
   }

@@ -16,6 +16,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { OCEAN_STAR_COLOR_SPEC } from '../game/ocean-star.ts';
+import { INSTANCE_PASS_LAYER } from './assets/ocean-star/instanceVisibility.ts';
 
 export type QualityTier = 'high' | 'medium' | 'low';
 
@@ -211,6 +212,7 @@ class SceneAndSSAOPass extends Pass {
     renderer.autoClear = true;
     const prevLayerMask = this.camera.layers.mask;
     this.camera.layers.set(0);
+    this.camera.layers.enable(INSTANCE_PASS_LAYER.main);
     renderer.setRenderTarget(this.sceneRT);
     renderer.clear(true, true, true);
     renderer.render(this.scene, this.camera);
@@ -792,6 +794,7 @@ export class OceanStarPostPipeline {
       this.hooks.onPrepareVolumetrics?.(this.camera, null, this.width, this.height);
       this.camera.layers.enable(0);
       this.camera.layers.enable(2);
+      this.camera.layers.enable(INSTANCE_PASS_LAYER.main);
       this.renderer.render(this.scene, this.camera);
       this.sceneSsaoPass.lastSceneInfo.calls = this.renderer.info.render.calls;
       this.sceneSsaoPass.lastSceneInfo.triangles = this.renderer.info.render.triangles;

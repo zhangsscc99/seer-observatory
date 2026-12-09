@@ -17,6 +17,7 @@ import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareWithRef1 } from './ref1-metrics.mjs';
+import { checkInstanceLods, measureInstanceTransitions, measurePassVisibility } from './instance-lod-metrics.mjs';
 
 const { chromium } = await import('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -145,6 +146,7 @@ async function openReady(width, height, errors) {
             heroSource: window.__seer?.robotView?.source ?? null,
             assets: window.__seer?.oceanStar?.getAssetSummary?.() ?? null,
             hasPrimitiveRobotNodes: window.__seer?.oceanStar?.detectPrimitiveRobotNodes?.() ?? true,
+            instanceLods: window.__seer?.oceanStar?.getInstanceLodReport?.() ?? null,
             loadingVisible: loadingEl ? getComputedStyle(loadingEl).display !== 'none' : true,
           };
         });
@@ -277,9 +279,10 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
   try {
     await waitFrames(page, 2);
 
-    const { firstSnap, runtime, loadingVisible } = await page.evaluate(() => ({
+    const { firstSnap, runtime, instanceLods, loadingVisible } = await page.evaluate(() => ({
       firstSnap: window.__osReadyFirstSnap,
       runtime: window.__seer.oceanStar.verifyRuntime(),
+      instanceLods: window.__seer.oceanStar.getInstanceLodReport(),
       loadingVisible: getComputedStyle(document.getElementById('osLoadingScreen')).display !== 'none',
     }));
 
@@ -301,6 +304,17 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
         console.log('FAIL  loading screen still visible on ready event');
         viewOk = false;
       }
+    }
+    const lodErrors = [...new Set([...checkInstanceLods(firstSnap?.instanceLods), ...checkInstanceLods(instanceLods)])];
+    const firstShells = firstSnap?.instanceLods?.batches.find((batch) => batch.name === 'cc0-seashells-instanced');
+    if (!firstShells?.passes.main.locked || firstShells.passes.main.lockedOutsideLod0) {
+      lodErrors.push('the first frame must draw the nearby seashells at LOD0');
+    }
+    if (lodErrors.length) {
+      console.log(`FAIL  instance LOD / first-frame materials: ${lodErrors.join(', ')}`);
+      viewOk = false;
+    } else {
+      console.log('PASS  three instance geometry levels, near LOD0 and complete materials from the first frame');
     }
 
     if (runtime.heroSource !== 'express' || runtime.hasPrimitiveRobotNodes || loadingVisible) {
@@ -331,9 +345,12 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
       console.log(`FAIL  ground caustics missing: ${JSON.stringify(runtime.groundCaustics)}`);
       viewOk = false;
     }
-    if (runtime.renderInfo && (runtime.renderInfo.calls > 400 || runtime.renderInfo.triangles > 2600000)) {
-      console.log(`FAIL  render budget exceeded: calls=${runtime.renderInfo.calls}, tris=${runtime.renderInfo.triangles}`);
+    const info = runtime.renderInfo;
+    if (!info || info.calls > 190 || info.triangles > 1800000) {
+      console.log(`FAIL  main + shadow budget (190 calls / 1.8M tris): ${JSON.stringify(info)}`);
       viewOk = false;
+    } else {
+      console.log(`PASS  main + shadow budget ${info.calls}/190 calls, ${info.triangles}/1800000 tris`);
     }
     if (
       !runtime.terrain?.cc0TexturesLoaded ||
@@ -858,6 +875,29 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
       if (!cmp.satPass || !cmp.highSatPass || !cmp.huePass || !matAuditPass || !bloomPass || !emissivePass || !distDesatMonotonic || !causticPass || !rockStripePass) {
         viewOk = false;
       }
+
+      await page.setViewportSize({ width: w, height: h });
+      await page.evaluate(() => window.__seer.oceanStar.clearCamera());
+      await waitFrames(page, 2);
+      const visibility = await measurePassVisibility(page);
+      const visibilityPass = visibility.reflectionOnly > 0 && visibility.shadowOnly > 0 &&
+        visibility.sameCountSwaps > 0 && visibility.staleStaticUploads === 0 && visibility.redundantStaticUploads === 0 &&
+        visibility.offscreenFish > 0 && visibility.offscreenVents > 0 && visibility.offscreenUploads === 0 &&
+        visibility.hysteresis.join(',') === '0,0,1,2,2,1,1,2,0';
+      console.log(`${visibilityPass ? 'PASS' : 'FAIL'}  per-pass visibility and uploads ${JSON.stringify(visibility)}`);
+      viewOk &&= visibilityPass;
+
+      await waitFrames(page, 2);
+      const transitions = await measureInstanceTransitions(page);
+      const frameDiffs = transitions.frames.flatMap(({ main, reflection }) => [main, reflection]);
+      const p99 = Math.max(...frameDiffs.map((diff) => diff.p99));
+      const over8 = Math.max(...frameDiffs.map((diff) => diff.over8));
+      const exercised = new Set(transitions.samples.filter(({ changed }) => changed > 0).map(({ name }) => name));
+      const pixelPass = p99 <= 3 && over8 <= 0.005 && transitions.controlChanged === 0 && transitions.missingMaterials === 0 &&
+        ['cc0-seashells-instanced', 'orange-tuft-glb-instanced', 'grass-tuft-instanced',
+          'distant-mountain-glb-plateau-mesas'].every((name) => exercised.has(name));
+      console.log(`${pixelPass ? 'PASS' : 'FAIL'}  fixed-camera LOD pixels P99=${p99}/255 <= 3/255, Δ>8/255 area=${(over8 * 100).toFixed(3)}% <= 0.5%, ${exercised.size} batches, missing materials=${transitions.missingMaterials}, A/A changed pixels=${transitions.controlChanged}`);
+      viewOk &&= pixelPass;
     }
   } finally {
     await browser.close().catch(() => {});

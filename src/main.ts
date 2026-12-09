@@ -238,7 +238,7 @@ function renderOneFrame(now: number): void {
 
   controls.poll();
   oceanStar.update(time, dt, camera, controls, cam, sfx, (zone) => hud.setZone(zone));
-  oceanStar.renderWaterReflection(camera);
+  oceanStar.renderWaterReflection();
   hud.setMoveState({
     running: controls.run,
     sprintBlend: oceanStar.walker.sprintBlend,
