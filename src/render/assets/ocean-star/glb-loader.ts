@@ -1,11 +1,14 @@
-// Compressed Tripo GLB catalog, single-fetch cache, Draco + Meshopt + KTX2Loader pipeline,
+// Compressed Tripo GLB catalog, Draco + Meshopt + KTX2Loader pipeline,
 // and Genshin-style anime cel-shaded material calibrator calibrated to REF1 + §5.
-// Zero procedural fallback: every GLB must succeed before the scene is revealed (§0).
+// The startup set must succeed before the scene is revealed.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { decodeOceanStarAsset, downloadOceanStarAsset } from './asset-queue.ts';
+import catalog from './stream-catalog.json';
+import { materialTextureBindings, type StreamSource } from './streaming.ts';
 import { MATERIAL_CLASS_PRESETS, type MaterialClassId, type OceanStarMaterials } from './materials.ts';
 import {
   clampRgbHexSaturation,
@@ -121,7 +124,7 @@ export interface OceanStarGlbSpec {
   calibration: GlbCalibration;
 }
 
-/** All 20 compressed Tripo assets — loaded in parallel before revealing the scene (§0, A40 low-sat harmony). */
+/** Original Tripo assets and their A40 color calibration. */
 export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
   // ── CORE REF1 LANDMARKS (A40 per-category saturation caps + emissive x0.7) ──
   {
@@ -554,6 +557,9 @@ export const OCEAN_STAR_GLB_CATALOG: readonly OceanStarGlbSpec[] = [
 ] as const;
 
 export const OCEAN_STAR_GLB_COUNT = OCEAN_STAR_GLB_CATALOG.length;
+export const STREAMED_CAVE_ID = 'cave-crystal' as const;
+const STARTUP_GLBS = OCEAN_STAR_GLB_CATALOG.filter((spec) => spec.id !== STREAMED_CAVE_ID);
+export const OCEAN_STAR_STARTUP_ASSET_COUNT = STARTUP_GLBS.length + 4; // Coarse cave, shell, terrain maps and first-frame geometry
 
 export interface LoadedGlbAsset {
   id: OceanStarGlbId;
@@ -566,7 +572,7 @@ export interface LoadedGlbAsset {
   triangles: number;
 }
 
-export type GlbLoadState = 'pending' | 'loading' | 'loaded' | 'error';
+export type GlbLoadState = 'pending' | 'loading' | 'loaded' | 'error' | 'coarse';
 
 export interface GlbLoadSummary {
   expected: number;
@@ -584,15 +590,17 @@ const SPEC_BY_ID = new Map<OceanStarGlbId, OceanStarGlbSpec>(
 
 let sharedLoader: GLTFLoader | null = null;
 let sharedKtx2: KTX2Loader | null = null;
+let sharedDraco: DRACOLoader;
+let decoderSetup: Promise<void> | undefined;
 
 /** Initialize shared GLTFLoader with Draco + Meshopt + KTX2/Basis support. */
 export function initGlbLoaders(renderer?: THREE.WebGLRenderer): GLTFLoader {
   if (!sharedLoader) {
     const base = import.meta.env.BASE_URL;
-    const draco = new DRACOLoader().setDecoderPath(`${base}draco/`);
+    sharedDraco = new DRACOLoader().setDecoderPath(`${base}draco/`).setWorkerLimit(1);
     sharedKtx2 = new KTX2Loader().setTranscoderPath(`${base}basis/`);
     sharedLoader = new GLTFLoader()
-      .setDRACOLoader(draco)
+      .setDRACOLoader(sharedDraco)
       .setMeshoptDecoder(MeshoptDecoder)
       .setKTX2Loader(sharedKtx2);
   }
@@ -600,6 +608,29 @@ export function initGlbLoaders(renderer?: THREE.WebGLRenderer): GLTFLoader {
     sharedKtx2.detectSupport(renderer);
   }
   return sharedLoader;
+}
+
+function prepareDecoder(): Promise<void> {
+  const base = import.meta.env.BASE_URL;
+  decoderSetup ??= Promise.all([
+    downloadOceanStarAsset(`${base}draco/draco_wasm_wrapper.js`),
+    downloadOceanStarAsset(`${base}draco/draco_decoder.wasm`),
+  ]).then(([wrapper, wasm]) => {
+    sharedDraco.setDecoderPath({
+      js: URL.createObjectURL(new Blob([wrapper], { type: 'text/javascript' })),
+      wasm: URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' })),
+    });
+  }).catch((error) => {
+    decoderSetup = undefined;
+    throw error;
+  });
+  return decoderSetup;
+}
+
+export async function loadOceanStarGltf(url: string, signal?: AbortSignal, bytes?: number) {
+  const loader = initGlbLoaders();
+  const [data] = await Promise.all([downloadOceanStarAsset(url, signal, bytes), prepareDecoder()]);
+  return decodeOceanStarAsset(() => loader.parseAsync(data, THREE.LoaderUtils.extractUrlBase(url)), signal);
 }
 
 function createCalibratedToonMaterial(
@@ -628,6 +659,7 @@ function createCalibratedToonMaterial(
     gradientMap: mats.gradientMap,
     side: cal.doubleSided || preset.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
   });
+  mat.name = `ocean-star:${assetId}`;
 
   const maxSat = MATERIAL_SATURATION_CAPS[cal.category];
   const clampedTintHex = clampRgbHexSaturation(cal.tint, maxSat);
@@ -1129,60 +1161,128 @@ function createCalibratedToonMaterial(
   return mat;
 }
 
-/** Extract & normalize the first mesh of a Tripo GLB: base on y=0, centered X/Z, height = 1.0. */
+function glbMesh(root: THREE.Object3D): THREE.Mesh {
+  root.updateMatrixWorld(true);
+  let target: THREE.Mesh | undefined;
+  root.traverse((object) => {
+    if (!target && object instanceof THREE.Mesh) target = object;
+  });
+  if (!target) throw new Error('GLB contains no mesh');
+  return target;
+}
+
+function normalizeGeometry(mesh: THREE.Mesh, rotation: number, originalBounds?: readonly number[]): THREE.BufferGeometry {
+  const geo = mesh.geometry;
+  if (originalBounds) {
+    const [x0, y0, z0, x1, y1, z1] = originalBounds;
+    const inverseHeight = 1 / (y1 - y0);
+    const x = (x1 - x0) * inverseHeight / 2;
+    const z = (z1 - z0) * inverseHeight / 2;
+    geo.applyMatrix4(new THREE.Matrix4().makeScale(inverseHeight, inverseHeight, inverseHeight)
+      .multiply(new THREE.Matrix4().makeTranslation(-(x0 + x1) / 2, -y0, -(z0 + z1) / 2))
+      .multiply(new THREE.Matrix4().makeRotationY(rotation))
+      .multiply(mesh.matrixWorld));
+    // Both geometries use the same full envelope and normalization.
+    geo.boundingBox = new THREE.Box3(new THREE.Vector3(-x, 0, -z), new THREE.Vector3(x, 1, z));
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.5, 0), Math.hypot(x, 0.5, z));
+    return geo;
+  }
+  geo.applyMatrix4(mesh.matrixWorld);
+  if (Math.abs(rotation) > 1e-5) geo.rotateY(rotation);
+  geo.computeBoundingBox();
+  const box = geo.boundingBox!;
+  const size = box.getSize(new THREE.Vector3());
+  if (!(size.y > 1e-5)) throw new Error('GLB has no height');
+  const center = box.getCenter(new THREE.Vector3());
+  const invH = 1 / size.y;
+  geo.translate(-center.x, -box.min.y, -center.z);
+  geo.scale(invH, invH, invH);
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+function disposeGlbScene(root: THREE.Object3D, keepGeometry?: THREE.BufferGeometry, keepMaterial?: THREE.Material): void {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    geometries.add(object.geometry);
+    for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+      materials.add(material);
+    }
+  });
+  const kept = new Set(keepMaterial ? materialTextureBindings(keepMaterial) : []);
+  const keptImages = new Set([...kept].map((texture) => texture.image));
+  const closes = new Set<ImageBitmap>();
+  const textures = new Set([...materials].flatMap(materialTextureBindings));
+  for (const texture of textures) {
+    if (kept.has(texture)) continue;
+    if (typeof ImageBitmap !== 'undefined' && texture.image instanceof ImageBitmap && !keptImages.has(texture.image)) {
+      closes.add(texture.image);
+    }
+    texture.dispose();
+  }
+  for (const image of closes) image.close();
+  for (const material of materials) material.dispose();
+  for (const geometry of geometries) {
+    if (geometry !== keepGeometry) geometry.dispose();
+  }
+}
+
 function normalizeTripoGlb(
   id: OceanStarGlbId,
   root: THREE.Object3D,
   cal: GlbCalibration,
   mats: OceanStarMaterials,
-): LoadedGlbAsset | null {
-  root.updateMatrixWorld(true);
-  let targetMesh: THREE.Mesh | null = null;
-  root.traverse((o) => {
-    if (!targetMesh && (o as THREE.Mesh).isMesh) {
-      targetMesh = o as THREE.Mesh;
-    }
-  });
-  if (!targetMesh) return null;
-  const mesh = targetMesh as THREE.Mesh;
-
-  const geo = mesh.geometry.clone();
-  geo.applyMatrix4(mesh.matrixWorld);
-  if (Math.abs(cal.baseRotY) > 1e-5) {
-    geo.rotateY(cal.baseRotY);
+  originalBounds?: readonly number[],
+): LoadedGlbAsset {
+  let geo: THREE.BufferGeometry | undefined;
+  let material: THREE.MeshToonMaterial | undefined;
+  try {
+    const mesh = glbMesh(root);
+    const src = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+    if (!src.map || !mesh.geometry.hasAttribute('uv')) throw new Error(`${id}: missing albedo or UVs`);
+    geo = normalizeGeometry(mesh, cal.baseRotY, originalBounds);
+    material = createCalibratedToonMaterial(src, cal, mats, id);
+    const size = geo.boundingBox!.getSize(new THREE.Vector3());
+    return {
+      id,
+      geometry: geo,
+      material,
+      aspect: { x: size.x, y: 1, z: size.z },
+      triangles: (geo.index?.count ?? geo.attributes.position.count) / 3,
+    };
+  } finally {
+    disposeGlbScene(root, geo, material);
   }
-  geo.computeBoundingBox();
-  const box = geo.boundingBox!;
-  const size = box.getSize(new THREE.Vector3());
-  if (!(size.y > 1e-5)) {
-    geo.dispose();
-    return null;
-  }
+}
 
-  const center = box.getCenter(new THREE.Vector3());
-  const invH = 1.0 / size.y;
-  geo.translate(-center.x, -box.min.y, -center.z);
-  geo.scale(invH, invH, invH);
-  geo.computeBoundingBox();
-  geo.computeBoundingSphere();
-
-  const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-  const material = createCalibratedToonMaterial(srcMat, cal, mats, id);
-  const tris = geo.index ? Math.round(geo.index.count / 3) : Math.round((geo.attributes.position?.count ?? 0) / 3);
-
+export function caveCrystalStreamSource(): StreamSource {
+  const detail = catalog.caveCrystal.detail;
+  const url = `${import.meta.env.BASE_URL}models/oceanstar-stream/${detail.file}`;
   return {
-    id,
-    geometry: geo,
-    material,
-    aspect: { x: size.x * invH, y: 1.0, z: size.z * invH },
-    triangles: tris,
+    key: STREAMED_CAVE_ID,
+    url,
+    bytes: detail.bytes,
+    hash: detail.hash,
+    triangles: detail.triangles,
+    load: async (signal) => {
+      const gltf = await loadOceanStarGltf(url, signal, detail.bytes);
+      return {
+        assemble: () => {
+          const geometry = normalizeGeometry(
+            glbMesh(gltf.scene), SPEC_BY_ID.get(STREAMED_CAVE_ID)!.calibration.baseRotY, catalog.caveCrystal.normalization,
+          );
+          disposeGlbScene(gltf.scene, geometry);
+          return geometry;
+        },
+        discard: () => disposeGlbScene(gltf.scene),
+      };
+    },
   };
 }
 
-/**
- * Single-fetch asset bank for Ocean Star's 20 compressed Tripo GLBs.
- * Zero procedural fallback: supports full parallel load, progress tracking, and retry on error.
- */
 export class OceanStarGlbBank {
   private readonly resolved = new Map<OceanStarGlbId, LoadedGlbAsset>();
   private readonly states = new Map<OceanStarGlbId, GlbLoadState>();
@@ -1190,147 +1290,65 @@ export class OceanStarGlbBank {
   private startTs = 0;
   private allReadyMs: number | null = null;
 
-  constructor() {
-    for (const s of OCEAN_STAR_GLB_CATALOG) {
-      this.states.set(s.id, 'pending');
-    }
-  }
-
   getCached(id: OceanStarGlbId): LoadedGlbAsset | undefined {
     return this.resolved.get(id);
   }
 
-  loadOne(
-    id: OceanStarGlbId,
-    mats: OceanStarMaterials,
-    onProgress?: (ratio: number) => void,
-  ): Promise<LoadedGlbAsset> {
+  private async loadOne(spec: OceanStarGlbSpec, mats: OceanStarMaterials): Promise<LoadedGlbAsset> {
+    const { id } = spec;
     const cached = this.resolved.get(id);
-    if (cached) {
-      onProgress?.(1);
-      return Promise.resolve(cached);
-    }
-    const spec = SPEC_BY_ID.get(id);
-    if (!spec) {
-      return Promise.reject(new Error(`Unknown Ocean Star GLB id: ${id}`));
-    }
-
-    if (this.startTs === 0) this.startTs = performance.now();
+    if (cached) return cached;
     this.states.set(id, 'loading');
     this.errors.delete(id);
-
-    const base = import.meta.env.BASE_URL;
-    const url = `${base}models/oceanstar/${spec.file}`;
-
-    return new Promise<LoadedGlbAsset>((resolve, reject) => {
-      initGlbLoaders().load(
-        url,
-        (gltf) => {
-          try {
-            const asset = normalizeTripoGlb(id, gltf.scene, spec.calibration, mats);
-            if (!asset) {
-              const msg = `GLB ${spec.file} contains no mesh`;
-              this.states.set(id, 'error');
-              this.errors.set(id, msg);
-              reject(new Error(msg));
-              return;
-            }
-            this.resolved.set(id, asset);
-            this.states.set(id, 'loaded');
-            onProgress?.(1);
-            resolve(asset);
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            this.states.set(id, 'error');
-            this.errors.set(id, msg);
-            reject(new Error(`[ocean-star] normalize failed for ${id}: ${msg}`));
-          }
-        },
-        (ev) => {
-          if (ev.lengthComputable && ev.total > 0) {
-            onProgress?.(Math.min(0.98, ev.loaded / ev.total));
-          }
-        },
-        (err) => {
-          const msg = err instanceof Error ? err.message : String(err);
-          this.states.set(id, 'error');
-          this.errors.set(id, msg);
-          reject(new Error(`[ocean-star] failed to load ${spec.file}: ${msg}`));
-        },
+    const coarse = id === STREAMED_CAVE_ID;
+    const path = coarse ? `oceanstar-stream/${catalog.caveCrystal.coarse.file}` : `oceanstar/${spec.file}`;
+    try {
+      const { scene } = await loadOceanStarGltf(
+        `${import.meta.env.BASE_URL}models/${path}`,
+        undefined,
+        coarse ? catalog.caveCrystal.coarse.bytes : catalog.glbs[id].bytes,
       );
-    });
+      const asset = normalizeTripoGlb(id, scene, spec.calibration, mats, coarse ? catalog.caveCrystal.normalization : undefined);
+      this.resolved.set(id, asset);
+      this.states.set(id, coarse ? 'coarse' : 'loaded');
+      return asset;
+    } catch (error) {
+      this.states.set(id, 'error');
+      this.errors.set(id, String(error));
+      throw new Error(`${spec.file}: ${String(error)}`);
+    }
   }
 
-  /** Load all 20 GLBs in parallel (retrying any previously failed ones). Resolves only if all 20 succeed. */
-  async loadAll(
+  async loadStartup(
     mats: OceanStarMaterials,
-    onProgress?: (loadedWeight: number, total: number) => void,
+    onProgress?: (loaded: number) => void,
   ): Promise<Map<OceanStarGlbId, LoadedGlbAsset>> {
     if (this.startTs === 0) this.startTs = performance.now();
-    const total = OCEAN_STAR_GLB_CATALOG.length;
-    const weights = new Map<OceanStarGlbId, number>();
-    for (const s of OCEAN_STAR_GLB_CATALOG) {
-      weights.set(s.id, this.resolved.has(s.id) ? 1 : 0);
-    }
-
-    const emitProgress = () => {
-      if (!onProgress) return;
-      let sum = 0;
-      for (const v of weights.values()) sum += v;
-      onProgress(sum, total);
-    };
-    emitProgress();
-
-    const settled = await Promise.allSettled(
-      OCEAN_STAR_GLB_CATALOG.map((s) =>
-        this.loadOne(s.id, mats, (r) => {
-          weights.set(s.id, r);
-          emitProgress();
-        }),
-      ),
-    );
-
-    const out = new Map<OceanStarGlbId, LoadedGlbAsset>();
-    const failures: string[] = [];
-    for (let i = 0; i < OCEAN_STAR_GLB_CATALOG.length; i++) {
-      const id = OCEAN_STAR_GLB_CATALOG[i].id;
-      const res = settled[i];
-      if (res.status === 'fulfilled') {
-        out.set(id, res.value);
-      } else {
-        failures.push(`${id}: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`);
-      }
-    }
-
-    if (failures.length > 0) {
-      throw new Error(`场景资源加载失败 (${failures.length}/${total}): ${failures[0]}`);
-    }
-
-    if (this.allReadyMs === null) {
-      this.allReadyMs = Math.round(performance.now() - this.startTs);
-    }
-    return out;
+    let loaded = 0;
+    const results = await Promise.allSettled(OCEAN_STAR_GLB_CATALOG.map(async (spec) => {
+      await this.loadOne(spec, mats);
+      onProgress?.(++loaded);
+    }));
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed?.status === 'rejected') throw new Error(`场景资源加载失败 ${String(failed.reason)}`);
+    this.allReadyMs ??= Math.round(performance.now() - this.startTs);
+    return this.resolved;
   }
 
   getSummary(): GlbLoadSummary {
-    let loaded = 0;
-    let failed = 0;
-    let pending = 0;
-    const statesObj = {} as Record<OceanStarGlbId, GlbLoadState>;
-    for (const s of OCEAN_STAR_GLB_CATALOG) {
-      const st = this.states.get(s.id) ?? 'pending';
-      statesObj[s.id] = st;
-      if (st === 'loaded') loaded++;
-      else if (st === 'error') failed++;
-      else pending++;
-    }
+    const states = Object.fromEntries(OCEAN_STAR_GLB_CATALOG.map((spec) =>
+      [spec.id, this.states.get(spec.id) ?? 'pending'],
+    )) as Record<OceanStarGlbId, GlbLoadState>;
+    const expected = STARTUP_GLBS.length;
+    const loaded = STARTUP_GLBS.filter(({ id }) => states[id] === 'loaded').length;
+    const failed = [...this.states.values()].filter((state) => state === 'error').length;
     return {
-      expected: OCEAN_STAR_GLB_CATALOG.length,
+      expected,
       loaded,
       failed,
-      pending,
+      pending: STARTUP_GLBS.filter(({ id }) => states[id] === 'pending' || states[id] === 'loading').length,
       allReadyMs: this.allReadyMs,
-      states: statesObj,
+      states,
       errors: Object.fromEntries(this.errors),
     };
   }
@@ -1338,17 +1356,10 @@ export class OceanStarGlbBank {
 
 export const oceanStarGlbBank = new OceanStarGlbBank();
 
-let cc0ShellCache: LoadedGlbAsset | null = null;
-let cc0ShellPromise: Promise<LoadedGlbAsset | null> | null = null;
+let cc0ShellPromise: Promise<LoadedGlbAsset> | undefined;
 
-/**
- * Loads the Poly Haven CC0 `lambis_shell.glb` model (`public/models/cc0/lambis_shell.glb`)
- * and normalizes it with Genshin underwater toon shading for instanced seabed seashell scatter.
- */
-export function loadCc0ShellAsset(mats: OceanStarMaterials): Promise<LoadedGlbAsset | null> {
-  if (cc0ShellCache) return Promise.resolve(cc0ShellCache);
-  if (cc0ShellPromise) return cc0ShellPromise;
-
+/** Real Poly Haven CC0 shell used by the first visible frame. */
+export function loadCc0ShellAsset(mats: OceanStarMaterials): Promise<LoadedGlbAsset> {
   const base = import.meta.env.BASE_URL;
   const url = `${base}models/cc0/lambis_shell.glb`;
   const shellCal: GlbCalibration = {
@@ -1370,29 +1381,13 @@ export function loadCc0ShellAsset(mats: OceanStarMaterials): Promise<LoadedGlbAs
     iridescenceThicknessNm: 380,
     sandBurialHeight: 0.18,
   };
-
-  cc0ShellPromise = new Promise<LoadedGlbAsset | null>((resolve) => {
-    initGlbLoaders().load(
-      url,
-      (gltf) => {
-        try {
-          const asset = normalizeTripoGlb('starfish', gltf.scene, shellCal, mats);
-          if (asset) {
-            cc0ShellCache = asset;
-          }
-          resolve(asset);
-        } catch {
-          cc0ShellPromise = null;
-          resolve(null);
-        }
-      },
-      undefined,
-      () => {
-        cc0ShellPromise = null;
-        resolve(null);
-      },
-    );
+  cc0ShellPromise ??= loadOceanStarGltf(url, undefined, catalog.shell.bytes).then(({ scene }) => {
+    const shell = normalizeTripoGlb('starfish', scene, shellCal, mats);
+    shell.material.name = 'ocean-star:lambis-shell';
+    return shell;
+  }).catch((error) => {
+    cc0ShellPromise = undefined;
+    throw error;
   });
-
   return cc0ShellPromise;
 }

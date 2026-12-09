@@ -1,6 +1,5 @@
 // Playable Ocean Star · Underwater Coral Seabed (海洋星 · 海底珊瑚浅滩) scene builder & controller.
-// Zero placeholders / zero visible fallback (§0): all 20 compressed Tripo GLBs + seer-express.glb
-// + CC0 Poly Haven PBR terrain textures & lambis_shell.glb load completely before reveal.
+// The real spawn scene, hero, and PBR textures load before reveal.
 // True noise+smoothed heightfield terrain (<=50° walkable slope, 4 height+slope blended CC0 PBR layers,
 // macro variation, detail normals, organic flowing caustics & wet-edge specular), 150+ on-screen
 // layout-driven instanced elements, and REF1 replica + free-play camera modes (FOV 35–40°, hero 18–25%).
@@ -75,11 +74,15 @@ import {
   type ZoneId,
 } from '../game/ocean-star.ts';
 import { clamp, mulberry32 } from '../game/rng.ts';
+import type { OceanStarStreamConfig } from '../game/ocean-star-streaming.ts';
 import type { Sfx } from '../audio/sfx.ts';
 import type { Controls } from '../input/controls.ts';
 import type { PostProcessStatus, QualityTier } from './postprocess.ts';
 import type { HeroAnimationSnapshot, HeroSourceState, RobotView } from './robot.ts';
 import { enhanceGlbUnderwaterLighting } from './assets/ocean-star/materials.ts';
+import { OCEAN_STAR_STARTUP_ASSET_COUNT } from './assets/ocean-star/glb-loader.ts';
+import { registerSceneStreaming } from './assets/ocean-star/scene-stream-manifest.ts';
+import { OceanStarStreaming } from './assets/ocean-star/streaming.ts';
 import {
   buildChunkedTerrainSystem,
   buildDefaultOceanStarLinearSeams,
@@ -95,7 +98,6 @@ import {
   createOceanStarContactShadows,
   createPebbleGeometry,
   createSeagrassBladeGeometry,
-  createSeashellFallbackGeometry,
   createSmallCoralGeometry,
   createSmallFishGeometry,
   getHeightFogSnapshot,
@@ -1487,6 +1489,7 @@ export class OceanStarController {
   );
   private waterReflectionFrames = 0;
   private readonly terrainSystem: ChunkedTerrainSystem;
+  private readonly streaming: OceanStarStreaming;
   private readonly groundMesh: THREE.Mesh;
   private readonly motes: THREE.Points;
   private readonly moteCount: number;
@@ -1640,7 +1643,7 @@ export class OceanStarController {
     minClearanceSource: 'none',
   };
 
-  constructor() {
+  constructor(streamConfig?: OceanStarStreamConfig) {
     this.world = buildOceanStarWorld();
     this.camObstacles = buildCameraObstacles(this.world);
     this.walker = new OceanStarWalker(this.world.spawn);
@@ -1649,6 +1652,7 @@ export class OceanStarController {
     this.group = new THREE.Group();
     this.group.name = 'ocean-star-scene';
     this.group.visible = false;
+    this.streaming = new OceanStarStreaming(this.group, streamConfig);
 
     // ── #09 + A45: Luminous 3-tier underwater lighting (+25% prominent warm-gold key + clean azure fill, zero grey wash!) ──
     const hemi = new THREE.HemisphereLight(
@@ -1948,21 +1952,25 @@ export class OceanStarController {
     }
   }
 
-  /**
-   * Load all 20 Tripo GLB assets + CC0 terrain PBR textures + CC0 lambis_shell.glb in parallel.
-   * Rejects if any required 20 GLB fails (§0 zero placeholder contract).
-   */
+  /** Prepare the required material and scene assets while the loading screen is visible. */
   async loadAndAssemble(
     onProgress?: (loadedWeight: number, total: number) => void,
   ): Promise<GlbLoadSummary> {
-    const [glbMap, , cc0Shell] = await Promise.all([
-      oceanStarGlbBank.loadAll(this.mats, onProgress),
-      this.mats.loadTerrainTextures(),
-      loadCc0ShellAsset(this.mats),
+    let loaded = 0;
+    let dependencies = 0;
+    const progress = () => onProgress?.(loaded + dependencies, OCEAN_STAR_STARTUP_ASSET_COUNT);
+    const [glbs, textures, shell] = await Promise.allSettled([
+      oceanStarGlbBank.loadStartup(this.mats, (count) => { loaded = count; progress(); }),
+      this.mats.loadTerrainTextures().then(() => { dependencies++; progress(); }),
+      loadCc0ShellAsset(this.mats).then((asset) => { dependencies++; progress(); return asset; }),
     ]);
-    this.cc0ShellLoaded = Boolean(cc0Shell);
+    if (glbs.status === 'rejected') throw glbs.reason;
+    if (textures.status === 'rejected') throw textures.reason;
+    if (shell.status === 'rejected') throw shell.reason;
+    this.cc0ShellLoaded = true;
     if (!this.assembled) {
-      this.assembleFromGlbs(glbMap, cc0Shell);
+      this.assembleFromGlbs(glbs.value, shell.value);
+      this.terrainSystem.registerStreaming(this.streaming);
       this.assembled = true;
     }
     if (this.sceneRef && this.rendererRef && !this.sceneRef.environment) {
@@ -1971,10 +1979,24 @@ export class OceanStarController {
     return oceanStarGlbBank.getSummary();
   }
 
-  /** Reveal scene & hero in a single atomic flip once hero + all 20 GLBs are ready. */
+  async prepareFirstFrame(camera: THREE.PerspectiveCamera): Promise<void> {
+    if (!this.rendererRef) throw new Error('Ocean Star is not mounted');
+    this.updateReflectionCamera(camera);
+    await this.streaming.prepareFirstFrame(this.walker, camera, this.waterReflectionCamera, this.sunLight, -2, this.rendererRef);
+  }
+
+  getStreamingStatus() {
+    return this.streaming.getStatus();
+  }
+
+  getStreamingManifest() {
+    return this.streaming.getManifest();
+  }
+
+  /** Reveal the complete first view in one flip. */
   reveal(): void {
-    if (!this.assembled) {
-      throw new Error('Cannot reveal Ocean Star before all 20 GLB assets are assembled');
+    if (!this.assembled || !this.streaming.firstFrameReady) {
+      throw new Error('Cannot reveal Ocean Star before the spawn view is prepared');
     }
     if (!this.robotView || this.robotView.source !== 'express') {
       throw new Error(`Cannot reveal Ocean Star before hero express model is ready (source=${this.robotView?.source})`);
@@ -2007,7 +2029,7 @@ export class OceanStarController {
 
   private assembleFromGlbs(
     glbMap: Map<OceanStarGlbId, LoadedGlbAsset>,
-    cc0Shell: LoadedGlbAsset | null,
+    cc0Shell: LoadedGlbAsset,
   ): void {
     if (this.assembledGroup) {
       this.group.remove(this.assembledGroup);
@@ -2855,21 +2877,19 @@ export class OceanStarController {
         rotY: p.rotY,
         rotX: Math.sin(idx * 2.13) * 0.14,
         rotZ: Math.cos(idx * 1.81) * 0.14,
-        sx: p.scale.x * (cc0Shell ? 0.34 : 1.0),
-        sy: p.scale.y * (cc0Shell ? 0.34 : 1.0),
-        sz: p.scale.z * (cc0Shell ? 0.34 : 1.0),
+        sx: p.scale.x * 0.34,
+        sy: p.scale.y * 0.34,
+        sz: p.scale.z * 0.34,
       }));
-      const shellGeo = cc0Shell ? cc0Shell.geometry : createSeashellFallbackGeometry();
-      const shellMat = cc0Shell ? cc0Shell.material : this.mats.shell;
-      this.cc0ShellMat = cc0Shell ? cc0Shell.material : null;
-      addInstancedBatch('cc0-seashells-instanced', shellGeo, shellMat, transforms, {
+      this.cc0ShellMat = cc0Shell.material;
+      addInstancedBatch('cc0-seashells-instanced', cc0Shell.geometry, cc0Shell.material, transforms, {
         castShadow: false,
         receiveShadow: true,
         lodDist: 34,
       });
       for (const p of shells) {
         if (p.tier === 'near') {
-          const sx = p.scale.x * (cc0Shell ? 0.34 : 1.0);
+          const sx = p.scale.x * 0.34;
           addContactShadow(p.pos.x, p.pos.z, sx * 2.1, sx * 1.9, 0.014, p.rotY);
         }
       }
@@ -3400,6 +3420,11 @@ export class OceanStarController {
         });
       }
     }
+    registerSceneStreaming(
+      this.streaming, root, this.waterSurfaceDome, this.world, glbMap, cc0Shell,
+      new Map(this.lodBatches.map((batch) => [batch.mesh, batch.matrices])),
+      new Set(this.camOccluderEntries.map((entry) => entry.mesh)),
+    );
   }
 
   private animateUnderwaterLife(time: number, dt = 0): void {
@@ -5317,17 +5342,7 @@ export class OceanStarController {
     return clamp(dist + 2.2, 4.5, 22.0);
   }
 
-  /**
-   * Renders the live mirrored 3D scene into `waterReflectionRT` so the overhead water surface dome
-   * and shallow-water seabed pools reflect actual scene landmarks (corals, cliffs, stairs, ridges)
-   * rather than purely procedural waves (A38 ⑤).
-   */
-  renderWaterReflection(camera: THREE.PerspectiveCamera): void {
-    const renderer = this.rendererRef;
-    const scene = this.sceneRef;
-    if (!renderer || !scene || !this.revealed) return;
-
-    this.lastCameraRef = camera;
+  private updateReflectionCamera(camera: THREE.PerspectiveCamera): void {
     // #07: Lock planar reflection mirror strictly to the true physical water surface y = 16.5m
     const planeY = OCEAN_STAR.waterSurfaceY;
     this.waterReflectionPlaneY = planeY;
@@ -5354,6 +5369,21 @@ export class OceanStarController {
     rc.updateProjectionMatrix();
     rc.updateMatrixWorld();
     this.mats.shared.uReflViewProj.value.multiplyMatrices(rc.projectionMatrix, rc.matrixWorldInverse);
+  }
+
+  /**
+   * Renders the live mirrored 3D scene into `waterReflectionRT` so the overhead water surface dome
+   * and shallow-water seabed pools reflect actual scene landmarks (corals, cliffs, stairs, ridges).
+   */
+  renderWaterReflection(camera: THREE.PerspectiveCamera, now = performance.now()): void {
+    const renderer = this.rendererRef;
+    const scene = this.sceneRef;
+    if (!renderer || !scene || !this.revealed) return;
+
+    this.lastCameraRef = camera;
+    this.updateReflectionCamera(camera);
+    const rc = this.waterReflectionCamera;
+    this.streaming.update(now, this.walker, camera, rc, this.sunLight, -2, renderer);
 
     // Hide dome & tiny atmospheric overlays during reflection pass for speed and crisp landmark silhouettes
     const prevDomeVis = this.waterSurfaceDome.visible;

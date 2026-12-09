@@ -1,6 +1,6 @@
 // Full-screen production-grade Ocean Star loading screen.
-// Shown while seer-express.glb + all 20 oceanstar GLBs load; hides only once
-// every asset is ready and the complete scene has rendered. On any load error,
+// Shown while the hero and required spawn scene load; hides only once
+// the first view is ready and has rendered. On a startup load error,
 // stays visible with an error message and a retry button (zero placeholders).
 export interface LoadingScreenOptions {
   mount: HTMLElement;
@@ -55,7 +55,7 @@ export class LoadingScreen {
           </div>
           <span class="os-load-pct" id="osLoadPct">0%</span>
         </div>
-        <div class="os-load-detail" id="osLoadDetail">正在载入主角与场景资源 (0 / 21)…</div>
+        <div class="os-load-detail" id="osLoadDetail">正在载入主角与场景资源…</div>
         <div class="os-load-error" id="osLoadError" hidden></div>
         <button type="button" class="os-load-retry" id="osRetryBtn" hidden>重试加载</button>
       </div>

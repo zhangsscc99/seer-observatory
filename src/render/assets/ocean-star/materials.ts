@@ -7,6 +7,8 @@
 // - 3-layer underwater cyan-blue scattering & depth fog attenuation
 // - Deep ocean-indigo cel shadow shift, aqua rim light, underwater current sway, contact shadow AO decals
 import * as THREE from 'three';
+import { decodeOceanStarAsset, downloadOceanStarAsset } from './asset-queue.ts';
+import catalog from './stream-catalog.json';
 import { mulberry32 } from '../../../game/rng.ts';
 import {
   clampRgbHexSaturation,
@@ -21,6 +23,13 @@ import {
 } from '../../../game/ocean-star.ts';
 
 export { MATERIAL_CLASS_IDS, type MaterialClassId, type MaterialClassPresetSpec };
+
+export const TERRAIN_TEXTURE_FILES = [
+  'coast_sand_01_diff.webp', 'coast_sand_01_nor.webp', 'coast_sand_01_arm.webp',
+  'coral_ground_02_diff.webp', 'coral_ground_02_nor.webp', 'coral_ground_02_arm.webp',
+  'mossy_sandstone_diff.webp', 'mossy_sandstone_nor.webp', 'mossy_sandstone_arm.webp',
+  'coast_land_rocks_01_diff.webp', 'coast_land_rocks_01_nor.webp', 'coast_land_rocks_01_arm.webp',
+] as const;
 
 /**
  * A38 ③ Material Classification Presets (`materials.ts`):
@@ -1593,6 +1602,7 @@ function createSeabedTerrainMaterial(
     gradientMap: grad,
     vertexColors: true,
   });
+  mat.name = 'ocean-star:seabed-pbr';
 
   const uCausticStrength = { value: 0.58 };
   const uCausticMap = { value: causticMap };
@@ -3642,37 +3652,38 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     const base = import.meta.env.BASE_URL;
     const loader = new THREE.TextureLoader();
 
-    const loadTex = (file: string, srgb: boolean): Promise<THREE.Texture> =>
-      new Promise((resolve, reject) => {
-        loader.load(
-          `${base}textures/oceanstar/${file}`,
-          (tex) => {
-            tex.wrapS = THREE.RepeatWrapping;
-            tex.wrapT = THREE.RepeatWrapping;
-            tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-            tex.anisotropy = 8;
-            tex.needsUpdate = true;
-            resolve(tex);
-          },
-          undefined,
-          (err) => reject(err),
-        );
+    const loadTex = async (file: typeof TERRAIN_TEXTURE_FILES[number]): Promise<THREE.Texture> => {
+      const path = `${base}textures/oceanstar/${file}`;
+      const data = await downloadOceanStarAsset(path, undefined, catalog.groundTextures[file].bytes);
+      return decodeOceanStarAsset(async () => {
+        const url = URL.createObjectURL(new Blob([data], { type: 'image/webp' }));
+        try {
+          const texture = await loader.loadAsync(url);
+          texture.name = file;
+          texture.wrapS = THREE.RepeatWrapping;
+          texture.wrapT = THREE.RepeatWrapping;
+          texture.colorSpace = file.endsWith('_diff.webp') ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+          texture.anisotropy = 8;
+          texture.needsUpdate = true;
+          return texture;
+        } catch {
+          throw new Error(`Terrain texture could not be decoded: ${path}`);
+        } finally {
+          URL.revokeObjectURL(url);
+        }
       });
+    };
 
-    loadPromise = Promise.all([
-      loadTex('coast_sand_01_diff.webp', true),
-      loadTex('coast_sand_01_nor.webp', false),
-      loadTex('coast_sand_01_arm.webp', false),
-      loadTex('coral_ground_02_diff.webp', true),
-      loadTex('coral_ground_02_nor.webp', false),
-      loadTex('coral_ground_02_arm.webp', false),
-      loadTex('mossy_sandstone_diff.webp', true),
-      loadTex('mossy_sandstone_nor.webp', false),
-      loadTex('mossy_sandstone_arm.webp', false),
-      loadTex('coast_land_rocks_01_diff.webp', true),
-      loadTex('coast_land_rocks_01_nor.webp', false),
-      loadTex('coast_land_rocks_01_arm.webp', false),
-    ])
+    loadPromise = Promise.allSettled(TERRAIN_TEXTURE_FILES.map(loadTex))
+      .then((results) => {
+        const maps = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+        const failure = results.find((result) => result.status === 'rejected');
+        if (failure?.status === 'rejected') {
+          for (const map of maps) map.dispose();
+          throw failure.reason;
+        }
+        return maps;
+      })
       .then(([sD, sN, sA, wD, wN, wA, stD, stN, stA, rD, rN, rA]) => {
         terrainTextures.sandDiff = sD;
         terrainTextures.sandNor = sN;
@@ -3711,8 +3722,7 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       })
       .catch((err) => {
         loadPromise = null;
-        // Keep seamless stylized fallback textures if texture fetch is blocked in offline tests
-        console.warn('Terrain CC0 texture load fallback:', err);
+        throw err;
       });
 
     return loadPromise;

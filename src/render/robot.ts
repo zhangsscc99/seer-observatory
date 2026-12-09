@@ -8,9 +8,7 @@
 //   - Soft dual-layer underwater indigo contact shadow (tight foot-sole core + outer ambient penumbra)
 //     responding dynamically to stride lift & hover height (Gap #6).
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { loadOceanStarGltf } from './assets/ocean-star/glb-loader.ts';
 import { contactShadowTexture } from './textures.ts';
 import type { SwimState } from '../game/ocean-star.ts';
 
@@ -302,8 +300,6 @@ export function buildRobot(): RobotView {
   });
 
   const base = import.meta.env.BASE_URL;
-  const draco = new DRACOLoader().setDecoderPath(`${base}draco/`);
-  const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
 
   const load = (onProgress?: (ratio: number) => void): Promise<'express'> => {
     if (src === 'express' && rig) {
@@ -315,39 +311,23 @@ export function buildRobot(): RobotView {
     src = 'loading';
     lastError = null;
 
-    inFlight = new Promise<'express'>((resolve, reject) => {
-      loader.load(
-        `${base}models/seer-express.glb`,
-        (g) => {
-          inFlight = null;
-          const built = buildExpressRig(g.scene);
-          if (!built) {
-            src = 'error';
-            lastError = '主角模型 seer-express.glb 缺少有效网格';
-            reject(new Error(lastError));
-            return;
-          }
-          if (rig) group.remove(rig.root);
-          rig = built;
-          group.add(built.root);
-          src = 'express';
-          lastError = null;
-          onProgress?.(1);
-          resolveReady('express');
-          resolve('express');
-        },
-        (ev) => {
-          if (ev.lengthComputable && ev.total > 0) {
-            onProgress?.(Math.min(0.98, ev.loaded / ev.total));
-          }
-        },
-        (err) => {
-          inFlight = null;
-          src = 'error';
-          lastError = `主角模型加载失败: ${err instanceof Error ? err.message : String(err)}`;
-          reject(new Error(lastError));
-        },
-      );
+    inFlight = loadOceanStarGltf(`${base}models/seer-express.glb`).then(({ scene }) => {
+      const built = buildExpressRig(scene);
+      if (!built) throw new Error('seer-express.glb 缺少有效网格');
+      if (rig) group.remove(rig.root);
+      rig = built;
+      group.add(built.root);
+      src = 'express';
+      lastError = null;
+      onProgress?.(1);
+      resolveReady('express');
+      return 'express' as const;
+    }).catch((err) => {
+      src = 'error';
+      lastError = `主角模型加载失败: ${err instanceof Error ? err.message : String(err)}`;
+      throw new Error(lastError);
+    }).finally(() => {
+      inFlight = null;
     });
 
     return inFlight;

@@ -1,6 +1,6 @@
 // Look-metrics & visual regression gate for Ocean Star · Coral Shoal ONLY.
 // Waits on `ocean-star:ready` event (zero waitForTimeout guessing), verifies §0 invariants
-// (heroSource==='express', glbs===20/20, zero primitive robot nodes, loading screen hidden),
+// (real hero and spawn assets, zero primitive robot nodes, loading screen hidden),
 // verifies shadows/AO, ground caustics, postprocess, draw-call/tri budgets,
 // luminance band (844x390 landscape + 390x844 portrait), AND A40 colorimetric gates:
 //   - median saturation <= REF6 * 0.95
@@ -144,6 +144,7 @@ async function openReady(width, height, errors) {
           window.__osReadyFirstSnap = {
             heroSource: window.__seer?.robotView?.source ?? null,
             assets: window.__seer?.oceanStar?.getAssetSummary?.() ?? null,
+            spawn: window.__seer?.oceanStar?.getStreamingStatus().firstFrame ?? null,
             hasPrimitiveRobotNodes: window.__seer?.oceanStar?.detectPrimitiveRobotNodes?.() ?? true,
             loadingVisible: loadingEl ? getComputedStyle(loadingEl).display !== 'none' : true,
           };
@@ -289,7 +290,8 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
         console.log(`FAIL  first-frame heroSource expected 'express', got '${firstSnap.heroSource}'`);
         viewOk = false;
       }
-      if (firstSnap.assets?.loaded !== 20 || firstSnap.assets?.failed !== 0) {
+      if (!firstSnap.assets?.expected || firstSnap.assets.loaded !== firstSnap.assets.expected || firstSnap.assets.failed !== 0 ||
+          !firstSnap.spawn?.ready || firstSnap.spawn.realGeometrySlots < 1) {
         console.log(`FAIL  first-frame GLBs ${firstSnap.assets?.loaded}/${firstSnap.assets?.expected}`);
         viewOk = false;
       }
@@ -307,7 +309,7 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
       console.log(`FAIL  §0 runtime invariant violation (hero=${runtime.heroSource}, prim=${runtime.hasPrimitiveRobotNodes}, loading=${loadingVisible})`);
       viewOk = false;
     }
-    if (runtime.assets.loaded !== 20 || runtime.assets.failed !== 0) {
+    if (!runtime.assets.expected || runtime.assets.loaded !== runtime.assets.expected || runtime.assets.failed !== 0) {
       console.log(`FAIL  GLBs loaded=${runtime.assets.loaded}/${runtime.assets.expected} failed=${runtime.assets.failed}`);
       viewOk = false;
     }
