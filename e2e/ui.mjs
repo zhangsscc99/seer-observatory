@@ -249,3 +249,52 @@ export async function verifyPortraitHud(page, shotsDir) {
   }
   return minContrast;
 }
+
+export async function verifySettingsUi(page, shotsDir) {
+  const settings = page.locator('#osQualityBtn');
+  const panel = page.getByRole('dialog', { name: '画质设置' });
+  await settings.click();
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('osQualityPanel')).opacity === '1');
+  assert.equal(await settings.getAttribute('aria-expanded'), 'true');
+  assert.equal(await panel.locator('[data-quality][aria-pressed="true"]').getAttribute('data-quality'), 'medium');
+
+  const styles = await panel.evaluate((el) => {
+    const css = getComputedStyle(el);
+    const root = document.documentElement;
+    const insets = { '--os-st': 40, '--os-sb': 32, '--os-sl': 16, '--os-sr': 18 };
+    for (const [name, value] of Object.entries(insets)) root.style.setProperty(name, value + 'px');
+    const buttons = Array.from(el.querySelectorAll('button:not([hidden])'), (button) => ({
+      box: button.getBoundingClientRect().toJSON(),
+      appearance: getComputedStyle(button).appearance,
+      radius: getComputedStyle(button).borderRadius,
+      svg: Boolean(button.querySelector('svg')),
+    }));
+    const box = el.getBoundingClientRect().toJSON();
+    const noPageScroll = root.scrollWidth === innerWidth && root.scrollHeight === innerHeight;
+    for (const name of Object.keys(insets)) root.style.removeProperty(name);
+    return { radius: css.borderRadius, backdrop: css.backdropFilter, background: css.backgroundImage, box, buttons, noPageScroll };
+  });
+  assert.equal(styles.radius, '20px');
+  assert.match(styles.backdrop, /blur\(/);
+  assert.match(styles.background, /linear-gradient/);
+  assert.ok(styles.box.left >= 28 && styles.box.right <= 360 && styles.box.top >= 52 && styles.box.bottom <= 800);
+  assert.equal(styles.noPageScroll, true);
+  assert.equal(styles.buttons.length, 4);
+  for (const { box, appearance, radius, svg } of styles.buttons) {
+    assert.ok(box.width >= 48 && box.height >= 48);
+    assert.equal(appearance, 'none');
+    assert.equal(radius, '20px');
+    assert.equal(svg, true);
+  }
+
+  if (shotsDir) {
+    await page.screenshot({ path: path.join(shotsDir, 'a56-settings-390x844.png'), scale: 'css' });
+  }
+  const contrast = await verifyTextContrast(page, [
+    '#osQualityTitle', '.os-quality-detail', '#osPresetSummary-low', '#osPresetSummary-medium', '#osPresetSummary-high',
+  ], true);
+  await panel.getByRole('button', { name: '关闭画质设置' }).click();
+  await panel.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.getElementById('osQualityBtn').getAttribute('aria-expanded') === 'false');
+  return contrast;
+}

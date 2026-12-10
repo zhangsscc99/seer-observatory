@@ -35,6 +35,25 @@ export function iconSettings(size = 20): SVGSVGElement {
   ]);
 }
 
+export function iconClose(size = 20): SVGSVGElement {
+  return createIcon(size, [
+    { tag: 'path', attrs: { d: 'm6.5 6.5 11 11m0-11-11 11' } },
+  ]);
+}
+
+export function iconQualityLayers(count: number, size = 24): SVGSVGElement {
+  const paths = ['M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z', 'm3 12 9 4.5 9-4.5', 'm3 16.5 9 4.5 9-4.5'];
+  return createIcon(size, paths.map((d, index) => ({
+    tag: 'path', attrs: { d, 'stroke-opacity': index < count ? '1' : '.26' },
+  })));
+}
+
+export function iconCheck(size = 14): SVGSVGElement {
+  return createIcon(size, [
+    { tag: 'path', attrs: { d: 'm5 12 4.5 4.5L19 7' } },
+  ]);
+}
+
 export function iconVolumeOn(size = 20): SVGSVGElement {
   return createIcon(size, [
     { tag: 'path', attrs: { d: 'M11 5.5 6.8 9H4a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h2.8L11 18.5V5.5Z' } },

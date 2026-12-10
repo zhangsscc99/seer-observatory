@@ -449,7 +449,12 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
     writeFileSync(path.join(E2E_SHOTS, `${shotBase}.png`), png);
     writeFileSync(path.join(DOC_SHOTS, `${shotBase}.png`), png);
 
-    const st = await stats(page, png);
+    // The lighting thresholds apply to the 3D scene. Keep the HUD in the reference shot.
+    const scenePng = await page.screenshot({
+      timeout: 120000,
+      style: '#ocean-star-hud { visibility: hidden !important }',
+    });
+    const st = await stats(page, scenePng);
     const lumaPass = report(`ocean-star ${w}x${h}${gate ? '' : ' (info)'}`, st, gate);
     if (gate && !lumaPass) viewOk = false;
     console.log(

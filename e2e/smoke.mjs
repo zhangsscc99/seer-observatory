@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { measurePassVisibility } from '../scripts/instance-lod-metrics.mjs';
 import { verifyQualityControls } from './quality.mjs';
 import {
-  captureLoadingCompletion, installLoadingProbe, verifyLoadingProgress, verifyLoadingReveal, verifyNoUiEmoji, verifyPortraitHud,
+  captureLoadingCompletion, installLoadingProbe, verifyLoadingProgress, verifyLoadingReveal, verifyNoUiEmoji, verifyPortraitHud, verifySettingsUi,
 } from './ui.mjs';
 
 const { chromium } = await import('playwright');
@@ -2188,6 +2188,8 @@ try {
   await verifyPerformance(page);
   const hudContrast = await verifyPortraitHud(page, uiShotsDir);
   step(`A56 portrait HUD glass, custom icons, press scale and tabular numbers verified, contrast >= ${hudContrast.toFixed(2)}:1`);
+  const settingsContrast = await verifySettingsUi(page, uiShotsDir);
+  step(`A56 portrait settings glass, controls and safe area verified, contrast >= ${settingsContrast.toFixed(2)}:1`);
   await verifyQualityControls(page, shotsDir);
   step('A50/A51 medium default, saved tier, once-per-second FPS, 3 real rendering profiles, textured next frame and stable player/camera');
 } finally {
