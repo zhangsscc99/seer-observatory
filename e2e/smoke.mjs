@@ -1,7 +1,7 @@
 // End-to-end smoke gate for Ocean Star · Coral Shoal (standalone entry).
 // Verifies (§0 + GOAL-ITERATE.md):
 //   1. Waits strictly on `ocean-star:ready` event (zero waitForTimeout guessing)
-//   2. On first visible frame: heroSource==='express', glbs===20/20, ZERO primitive robot nodes,
+//   2. On first visible frame: real hero and spawn assets, ZERO primitive robot nodes,
 //      loading screen (#osLoadingScreen) hidden after ready
 //   3. All 8 REF1 anchors (= 1 each), walkability >= 90%, main + shadow <= 190 calls and 1.8M triangles at spawn,
 //      real-time shadows + contact AO decals enabled, ground caustics uniform/map present,
@@ -99,6 +99,7 @@ async function openOceanStarReady(url, width, height) {
             detail: ev.detail,
             heroSource: window.__seer?.robotView?.source ?? null,
             assets: window.__seer?.oceanStar?.getAssetSummary?.() ?? null,
+            spawn: window.__seer?.oceanStar?.getStreamingStatus().firstFrame ?? null,
             hasPrimitiveRobotNodes: window.__seer?.oceanStar?.detectPrimitiveRobotNodes?.() ?? true,
             loadingVisible: loadingEl ? getComputedStyle(loadingEl).display !== 'none' : true,
             revealed: Boolean(window.__seer?.oceanStar?.revealed),
@@ -133,18 +134,20 @@ try {
   const firstSnap = await E(() => window.__osReadyFirstSnap);
   assert.ok(firstSnap, 'ocean-star:ready event did not fire');
   assert.equal(firstSnap.heroSource, 'express', `first-frame heroSource='${firstSnap.heroSource}' !== 'express'`);
-  assert.equal(firstSnap.assets.loaded, 20, `first-frame glbs=${firstSnap.assets.loaded} !== 20`);
+  assert.ok(firstSnap.assets.expected > 0);
+  assert.equal(firstSnap.assets.loaded, firstSnap.assets.expected, 'first-frame spawn GLBs must be ready');
+  assert.ok(firstSnap.spawn?.ready && firstSnap.spawn.realGeometrySlots > 0, 'first-frame terrain must be ready');
   assert.equal(firstSnap.assets.failed, 0, `first-frame failed glbs=${firstSnap.assets.failed} !== 0`);
   assert.equal(firstSnap.hasPrimitiveRobotNodes, false, 'primitive robot nodes found on first frame');
   assert.equal(firstSnap.loadingVisible, false, 'loading screen still visible after ready');
   assert.equal(firstSnap.revealed, true, 'scene must be revealed on ready');
-  step(`direct entry / fired ocean-star:ready in ${readyMs}ms (hero=express, glbs=20/20, 0 primitive nodes, loading hidden)`);
+  step(`direct entry / fired ocean-star:ready in ${readyMs}ms (express hero, ${firstSnap.assets.loaded} spawn GLBs, loading hidden)`);
 
   const report = await E(() => window.__seer.oceanStar.verifyRuntime());
   assert.equal(report.heroSource, 'express');
   assert.equal(report.hasPrimitiveRobotNodes, false);
   assert.equal(report.revealed, true);
-  assert.equal(report.assets.loaded, 20);
+  assert.equal(report.assets.loaded, report.assets.expected);
   assert.equal(report.assets.failed, 0);
   assert.ok(report.walkability.reachableRatio >= 0.9, `reachable ${report.walkability.reachableRatio}`);
   assert.ok(
@@ -2126,9 +2129,11 @@ try {
     const blockHero = (route) => route.abort();
     const blockStarfish = (route) => route.abort();
     const blockShell = (route) => route.abort();
+    const blockGround = (route) => route.abort();
     await page.route('**/models/seer-express.glb', blockHero);
     await page.route('**/models/oceanstar/starfish.glb', blockStarfish);
     await page.route('**/models/cc0/lambis_shell.glb', blockShell);
+    await page.route('**/textures/oceanstar/coast_sand_01_diff.webp', blockGround);
 
     await page.goto(rootUrl, { waitUntil: 'commit', timeout: 20000 });
     await page.waitForFunction(() => Boolean(window.__osErrFired), undefined, { timeout: 60000 });
@@ -2156,13 +2161,19 @@ try {
     assert.equal(failState.retryVisible, true, 'retry button must be visible on failure');
     assert.ok(failState.errorText.length > 0, 'error message must be shown');
 
-    // The textured shell is part of the first-frame barrier even after the hero and catalog recover.
+    // Ground maps and the textured shell each gate the first frame after the hero and catalog recover.
     await page.unroute('**/models/seer-express.glb', blockHero);
     await page.unroute('**/models/oceanstar/starfish.glb', blockStarfish);
     await page.click('#osRetryBtn');
+    await page.waitForFunction(
+      () => document.getElementById('osLoadError')?.textContent.includes('coast_sand_01_diff.webp'),
+      undefined, { timeout: 30000 },
+    );
+    assert.equal(await page.evaluate(() => window.__seer.oceanStar.revealed), false, 'the scene must wait for the PBR maps');
+    await page.unroute('**/textures/oceanstar/coast_sand_01_diff.webp', blockGround);
+    await page.click('#osRetryBtn');
     await page.waitForFunction(() => window.__seer.lastLoadError?.includes('lambis_shell.glb'), undefined, { timeout: 120000 });
     assert.equal(await page.evaluate(() => window.__seer.oceanStar.revealed), false, 'the scene must wait for the textured shell');
-
     await page.unroute('**/models/cc0/lambis_shell.glb', blockShell);
     await page.click('#osRetryBtn');
     await page.waitForFunction(() => Boolean(window.__osReadyFired), undefined, { timeout: 120000 });
@@ -2172,13 +2183,168 @@ try {
       loadingVisible: getComputedStyle(document.getElementById('osLoadingScreen')).display !== 'none',
     }));
     assert.equal(recovered.rt.heroSource, 'express');
-    assert.equal(recovered.rt.assets.loaded, 20);
+    assert.equal(recovered.rt.assets.loaded, recovered.rt.assets.expected);
     assert.equal(recovered.rt.assets.failed, 0);
     assert.equal(recovered.rt.hasPrimitiveRobotNodes, false);
     assert.equal(recovered.rt.density.cc0ShellLoaded, true);
     assert.equal(recovered.loadingVisible, false);
-    step('§0 failure-to-retry flow ok (20/20 + express + textured shell before reveal)');
+    step('startup retry kept the loading screen until the hero, ground maps and textured shell were ready');
   } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
+// ── 4. Deferred scene geometry under real network failure, cancellation, retries and eviction ──
+{
+  const browser = await launchChromium();
+  let resumeDelayed;
+  const delayed = new Promise((resolve) => { resumeDelayed = resolve; });
+  try {
+    const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+    page.on('pageerror', (e) => errors.push(String(e)));
+    const url = '**/models/oceanstar-stream/cave-crystal-detail.glb';
+    const vista = 'vista-cave-crystal-glb';
+    let requests = 0;
+    await page.route(url, async (route) => {
+      requests++;
+      if (requests === 1) return route.abort();
+      if (requests === 2) await delayed;
+      await route.continue().catch(() => {}); // The second request can already be cancelled by the page.
+    });
+    await page.goto(rootUrl, { waitUntil: 'commit', timeout: 20000 });
+    await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
+    const boot = await page.evaluate(() => ({
+      status: window.__seer.oceanStar.getStreamingStatus(),
+      manifest: window.__seer.oceanStar.getStreamingManifest(),
+    }));
+    assert.equal(requests, 0, 'spawn view should not fetch the offscreen detail GLB');
+    assert.ok(boot.status.firstFrame.ready && boot.status.firstFrame.realGeometrySlots > 0);
+    assert.ok(boot.status.slots.filter((slot) => slot.referenced).every((slot) => slot.displayed !== 'base'));
+    assert.deepEqual(boot.status.config.radii, [
+      { request: 40, unload: 48 }, { request: 80, unload: 92 }, { request: 160, unload: 184 },
+    ]);
+    const terrain = boot.manifest.filter((entry) => entry.kind === 'terrain');
+    assert.equal(terrain.length, 25);
+    assert.ok(terrain.every((entry) =>
+      entry.bounds[3] - entry.bounds[0] === 48 && entry.bounds[5] - entry.bounds[2] === 48 &&
+      entry.collision === 'heightfield' && entry.levels.some((level) => level.lod === 'base' && level.resident) &&
+      [0, 1, 2].every((lod) => entry.levels.some((level) => level.lod === lod))));
+    assert.ok(boot.manifest.some((entry) => entry.kind === 'backdrop' && entry.levels[0].resident));
+    assert.ok(boot.manifest.some((entry) => entry.kind === 'landmark' && entry.levels.some((level) => !level.resident)));
+    assert.ok(boot.manifest.some((entry) => entry.kind === 'prop' && entry.levels.some((level) => !level.resident)));
+    assert.ok(boot.manifest.every((entry) =>
+      entry.levels.every((level) => level.resident || level.bytes <= boot.status.config.maxGeometryBytes)));
+    const batches = await page.evaluate(() => window.__seer.oceanStar.getInstanceLodReport().batches);
+    const coral = batches.find((batch) => batch.name === 'orange-tuft-glb-instanced');
+    const coralEntries = boot.manifest.filter((entry) => entry.id.startsWith(`${coral.name}:`));
+    assert.equal(coralEntries.length, coral.totalCount, 'manifest must include culled resident instances');
+    assert.ok(coralEntries.every((entry) => entry.reflection && entry.shadow === Boolean(coral.passes.shadow)));
+    assert.ok(!boot.manifest.some((entry) => /-(main|reflection|shadow)-lod\d+:/.test(entry.id)),
+      'renderer pass copies must not appear as separate stream entries');
+    const material = boot.manifest.find((entry) => entry.id === vista).levels;
+    assert.equal(material[0].material.name, 'ocean-star:cave-crystal');
+    assert.deepEqual(material[0].material, material[1].material);
+    assert.ok(material[0].material.textures.every((hash) => /^[0-9a-f]{64}$/.test(hash)));
+
+    const near = () => page.evaluate(() => {
+      const { oceanStar } = window.__seer;
+      oceanStar.teleportTo(19, 19, 0);
+      oceanStar.setCamera([19, 3, 20], [15, 2, 5], 40, true);
+    });
+    const leave = (keepCamera) => page.evaluate((keep) => {
+      const { oceanStar } = window.__seer;
+      oceanStar.teleportTo(-100, -96);
+      if (!keep) oceanStar.setCamera([-100, 2, -96], [-128, 2, -111], 40, false);
+    }, keepCamera);
+    const status = () => page.evaluate(() => window.__seer.oceanStar.getStreamingStatus());
+    const detail = (s) => s.resources.find((resource) => resource.key === 'cave-crystal');
+
+    // A close camera cannot request detail while the player is outside the AABB radius.
+    await page.evaluate(() => {
+      const { oceanStar } = window.__seer;
+      oceanStar.teleportTo(-100, -96);
+      oceanStar.setCamera([19, 3, 20], [15, 2, 5], 40, false);
+    });
+    await page.waitForFunction(() => window.__seer.oceanStar.getStreamingStatus().slots
+      .some((slot) => slot.id === 'vista-cave-crystal-glb' && slot.referenced && slot.distance > 92));
+    assert.equal(requests, 0);
+
+    const retry = page.waitForRequest(
+      (request) => request.url().endsWith('cave-crystal-detail.glb') && requests >= 1,
+      { timeout: 30000 },
+    );
+    await near();
+    await page.waitForFunction(() => window.__seer.oceanStar.getStreamingStatus().slots
+      .some((slot) => slot.id === 'vista-cave-crystal-glb' && slot.levels[0].failures === 1));
+    const blocked = await status();
+    const coarse = blocked.slots.find((slot) => slot.id === vista);
+    assert.equal(coarse.displayed, 'base');
+    assert.equal(coarse.material, material[0].material.name);
+    assert.ok(coarse.maps.length >= 2);
+    const coarseTriangles = await page.evaluate((id) => window.__seer.oceanStar.group.getObjectByName(id).geometry.index.count / 3, vista);
+    assert.equal(coarseTriangles, 3474, 'the authored coarse mesh must keep its full triangle count');
+    const start = await page.evaluate(() => ({ frames: window.__frames, x: window.__seer.walker.x, z: window.__seer.walker.z }));
+    await page.keyboard.down('w');
+    await page.waitForFunction(({ frames, x, z }) => window.__frames >= frames + 4 &&
+      Math.hypot(x - window.__seer.walker.x, z - window.__seer.walker.z) > 0.02, start);
+    await page.keyboard.up('w');
+    assert.ok(await page.evaluate(() => window.__seer.isReady));
+
+    await retry;
+    // Wait until the interception callback has taken ownership of the retry before leaving.
+    await page.waitForFunction(() => window.__seer.oceanStar.getStreamingStatus().resources
+      .some((resource) => resource.key === 'cave-crystal' && resource.inFlight));
+    assert.equal(requests, 2, 'the failed download should be retried in the background');
+    const cancelCount = (await status()).cancelled;
+    await leave(false);
+    await page.waitForFunction((count) => window.__seer.oceanStar.getStreamingStatus().cancelled > count, cancelCount);
+    assert.equal(detail(await status()).refs, 0);
+    resumeDelayed();
+
+    await near();
+    const fade = await (await page.waitForFunction((id) => {
+      const { oceanStar } = window.__seer;
+      const active = oceanStar.getStreamingStatus().activeFade;
+      if (active?.id !== id || active.progress <= 0 || active.progress >= 1) return false;
+      const outgoing = oceanStar.group.getObjectByName(id);
+      const incoming = oceanStar.group.getObjectByName(`${id}-stream-fade`);
+      return {
+        ...active,
+        outgoingTriangles: outgoing.geometry.index.count / 3,
+        incomingTriangles: incoming.geometry.index.count / 3,
+        pairVisible: outgoing.visible && incoming.visible && !outgoing.frustumCulled && !incoming.frustumCulled,
+        samePasses: outgoing.layers.mask === incoming.layers.mask && outgoing.castShadow === incoming.castShadow,
+      };
+    }, vista, { timeout: 30000 })).jsonValue();
+    assert.ok(fade.durationMs >= 250 && fade.durationMs <= 400);
+    assert.equal(fade.incoming.name, coarse.material);
+    assert.deepEqual(fade.incoming, fade.outgoing);
+    assert.deepEqual(fade.incoming.maps, coarse.maps);
+    assert.doesNotMatch(fade.incoming.name, /default|white|gr[ae]y/i);
+    assert.equal(fade.outgoingTriangles, coarseTriangles);
+    assert.ok(fade.incomingTriangles > coarseTriangles);
+    assert.ok(fade.pairVisible && fade.samePasses, 'both meshes must render through the fade in the same passes');
+    await page.waitForFunction(() => window.__seer.oceanStar.getStreamingStatus().resources
+      .some((resource) => resource.key === 'cave-crystal' && resource.refs >= 2));
+    assert.equal(requests, 3, 'both placements should share the successful detail download');
+    const retained = await status();
+    assert.ok(retained.peakNewTriangles > 0 && retained.peakNewTriangles <= retained.config.maxNewTriangles);
+    assert.ok(retained.queue.peakDownloads <= 2 && retained.queue.peakDecodes <= 1);
+
+    // A camera reference keeps the displayed vista alive even after the unload grace period.
+    await leave(true);
+    await page.waitForTimeout(2150);
+    assert.ok(detail(await status()).refs >= 1);
+    await leave(false);
+    await page.waitForFunction(() => window.__seer.oceanStar.getStreamingStatus().resources
+      .some((resource) => resource.key === 'cave-crystal' && !resource.loaded && resource.refs === 0 && resource.disposals === 1),
+    undefined, { timeout: 30000 });
+    const unloaded = await status();
+    assert.equal(unloaded.slots.find((slot) => slot.id === vista).displayed, 'base');
+    assert.deepEqual(unloaded.slots.find((slot) => slot.id === vista).maps, coarse.maps);
+    step('streaming kept textured geometry through failure and cancellation, shared the retry, faded and released the fine mesh');
+  } finally {
+    resumeDelayed();
     await browser.close().catch(() => {});
   }
 }

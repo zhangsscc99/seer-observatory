@@ -98,7 +98,8 @@ try {
 
   // Strict §0 assertions on first visible frame
   assert.equal(snap.rt.heroSource, 'express', `expected heroSource==='express', got '${snap.rt.heroSource}'`);
-  assert.equal(snap.rt.assets.loaded, 20, `expected 20/20 GLBs loaded, got ${snap.rt.assets.loaded}`);
+  assert.ok(snap.rt.assets.expected > 0);
+  assert.equal(snap.rt.assets.loaded, snap.rt.assets.expected, 'all required spawn GLBs must load');
   assert.equal(snap.rt.assets.failed, 0, `expected 0 failed GLBs, got ${snap.rt.assets.failed}`);
   assert.equal(snap.rt.hasPrimitiveRobotNodes, false, 'primitive robot nodes must not exist in scene');
   assert.equal(snap.loadingVisible, false, 'loading screen must be hidden after ready');

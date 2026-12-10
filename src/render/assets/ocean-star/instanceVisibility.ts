@@ -258,6 +258,14 @@ export class StaticInstanceBatch {
     return this.passes.main!.levels.reduce((count, level) => count + level.mesh.count, 0);
   }
 
+  hasPass(pass: InstancePass): boolean {
+    return this.passes[pass] !== undefined;
+  }
+
+  getSourceMatrixAt(index: number, target: THREE.Matrix4): void {
+    target.copy(this.matrices[index]);
+  }
+
   audit() {
     const material = this.material as unknown as Record<string, unknown>;
     const passes = Object.fromEntries(Object.entries(this.passes).map(([pass, state]) => [

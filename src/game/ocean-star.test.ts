@@ -1,7 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import {
+  horizontalDistanceToBounds,
+  OCEAN_STAR_STREAM_DEFAULTS,
+  streamRetryDelay,
+  type Bounds3,
+} from './ocean-star-streaming.ts';
 import {
   analyzeBiomeMetrics,
   analyzeOceanStarWalkability,
@@ -374,6 +381,53 @@ test('ocean-star compressed GLB pack has 20 assets, each <= 1.6MB and total <= 1
     totalBytes <= maxTotal,
     `total GLB size ${(totalBytes / 1024 / 1024).toFixed(2)}MB > 14MB`,
   );
+});
+
+test('ocean-star streaming measures horizontal distance to the nearest point of a 48m AABB', () => {
+  const bounds: Bounds3 = [-24, -2, -24, 24, 16, 24];
+  assert.equal(horizontalDistanceToBounds(24, -24, bounds), 0);
+  assert.equal(horizontalDistanceToBounds(27, -28, bounds), 5);
+  assert.deepEqual(OCEAN_STAR_STREAM_DEFAULTS.radii.map(({ request, unload }) => [request, unload]), [
+    [40, 48], [80, 92], [160, 184],
+  ]);
+  for (const { request, unload } of OCEAN_STAR_STREAM_DEFAULTS.radii) {
+    assert.equal(horizontalDistanceToBounds(24 + request, 0, bounds), request);
+    assert.equal(horizontalDistanceToBounds(0, -24 - unload, bounds), unload);
+  }
+  assert.equal(OCEAN_STAR_STREAM_DEFAULTS.unloadDelayMs, 2000);
+  assert.deepEqual([1, 2, 3, 6, 7].map(streamRetryDelay), [1000, 2000, 4000, 32000, 32000]);
+});
+
+test('the streamed cave geometry uses the original UV asset and exact resident PBR maps', () => {
+  const catalog = JSON.parse(readFileSync('src/render/assets/ocean-star/stream-catalog.json', 'utf8'));
+  const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+  const glb = (file: string) => {
+    const bytes = readFileSync(path.join('public/models', file));
+    const end = bytes.readUInt32LE(12) + 20;
+    const json = JSON.parse(bytes.toString('utf8', 20, end));
+    const view = (index: number) => {
+      const { byteOffset = 0, byteLength } = json.bufferViews[index];
+      return bytes.subarray(end + 8 + byteOffset, end + 8 + byteOffset + byteLength);
+    };
+    const primitive = json.meshes[0].primitives[0];
+    const images = json.images as { bufferView: number }[] | undefined;
+    return { bytes, json, primitive, textureHashes: images?.map(({ bufferView }) => sha(view(bufferView))), view };
+  };
+  const original = glb('oceanstar/cave-crystal.glb');
+  const coarse = glb(`oceanstar-stream/${catalog.caveCrystal.coarse.file}`);
+  const fine = glb(`oceanstar-stream/${catalog.caveCrystal.detail.file}`);
+  assert.deepEqual(coarse.textureHashes, original.textureHashes);
+  assert.deepEqual(coarse.textureHashes, catalog.glbs['cave-crystal'].textures);
+  const draco = 'KHR_draco_mesh_compression';
+  assert.deepEqual(fine.view(fine.primitive.extensions[draco].bufferView), original.view(original.primitive.extensions[draco].bufferView));
+  assert.equal(fine.textureHashes, undefined, 'fine geometry reuses the resident maps');
+  assert.ok(coarse.primitive.attributes.TEXCOORD_0 !== undefined);
+  assert.ok(catalog.caveCrystal.coarse.triangles < catalog.caveCrystal.detail.triangles);
+  for (const [asset, descriptor] of [[coarse, catalog.caveCrystal.coarse], [fine, catalog.caveCrystal.detail]]) {
+    assert.equal(asset.bytes.length, descriptor.bytes);
+    assert.equal(sha(asset.bytes), descriptor.hash);
+    assert.ok(asset.bytes.length <= OCEAN_STAR_STREAM_DEFAULTS.maxGeometryBytes);
+  }
 });
 
 function walkSourceFiles(dir: string): string[] {

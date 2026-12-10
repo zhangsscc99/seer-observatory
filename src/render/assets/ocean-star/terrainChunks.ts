@@ -2,22 +2,31 @@
 // for Expanded Ocean Star · Coral Shoal (240m x 240m = 5x5 chunks of 48m x 48m).
 import * as THREE from 'three';
 import {
-  biomeWeightsAt,
-  terrainHeightAt,
-  terrainMaterialWeightsAt,
+  OCEAN_STAR,
   WORLD_EXPANSION_SPEC,
   type OceanStarWorld,
 } from '../../../game/ocean-star.ts';
-import { clamp } from '../../../game/rng.ts';
-import type { OceanStarMaterials } from './materials.ts';
+import type { StreamLod } from '../../../game/ocean-star-streaming.ts';
+import { decodeOceanStarAsset } from './asset-queue.ts';
+import { TERRAIN_TEXTURE_FILES, type OceanStarMaterials } from './materials.ts';
+import { materialTextureBindings, type OceanStarStreaming } from './streaming.ts';
+import terrainWorkerUrl from './terrainChunk.worker.ts?worker&url';
+import {
+  buildTerrainChunkData,
+  terrainGeometryBytes,
+  terrainIndexCount,
+  type TerrainChunkData,
+  type TerrainOccluder,
+  type TerrainRecipe,
+} from './terrainChunkData.ts';
 
 interface TerrainChunkNode {
-  mesh: THREE.Mesh;
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>;
   centerX: number;
   centerZ: number;
   isCenter: boolean;
-  lodGeos: [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
-  currentLod: 0 | 1 | 2;
+  recipes: readonly TerrainRecipe[];
+  currentLod: StreamLod;
 }
 
 export interface ChunkedTerrainStats {
@@ -34,192 +43,29 @@ export interface ChunkedTerrainStats {
 export interface ChunkedTerrainSystem {
   group: THREE.Group;
   primaryMesh: THREE.Mesh;
+  registerStreaming: (streaming: OceanStarStreaming) => void;
   updateLod: (camPos: THREE.Vector3, lodScale?: number) => void;
   getStats: () => ChunkedTerrainStats;
   dispose: () => void;
 }
 
-function buildTerrainChunkGeometry(
-  originX: number,
-  originZ: number,
-  size: number,
-  segs: number,
-  rockOccl: Array<[number, number, number]>,
-  computeAo: boolean,
-): THREE.BufferGeometry {
-  const cols = segs + 1;
-  const rows = segs + 1;
-  const gridVerts = cols * rows;
-  // Add downward crack-free skirt along all 4 chunk edges so adjacent LOD0/LOD1/LOD2 chunks never show T-junction seams
-  const perimeterCount = cols * 2 + rows * 2;
-  const totalVerts = gridVerts + perimeterCount;
-
-  const positions = new Float32Array(totalVerts * 3);
-  const normals = new Float32Array(totalVerts * 3);
-  const uvs = new Float32Array(totalVerts * 2);
-  const colors = new Float32Array(totalVerts * 3);
-  const weights = new Float32Array(totalVerts * 4);
-  const biomeWeights = new Float32Array(totalVerts * 4);
-
-  const half = size * 0.5;
-  const eps = Math.max(0.45, size / segs);
-
-  for (let r = 0; r < rows; r++) {
-    const vf = r / segs;
-    const wz = originZ - half + vf * size;
-    for (let c = 0; c < cols; c++) {
-      const uf = c / segs;
-      const wx = originX - half + uf * size;
-      const i = r * cols + c;
-      const wy = terrainHeightAt(wx, wz);
-
-      positions[i * 3] = wx;
-      positions[i * 3 + 1] = wy;
-      positions[i * 3 + 2] = wz;
-
-      // Analytical world-space heightfield normal so normals match seamlessly across chunk borders!
-      const hL = terrainHeightAt(wx - eps, wz);
-      const hR = terrainHeightAt(wx + eps, wz);
-      const hD = terrainHeightAt(wx, wz - eps);
-      const hU = terrainHeightAt(wx, wz + eps);
-      const nx = hL - hR;
-      const ny = 2 * eps;
-      const nz = hD - hU;
-      const nLen = Math.hypot(nx, ny, nz) || 1;
-      normals[i * 3] = nx / nLen;
-      normals[i * 3 + 1] = ny / nLen;
-      normals[i * 3 + 2] = nz / nLen;
-
-      uvs[i * 2] = uf;
-      uvs[i * 2 + 1] = vf;
-
-      const w = terrainMaterialWeightsAt(wx, wz);
-      weights[i * 4] = w.sand;
-      weights[i * 4 + 1] = w.wetSand;
-      weights[i * 4 + 2] = w.sandstone;
-      weights[i * 4 + 3] = w.rock;
-
-      const bw = biomeWeightsAt(wx, wz);
-      biomeWeights[i * 4] = bw.core;
-      biomeWeights[i * 4 + 1] = bw.north;
-      biomeWeights[i * 4 + 2] = bw.east;
-      biomeWeights[i * 4 + 3] = bw.south;
-
-      let ao = 1.0;
-      if (computeAo) {
-        for (let j = 0; j < rockOccl.length; j++) {
-          const [rx, rz, rad] = rockOccl[j];
-          const dx = wx - rx;
-          const dz = wz - rz;
-          const maxD = rad + 1.35;
-          if (dx * dx + dz * dz > maxD * maxD) continue;
-          const d = Math.hypot(dx, dz) - rad;
-          if (d < 1.35) {
-            const k = clamp((d + 0.35) / 1.7, 0, 1);
-            ao = Math.min(ao, 0.78 + 0.22 * k * k);
-          }
-        }
-      }
-      colors[i * 3] = ao;
-      colors[i * 3 + 1] = ao * 0.99;
-      colors[i * 3 + 2] = Math.min(1.0, ao * 1.03);
-    }
-  }
-
-  // Indices for main chunk grid
-  const mainIndices: number[] = [];
-  for (let r = 0; r < segs; r++) {
-    for (let c = 0; c < segs; c++) {
-      const a = r * cols + c;
-      const b = a + 1;
-      const d = (r + 1) * cols + c;
-      const e = d + 1;
-      // Front-facing (+Y normal) winding
-      mainIndices.push(a, d, b, b, d, e);
-    }
-  }
-
-  // Append downward skirt along all 4 outer borders (drop = 1.6m)
-  const skirtDrop = 1.6;
-  let sv = gridVerts;
-  const copySkirtVert = (srcIdx: number): number => {
-    const dst = sv++;
-    positions[dst * 3] = positions[srcIdx * 3];
-    positions[dst * 3 + 1] = positions[srcIdx * 3 + 1] - skirtDrop;
-    positions[dst * 3 + 2] = positions[srcIdx * 3 + 2];
-    normals[dst * 3] = normals[srcIdx * 3];
-    normals[dst * 3 + 1] = normals[srcIdx * 3 + 1];
-    normals[dst * 3 + 2] = normals[srcIdx * 3 + 2];
-    uvs[dst * 2] = uvs[srcIdx * 2];
-    uvs[dst * 2 + 1] = uvs[srcIdx * 2 + 1];
-    colors[dst * 3] = colors[srcIdx * 3] * 0.92;
-    colors[dst * 3 + 1] = colors[srcIdx * 3 + 1] * 0.92;
-    colors[dst * 3 + 2] = colors[srcIdx * 3 + 2] * 0.95;
-    weights[dst * 4] = weights[srcIdx * 4];
-    weights[dst * 4 + 1] = weights[srcIdx * 4 + 1];
-    weights[dst * 4 + 2] = weights[srcIdx * 4 + 2];
-    weights[dst * 4 + 3] = weights[srcIdx * 4 + 3];
-    biomeWeights[dst * 4] = biomeWeights[srcIdx * 4];
-    biomeWeights[dst * 4 + 1] = biomeWeights[srcIdx * 4 + 1];
-    biomeWeights[dst * 4 + 2] = biomeWeights[srcIdx * 4 + 2];
-    biomeWeights[dst * 4 + 3] = biomeWeights[srcIdx * 4 + 3];
-    return dst;
-  };
-
-  const buildSkirtStrip = (edgeIndices: number[], flip: boolean) => {
-    const skirtIndices: number[] = [];
-    for (let k = 0; k < edgeIndices.length; k++) {
-      skirtIndices.push(copySkirtVert(edgeIndices[k]));
-    }
-    for (let k = 0; k < edgeIndices.length - 1; k++) {
-      const t0 = edgeIndices[k];
-      const t1 = edgeIndices[k + 1];
-      const b0 = skirtIndices[k];
-      const b1 = skirtIndices[k + 1];
-      if (flip) {
-        mainIndices.push(t0, b0, t1, t1, b0, b1);
-      } else {
-        mainIndices.push(t0, t1, b0, t1, b1, b0);
-      }
-    }
-  };
-
-  // North edge (r = 0, c = 0..segs)
-  const northEdge: number[] = [];
-  for (let c = 0; c < cols; c++) northEdge.push(c);
-  buildSkirtStrip(northEdge, false);
-
-  // South edge (r = segs, c = 0..segs)
-  const southEdge: number[] = [];
-  for (let c = 0; c < cols; c++) southEdge.push(segs * cols + c);
-  buildSkirtStrip(southEdge, true);
-
-  // West edge (c = 0, r = 0..segs)
-  const westEdge: number[] = [];
-  for (let r = 0; r < rows; r++) westEdge.push(r * cols);
-  buildSkirtStrip(westEdge, true);
-
-  // East edge (c = segs, r = 0..segs)
-  const eastEdge: number[] = [];
-  for (let r = 0; r < rows; r++) eastEdge.push(r * cols + segs);
-  buildSkirtStrip(eastEdge, false);
-
+function assembleGeometry(data: TerrainChunkData): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.setAttribute('aMatWeights', new THREE.BufferAttribute(weights, 4));
-  geo.setAttribute('aBiomeWeights', new THREE.BufferAttribute(biomeWeights, 4));
-  geo.setIndex(mainIndices);
-  geo.computeBoundingBox();
-  geo.computeBoundingSphere();
+  geo.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(data.colors, 3));
+  geo.setAttribute('aMatWeights', new THREE.BufferAttribute(data.weights, 4));
+  geo.setAttribute('aBiomeWeights', new THREE.BufferAttribute(data.biomeWeights, 4));
+  geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
+  const [x0, y0, z0, x1, y1, z1] = data.bounds;
+  geo.boundingBox = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1));
+  geo.boundingSphere = new THREE.Sphere(geo.boundingBox.getCenter(new THREE.Vector3()), data.radius);
   return geo;
 }
 
 /**
- * Build a 5x5 chunked seabed heightfield covering 240m x 240m with 3 distance LODs
- * and seamless analytical normals + crack-free boundary skirts.
+ * Keep the continuous seabed available while the selected terrain geometry arrives from the worker.
  */
 export function buildChunkedTerrainSystem(
   mats: OceanStarMaterials,
@@ -229,7 +75,7 @@ export function buildChunkedTerrainSystem(
   const chunkSize = WORLD_EXPANSION_SPEC.chunkSizeM; // 48
   const halfGrid = Math.floor(grid / 2); // 2
 
-  const rockOccl: Array<[number, number, number]> = [];
+  const rockOccl: TerrainOccluder[] = [];
   for (const col of world.colliders) {
     if (col.kind === 'cylinder') {
       rockOccl.push([col.x, col.z, col.radius]);
@@ -242,6 +88,24 @@ export function buildChunkedTerrainSystem(
   group.name = 'coral-shoal-chunked-terrain';
   const chunks: TerrainChunkNode[] = [];
   let primaryMesh: THREE.Mesh | null = null;
+  let worker: Worker | undefined;
+  const loadChunk = (recipe: TerrainRecipe, signal: AbortSignal) => decodeOceanStarAsset(() =>
+    new Promise<TerrainChunkData>((resolve, reject) => {
+      if (!worker) {
+        worker = new Worker(terrainWorkerUrl, { type: 'module' });
+        worker.postMessage(rockOccl);
+      }
+      worker.onmessage = ({ data }: MessageEvent<TerrainChunkData | { error: string }>) => {
+        if ('error' in data) reject(new Error(data.error));
+        else resolve(data);
+      };
+      worker.onerror = (error) => {
+        worker?.terminate();
+        worker = undefined;
+        reject(new Error(error.message));
+      };
+      worker.postMessage(recipe);
+    }), signal).then((data) => ({ assemble: () => assembleGeometry(data) }));
 
   for (let gz = -halfGrid; gz <= halfGrid; gz++) {
     for (let gx = -halfGrid; gx <= halfGrid; gx++) {
@@ -256,12 +120,14 @@ export function buildChunkedTerrainSystem(
       const s1 = isCenter ? 36 : 32;
       const s2 = isCenter ? 20 : 20;
 
-      const geo0 = buildTerrainChunkGeometry(cx, cz, chunkSize, s0, rockOccl, isInnerRing);
-      const geo1 = buildTerrainChunkGeometry(cx, cz, chunkSize, s1, rockOccl, isCenter);
-      const geo2 = buildTerrainChunkGeometry(cx, cz, chunkSize, s2, rockOccl, false);
-
-      const initialLod: 0 | 1 | 2 = isCenter ? 0 : isInnerRing ? 1 : 2;
-      const mesh = new THREE.Mesh(initialLod === 0 ? geo0 : initialLod === 1 ? geo1 : geo2, mats.ground);
+      const recipes = [
+        { x: cx, z: cz, size: chunkSize, segments: s0, ao: isInnerRing },
+        { x: cx, z: cz, size: chunkSize, segments: s1, ao: isCenter },
+        { x: cx, z: cz, size: chunkSize, segments: s2, ao: false },
+      ];
+      const initialLod: StreamLod = isCenter ? 0 : isInnerRing ? 1 : 2;
+      const base = assembleGeometry(buildTerrainChunkData(cx, cz, chunkSize, 12, rockOccl, isInnerRing));
+      const mesh = new THREE.Mesh(base, mats.ground);
       mesh.name = isCenter ? 'coral-shoal-ground' : `coral-shoal-chunk-${gx + halfGrid}-${gz + halfGrid}`;
       // #18: Enable shadow reception across ALL 25 terrain chunks (entire 240x240m world!)
       mesh.receiveShadow = true;
@@ -274,7 +140,7 @@ export function buildChunkedTerrainSystem(
         centerX: cx,
         centerZ: cz,
         isCenter,
-        lodGeos: [geo0, geo1, geo2],
+        recipes,
         currentLod: initialLod,
       });
     }
@@ -300,11 +166,7 @@ export function buildChunkedTerrainSystem(
         else if (dist < d1 - hyst) nextLod = 1;
       }
 
-      if (nextLod !== ch.currentLod) {
-        ch.currentLod = nextLod;
-        ch.mesh.geometry = ch.lodGeos[nextLod];
-        ch.mesh.receiveShadow = true;
-      }
+      ch.currentLod = nextLod;
     }
   };
 
@@ -335,16 +197,61 @@ export function buildChunkedTerrainSystem(
   };
 
   const dispose = () => {
-    for (const ch of chunks) {
-      ch.lodGeos[0].dispose();
-      ch.lodGeos[1].dispose();
-      ch.lodGeos[2].dispose();
+    worker?.terminate();
+  };
+
+  const registerStreaming = (streaming: OceanStarStreaming): void => {
+    const material = {
+      name: mats.ground.name,
+      textures: TERRAIN_TEXTURE_FILES.map((file) => `${import.meta.env.BASE_URL}textures/oceanstar/${file}`),
+    };
+    const textures = [
+      ...materialTextureBindings(mats.ground),
+      ...Object.values(mats.terrainTextures).filter((value): value is THREE.Texture => value instanceof THREE.Texture),
+      mats.causticMap,
+    ];
+    const half = chunkSize / 2;
+    for (const chunk of chunks) {
+      const { mesh, centerX: x, centerZ: z } = chunk;
+      const box = mesh.geometry.boundingBox!;
+      streaming.register({
+        id: mesh.name,
+        kind: 'terrain',
+        bounds: [x - half, box.min.y, z - half, x + half, Math.max(box.max.y, OCEAN_STAR.waterSurfaceY), z + half],
+        collision: 'heightfield',
+        camera: true,
+        reflection: true,
+        shadow: false,
+      }, mesh, {
+        url: terrainWorkerUrl,
+        bytes: terrainGeometryBytes(12),
+        material,
+      }, chunk.recipes.map((recipe, index) => {
+        const pinned = chunk.isCenter && index === 0;
+        return {
+          lod: index as StreamLod,
+          pinned,
+          source: {
+            key: `${mesh.name}/${index}`,
+            url: pinned ? null : terrainWorkerUrl,
+            bytes: pinned ? 0 : terrainGeometryBytes(recipe.segments),
+            triangles: terrainIndexCount(recipe.segments) / 3,
+            // The larger spawn mesh is generated locally behind the loading screen.
+            load: (signal) => pinned
+              ? Promise.resolve({
+                assemble: () => assembleGeometry(buildTerrainChunkData(x, z, chunkSize, recipe.segments, rockOccl, recipe.ao)),
+              })
+              : loadChunk(recipe, signal),
+          },
+        };
+      }), () => chunk.currentLod, textures);
     }
   };
 
   return {
     group,
     primaryMesh: primaryMesh!,
+    registerStreaming,
     updateLod,
     getStats,
     dispose,

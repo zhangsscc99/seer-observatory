@@ -1,8 +1,8 @@
 // Composition root for Ocean Star · Coral Shoal (海洋星 · 珊瑚浅滩).
 // Strict §0 boot contract + unified white glassmorphism HUD (C5 / §5.5):
 //   - Displays a full-screen Ocean Star loading screen with live percentage progress.
-//   - Loads seer-express.glb + all 20 oceanstar GLBs in parallel (zero visible placeholders).
-//   - Only once ALL 21 assets succeed does it reveal the scene & HUD, render the complete
+//   - Loads seer-express.glb and the required spawn scene.
+//   - Once the first view is ready it reveals the scene & HUD, renders the complete
 //     first frame through EffectComposer (ACES + Outline + Bloom + SMAA/FXAA), and dispatch
 //     `ocean-star:ready` on window.
 //   - On any load failure, stays on the loading screen with a Retry button (never reveals partial state).
@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { Sfx } from './audio/sfx.ts';
 import { OCEAN_STAR_CAMERAS, type CameraMode } from './game/ocean-star.ts';
 import { Controls } from './input/controls.ts';
+import { OCEAN_STAR_STARTUP_ASSET_COUNT } from './render/assets/ocean-star/glb-loader.ts';
 import { OceanStarController, type OceanStarCameraState } from './render/ocean-star.ts';
 import {
   detectDefaultQualityTier,
@@ -203,7 +204,7 @@ const readyPromise = new Promise<void>((res) => {
   resolveReadyPromise = res;
 });
 
-const TOTAL_ASSETS = 21; // 1 hero (seer-express.glb) + 20 ocean-star GLBs
+const TOTAL_ASSETS = 1 + OCEAN_STAR_STARTUP_ASSET_COUNT;
 let heroWeight = 0;
 let sceneWeight = 0;
 let loadAttemptRunning = false;
@@ -237,7 +238,7 @@ function renderOneFrame(now: number): void {
   }
 
   controls.poll();
-  oceanStar.update(time, dt, camera, controls, cam, sfx, (zone) => hud.setZone(zone));
+  oceanStar.update(time, dt, camera, controls, cam, sfx, (zone) => hud.setZone(zone), now);
   oceanStar.renderWaterReflection();
   hud.setMoveState({
     running: controls.run,
@@ -277,28 +278,26 @@ async function runAssetLoad(): Promise<void> {
     }),
   ]);
 
-  loadAttemptRunning = false;
-
-  if (heroRes.status === 'rejected' || sceneRes.status === 'rejected') {
-    const msgs: string[] = [];
-    if (heroRes.status === 'rejected') {
-      msgs.push(heroRes.reason instanceof Error ? heroRes.reason.message : String(heroRes.reason));
-    }
-    if (sceneRes.status === 'rejected') {
-      msgs.push(sceneRes.reason instanceof Error ? sceneRes.reason.message : String(sceneRes.reason));
-    }
-    lastLoadError = msgs.join('；');
+  try {
+    const failures = [heroRes, sceneRes].flatMap((result) => result.status === 'rejected' ? [result.reason] : []);
+    if (failures.length) throw new Error(failures.map((error) => error instanceof Error ? error.message : String(error)).join('；'));
+    oceanStar.update(0, 0, camera, controls, cam, sfx);
+    await oceanStar.prepareFirstFrame(camera);
+    oceanStar.reveal();
+  } catch (error) {
+    lastLoadError = error instanceof Error ? error.message : String(error);
     loadingScreen.setError(lastLoadError);
     window.dispatchEvent(new CustomEvent('ocean-star:error', { detail: { message: lastLoadError } }));
     return;
+  } finally {
+    loadAttemptRunning = false;
   }
 
-  // All 21 assets succeeded: reveal scene & HUD atomically, render first complete frame, hide overlay!
+  // Render the prepared first view behind the loading screen.
   heroWeight = 1;
-  sceneWeight = 20;
+  sceneWeight = OCEAN_STAR_STARTUP_ASSET_COUNT;
   updateLoadingProgress();
 
-  oceanStar.reveal();
   hud.hideLoading(true);
   canvas.classList.add('is-ready');
   hudMount.classList.add('is-ready');

@@ -1,0 +1,287 @@
+{
+  "glbs": {
+    "arch-large": {
+      "bytes": 178392,
+      "hash": "13049d1df88f74ded6c893fcfcc60a06ffc384d16c214f2a7ac149c7b586eb4b",
+      "triangles": 7846,
+      "textures": [
+        "4203599941438aa89167d99c76202156667a41a1b0283369d7dbf941067b9ca7",
+        "5c2dc4c70ca1a4ab42a1164adcd640c99b8485359341d10a8613d27d35e74639",
+        "5ff7e5fed03cca10e46f87e4c0b075d12c0f1f73758f83164fccdf762535fae1"
+      ]
+    },
+    "arch-small": {
+      "bytes": 122604,
+      "hash": "4098534ae644ddf6a18157739ce430203fcab3c28e120cde2ca3ebd2d622e8e3",
+      "triangles": 5900,
+      "textures": [
+        "00a50ca4f0a35bf701849023374ec18ee7decc10e9a891c30fdcddf1466d2a7e",
+        "8079c8c25ea9d5b45bc14235eb08b4779d2751d54620553cb8d14ffac6b61970",
+        "268d8c790bb4b3734b4f59d5130e8f35fc2533f587d9eb94b82fee72ea9b4cea"
+      ]
+    },
+    "blob-green": {
+      "bytes": 122920,
+      "hash": "b16560bedc2181f88d65c3aeada70bad891bea065545d99e126a2bb9c57f1de6",
+      "triangles": 2386,
+      "textures": [
+        "28c8c74ef5bd64f764f1a5ce8b8ce5dd40b3398ed6f848ac64ff64dfe497a970",
+        "3b209e20b58a2f25ac5b998b020d9114ce3c21cd328116fa03a4853a700ed922",
+        "ddd4142fe8520da762e43a316b4770edf67ebfb6ebb234f8827d5f8079a7c979"
+      ]
+    },
+    "cave-crystal": {
+      "bytes": 125072,
+      "hash": "6e3405171645abb4f8a1facb3a102e72202337b40132ea42da308b88ef0ac3e6",
+      "triangles": 7732,
+      "textures": [
+        "8cfe8e5b9843f0e3c20147a9b338d05b522dda739febdb3fa4662b455d1ed343",
+        "6ab7c4678463e93f19ac570709528dd29f90d4af38493add438e386f764195b9",
+        "8f6d8d2e23e01b84afc62c26844917a2b5d14886ffd791404989d0f9a31a6f6a"
+      ]
+    },
+    "cave-glow": {
+      "bytes": 303988,
+      "hash": "49f86f6ef00b0066b6181647384916ebee9eb6c6eee286f65cc3bec2dffc2b95",
+      "triangles": 22944,
+      "textures": [
+        "672c6810435c540eeb2f59a861ada26fec4e4f6c0a69e322e6ec7bfb8509e588",
+        "a1ebeb300c42b621f707ff5e0d6e2509a25ddc665512cd867dc2951764a235ae",
+        "8e9384156276807a8ce82ea459f9df6912b7190414b8394bd857871675252cff"
+      ]
+    },
+    "coral-blue": {
+      "bytes": 154956,
+      "hash": "39f05f302ff81244f415ea7cc1d83c991397e7a89c176c92714d6e4ab24c3c61",
+      "triangles": 2834,
+      "textures": [
+        "50215e9bf6867b94f2e9b5c9bd2ac2ff1f38ff9713f9a4573a3f568e253c4cf3",
+        "f9ba5b5a51620e2f38c183fe0b50105970c2c45e90e197b2d9fe743204f2dbb5",
+        "6eec0e9e1b4da6b79bbb580180250a5cb6d3ffd9dd1ac7afbdaecba5a35f69ce"
+      ]
+    },
+    "coral-orange": {
+      "bytes": 335544,
+      "hash": "c70eccf0d74a72b3effe561ddb9d3c14321e23cae2c489cacd3d2a2628c03bb8",
+      "triangles": 19872,
+      "textures": [
+        "f3ea06255d1c003b885aa64dd75e33e6b950ecb1ad84f8bab1d41bee1e8ab9c8",
+        "2498236b88f8515af232b224beabfe9532d20a70a55f96a14f3344f86284833c",
+        "85a8c0bb318e8fe854f6b8a124508ff30570604a30d0ca017fbf0e1f6e3bbec1"
+      ]
+    },
+    "coral-pink": {
+      "bytes": 98516,
+      "hash": "bec92985c1c1926c3a4fb2a87db9d91ca0c4063dab7ac07f6ccf353b465d883b",
+      "triangles": 3848,
+      "textures": [
+        "6b2fee8d0d0690bc7da1d35875d989954b3855a2552e79dd8f89a7462cdff621",
+        "7ce95edae0d6c138f0c0b2d362552d4cfa6a325cc13a15075fb4aa03f4fe0b2e",
+        "477c13eb7102296fd11522c2a2b3230999e8a6aef3703087d3947b21ff0b81fa"
+      ]
+    },
+    "coral-purple": {
+      "bytes": 115088,
+      "hash": "a708c7f8bfb2ca631567f416d6410bb37ac7b97ef77e43cb23020e45566893c1",
+      "triangles": 3860,
+      "textures": [
+        "df234eea76ee9afcdd8fe505055532cc3ac7751d51bcf72e3ac0ee194a871743",
+        "f6d946515cb1778b6b2a942a1cdaecdcb859e4adfc2a381f69bff33c1f157682",
+        "eb7d37a51055e56db4c883bc5c3c318dd16bea6997af7e1e52272ff65cb78ca8"
+      ]
+    },
+    "crystal": {
+      "bytes": 72140,
+      "hash": "d3195f6f5fe7e0ec96ae7f08ae30df41b8147dc8864bac81e042497eae503123",
+      "triangles": 1900,
+      "textures": [
+        "48eb30365c42a6ca55077d733ab1cbcaad487a5e526b6e52ae954ab19bc8fc12",
+        "a8689e1d1a5a65400afd07edf6782d7aed891d6507900070862550aa83fd3d5b",
+        "921e3f7bead7fa786c15f6b0a689f8fe411d0652157bbd01d7787fc10eb0fd3a"
+      ]
+    },
+    "gate-ruin": {
+      "bytes": 145908,
+      "hash": "4c35e3bb9a93e8f5dd65c5b83f97c29dc47802d11bf1871a5d3a812635d7612a",
+      "triangles": 5898,
+      "textures": [
+        "ef7e4d54830f6cf3e33f8da663241f3dbdf003554c415b8397830d8386fef777",
+        "f3cdea9155aef5e9d0db9ca4e300fad7a2fa1eb52d9a682eb1d6ccd0768377e1",
+        "ffbb9e52ebec64319b5570bdd79c82b805984335dcf1a57eb9e2d84e877aead3"
+      ]
+    },
+    "mushroom-pink": {
+      "bytes": 87584,
+      "hash": "a1410c86022f9dc879aa4b71e220ef179310c7f91346be6496de7d9cdb69d2cc",
+      "triangles": 2238,
+      "textures": [
+        "200c65ab9dd079beada20bd7ffc0744904b4b5589bfeb5c690b5a0b1c1a1e5ef",
+        "ac351b50f62c4eba651a9eb4a848bbf7e33b4a235fb4f573e8ab2cf650bc4ba5",
+        "c0bcccae75ecf80b622eb6476a96d4b0293f40200b5e188ea1977796197e2622"
+      ]
+    },
+    "plateau-a": {
+      "bytes": 283476,
+      "hash": "3ea36721250b858eafc291de6f4c0b0911e0c771a9c23f1cfcd4341733b94e54",
+      "triangles": 22728,
+      "textures": [
+        "67dc4ce727d191111cdccd8568547a1e330745356aa755465417972c18b0d2c6",
+        "c5015719a4c6452fa0164230e48efc4864cfb0f484edeae4d9b83e12fb44e61e",
+        "c8b2c53ebaa01f55d19c4ea772afb0dc26007dcb50d362d6815dce4076cd8281"
+      ]
+    },
+    "plateau-round": {
+      "bytes": 147464,
+      "hash": "c51a96a723743c00737d08539c4aa7573502beb7c49419a67606ad4731c3dbee",
+      "triangles": 5890,
+      "textures": [
+        "efa670a598dc1ea418e434942fb46306797beef6785e1095245317511bbda561",
+        "2e190d0315d303a2142db31677cfae0cdc5f093caf3d6ec8b34fc8781b6f78f1",
+        "f1f30a3f3f1fa685732f42fde0e011804c268a0a2e433010f529c8eb3969e6b2"
+      ]
+    },
+    "rock-pitted-a": {
+      "bytes": 414824,
+      "hash": "896393d68c356b5fa4b3238f3be211f1e330f4c4fcd3754c76a7ee0102efa899",
+      "triangles": 31032,
+      "textures": [
+        "95fcf93ba6c17893a6991ddb045b4f5e24b936cec49cd8092f5e393d72021585",
+        "bdc9105b80e2f755d15512187c7a759d552e5d387ec1f8846ffb24b99976aec0",
+        "544e52bfd9c825ad1da44ccbbc2bdaba1d0973a216300cecffde43b02c1cc0ff"
+      ]
+    },
+    "rock-pitted-b": {
+      "bytes": 141212,
+      "hash": "0b90133207cf16461e55d4c3cf78201cb8097b62a2d892e99e1a376166d8dd85",
+      "triangles": 5822,
+      "textures": [
+        "dbe9df7b3c730b0e1ede49a859a80a82af559b8f815f62dc9ec6f38b62cc3f24",
+        "c9cea449ee5f734f00832883b816c0a576c9490ea8e07e9202549aeceec47b81",
+        "5290c8f41f915f4711ead6b2a6e3201aead1a3aa8ebcea3bd95b85c663258619"
+      ]
+    },
+    "seaweed-green": {
+      "bytes": 124872,
+      "hash": "1750774d4d699d00c0c2ed012c89ebe870689928144060ecb32d4e6c4a6381a2",
+      "triangles": 1410,
+      "textures": [
+        "093daa84fe71338a0549f6847326f744dfaa4811eb48a768b9aa688b5ab51e73",
+        "2b555a64dda46032c6bb4781f14a74bdf1c72227a248d8acbffb97159f7e7772",
+        "0176cfdae720216b5daa93a057b9d1083b28b7297f1d7bd3d1d941b90ea5eac1"
+      ]
+    },
+    "stairs": {
+      "bytes": 328112,
+      "hash": "edeab6f9275350dd64d2a277a8a23da2fc4c12814b272540d84b158fc337f674",
+      "triangles": 23448,
+      "textures": [
+        "a7e3d8239ebcb7397b2f63c83cc9ef2c50eda498a4da11937888b1c17de52779",
+        "c018a909c01912e5b74b630f0be249f0889d3f6406290f5c49ae57e38236803c",
+        "5b9bda64d215ff6242df81774eff9965f737bce352755c397142b79835e28bcc"
+      ]
+    },
+    "starfish": {
+      "bytes": 74712,
+      "hash": "aec4b5c2b77035313d484dde5f29e8701b0dfbd5228b3b0f00fef12637b50591",
+      "triangles": 1478,
+      "textures": [
+        "f8ba3151bc6d5e730c6081772e81ef42e836fb11e3d09ae14c0c8f1886076772",
+        "a01af2e7dcf8090f0981e663c93f6184a7070499036c7229d7a6d588ddcf4e56",
+        "5d7a5587dfe664ffd2f4ae72a1d9ad6445e248e0181fb9663507e278289622c0"
+      ]
+    },
+    "stone-emblem": {
+      "bytes": 344588,
+      "hash": "a503da5164ec97b2bad923cd7d621e6f1fdeb318f286c8423467863e1a5d8525",
+      "triangles": 11800,
+      "textures": [
+        "1e35e8997ba9620a89139d5d5c953474577b993752e1c4f79f0e8034fecd66c5",
+        "99dca57b8b8ad5963c33efe827cf379645e43a282a65cd0a6f90f1cebb61b18b",
+        "f34e5a5916c603bdc1483f1df697eb36ca9c12fef132037d8ea94491358ed96c"
+      ]
+    }
+  },
+  "shell": {
+    "bytes": 481004,
+    "hash": "26f4f8261993edbe8a9c488fff125e3a9de3d8bd409ba40ab917df3be3d1da0b",
+    "triangles": 12498,
+    "textures": [
+      "5bc650f0788d784739f0d2adb4af5447ba26b6c3108a9afca4d7155d6d288b15",
+      "0e4c067cc0ab28a7daf5ec911e220ea26652f2ddf2eebe9461bf27675f517e31",
+      "4b33d82aa0498026020302a568fd10ba0c525c2c4b862abcaa15090cd2aa15ba"
+    ]
+  },
+  "groundTextures": {
+    "coast_land_rocks_01_arm.webp": {
+      "bytes": 24954,
+      "hash": "3b537a12458ff5270b53b7dbdb7ffd0a1e1bf9708fba2b0f6461c0ebb54c8898"
+    },
+    "coast_land_rocks_01_diff.webp": {
+      "bytes": 51034,
+      "hash": "62049c8a93a654fbd8d44f6cff01a04f5ed4c9b47c10f1a9cb5d7bda08b50d34"
+    },
+    "coast_land_rocks_01_nor.webp": {
+      "bytes": 105966,
+      "hash": "aa52ee2db57aa6afa0ab0b939291e01999d374c01c110e47755a919395b9d7df"
+    },
+    "coast_sand_01_arm.webp": {
+      "bytes": 12916,
+      "hash": "060343adfc8155e25e35b2772bb8ae2f5eae57f3f6930a6f4cc71c3ae955d3ae"
+    },
+    "coast_sand_01_diff.webp": {
+      "bytes": 63214,
+      "hash": "cb790b4bd77aaa6ebb6757d1b9d4d558e6a7aa69af0ec2b6d720f537d9772fb5"
+    },
+    "coast_sand_01_nor.webp": {
+      "bytes": 88058,
+      "hash": "482ed40dac42839b1f0a96ff5d07bc608b1f04db2b2fd96397b39e3c1f9c053d"
+    },
+    "coral_ground_02_arm.webp": {
+      "bytes": 90166,
+      "hash": "1c3bd27d6013c321af4719f85fa8ed2f0fa631d2daaf4075fc33af6f9f8c1cc0"
+    },
+    "coral_ground_02_diff.webp": {
+      "bytes": 94636,
+      "hash": "c5aa1e8bda1e17e30b4114f731d31437864329116676b6de5d5152ed30d57ebe"
+    },
+    "coral_ground_02_nor.webp": {
+      "bytes": 127762,
+      "hash": "32fc810d2c7417ab0c6b9c8625b23a8b6c91ba86270f711a18c1e978a7a87e00"
+    },
+    "mossy_sandstone_arm.webp": {
+      "bytes": 14934,
+      "hash": "08ea5c905536e9f5d994bc363e6da1657c46a13e01f42fff1e7d6259692685c2"
+    },
+    "mossy_sandstone_diff.webp": {
+      "bytes": 35952,
+      "hash": "be4dab8d47f23257a21c18b7ebfe261568130ebd81e2c501afa906cd29d9e93d"
+    },
+    "mossy_sandstone_nor.webp": {
+      "bytes": 80764,
+      "hash": "071a8b58616417b7ed06a6d5428a07c2f3a47dbe96632cfa1e4f01119921efc6"
+    }
+  },
+  "caveCrystal": {
+    "detail": {
+      "file": "cave-crystal-detail.glb",
+      "bytes": 39200,
+      "hash": "e8d83c496035fdbc92e8d8fee4d26898dd82390587d2b67bc0518155c6783b9e",
+      "triangles": 7732
+    },
+    "coarse": {
+      "file": "cave-crystal-coarse.glb",
+      "bytes": 128052,
+      "hash": "267f7b8009488c78e47cfb4fd13dc40e98f9f1b3ec684f5ef659f2acf6a5d722",
+      "triangles": 3474,
+      "error": 0.00805174745619297
+    },
+    "normalization": [
+      -2.778268814086914,
+      -1.75,
+      -2.019489049911499,
+      2.4331936836242676,
+      1.750003457069397,
+      2.25873064994812
+    ]
+  }
+}
