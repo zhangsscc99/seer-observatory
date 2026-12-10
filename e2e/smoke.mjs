@@ -5,7 +5,7 @@
 //      loading screen (#osLoadingScreen) hidden after ready
 //   3. All 8 REF1 anchors (= 1 each), walkability >= 90%, main + shadow <= 190 calls and 1.8M triangles at spawn,
 //      real-time shadows + contact AO decals enabled, ground caustics uniform/map present,
-//      EffectComposer postprocess (ACES + bloom + outline + SMAA/FXAA) & quality tier switching
+//      EffectComposer postprocess (ACES + bloom + outline + SMAA) & quality tier switching
 //   4. Hero movement with keyboard controls, HUD reset/mute persistence, portrait 390x844 no-scroll & >=48px
 //   5. Strict §0 failure resilience: blocking hero/scene GLBs keeps loading screen visible with Retry button
 //      and ZERO visible placeholders; unblocking + clicking Retry completes load and reveals the scene.
@@ -16,6 +16,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { measurePassVisibility } from '../scripts/instance-lod-metrics.mjs';
 
 const { chromium } = await import('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -107,6 +108,9 @@ async function openOceanStarReady(url, width, height) {
         });
       });
       page.on('pageerror', (e) => errors.push(String(e)));
+      page.on('console', (msg) => {
+        if (msg.type() === 'error' && /WebGLProgram|GL_INVALID/.test(msg.text())) errors.push(msg.text());
+      });
       const navT0 = Date.now();
       await page.goto(url, { waitUntil: 'commit', timeout: 20000 });
       await page.waitForFunction(
@@ -142,6 +146,64 @@ try {
   assert.equal(firstSnap.loadingVisible, false, 'loading screen still visible after ready');
   assert.equal(firstSnap.revealed, true, 'scene must be revealed on ready');
   step(`direct entry / fired ocean-star:ready in ${readyMs}ms (express hero, ${firstSnap.assets.loaded} spawn GLBs, loading hidden)`);
+
+  const performance = await E(() => {
+    const { post, oceanStar, quality } = window.__seer;
+    const governor = new post.governor.constructor();
+    const transitions = [];
+    let frame = 0;
+    let min = 1;
+    let max = 0;
+    for (const [duration, ms] of [[360, 32], [360, 20], [960, 16], [360, 30], [960, 16]]) {
+      for (let i = 0; i < duration; i++) {
+        frame++;
+        if (governor.record(ms)) transitions.push(frame);
+        min = Math.min(min, governor.scale);
+        max = Math.max(max, governor.scale);
+      }
+    }
+    const percentile = new post.governor.constructor();
+    for (let i = 0; i < 60; i++) percentile.record(i >= 56 ? 27 : 16);
+    const p95 = percentile.getStatus();
+    const current = post.getPerformanceStatus();
+    const reflection = oceanStar.waterReflectionRT;
+    post.setRenderScale(0.75);
+    const scaled = post.getPerformanceStatus();
+    post.setRenderScale(current.renderScale);
+    return {
+      current, scaled, min, max, transitions, p95,
+      finalScale: governor.scale,
+      reflection: [reflection.width, reflection.height],
+      shadows: oceanStar.getShadowStatus(),
+      tier: quality.tier,
+      coarse: matchMedia('(pointer: coarse)').matches,
+    };
+  });
+  assert.ok(performance.coarse && performance.tier === 'medium', 'mobile must open at medium quality');
+  assert.equal(performance.min, 0.75);
+  assert.equal(performance.max, 1);
+  assert.equal(performance.finalScale, 1);
+  assert.deepEqual(performance.p95, { p95Ms: 27, samples: 60, switches: 1 });
+  assert.equal(performance.transitions.filter((frame) => frame > 360 && frame <= 720).length, 0, 'hysteresis band must hold scale');
+  for (const frame of performance.transitions) {
+    assert.ok(performance.transitions.filter((other) => other >= frame && other < frame + 300).length <= 6);
+  }
+  const { scene, ssao, renderScale } = performance.current;
+  assert.ok(renderScale >= 0.75 && renderScale <= 1);
+  assert.deepEqual(ssao, { width: Math.ceil(scene.width / 2), height: Math.ceil(scene.height / 2) });
+  assert.deepEqual(performance.reflection, [384, 216]);
+  assert.deepEqual(performance.shadows, {
+    enabled: true, near: { size: 4096, maxDistance: 40 }, far: { size: 2048, blendEnd: 48 },
+  });
+  assert.equal(performance.scaled.cas, true);
+  assert.equal(performance.scaled.renderScale, 0.75);
+  assert.deepEqual(performance.scaled.volumetrics, { width: Math.floor(scene.width * 0.95), height: Math.floor(scene.height * 0.95) });
+  assert.ok(performance.scaled.bloom.width < performance.current.bloom.width);
+  assert.ok(performance.scaled.bloom.height < performance.current.bloom.height);
+  await E(() => window.__seer.setQuality('high'));
+  const stableFrame = await E(() => window.__frames);
+  await page.waitForFunction((frame) => window.__frames >= frame + 2, stableFrame);
+  step('mobile medium, 60-frame p95, bounded scale switching, half-size RTs and blended shadow levels');
 
   const report = await E(() => window.__seer.oceanStar.verifyRuntime());
   assert.equal(report.heroSource, 'express');
@@ -469,7 +531,7 @@ try {
       await page.waitForFunction((target) => window.__frames >= target, tf + 2, { timeout: 15000 });
     }
     assert.equal(errors.length, errCountBefore, `quality tier switching emitted errors: ${errors.slice(errCountBefore).join('; ')}`);
-    assert.equal(tierStates.medium.aa, 'fxaa');
+    assert.equal(tierStates.medium.aa, 'smaa');
     assert.equal(tierStates.medium.dof, true);
     assert.equal(tierStates.medium.dofMode, 'lite');
     assert.equal(tierStates.medium.vignetteStrength, 0.08);
@@ -486,6 +548,13 @@ try {
     assert.equal(tierStates.high.colorGrade, true);
     step('A38 ⑦ quality tier degradation (high/medium/low -> high, DOF/vignette/grading/bloom, 0 errors) verified');
   }
+
+  const instanceUploads = await measurePassVisibility(page);
+  assert.ok(instanceUploads.offscreenFish > 0 && instanceUploads.offscreenVents > 0);
+  assert.equal(instanceUploads.offscreenUploads, 0);
+  assert.equal(instanceUploads.redundantStaticUploads, 0);
+  assert.equal(instanceUploads.staleStaticUploads, 0);
+  step('offscreen instance batches skip matrix uploads, including same-count static visibility changes');
 
   // A38 ② Value hierarchy pixel gate on 1280x720 ref4-hero (darkFrac 2-6%, foreground >=12% darker than midground, meanLuma 110-215)
   {
@@ -2239,7 +2308,7 @@ try {
     const coralEntries = boot.manifest.filter((entry) => entry.id.startsWith(`${coral.name}:`));
     assert.equal(coralEntries.length, coral.totalCount, 'manifest must include culled resident instances');
     assert.ok(coralEntries.every((entry) => entry.reflection && entry.shadow === Boolean(coral.passes.shadow)));
-    assert.ok(!boot.manifest.some((entry) => /-(main|reflection|shadow)-lod\d+:/.test(entry.id)),
+    assert.ok(!boot.manifest.some((entry) => /-(main|reflection|shadow|shadowFar)-lod\d+:/.test(entry.id)),
       'renderer pass copies must not appear as separate stream entries');
     const material = boot.manifest.find((entry) => entry.id === vista).levels;
     assert.equal(material[0].material.name, 'ocean-star:cave-crystal');

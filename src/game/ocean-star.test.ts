@@ -1295,8 +1295,13 @@ test('A38 ②③⑦ material class presets are pairwise distinct and postprocess
   assert.ok(matSrc.includes('uSubsurfaceStr') && matSrc.includes('uIridescenceStr') && matSrc.includes('uTranslucencyStr'), 'materials.ts must render SSS, iridescence, and double-sided translucency');
   assert.ok(glbSrc.includes('MATERIAL_CLASS_PRESETS') && glbSrc.includes('GLB_MATERIAL_CLASS_MAP'), 'glb-loader.ts must classify GLB materials via MATERIAL_CLASS_PRESETS');
   assert.ok(postSrc.includes('vignetteStrength: 0.08'), 'postprocess.ts must configure 8% vignette');
-  assert.ok(postSrc.includes('uDofQuality') && postSrc.includes('computeCoc'), 'postprocess.ts must implement depth-aware near/far DOF');
-  assert.ok(postSrc.includes('ColorGradeVignetteShader'), 'postprocess.ts must implement cyan-violet shadow / warm highlight split-toning');
+  assert.ok(
+    postSrc.includes('uDofMinCoc') && postSrc.includes('computeCoc') &&
+      postSrc.includes('nearCoc') && postSrc.includes('farCoc') && postSrc.includes('depthWeight'),
+    'postprocess.ts must implement depth-aware near/far DOF',
+  );
+  assert.ok(postSrc.includes('OceanStarColorGradeShader') && postSrc.includes('splitTint'),
+    'postprocess.ts must implement cyan-violet shadow / warm highlight split-toning');
 });
 
 test('A39/A40/A45 color & saturation discipline: vivid clean REF6 band (1.00-1.12x), per-category caps, 8%/20m monotonic distance desat, emissive x0.7, bloom & warm-gold/cool-blue lighting', () => {
@@ -1432,8 +1437,8 @@ test('A39/A27/A38 golden underwater sunlight, warm godrays, soft PCF shadows, an
   assert.ok(sG >= 0xb8 && sG <= 0xcf, `main sun light green channel 0x${sG.toString(16)} outside #ffb85c..#ffcf8f`);
   assert.ok(sB >= 0x5c && sB <= 0x8f, `main sun light blue channel 0x${sB.toString(16)} outside #ffb85c..#ffcf8f`);
 
-  // 2) PCFSoftShadowMap + softened shadow radius
-  assert.ok(oceanStarSrc.includes('THREE.PCFSoftShadowMap'), 'expected PCFSoftShadowMap enforcement');
+  // 2) PCF filtering with the authored softened shadow radius
+  assert.ok(oceanStarSrc.includes('THREE.PCFShadowMap'), 'expected PCF shadow filtering');
   const radMatch = oceanStarSrc.match(/sun\.shadow\.radius\s*=\s*([0-9.]+)/);
   assert.ok(radMatch && Number(radMatch[1]) >= 3.0, 'expected soft shadow radius >= 3.0');
 
@@ -1558,6 +1563,7 @@ test('Quality review #01/#02/#03/#04/#06/#10 + A44: multi-scale sand ripples, Vo
   const glbSrc = readFileSync(path.resolve(root, 'src/render/assets/ocean-star/glb-loader.ts'), 'utf8');
   const lmSrc = readFileSync(path.resolve(root, 'src/render/assets/ocean-star/landmarks.ts'), 'utf8');
   const postSrc = readFileSync(path.resolve(root, 'src/render/postprocess.ts'), 'utf8');
+  const shadowSrc = readFileSync(path.resolve(root, 'src/render/ocean-star-shadows.ts'), 'utf8');
 
   // #01 Multi-scale sand ripples (>=3 scales, non-single-sine, domain-warped) + rock-foot skirt blend
   assert.ok(
@@ -1618,11 +1624,12 @@ test('Quality review #01/#02/#03/#04/#06/#10 + A44: multi-scale sand ripples, Vo
     'materials.ts must implement 1024px Voronoi filament caustics with <=0.85 boost clamp',
   );
 
-  // A44 quality-first: >= 2048 (4096 high / 2048 medium) shadow map & SSAO pass wired
+  // Depth-guided SSAO and the two shadow tiers used by surface lighting and light shafts.
   assert.ok(
-    (postSrc.includes('SceneAndSSAOPass') || postSrc.includes('DepthAwareSSAOPass')) &&
-      (postSrc.includes('4096') || postSrc.includes('2048')),
-    'postprocess.ts must wire SSAO pass and >=2048 shadow map on high tier',
+    postSrc.includes('SceneAndSSAOPass') && postSrc.includes('guidedTap') &&
+      shadowSrc.includes('NEAR_SHADOW_SIZE = 4096') && shadowSrc.includes('FAR_SHADOW_SIZE = 2048') &&
+      matSrc.includes('farShadowWeight'),
+    'half-size SSAO must resolve against depth and both shadow levels must reach the light shafts',
   );
 
   // 6 hi-poly assets active in public/models/oceanstar/ (triangle count >= 11,000 each)

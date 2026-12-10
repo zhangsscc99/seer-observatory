@@ -21,6 +21,7 @@ import {
   type MaterialClassPresetSpec,
   type MaterialColorCategory,
 } from '../../../game/ocean-star.ts';
+import { ShadowCascadeBlend } from '../../ocean-star-shadows.ts';
 
 export { MATERIAL_CLASS_IDS, type MaterialClassId, type MaterialClassPresetSpec };
 
@@ -79,6 +80,8 @@ export interface GenshinSharedUniforms extends UnderwaterHeightFogUniforms {
   uBiomeWaterTint: { value: THREE.Color };
   uBiomeGodRayMul: { value: number };
   uSceneReflectionMap: { value: THREE.Texture };
+  uReflectionSize: { value: THREE.Vector2 };
+  uReflectionRotated: { value: number };
   uReflectionStrength: { value: number };
   uReflectionPass: { value: number };
   uReflViewProj: { value: THREE.Matrix4 };
@@ -90,8 +93,41 @@ export interface GenshinSharedUniforms extends UnderwaterHeightFogUniforms {
   uCameraFar: { value: number };
   uSunShadowMap: { value: THREE.Texture };
   uSunShadowMatrix: { value: THREE.Matrix4 };
+  uFarSunShadowMatrix: { value: THREE.Matrix4 };
   uHasShadowMap: { value: number };
 }
+
+const ReflectionUv = /* glsl */ `
+  uniform sampler2D uSceneReflectionMap;
+  uniform float uReflectionRotated;
+
+  vec2 reflectionTextureUv(vec2 uv) {
+    return uReflectionRotated > 0.5 ? vec2(uv.y, 1.0 - uv.x) : uv;
+  }
+`;
+
+const ReflectionUpsampling = /* glsl */ `
+  ${ReflectionUv}
+  uniform vec2 uReflectionSize;
+  vec4 sampleReflection(vec2 screenUv) {
+    vec2 uv = reflectionTextureUv(screenUv);
+    vec2 pixel = uv * uReflectionSize - 0.5;
+    vec2 lo = (floor(pixel) + 0.5) / uReflectionSize;
+    vec2 stepUv = 1.0 / uReflectionSize;
+    vec2 f = fract(pixel);
+    vec4 a = texture2D(uSceneReflectionMap, lo);
+    vec4 b = texture2D(uSceneReflectionMap, lo + vec2(stepUv.x, 0.0));
+    vec4 c = texture2D(uSceneReflectionMap, lo + vec2(0.0, stepUv.y));
+    vec4 d = texture2D(uSceneReflectionMap, lo + stepUv);
+    const vec3 luma = vec3(0.299, 0.587, 0.114);
+    float x = abs(dot(mix(b - a, d - c, f.y).rgb, luma));
+    float y = abs(dot(mix(c - a, d - b, f.x).rgb, luma));
+    // Narrow interpolation across a strong edge and keep continuous filtering along it.
+    vec2 edge = smoothstep(vec2(0.035), vec2(0.18), max(vec2(x - y, y - x), 0.0));
+    vec2 w = mix(f, smoothstep(vec2(0.12), vec2(0.88), f), edge);
+    return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
+  }
+`;
 
 export interface TerrainPbrTextures {
   sandDiff: THREE.Texture;
@@ -1667,6 +1703,7 @@ function createSeabedTerrainMaterial(
     shader.uniforms.uCurrentDir = shared.uCurrentDir;
     shader.uniforms.uBiomeLightMul = shared.uBiomeLightMul;
     shader.uniforms.uSceneReflectionMap = shared.uSceneReflectionMap;
+    shader.uniforms.uReflectionRotated = shared.uReflectionRotated;
     shader.uniforms.uReflectionStrength = shared.uReflectionStrength;
     shader.uniforms.uReflectionPass = shared.uReflectionPass;
     bindUnderwaterHeightFogUniforms(shader.uniforms, shared);
@@ -1724,7 +1761,7 @@ function createSeabedTerrainMaterial(
        uniform float uWaterSurfaceY;
        uniform float uDepthAtten;
        uniform float uQualityLevel;
-       uniform sampler2D uSceneReflectionMap;
+       ${ReflectionUv}
        uniform float uReflectionStrength;
        uniform float uReflectionPass;
        varying vec4 vOsClipPos;
@@ -2139,16 +2176,16 @@ function createSeabedTerrainMaterial(
            gl_FragColor.rgb = mix(gl_FragColor.rgb, deepWaterAbsorb, stageDeep * 0.46 * smoothstep(7.5, 22.0, camDist));
 
            // Subtle live scene reflection sheen on wet sand & shallow water pools (preserves golden sand warmth!)
-           if (uReflectionPass < 0.5 && uReflectionStrength > 0.01) {
+           float wetReflWeight = clamp((stageShallow * 0.78 + stageWetSand * wetEdgeMask * 0.34) * sandMaskN * upFacing, 0.0, 1.0);
+           if (wetReflWeight > 0.0 && uReflectionPass < 0.5 && uReflectionStrength > 0.01) {
              vec2 bedScreenUv = (vOsClipPos.xy / max(vOsClipPos.w, 0.0001)) * 0.5 + 0.5;
              vec2 bedReflUv = clamp(
                vec2(bedScreenUv.x, 1.0 - bedScreenUv.y) + osN.xz * vec2(0.035, 0.048) + vec2(sin(vOsWorldPos.z * 1.4 + uTime * 1.2) * 0.007, 0.0),
                vec2(0.008),
                vec2(0.992)
              );
-             vec4 bedRefl = texture2D(uSceneReflectionMap, bedReflUv);
+             vec4 bedRefl = texture2D(uSceneReflectionMap, reflectionTextureUv(bedReflUv));
              float bedFresnel = pow(1.0 - clamp(dot(osN, osViewDirW), 0.0, 1.0), 3.2);
-             float wetReflWeight = clamp((stageShallow * 0.78 + stageWetSand * wetEdgeMask * 0.34) * sandMaskN * upFacing, 0.0, 1.0);
              float reflLuma = dot(bedRefl.rgb, vec3(0.299, 0.587, 0.114));
              vec3 warmWetRefl = mix(vec3(reflLuma) * vec3(1.08, 0.96, 0.78), bedRefl.rgb * vec3(1.02, 0.98, 0.88), 0.38);
              gl_FragColor.rgb += warmWetRefl * wetReflWeight * bedRefl.a * (0.04 + 0.16 * bedFresnel) * uReflectionStrength * distFade;
@@ -2229,6 +2266,8 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
       uWaterIor: { value: 1.333 },
       uFogFarColor: shared.uFogFarColor,
       uSceneReflectionMap: shared.uSceneReflectionMap,
+      uReflectionSize: shared.uReflectionSize,
+      uReflectionRotated: shared.uReflectionRotated,
       uReflectionStrength: shared.uReflectionStrength,
       uReflViewProj: shared.uReflViewProj,
       uReflPlaneY: shared.uReflPlaneY,
@@ -2251,7 +2290,7 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
       uniform vec3 uBiomeWaterTint;
       uniform float uWaterIor;
       uniform vec3 uFogFarColor;
-      uniform sampler2D uSceneReflectionMap;
+      ${ReflectionUpsampling}
       uniform float uReflectionStrength;
       uniform mat4 uReflViewProj;
       uniform float uReflPlaneY;
@@ -2434,10 +2473,10 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
         vec2 waveDistort = surfNormal.xz * vec2(0.014, 0.018) * mix(0.45, 0.85, smoothstep(0.08, 0.50, upY));
         vec2 reflUv = clamp(baseReflUv + waveDistort, vec2(0.004), vec2(0.996));
         // Soft 4-tap liquid ripple filter for clean organic underwater reflection
-        vec4 r0 = texture2D(uSceneReflectionMap, reflUv);
-        vec4 r1 = texture2D(uSceneReflectionMap, clamp(reflUv + vec2(0.004,  0.003), vec2(0.004), vec2(0.996)));
-        vec4 r2 = texture2D(uSceneReflectionMap, clamp(reflUv + vec2(-0.004, 0.003), vec2(0.004), vec2(0.996)));
-        vec4 r3 = texture2D(uSceneReflectionMap, clamp(reflUv + vec2(0.002, -0.004), vec2(0.004), vec2(0.996)));
+        vec4 r0 = sampleReflection(reflUv);
+        vec4 r1 = texture2D(uSceneReflectionMap, reflectionTextureUv(clamp(reflUv + vec2(0.004,  0.003), vec2(0.004), vec2(0.996))));
+        vec4 r2 = texture2D(uSceneReflectionMap, reflectionTextureUv(clamp(reflUv + vec2(-0.004, 0.003), vec2(0.004), vec2(0.996))));
+        vec4 r3 = texture2D(uSceneReflectionMap, reflectionTextureUv(clamp(reflUv + vec2(0.002, -0.004), vec2(0.004), vec2(0.996))));
         vec4 sceneRefl = (r0 * 0.40 + r1 * 0.20 + r2 * 0.20 + r3 * 0.20);
         // Beer-Lambert deep ocean absorption on reflected scene silhouettes + smooth distance fade
         float reflDistFade = 1.0 - smoothstep(85.0, 210.0, planeT);
@@ -2557,6 +2596,7 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
       uCameraFar: shared.uCameraFar,
       uSunShadowMap: shared.uSunShadowMap,
       uSunShadowMatrix: shared.uSunShadowMatrix,
+      uFarSunShadowMatrix: shared.uFarSunShadowMatrix,
       uHasShadowMap: shared.uHasShadowMap,
       uColorDeep: { value: new THREE.Color(0xe6b454) },
       uColorSurface: { value: new THREE.Color(0xffda90) },
@@ -2627,6 +2667,7 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
       uniform float uCameraFar;
       uniform sampler2DShadow uSunShadowMap;
       uniform mat4 uSunShadowMatrix;
+      uniform mat4 uFarSunShadowMatrix;
       uniform float uHasShadowMap;
       uniform vec3 uColorDeep;
       uniform vec3 uColorSurface;
@@ -2646,6 +2687,17 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
       float linearizeDepth(float rawDepth) {
         float zNdc = rawDepth * 2.0 - 1.0;
         return (2.0 * uCameraNear * uCameraFar) / max(uCameraFar + uCameraNear - zNdc * (uCameraFar - uCameraNear), 1e-4);
+      }
+
+      ${ShadowCascadeBlend}
+      float shaftShadow(mat4 matrix, vec3 pos, vec2 lowerBound) {
+        vec4 sc = matrix * vec4(pos, 1.0);
+        vec3 proj = sc.xyz / max(sc.w, 1e-5);
+        if (all(greaterThanEqual(proj.xy, lowerBound)) && proj.x <= 0.996 && proj.y <= 0.996 &&
+            proj.z >= 0.0 && proj.z <= 1.0) {
+          return texture(uSunShadowMap, vec3(proj.xy, proj.z - 0.0025));
+        }
+        return 1.0;
       }
 
       float rayHash(vec2 p) {
@@ -2728,13 +2780,10 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
           for (int s = 0; s < VOL_STEPS; s++) {
             float t = (float(s) + jitter) / float(VOL_STEPS);
             vec3 samplePos = vWorldPos + rayDir * (t * marchLen);
-            vec4 sc = uSunShadowMatrix * vec4(samplePos, 1.0);
-            vec3 proj = sc.xyz / max(sc.w, 1e-5);
-            float vis = 1.0;
-            if (proj.x >= 0.004 && proj.x <= 0.996 && proj.y >= 0.004 && proj.y <= 0.996 && proj.z >= 0.0 && proj.z <= 1.0) {
-              vis = texture(uSunShadowMap, vec3(proj.xy, proj.z - 0.0025));
-            }
-            litSum += vis;
+            float weight = farShadowWeight(length(samplePos - cameraPosition));
+            float near = weight < 1.0 ? shaftShadow(uSunShadowMatrix, samplePos, vec2(0.0)) : 1.0;
+            float far = weight > 0.0 ? shaftShadow(uFarSunShadowMatrix, samplePos, vec2(0.502)) : 1.0;
+            litSum += mix(near, far, weight);
           }
           shadowVis = smoothstep(0.05, 0.85, litSum / float(VOL_STEPS));
           if (shadowVis <= 0.002) discard;
@@ -3629,6 +3678,8 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     uBiomeWaterTint: { value: new THREE.Color(0xffffff) },
     uBiomeGodRayMul: { value: 1.0 },
     uSceneReflectionMap: { value: fallbackReflectionTex },
+    uReflectionSize: { value: new THREE.Vector2(1, 1) },
+    uReflectionRotated: { value: 0 },
     uReflectionStrength: { value: 0.78 },
     uReflectionPass: { value: 0.0 },
     uReflViewProj: { value: new THREE.Matrix4() },
@@ -3640,6 +3691,7 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     uCameraFar: { value: 480.0 },
     uSunShadowMap: { value: dummyShadowTex },
     uSunShadowMatrix: { value: new THREE.Matrix4() },
+    uFarSunShadowMatrix: { value: new THREE.Matrix4() },
     uHasShadowMap: { value: 0.0 },
     ...fogUniforms,
   };

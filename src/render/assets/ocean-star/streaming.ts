@@ -163,6 +163,7 @@ export class OceanStarStreaming {
   private readonly warmMesh = new THREE.Mesh(this.emptyGeometry, new THREE.MeshBasicMaterial());
   private readonly limits: OceanStarStreamConfig;
   private fade?: Fade;
+  shadowRevision = 0;
   private awake = false;
   private bootReady = false;
   private bootGeometry = 0;
@@ -405,6 +406,8 @@ export class OceanStarStreaming {
     slot.mesh.geometry = level?.resource.geometry ?? slot.base;
     slot.mesh.material = slot.material;
     slot.mesh.customDepthMaterial = slot.mesh.castShadow ? this.fadeMaterials.get(slot.material)!.stableDepth : undefined;
+    // The far cache tracks the committed geometry. The near tier renders the live fade.
+    if (slot.mesh.castShadow) this.shadowRevision++;
   }
 
   private startFade(slot: Slot, to: Level | undefined, now: number): void {

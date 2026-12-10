@@ -5,8 +5,7 @@
 // -> DepthAwareOutlinePass (clean 2-tap foreground depth+normal chromatic outline, zero lumaEdge, #11)
 // -> UnrealBloomPass (selective A40 bloom)
 // -> ColorGradeDofVignettePass (depth-aware 8-tap/4-tap Bokeh DOF + 8% soft vignette + A39/A40 split-toning, #11 + A38 ⑦)
-// -> SMAAPass (high) -> OutputPass (ACES + sRGB) -> FXAAShader (medium)
-// with automatic 3-tier quality degradation (high / medium / low) for mobile DPR <= 2.
+// -> SMAAPass -> OutputPass (CAS + ACES + sRGB)
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
@@ -14,9 +13,10 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { OCEAN_STAR_COLOR_SPEC } from '../game/ocean-star.ts';
 import { INSTANCE_PASS_LAYER } from './assets/ocean-star/instanceVisibility.ts';
+import { RenderScaleGovernor } from './render-scale.ts';
+import { NEAR_SHADOW_SIZE } from './ocean-star-shadows.ts';
 
 export type QualityTier = 'high' | 'medium' | 'low';
 
@@ -48,62 +48,47 @@ export interface PostProcessStatus {
   colorGrade: boolean;
   volumetricDepthSoft: boolean;
   volumetricShadowOcclusion: boolean;
-  aa: 'smaa' | 'fxaa' | 'msaa';
+  aa: 'smaa' | 'msaa';
   dprCap: number;
   shadowMapSize: number;
   lodScale: number;
+  renderScale: number;
 }
 
 export const POST_PROCESS_DEFAULTS = {
   bloomThresholdHigh: OCEAN_STAR_COLOR_SPEC.bloom.threshold,
-  bloomThresholdMedium: OCEAN_STAR_COLOR_SPEC.bloom.threshold,
   bloomStrengthHigh: OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh,
-  bloomStrengthMedium: OCEAN_STAR_COLOR_SPEC.bloom.strengthMedium,
   bloomRadiusHigh: OCEAN_STAR_COLOR_SPEC.bloom.radius,
-  bloomRadiusMedium: OCEAN_STAR_COLOR_SPEC.bloom.radius,
   vignetteStrength: 0.08,
   dofMaxRadiusHigh: 2.4,
-  dofMaxRadiusMedium: 1.35,
 } as const;
 
 // ── 1. Scene Render + 12-Sample Indigo-Tinted Underwater SSAO Pass (#09 + A44) ──
-const UnderwaterSSAOShader = {
-  name: 'UnderwaterSSAOShader',
-  uniforms: {
-    tSceneColor: { value: null as THREE.Texture | null },
-    tDepth: { value: null as THREE.Texture | null },
-    uResolution: { value: new THREE.Vector2(1280, 720) },
-    uCameraNear: { value: 0.12 },
-    uCameraFar: { value: 480.0 },
-    uProjScale: { value: new THREE.Vector2(1.0, 1.0) },
-    uAoEnabled: { value: 1.0 },
-    uAoStrength: { value: 0.56 },
-    uAoRadius: { value: 0.82 },
-  },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: /* glsl */ `
+const FullscreenVertex = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const AoDepth = /* glsl */ `
     #include <packing>
-    uniform sampler2D tSceneColor;
     uniform sampler2D tDepth;
-    uniform vec2 uResolution;
     uniform float uCameraNear;
     uniform float uCameraFar;
-    uniform vec2 uProjScale;
-    uniform float uAoEnabled;
-    uniform float uAoStrength;
-    uniform float uAoRadius;
-    varying vec2 vUv;
-
     float sampleViewZ(vec2 uv) {
       float d = texture2D(tDepth, uv).x;
       return -perspectiveDepthToViewZ(d, uCameraNear, uCameraFar);
     }
+
+`;
+
+const AoKernel = /* glsl */ `
+    uniform vec2 uResolution;
+    uniform vec2 uProjScale;
+    uniform float uAoStrength;
+    uniform float uAoRadius;
 
     vec3 reconstructViewPos(vec2 uv, float viewZ) {
       vec2 ndc = uv * 2.0 - 1.0;
@@ -114,31 +99,23 @@ const UnderwaterSSAOShader = {
       return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
     }
 
-    void main() {
-      vec4 base = texture2D(tSceneColor, vUv);
-      if (uAoEnabled < 0.5) {
-        gl_FragColor = base;
-        return;
-      }
-
-      float zC = sampleViewZ(vUv);
+    float evaluateAO(vec2 uv, float zC) {
       // Skip water dome & very distant fogged silhouettes
       float distFade = 1.0 - smoothstep(18.0, 48.0, zC);
       if (distFade <= 0.001 || zC > uCameraFar * 0.92) {
-        gl_FragColor = base;
-        return;
+        return 0.0;
       }
 
-      vec3 pC = reconstructViewPos(vUv, zC);
+      vec3 pC = reconstructViewPos(uv, zC);
       vec2 texel = 1.0 / max(uResolution, vec2(1.0));
-      float zR = sampleViewZ(vUv + vec2(texel.x, 0.0));
-      float zU = sampleViewZ(vUv + vec2(0.0, texel.y));
-      vec3 pR = reconstructViewPos(vUv + vec2(texel.x, 0.0), zR);
-      vec3 pU = reconstructViewPos(vUv + vec2(0.0, texel.y), zU);
+      float zR = sampleViewZ(uv + vec2(texel.x, 0.0));
+      float zU = sampleViewZ(uv + vec2(0.0, texel.y));
+      vec3 pR = reconstructViewPos(uv + vec2(texel.x, 0.0), zR);
+      vec3 pU = reconstructViewPos(uv + vec2(0.0, texel.y), zU);
       vec3 nV = normalize(cross(pR - pC, pU - pC));
 
       // 12 rotated spiral Poisson samples in screen space with world-radius scaling
-      float angle = ign(gl_FragCoord.xy) * 6.2831853;
+      float angle = ign(floor(uv * uResolution) + 0.5) * 6.2831853;
       float ca = cos(angle);
       float sa = sin(angle);
       mat2 rot = mat2(ca, -sa, sa, ca);
@@ -154,7 +131,7 @@ const UnderwaterSSAOShader = {
         float r = sqrt(fi);
         float th = float(i) * GOLDEN;
         vec2 dir = rot * vec2(cos(th), sin(th));
-        vec2 suv = clamp(vUv + dir * r * screenRad, vec2(0.002), vec2(0.998));
+        vec2 suv = clamp(uv + dir * r * screenRad, vec2(0.002), vec2(0.998));
         float zS = sampleViewZ(suv);
         vec3 pS = reconstructViewPos(suv, zS);
         vec3 diff = pS - pC;
@@ -169,20 +146,66 @@ const UnderwaterSSAOShader = {
       // Keep sunlit horizontal sand warm & bright while giving caves, overhangs & rock crevices rich sculpted depth (#09/A45)
       aoFactor *= mix(0.26, 1.0, 1.0 - max(0.0, nV.y));
 
-      // Tint crevice occlusion toward luminous cool-indigo submarine shadow (clean depth without dark mud!)
-      vec3 indigoShadow = base.rgb * vec3(0.46, 0.49, 0.56) + vec3(0.010, 0.016, 0.028);
-      vec3 shaded = mix(base.rgb, indigoShadow, aoFactor);
-      gl_FragColor = vec4(shaded, base.a);
+      return aoFactor;
     }
-  `,
-};
+`;
+
+const UnderwaterSSAOFragment = /* glsl */ `
+    ${AoDepth}
+    ${AoKernel}
+    varying vec2 vUv;
+    void main() {
+      // Use one actual scene pixel per half-resolution sample, including on odd-sized buffers.
+      vec2 uv = (floor(vUv * uResolution) + 0.5) / uResolution;
+      float z = sampleViewZ(uv);
+      gl_FragColor = vec4(evaluateAO(uv, z), z, 0.0, 1.0);
+    }
+`;
+
+const SsaoResolve = /* glsl */ `
+    uniform sampler2D tOcclusion;
+    uniform vec2 uAoSize;
+
+    vec3 guidedTap(vec2 pixel, float spatial, float depth, float tolerance) {
+      vec2 ao = texture2D(tOcclusion, (pixel + 0.5) / uAoSize).rg;
+      float guide = 1.0 - smoothstep(tolerance, tolerance * 3.0, abs(ao.y - depth));
+      float weight = spatial * guide;
+      return vec3(ao.x * weight, weight, ao.x * guide);
+    }
+
+    vec3 resolveAO(vec2 uv, vec3 base, float depth) {
+      if (depth >= 48.0) return base;
+      vec2 p = uv * uAoSize - 0.5;
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      float tolerance = max(0.035, depth * 0.012);
+      vec3 a = guidedTap(i, (1.0 - f.x) * (1.0 - f.y), depth, tolerance);
+      vec3 b = guidedTap(i + vec2(1.0, 0.0), f.x * (1.0 - f.y), depth, tolerance);
+      vec3 c = guidedTap(i + vec2(0.0, 1.0), (1.0 - f.x) * f.y, depth, tolerance);
+      vec3 d = guidedTap(i + 1.0, f.x * f.y, depth, tolerance);
+      vec3 sum = a + b + c + d;
+      float ao = sum.x / max(sum.y, 1e-5);
+      // Strong contact shadows and thin depth discontinuities retain the original pixel kernel.
+      float peak = max(max(a.z, b.z), max(c.z, d.z));
+      if (peak > 0.017 || sum.y < 0.82) ao = evaluateAO(uv, depth);
+      vec3 indigo = base * vec3(0.46, 0.49, 0.56) + vec3(0.010, 0.016, 0.028);
+      return mix(base, indigo, ao);
+    }
+`;
 
 class SceneAndSSAOPass extends Pass {
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly sceneRT: THREE.WebGLRenderTarget;
   private readonly fsQuad: FullScreenQuad;
-  private readonly mat: THREE.ShaderMaterial;
+  readonly aoTarget = new THREE.WebGLRenderTarget(1, 1, {
+    format: THREE.RGFormat,
+    type: THREE.HalfFloatType,
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    depthBuffer: false,
+  });
+  private readonly aoMaterial: THREE.ShaderMaterial;
   readonly lastSceneInfo = { calls: 0, triangles: 0 };
   aoEnabled = true;
 
@@ -191,54 +214,60 @@ class SceneAndSSAOPass extends Pass {
     this.scene = scene;
     this.camera = camera;
     this.sceneRT = sceneRT;
-    this.mat = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.clone(UnderwaterSSAOShader.uniforms),
-      vertexShader: UnderwaterSSAOShader.vertexShader,
-      fragmentShader: UnderwaterSSAOShader.fragmentShader,
+    this.aoMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        tDepth: { value: sceneRT.depthTexture },
+        uCameraNear: { value: camera.near },
+        uCameraFar: { value: camera.far },
+        uResolution: { value: new THREE.Vector2() },
+        uProjScale: { value: new THREE.Vector2() },
+        uAoStrength: { value: 0.56 },
+        uAoRadius: { value: 0.82 },
+      },
+      vertexShader: FullscreenVertex,
+      fragmentShader: UnderwaterSSAOFragment,
       depthTest: false,
       depthWrite: false,
     });
-    this.fsQuad = new FullScreenQuad(this.mat);
-    this.needsSwap = true;
+    this.fsQuad = new FullScreenQuad(this.aoMaterial);
+    this.needsSwap = false;
   }
 
-  override render(
-    renderer: THREE.WebGLRenderer,
-    writeBuffer: THREE.WebGLRenderTarget,
-    _readBuffer: THREE.WebGLRenderTarget,
-  ): void {
-    // Step 1: Render Layer 0 scene (excluding Layer 2 volumetric godrays) into dedicated sceneRT (color + depthTexture)
+  override render(renderer: THREE.WebGLRenderer): void {
     const prevAutoClear = renderer.autoClear;
-    renderer.autoClear = true;
     const prevLayerMask = this.camera.layers.mask;
-    this.camera.layers.set(0);
-    this.camera.layers.enable(INSTANCE_PASS_LAYER.main);
-    renderer.setRenderTarget(this.sceneRT);
-    renderer.clear(true, true, true);
-    renderer.render(this.scene, this.camera);
-    this.lastSceneInfo.calls = renderer.info.render.calls;
-    this.lastSceneInfo.triangles = renderer.info.render.triangles;
-    this.camera.layers.mask = prevLayerMask;
-    renderer.autoClear = prevAutoClear;
+    try {
+      renderer.autoClear = true;
+      this.camera.layers.set(0);
+      this.camera.layers.enable(INSTANCE_PASS_LAYER.main);
+      renderer.setRenderTarget(this.sceneRT);
+      renderer.render(this.scene, this.camera);
+      this.lastSceneInfo.calls = renderer.info.render.calls;
+      this.lastSceneInfo.triangles = renderer.info.render.triangles;
+    } finally {
+      this.camera.layers.mask = prevLayerMask;
+      renderer.autoClear = prevAutoClear;
+    }
 
-    // Step 2: Run indigo-tinted SSAO reading read-only sceneRT.texture & sceneRT.depthTexture into writeBuffer
-    this.mat.uniforms.tSceneColor.value = this.sceneRT.texture;
-    this.mat.uniforms.tDepth.value = this.sceneRT.depthTexture ?? null;
-    this.mat.uniforms.uResolution.value.set(this.sceneRT.width, this.sceneRT.height);
-    this.mat.uniforms.uCameraNear.value = this.camera.near;
-    this.mat.uniforms.uCameraFar.value = this.camera.far;
-    this.mat.uniforms.uProjScale.value.set(
-      this.camera.projectionMatrix.elements[0],
-      this.camera.projectionMatrix.elements[5],
-    );
-    this.mat.uniforms.uAoEnabled.value = this.aoEnabled ? 1.0 : 0.0;
+    if (this.aoEnabled) {
+      const { uniforms } = this.aoMaterial;
+      uniforms.uResolution.value.set(this.sceneRT.width, this.sceneRT.height);
+      uniforms.uCameraNear.value = this.camera.near;
+      uniforms.uCameraFar.value = this.camera.far;
+      uniforms.uProjScale.value.set(this.camera.projectionMatrix.elements[0], this.camera.projectionMatrix.elements[5]);
+      renderer.setRenderTarget(this.aoTarget);
+      this.fsQuad.render(renderer);
+    }
 
-    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
-    this.fsQuad.render(renderer);
+  }
+
+  override setSize(width: number, height: number): void {
+    this.aoTarget.setSize(Math.max(1, Math.ceil(width / 2)), Math.max(1, Math.ceil(height / 2)));
   }
 
   override dispose(): void {
-    this.mat.dispose();
+    this.aoTarget.dispose();
+    this.aoMaterial.dispose();
     this.fsQuad.dispose();
   }
 }
@@ -249,6 +278,9 @@ class VolumetricGodRayPass extends Pass {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly sceneRT: THREE.WebGLRenderTarget;
   private readonly hooks: PostProcessHooks;
+  readonly scaledTarget: THREE.WebGLRenderTarget;
+  renderScale = 1;
+  private readonly clearColor = new THREE.Color();
 
   constructor(
     scene: THREE.Scene,
@@ -261,22 +293,20 @@ class VolumetricGodRayPass extends Pass {
     this.camera = camera;
     this.sceneRT = sceneRT;
     this.hooks = hooks;
-    // Composites directly onto readBuffer via AdditiveBlending without overwriting readBuffer
+    this.scaledTarget = new THREE.WebGLRenderTarget(1, 1, { type: sceneRT.texture.type, depthBuffer: false });
     this.needsSwap = false;
   }
 
-  override render(
-    renderer: THREE.WebGLRenderer,
-    _writeBuffer: THREE.WebGLRenderTarget,
-    readBuffer: THREE.WebGLRenderTarget,
-  ): void {
+  override render(renderer: THREE.WebGLRenderer): void {
+    const target = this.scaledTarget;
     const depthTex = this.sceneRT.depthTexture ?? null;
-    this.hooks.onPrepareVolumetrics?.(this.camera, depthTex, readBuffer.width, readBuffer.height);
+    this.hooks.onPrepareVolumetrics?.(this.camera, depthTex, target.width, target.height);
 
     const prevAutoClear = renderer.autoClear;
     const prevBg = this.scene.background;
     const prevLayerMask = this.camera.layers.mask;
     const prevShadow = renderer.shadowMap.enabled;
+    const prevClearAlpha = renderer.getClearAlpha();
 
     try {
       renderer.autoClear = false;
@@ -284,14 +314,29 @@ class VolumetricGodRayPass extends Pass {
       this.scene.background = null;
       renderer.shadowMap.enabled = false;
       this.camera.layers.set(2);
-      renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
+      renderer.setRenderTarget(target);
+      renderer.getClearColor(this.clearColor);
+      renderer.setClearColor(0, 0);
+      renderer.clear(true, false, false);
       renderer.render(this.scene, this.camera);
     } finally {
+      renderer.setClearColor(this.clearColor, prevClearAlpha);
       this.camera.layers.mask = prevLayerMask;
       this.scene.background = prevBg;
       renderer.shadowMap.enabled = prevShadow;
       renderer.autoClear = prevAutoClear;
     }
+  }
+
+  override setSize(width: number, height: number): void {
+    this.scaledTarget.setSize(
+      Math.max(1, Math.floor(width * this.renderScale)),
+      Math.max(1, Math.floor(height * this.renderScale)),
+    );
+  }
+
+  override dispose(): void {
+    this.scaledTarget.dispose();
   }
 }
 
@@ -300,7 +345,11 @@ class VolumetricGodRayPass extends Pass {
 const ScreenSpaceOutlineShader = {
   name: 'OceanStarOutlineShader',
   uniforms: {
-    tDiffuse: { value: null as THREE.Texture | null },
+    tSceneColor: { value: null as THREE.Texture | null },
+    tOcclusion: { value: null as THREE.Texture | null },
+    uAoSize: { value: new THREE.Vector2() },
+    uAoStrength: { value: 0.56 },
+    uAoRadius: { value: 0.82 },
     tDepth: { value: null as THREE.Texture | null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
     uCameraNear: { value: 0.12 },
@@ -309,6 +358,8 @@ const ScreenSpaceOutlineShader = {
     uOutlineColor: { value: new THREE.Color(0x3a5678) },
     uDepthStrength: { value: 0.24 },
     uNormalStrength: { value: 0.10 },
+    tVolumetrics: { value: null as THREE.Texture | null },
+    uVolumetricSize: { value: new THREE.Vector2(1, 1) },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -318,33 +369,48 @@ const ScreenSpaceOutlineShader = {
     }
   `,
   fragmentShader: /* glsl */ `
-    #include <packing>
-    uniform sampler2D tDiffuse;
-    uniform sampler2D tDepth;
-    uniform vec2 uResolution;
-    uniform float uCameraNear;
-    uniform float uCameraFar;
-    uniform vec2 uProjScale;
+    ${AoDepth}
+    ${AoKernel}
+    ${SsaoResolve}
+    uniform sampler2D tSceneColor;
     uniform vec3 uOutlineColor;
     uniform float uDepthStrength;
     uniform float uNormalStrength;
+    uniform sampler2D tVolumetrics;
+    uniform vec2 uVolumetricSize;
     varying vec2 vUv;
 
-    float getViewZ(vec2 uv) {
-      float fragCoordZ = texture2D(tDepth, uv).x;
-      return -perspectiveDepthToViewZ(fragCoordZ, uCameraNear, uCameraFar);
+    #ifdef SCALED_VOLUMETRICS
+    vec4 rayTap(vec2 pixel, float spatial, float z, float tolerance) {
+      vec2 uv = (clamp(pixel, vec2(0.0), uVolumetricSize - 1.0) + 0.5) / uVolumetricSize;
+      float weight = spatial * (1.0 - smoothstep(tolerance, tolerance * 3.0, abs(sampleViewZ(uv) - z)));
+      return vec4(texture2D(tVolumetrics, uv).rgb * weight, weight);
     }
 
-    vec3 viewPosAt(vec2 uv, float z) {
-      vec2 ndc = uv * 2.0 - 1.0;
-      return vec3(ndc.x * z / max(uProjScale.x, 1e-4), ndc.y * z / max(uProjScale.y, 1e-4), -z);
+    vec3 resolveRays(float z) {
+      vec2 p = vUv * uVolumetricSize - 0.5;
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      float tolerance = max(0.06, z * 0.025);
+      vec4 sum = rayTap(i, (1.0 - f.x) * (1.0 - f.y), z, tolerance)
+               + rayTap(i + vec2(1.0, 0.0), f.x * (1.0 - f.y), z, tolerance)
+               + rayTap(i + vec2(0.0, 1.0), (1.0 - f.x) * f.y, z, tolerance)
+               + rayTap(i + 1.0, f.x * f.y, z, tolerance);
+      return sum.rgb / max(sum.a, 1e-5);
     }
+    #endif
 
     void main() {
-      vec4 base = texture2D(tDiffuse, vUv);
+      vec4 base = texture2D(tSceneColor, vUv);
       vec2 texel = 1.0 / max(uResolution, vec2(1.0));
 
-      float zC = getViewZ(vUv);
+      float zC = sampleViewZ(vUv);
+      base.rgb = resolveAO(vUv, base.rgb, zC);
+      #ifdef SCALED_VOLUMETRICS
+      base.rgb += resolveRays(zC);
+      #else
+      base.rgb += texture2D(tVolumetrics, vUv).rgb;
+      #endif
       // Fade gently across mid-far distance; never ink distant ridges or water surface dome
       float distFade = 1.0 - smoothstep(11.0, 34.0, zC);
       if (distFade <= 0.001) {
@@ -355,8 +421,8 @@ const ScreenSpaceOutlineShader = {
       // Strictly 2-tap forward difference (+X, +Y) — razor-thin 1px anime contour, zero double-sided halos!
       vec2 uvR = min(vUv + vec2(texel.x, 0.0), vec2(0.999));
       vec2 uvU = min(vUv + vec2(0.0, texel.y), vec2(0.999));
-      float zR = getViewZ(uvR);
-      float zU = getViewZ(uvU);
+      float zR = sampleViewZ(uvR);
+      float zU = sampleViewZ(uvU);
 
       // Foreground-only depth edge: only ink the closer occluding edge (prevents thick muddy outlines around thin twigs!)
       float dzR = max(0.0, zR - zC);
@@ -370,9 +436,9 @@ const ScreenSpaceOutlineShader = {
       float depthEdge = smoothstep(0.55, 1.75, maxRel) * uDepthStrength * thinTwigGuard;
 
       // Subtle grazing-normal silhouette crease from the exact same 2 taps (zero extra texture fetches!)
-      vec3 pC = viewPosAt(vUv, zC);
-      vec3 pR = viewPosAt(uvR, zR);
-      vec3 pU = viewPosAt(uvU, zU);
+      vec3 pC = reconstructViewPos(vUv, zC);
+      vec3 pR = reconstructViewPos(uvR, zR);
+      vec3 pU = reconstructViewPos(uvU, zU);
       vec3 nC = normalize(cross(pR - pC, pU - pC));
       float grazing = smoothstep(0.76, 0.96, 1.0 - abs(nC.z));
       float normalCrease = grazing * smoothstep(0.22, 0.72, maxRel) * uNormalStrength * thinTwigGuard;
@@ -391,10 +457,19 @@ class DepthAwareOutlinePass extends ShaderPass {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly sceneRT: THREE.WebGLRenderTarget;
 
-  constructor(camera: THREE.PerspectiveCamera, sceneRT: THREE.WebGLRenderTarget) {
+  constructor(
+    camera: THREE.PerspectiveCamera,
+    sceneRT: THREE.WebGLRenderTarget,
+    private readonly aoTarget: THREE.WebGLRenderTarget,
+    private readonly godRays: VolumetricGodRayPass,
+  ) {
     super(ScreenSpaceOutlineShader);
     this.camera = camera;
     this.sceneRT = sceneRT;
+    this.uniforms.tSceneColor.value = sceneRT.texture;
+    this.uniforms.tDepth.value = sceneRT.depthTexture;
+    this.uniforms.tOcclusion.value = aoTarget.texture;
+    this.uniforms.tVolumetrics.value = godRays.scaledTarget.texture;
   }
 
   override render(
@@ -404,7 +479,14 @@ class DepthAwareOutlinePass extends ShaderPass {
     deltaTime: number,
     maskActive: boolean,
   ): void {
-    this.uniforms.tDepth.value = this.sceneRT.depthTexture ?? null;
+    const scaled = this.godRays.renderScale < 1;
+    if (scaled !== Boolean(this.material.defines.SCALED_VOLUMETRICS)) {
+      this.material.defines = scaled ? { SCALED_VOLUMETRICS: 1 } : {};
+      this.material.needsUpdate = true;
+    }
+    const rays = this.godRays.scaledTarget;
+    this.uniforms.uVolumetricSize.value.set(rays.width, rays.height);
+    this.uniforms.uAoSize.value.set(this.aoTarget.width, this.aoTarget.height);
     this.uniforms.uCameraNear.value = this.camera.near;
     this.uniforms.uCameraFar.value = this.camera.far;
     this.uniforms.uResolution.value.set(readBuffer.width, readBuffer.height);
@@ -428,7 +510,7 @@ const OceanStarColorGradeShader = {
     uFocusDist: { value: 9.5 },
     uDofStrength: { value: 1.0 },
     // 0 = off, 1 = lite 4-tap (medium tier), 2 = full 8-tap Poisson disk (high tier)
-    uDofQuality: { value: 2.0 },
+    uDofMinCoc: { value: 0.025 },
     uDofMaxRadius: { value: POST_PROCESS_DEFAULTS.dofMaxRadiusHigh },
     uVignetteStrength: { value: POST_PROCESS_DEFAULTS.vignetteStrength },
     uGlobalSat: { value: 1.66 },
@@ -453,7 +535,7 @@ const OceanStarColorGradeShader = {
     uniform float uCameraFar;
     uniform float uFocusDist;
     uniform float uDofStrength;
-    uniform float uDofQuality;
+    uniform float uDofMinCoc;
     uniform float uDofMaxRadius;
     uniform float uVignetteStrength;
     uniform float uGlobalSat;
@@ -479,54 +561,36 @@ const OceanStarColorGradeShader = {
       vec4 base = texture2D(tDiffuse, vUv);
       vec3 col = max(base.rgb, vec3(0.0));
 
-      // 1) Depth-Aware Bokeh DOF (#11 + A38 ⑦: 8-tap Poisson disk on high, 4-tap lite diamond on medium)
-      if (uDofStrength > 0.01 && uDofQuality > 0.5) {
+      // Depth-aware bokeh. Medium skips subpixel blur within the same focus band.
+      if (uDofStrength > 0.01) {
         float zC = getViewZ(vUv);
         float cocC = computeCoc(zC);
-        if (cocC > 0.025) {
+        if (cocC > uDofMinCoc) {
           vec2 texel = 1.0 / max(uResolution, vec2(1.0));
           float blurPx = cocC * uDofMaxRadius;
           vec2 offScale = texel * blurPx;
 
           vec3 accum = col;
           float wSum = 1.0;
-          if (uDofQuality > 1.5) {
-            vec2 taps[8];
-            taps[0] = vec2( 0.94,  0.34);
-            taps[1] = vec2(-0.88,  0.47);
-            taps[2] = vec2( 0.36, -0.93);
-            taps[3] = vec2(-0.42, -0.90);
-            taps[4] = vec2( 0.56,  0.52);
-            taps[5] = vec2(-0.54,  0.48);
-            taps[6] = vec2( 0.48, -0.45);
-            taps[7] = vec2(-0.50, -0.42);
+          vec2 taps[8];
+          taps[0] = vec2( 0.94,  0.34);
+          taps[1] = vec2(-0.88,  0.47);
+          taps[2] = vec2( 0.36, -0.93);
+          taps[3] = vec2(-0.42, -0.90);
+          taps[4] = vec2( 0.56,  0.52);
+          taps[5] = vec2(-0.54,  0.48);
+          taps[6] = vec2( 0.48, -0.45);
+          taps[7] = vec2(-0.50, -0.42);
 
-            for (int i = 0; i < 8; i++) {
-              vec2 suv = clamp(vUv + taps[i] * offScale, vec2(0.002), vec2(0.998));
-              float zS = getViewZ(suv);
-              float cocS = computeCoc(zS);
-              // Depth-bleed guard: prevent crisp foreground hero/coral from bleeding into blurred background or vice versa
-              float depthWeight = zS >= zC - 1.2 ? 1.0 : smoothstep(0.0, 0.45, cocS);
-              float w = (0.35 + 0.65 * cocS) * depthWeight;
-              accum += max(texture2D(tDiffuse, suv).rgb, vec3(0.0)) * w;
-              wSum += w;
-            }
-          } else {
-            vec2 taps4[4];
-            taps4[0] = vec2( 0.866,  0.500);
-            taps4[1] = vec2(-0.500,  0.866);
-            taps4[2] = vec2(-0.866, -0.500);
-            taps4[3] = vec2( 0.500, -0.866);
-
-            for (int i = 0; i < 4; i++) {
-              vec2 suv = clamp(vUv + taps4[i] * offScale, vec2(0.002), vec2(0.998));
-              float zS = getViewZ(suv);
-              float cocS = computeCoc(zS);
-              float depthWeight = zS >= zC - 1.2 ? 1.0 : smoothstep(0.0, 0.45, cocS);
-              float w = (0.35 + 0.65 * cocS) * depthWeight;
-              accum += max(texture2D(tDiffuse, suv).rgb, vec3(0.0)) * w;
-              wSum += w;
-            }
+          for (int i = 0; i < 8; i++) {
+            vec2 suv = clamp(vUv + taps[i] * offScale, vec2(0.002), vec2(0.998));
+            float zS = getViewZ(suv);
+            float cocS = computeCoc(zS);
+            // Depth-bleed guard: prevent crisp foreground hero/coral from bleeding into blurred background or vice versa
+            float depthWeight = zS >= zC - 1.2 ? 1.0 : smoothstep(0.0, 0.45, cocS);
+            float w = (0.35 + 0.65 * cocS) * depthWeight;
+            accum += max(texture2D(tDiffuse, suv).rgb, vec3(0.0)) * w;
+            wSum += w;
           }
           col = mix(col, accum / max(wSum, 1e-4), smoothstep(0.025, 0.18, cocC));
         }
@@ -626,10 +690,45 @@ export function detectDefaultQualityTier(): QualityTier {
     return forced;
   }
   const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-  const smallViewport = Math.min(window.innerWidth || 1280, window.innerHeight || 720) <= 520;
-  const cores = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 8;
-  if (coarsePointer && smallViewport && cores <= 4) return 'medium';
+  const smallViewport = Math.min(window.innerWidth, window.innerHeight) <= 520;
+  const desktopModeIPad = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || desktopModeIPad || (coarsePointer && smallViewport)) {
+    return 'medium';
+  }
   return 'high';
+}
+
+class OceanStarOutputPass extends OutputPass {
+  constructor() {
+    super();
+    this.uniforms.uTexel = { value: new THREE.Vector2() };
+    this.uniforms.uStrength = { value: 0 };
+    this.material.fragmentShader = this.material.fragmentShader
+      .replace('void main() {', /* glsl */ `
+    uniform vec2 uTexel;
+    uniform float uStrength;
+
+    vec3 contrastAdaptiveSharpen(vec3 centerColor) {
+      vec4 center = vec4(centerColor, 1.0);
+      vec3 north = texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb;
+      vec3 south = texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
+      vec3 east = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb;
+      vec3 west = texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb;
+      vec3 lo = min(center.rgb, min(min(north, south), min(east, west)));
+      vec3 hi = max(center.rgb, max(max(north, south), max(east, west)));
+      // CAS cross filter: adapt the negative lobe to the available local contrast headroom.
+      vec3 contrast = clamp(min(lo, 1.0 - hi) / max(hi, vec3(1e-4)), 0.0, 1.0);
+      vec3 w = -uStrength * sqrt(contrast);
+      vec3 sharp = (center.rgb + w * (north + south + east + west)) / (1.0 + 4.0 * w);
+      // Preserve the native silhouettes and the original range of the local signal.
+      return clamp(sharp, lo, hi);
+    }
+    void main() {`)
+      .replace('gl_FragColor = texture2D( tDiffuse, vUv );', /* glsl */ `
+        gl_FragColor = texture2D(tDiffuse, vUv);
+        if (uStrength > 0.0) gl_FragColor.rgb = contrastAdaptiveSharpen(gl_FragColor.rgb);
+      `);
+  }
 }
 
 export class OceanStarPostPipeline {
@@ -648,8 +747,9 @@ export class OceanStarPostPipeline {
   private bloomPass: UnrealBloomPass;
   private colorGradePass: ColorGradeDofVignettePass;
   private smaaPass: SMAAPass;
-  private outputPass: OutputPass;
-  private fxaaPass: ShaderPass;
+  private outputPass: OceanStarOutputPass;
+  private readonly governor = new RenderScaleGovernor();
+  private renderScale = 1;
   private width = 1280;
   private height = 720;
 
@@ -689,9 +789,10 @@ export class OceanStarPostPipeline {
     });
 
     this.composer = new EffectComposer(renderer, this.composerRT);
+    this.composer.setPixelRatio(1);
     this.sceneSsaoPass = new SceneAndSSAOPass(scene, camera, this.sceneRT);
     this.godRayPass = new VolumetricGodRayPass(scene, camera, this.sceneRT, this.hooks);
-    this.outlinePass = new DepthAwareOutlinePass(camera, this.sceneRT);
+    this.outlinePass = new DepthAwareOutlinePass(camera, this.sceneRT, this.sceneSsaoPass.aoTarget, this.godRayPass);
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(1, 1),
       OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh,
@@ -700,8 +801,7 @@ export class OceanStarPostPipeline {
     );
     this.colorGradePass = new ColorGradeDofVignettePass(camera, this.sceneRT, this.hooks);
     this.smaaPass = new SMAAPass();
-    this.outputPass = new OutputPass();
-    this.fxaaPass = new ShaderPass(FXAAShader);
+    this.outputPass = new OceanStarOutputPass();
 
     this.composer.addPass(this.sceneSsaoPass);
     this.composer.addPass(this.godRayPass);
@@ -710,7 +810,6 @@ export class OceanStarPostPipeline {
     this.composer.addPass(this.colorGradePass);
     this.composer.addPass(this.smaaPass);
     this.composer.addPass(this.outputPass);
-    this.composer.addPass(this.fxaaPass);
 
     this.applyTier(initialTier);
   }
@@ -725,67 +824,95 @@ export class OceanStarPostPipeline {
   }
 
   getDprCap(): number {
-    if (this.tier === 'low') return 1.0;
-    if (this.tier === 'medium') return 1.5;
-    return 2.0;
+    return this.tier === 'low' ? 1 : 2;
   }
 
   getLodScale(): number {
-    if (this.tier === 'low') return 0.65;
-    if (this.tier === 'medium') return 0.8;
-    return 1.0;
+    return this.tier === 'low' ? 0.65 : 1;
   }
 
   getShadowMapSize(): number {
     if (this.tier === 'low') return 0;
-    const maxTex = this.renderer.capabilities.maxTextureSize || 4096;
-    if (this.tier === 'medium') return Math.min(2048, maxTex);
-    return Math.min(4096, maxTex);
+    return Math.min(NEAR_SHADOW_SIZE, this.renderer.capabilities.maxTextureSize);
+  }
+
+  recordFrameTime(frameMs: number): void {
+    if (this.tier !== 'low' && this.governor.record(frameMs)) this.setRenderScale(this.governor.scale);
+  }
+
+  resetFrameTimes(): void {
+    this.governor.resetSamples();
+  }
+
+  getPerformanceStatus() {
+    const { sceneRT, sceneSsaoPass, godRayPass } = this;
+    const size = ({ width, height }: THREE.WebGLRenderTarget) => ({ width, height });
+    return {
+      renderScale: this.renderScale,
+      frameTime: this.governor.getStatus(),
+      scene: size(sceneRT),
+      ssao: size(sceneSsaoPass.aoTarget),
+      volumetrics: size(godRayPass.scaledTarget),
+      bloom: size(this.bloomPass.renderTargetBright),
+      cas: this.outputPass.uniforms.uStrength.value > 0,
+    };
+  }
+
+  private setRenderScale(scale: number): void {
+    this.renderScale = scale;
+    // At low pixel density the shafts need a denser grid to retain their silhouettes.
+    // Bloom still follows every governor step at these densities.
+    const rayFloor = Math.min(1, 0.95 / this.renderer.getPixelRatio());
+    this.godRayPass.renderScale = Math.max(scale, rayFloor);
+    this.godRayPass.setSize(this.sceneRT.width, this.sceneRT.height);
+    this.outputPass.uniforms.uStrength.value = (1 - this.godRayPass.renderScale) * 0.10;
+    this.resizeBloom();
   }
 
   applyTier(tier: QualityTier): void {
     this.tier = tier;
     const useComposer = tier !== 'low';
-    this.sceneSsaoPass.aoEnabled = tier === 'high';
+    this.sceneSsaoPass.aoEnabled = useComposer;
     this.godRayPass.enabled = useComposer;
     this.outlinePass.enabled = useComposer;
     this.bloomPass.enabled = useComposer;
-    this.bloomPass.strength =
-      tier === 'high' ? OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh : OCEAN_STAR_COLOR_SPEC.bloom.strengthMedium;
+    this.bloomPass.strength = OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh;
     this.bloomPass.threshold = OCEAN_STAR_COLOR_SPEC.bloom.threshold;
     this.bloomPass.radius = OCEAN_STAR_COLOR_SPEC.bloom.radius;
     this.colorGradePass.enabled = useComposer;
-    this.colorGradePass.uniforms.uDofStrength.value = tier === 'high' ? 1.0 : tier === 'medium' ? 0.65 : 0.0;
-    this.colorGradePass.uniforms.uDofQuality.value = tier === 'high' ? 2.0 : tier === 'medium' ? 1.0 : 0.0;
-    this.colorGradePass.uniforms.uDofMaxRadius.value =
-      tier === 'high' ? POST_PROCESS_DEFAULTS.dofMaxRadiusHigh : POST_PROCESS_DEFAULTS.dofMaxRadiusMedium;
+    this.colorGradePass.uniforms.uDofStrength.value = useComposer ? 1 : 0;
+    this.colorGradePass.uniforms.uDofMinCoc.value = tier === 'medium' ? 0.065 : 0.025;
     this.colorGradePass.uniforms.uVignetteStrength.value = useComposer ? POST_PROCESS_DEFAULTS.vignetteStrength : 0.0;
-    this.smaaPass.enabled = tier === 'high';
+    this.smaaPass.enabled = useComposer;
     this.outputPass.enabled = useComposer;
-    this.fxaaPass.enabled = tier === 'medium';
 
-    // Re-sync DPR cap & render target dimensions immediately
-    const dpr = Math.min(window.devicePixelRatio || 1, this.getDprCap());
-    this.renderer.setPixelRatio(dpr);
-    this.composer.setPixelRatio(dpr);
+    this.renderScale = useComposer ? this.governor.scale : 1;
     this.setSize(this.width, this.height);
+    this.resetFrameTimes();
   }
 
   setSize(width: number, height: number): void {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
     const dpr = Math.min(window.devicePixelRatio || 1, this.getDprCap());
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(this.width, this.height, false);
-    this.composer.setPixelRatio(dpr);
-    this.composer.setSize(this.width, this.height);
-
+    if (this.renderer.getPixelRatio() !== dpr) this.renderer.setPixelRatio(dpr);
     const pw = Math.max(1, Math.floor(this.width * dpr));
     const ph = Math.max(1, Math.floor(this.height * dpr));
-    this.sceneRT.setSize(pw, ph);
-    if (this.fxaaPass.uniforms.resolution) {
-      this.fxaaPass.uniforms.resolution.value.set(1 / pw, 1 / ph);
+    if (this.renderer.domElement.width !== pw || this.renderer.domElement.height !== ph) {
+      this.renderer.setSize(this.width, this.height, false);
     }
+    this.composer.setSize(pw, ph);
+    this.sceneRT.setSize(pw, ph);
+    this.sceneSsaoPass.setSize(pw, ph);
+    this.outputPass.uniforms.uTexel.value.set(1 / pw, 1 / ph);
+    this.setRenderScale(this.renderScale);
+  }
+
+  private resizeBloom(): void {
+    const scale = this.renderScale * (this.tier === 'medium' ? 0.85 : 1);
+    const width = Math.max(2, Math.floor(this.sceneRT.width * scale));
+    const height = Math.max(2, Math.floor(this.sceneRT.height * scale));
+    this.bloomPass.setSize(width, height);
   }
 
   render(): void {
@@ -825,17 +952,18 @@ export class OceanStarPostPipeline {
       colorGrade: enabled && this.colorGradePass.enabled,
       outline: enabled && this.outlinePass.enabled,
       outlineTaps: 2,
-      ssao: this.tier === 'high' && this.sceneSsaoPass.aoEnabled,
+      ssao: enabled && this.sceneSsaoPass.aoEnabled,
       dof: enabled && this.colorGradePass.enabled && dofMode !== 'off' && (this.colorGradePass.uniforms.uDofStrength.value as number) > 0.01,
       dofMode,
       vignette: enabled && (this.colorGradePass.uniforms.uVignetteStrength.value as number) > 0.001,
       vignetteStrength: enabled ? POST_PROCESS_DEFAULTS.vignetteStrength : 0,
       volumetricDepthSoft: enabled,
       volumetricShadowOcclusion: enabled && this.renderer.shadowMap.enabled,
-      aa: this.tier === 'high' ? 'smaa' : this.tier === 'medium' ? 'fxaa' : 'msaa',
+      aa: enabled ? 'smaa' : 'msaa',
       dprCap: this.getDprCap(),
       shadowMapSize: this.getShadowMapSize(),
       lodScale: this.getLodScale(),
+      renderScale: this.renderScale,
     };
   }
 }

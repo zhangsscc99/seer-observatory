@@ -65,7 +65,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.07;
 renderer.shadowMap.enabled = initialQuality !== 'low';
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
 const initW = Math.max(1, Math.round(canvas.clientWidth || window.innerWidth || 1280));
@@ -224,7 +224,13 @@ function updateLoadingProgress(): void {
 let last = performance.now();
 let time = 0;
 let rafStarted = false;
+let lastVisibleFrame = 0;
 window.__frames = 0;
+
+document.addEventListener('visibilitychange', () => {
+  lastVisibleFrame = 0;
+  post.resetFrameTimes();
+});
 
 function renderOneFrame(now: number): void {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
@@ -255,6 +261,10 @@ function renderOneFrame(now: number): void {
 
 function loop(now: number): void {
   if (isReady) {
+    if (!document.hidden) {
+      if (lastVisibleFrame > 0) post.recordFrameTime(now - lastVisibleFrame);
+      lastVisibleFrame = now;
+    }
     renderOneFrame(now);
   }
   requestAnimationFrame(loop);

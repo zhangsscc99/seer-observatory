@@ -78,10 +78,12 @@ import type { OceanStarStreamConfig } from '../game/ocean-star-streaming.ts';
 import type { Sfx } from '../audio/sfx.ts';
 import type { Controls } from '../input/controls.ts';
 import type { PostProcessStatus, QualityTier } from './postprocess.ts';
+import { NEAR_SHADOW_SIZE, OceanStarShadows } from './ocean-star-shadows.ts';
 import type { HeroAnimationSnapshot, HeroSourceState, RobotView } from './robot.ts';
 import { buildBladeLods, buildGeometryLods, geometryLodsReady, type GeometryLods } from './assets/ocean-star/geometryLod.ts';
 import {
   AnimatedInstanceBuffer,
+  FAR_SHADOW_MIN_HEIGHT_M,
   INSTANCE_PASS_LAYER,
   InstanceView,
   StaticInstanceBatch,
@@ -347,6 +349,7 @@ interface BubbleItem {
 interface BubbleGroupRuntime {
   instances: AnimatedInstanceBuffer;
   items: BubbleItem[];
+  bounds: THREE.Box3;
 }
 
 interface BubbleSandPuffItem {
@@ -585,7 +588,19 @@ function buildBubbleStreams(
     mesh.name = `underwater-bubbles-${biome}`;
     mesh.renderOrder = 4;
     group.add(mesh);
-    groups.push({ instances: new AnimatedInstanceBuffer(mesh, 'main', 'aBubbleParams'), items: groupItems });
+    const bounds = new THREE.Box3();
+    const min = new THREE.Vector3();
+    const max = new THREE.Vector3();
+    for (const item of groupItems) {
+      const radius = item.radius * 1.8;
+      const drift = radius + item.swayAmp * 1.32;
+      min.set(item.ventX + Math.min(item.mouthJitterX, 0) - drift, item.minY - radius,
+        item.ventZ + Math.min(item.mouthJitterZ, 0) - drift);
+      max.set(item.ventX + Math.max(item.mouthJitterX, 0) + drift, item.minY + item.spanY + radius,
+        item.ventZ + Math.max(item.mouthJitterZ, 0) + drift);
+      bounds.expandByPoint(min).expandByPoint(max);
+    }
+    groups.push({ instances: new AnimatedInstanceBuffer(mesh, 'main', 'aBubbleParams'), items: groupItems, bounds });
   }
 
   // ── Emission Point Concentric Ripples (2 staggered rings per vent, terrain-normal aligned) ──
@@ -980,6 +995,7 @@ function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.Instance
   mat.uniforms.uCameraFar = mats.shared.uCameraFar;
   mat.uniforms.uSunShadowMap = mats.shared.uSunShadowMap;
   mat.uniforms.uSunShadowMatrix = mats.shared.uSunShadowMatrix;
+  mat.uniforms.uFarSunShadowMatrix = mats.shared.uFarSunShadowMatrix;
   mat.uniforms.uHasShadowMap = mats.shared.uHasShadowMap;
   mat.uniforms.uBiomeGodRayMul = { value: 1.0 };
   mat.uniforms.uColorDeep = { value: new THREE.Color(0x6e92b4) };
@@ -1476,9 +1492,13 @@ export class OceanStarController {
 
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly sunLight: THREE.DirectionalLight;
+  private readonly sunShadows: OceanStarShadows;
+  private streamedShadowRevision = -1;
   private readonly scatterFill: THREE.DirectionalLight;
   private readonly waterSurfaceDome: THREE.Mesh;
   private readonly waterReflectionRT: THREE.WebGLRenderTarget;
+  private readonly reflectionClearColor = new THREE.Color();
+  private readonly portraitReflectionRotation = new THREE.Matrix4().makeRotationZ(-Math.PI / 2);
   private readonly waterReflectionCamera = new THREE.PerspectiveCamera(40, 16 / 9, 0.12, 320);
   private readonly reflDirTmp = new THREE.Vector3();
   private readonly reflLookTmp = new THREE.Vector3();
@@ -1516,9 +1536,11 @@ export class OceanStarController {
   private readonly smallFishBuffers: FishPassBuffers;
   private readonly smallFishItems: SmallFishInstanceRuntime[];
   private readonly smallFishCount: number;
-  private readonly jellyfishMesh: THREE.InstancedMesh;
+  private readonly jellyfishInstances: AnimatedInstanceBuffer;
+  private readonly jellyfishRadius: number;
   private readonly jellyfishSpecs: JellyfishSpec[];
-  private readonly algaeRibbonMesh: THREE.InstancedMesh;
+  private readonly algaeRibbonInstances: AnimatedInstanceBuffer;
+  private readonly algaeRibbonRadius: number;
   private readonly algaeRibbonSpecs: AlgaeRibbonSpec[];
   private readonly footDustMesh: THREE.InstancedMesh;
   private readonly footDustPool: FootParticle[] = [];
@@ -1592,7 +1614,7 @@ export class OceanStarController {
   private readonly tmpHead = new THREE.Vector3();
   private readonly mainInstanceView = new InstanceView();
   private readonly reflectionInstanceView = new InstanceView();
-  private readonly shadowInstanceView = new InstanceView();
+  private reflectionCameraRevision = -1;
   private readonly drawingBufferSize = new THREE.Vector2();
   private readonly tmpSphere = new THREE.Sphere();
 
@@ -1665,11 +1687,11 @@ export class OceanStarController {
     this.group.add(hemi);
     this.hemiLight = hemi;
 
-    // ── #18 + A44 + A45: Full-map 4096x4096 directional shadow coverage along prominent warm golden sun vector (+25% intensity!) ──
+    // Keep the established sun direction and high-resolution texel grid for near receivers.
     const sun = new THREE.DirectionalLight(0xffc46e, OCEAN_STAR_COLOR_SPEC.lighting.sunIntensityCore);
     sun.position.set(-32.0, 123.7, 38.4);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(4096, 4096);
+    sun.shadow.mapSize.set(NEAR_SHADOW_SIZE, NEAR_SHADOW_SIZE);
     sun.shadow.camera.near = 10;
     sun.shadow.camera.far = 260;
     sun.shadow.camera.left = -115;
@@ -1683,6 +1705,8 @@ export class OceanStarController {
     sun.shadow.radius = 4.5;
     this.group.add(sun);
     this.sunLight = sun;
+    this.sunShadows = new OceanStarShadows(sun);
+    this.group.add(this.sunShadows.farLight);
     this.mats.shared.uSunDirWorld.value.copy(sun.position).normalize();
 
     const scatterFill = new THREE.DirectionalLight(OCEAN_STAR_COLOR_SPEC.lighting.scatterFillHex, 0.36);
@@ -1695,17 +1719,20 @@ export class OceanStarController {
     this.waterSurfaceDome.name = 'underwater-surface-dome';
     this.group.add(this.waterSurfaceDome);
 
-    // High-res live planar reflection target (768x432 RGBA, A44 quality-first) reflecting real 3D landmarks into water dome TIR mirror (#07)
-    this.waterReflectionRT = new THREE.WebGLRenderTarget(768, 432, {
+    // Multisample silhouette coverage before the half-resolution color resolve.
+    this.waterReflectionRT = new THREE.WebGLRenderTarget(384, 216, {
       type: THREE.UnsignedByteType,
       format: THREE.RGBAFormat,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       depthBuffer: true,
+      samples: 4,
+      resolveDepthBuffer: false,
     });
     this.waterReflectionRT.texture.name = 'water-reflection-layer';
     this.waterReflectionRT.texture.generateMipmaps = false;
     this.mats.shared.uSceneReflectionMap.value = this.waterReflectionRT.texture;
+    this.mats.shared.uReflectionSize.value.set(this.waterReflectionRT.width, this.waterReflectionRT.height);
     this.waterReflectionCamera.layers.enable(INSTANCE_PASS_LAYER.reflection);
 
     this.terrainSystem = buildChunkedTerrainSystem(this.mats, this.world);
@@ -1742,14 +1769,22 @@ export class OceanStarController {
     this.smallFishCount = smallFish.totalCount;
 
     const jellies = buildJellyfishGroup(this.mats, this.world);
-    this.jellyfishMesh = jellies.mesh;
+    this.jellyfishInstances = new AnimatedInstanceBuffer(jellies.mesh, 'main', 'aJellyParams');
+    jellies.mesh.layers.enable(INSTANCE_PASS_LAYER.reflection);
+    jellies.mesh.geometry.computeBoundingSphere();
+    const bell = jellies.mesh.geometry.boundingSphere!;
+    this.jellyfishRadius = (bell.center.length() + bell.radius) * 1.16 + 0.28;
     this.jellyfishSpecs = jellies.specs;
-    this.group.add(this.jellyfishMesh);
+    this.group.add(jellies.mesh);
 
     const algae = buildAlgaeRibbonsGroup(this.mats, this.world);
-    this.algaeRibbonMesh = algae.mesh;
+    this.algaeRibbonInstances = new AnimatedInstanceBuffer(algae.mesh, 'main', 'aRibbonParams');
+    algae.mesh.layers.enable(INSTANCE_PASS_LAYER.reflection);
+    algae.mesh.geometry.computeBoundingSphere();
+    const ribbon = algae.mesh.geometry.boundingSphere!;
+    this.algaeRibbonRadius = ribbon.center.length() + ribbon.radius + 0.25;
     this.algaeRibbonSpecs = algae.specs;
-    this.group.add(this.algaeRibbonMesh);
+    this.group.add(algae.mesh);
 
     // Foreground sculpted rock + coral framing elements (A38 ⑥) framing lower-left & lower-right viewport corners
     const fgFrameGroup = new THREE.Group();
@@ -1901,7 +1936,7 @@ export class OceanStarController {
     scene.fog = new THREE.FogExp2(0x4ca2d4, 0.0042);
     scene.environment = null;
     scene.environmentIntensity = 0.56;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
 
     if (!this.group.parent) scene.add(this.group);
     if (!robotView.group.parent) scene.add(robotView.group);
@@ -1921,35 +1956,13 @@ export class OceanStarController {
   }
 
   applyQualityTier(tier: QualityTier): void {
-    // Degrade underwater lighting shader complexity & 360° volumetric god-ray shaft count cleanly for mobile
-    const qLevel = tier === 'high' ? 2.0 : tier === 'medium' ? 1.0 : 0.0;
-    this.mats.shared.uQualityLevel.value = qLevel;
-    const activeRays =
-      tier === 'high'
-        ? this.godRayTotalCount
-        : tier === 'medium'
-          ? Math.min(22, this.godRayTotalCount)
-          : Math.min(14, this.godRayTotalCount);
+    // Medium reduces screen-space work. Keep the same material shading and shaft layout.
+    this.mats.shared.uQualityLevel.value = tier === 'low' ? 0 : 2;
+    const activeRays = tier === 'low' ? Math.min(14, this.godRayTotalCount) : this.godRayTotalCount;
     this.godRayMesh.count = activeRays;
     this.godRayCount = activeRays;
 
-    if (!this.rendererRef) return;
-    if (tier === 'low') {
-      this.sunLight.castShadow = false;
-      this.rendererRef.shadowMap.enabled = false;
-    } else {
-      const maxTex = this.rendererRef.capabilities.maxTextureSize || 4096;
-      const sz = Math.min(tier === 'high' ? 4096 : 2048, maxTex);
-      this.sunLight.castShadow = true;
-      this.rendererRef.shadowMap.enabled = true;
-      this.rendererRef.shadowMap.type = THREE.PCFSoftShadowMap;
-      this.sunLight.shadow.radius = tier === 'high' ? 4.5 : 3.2;
-      if (this.sunLight.shadow.mapSize.x !== sz) {
-        this.sunLight.shadow.mapSize.set(sz, sz);
-        this.sunLight.shadow.map?.dispose();
-        this.sunLight.shadow.map = null;
-      }
-    }
+    if (this.rendererRef) this.sunShadows.configure(this.rendererRef, tier !== 'low');
   }
 
   /** Prepare the required material and scene assets while the loading screen is visible. */
@@ -1972,6 +1985,13 @@ export class OceanStarController {
     this.cc0ShellLoaded = true;
     if (!this.assembled) {
       this.assembleFromGlbs(glbs.value, shell.value);
+      const bounds = new THREE.Box3();
+      this.group.traverse((object) => {
+        if (!(object instanceof THREE.Mesh) || !object.castShadow || object.userData.instancePassCopy) return;
+        // Streamed materials follow this layer mask. Short props retain the contact AO in the far field.
+        bounds.setFromObject(object);
+        if (bounds.max.y - bounds.min.y >= FAR_SHADOW_MIN_HEIGHT_M) object.layers.enable(INSTANCE_PASS_LAYER.shadowFar);
+      });
       this.terrainSystem.registerStreaming(this.streaming);
       this.assembled = true;
     }
@@ -3422,6 +3442,10 @@ export class OceanStarController {
     // 1) Update all per-biome A29 Fresnel bubble chain groups (reef crevices & sand vents)
     for (const grp of this.bubbleGroups) {
       grp.instances.begin();
+      if (!this.mainInstanceView.intersectsBox(grp.bounds)) {
+        grp.instances.end();
+        continue;
+      }
       for (const b of grp.items) {
         const frac = (((time * b.speed) / b.spanY + b.phase) % 1 + 1) % 1;
         const y = b.minY + frac * b.spanY;
@@ -3488,9 +3512,7 @@ export class OceanStarController {
     this.bubbleSandDust.end();
 
     // 2) Update all 3 fixed closed-loop fish schools with smooth player-approach scatter
-    const heroRef = this.heroInitialized
-      ? { x: this.heroPos.x, y: this.heroPos.y, z: this.heroPos.z }
-      : { x: this.walker.x, y: this.walker.y, z: this.walker.z };
+    const heroRef = this.heroInitialized ? this.heroPos : this.walker;
     const scatterInAlpha = dt > 0 ? expDampAlpha(dt, 0.16) : 1.0;
     const regroupAlpha = dt > 0 ? expDampAlpha(dt, 0.95) : 1.0;
 
@@ -3520,19 +3542,21 @@ export class OceanStarController {
         // Orient smoothly along actual swimming/darting velocity vector
         let vx = x - f.lastX;
         let vz = z - f.lastZ;
+        f.lastX = x;
+        f.lastZ = z;
+        d.position.set(x, y, z);
+        const passes = this.visibleFishPasses(f.scale);
+        if (!passes) continue;
         if (Math.hypot(vx, vz) < 1e-4) {
           const nextNom = evaluateFishLoopPos(school.spec, f.indexInSchool, time + 0.05);
           vx = nextNom.x - nominal.x;
           vz = nextNom.z - nominal.z;
         }
-        f.lastX = x;
-        f.lastZ = z;
         const yaw = Math.atan2(-vz, vx);
         const tailFreq = f.scattered ? 9.5 : 3.8;
-        d.position.set(x, y, z);
         d.rotation.set(0, yaw, Math.sin(time * tailFreq + f.phase) * (f.scattered ? 0.16 : 0.08));
         d.scale.set(f.scale, f.scale * 0.92, f.scale);
-        this.submitVisibleFish(school.instances, i, f.scale);
+        this.submitVisibleFish(school.instances, i, passes);
       }
       school.instances.main.end();
       school.instances.reflection.end();
@@ -3546,62 +3570,75 @@ export class OceanStarController {
       const p = evaluateSmallFishPos(sf.shoal, sf.indexInShoal, time);
       let vx = p.x - sf.lastX;
       let vz = p.z - sf.lastZ;
+      sf.lastX = p.x;
+      sf.lastZ = p.z;
+      d.position.set(p.x, p.y, p.z);
+      const passes = this.visibleFishPasses(sf.scale);
+      if (!passes) continue;
       if (Math.hypot(vx, vz) < 1e-4) {
         const nextP = evaluateSmallFishPos(sf.shoal, sf.indexInShoal, time + 0.04);
         vx = nextP.x - p.x;
         vz = nextP.z - p.z;
       }
-      sf.lastX = p.x;
-      sf.lastZ = p.z;
       const yaw = Math.atan2(-vz, vx);
       const bank = Math.sin(time * 5.2 + sf.indexInShoal * 0.8 + sf.shoal.phaseOffset) * 0.14;
-      d.position.set(p.x, p.y, p.z);
       d.rotation.set(0, yaw, bank);
       d.scale.set(sf.scale, sf.scale, sf.scale);
-      this.submitVisibleFish(this.smallFishBuffers, i, sf.scale);
+      this.submitVisibleFish(this.smallFishBuffers, i, passes);
     }
     this.smallFishBuffers.main.end();
     this.smallFishBuffers.reflection.end();
 
     // 4) Update translucent pulsing drifting jellyfish (18 in 1 InstancedMesh, A38 ④)
+    this.jellyfishInstances.begin();
     for (let i = 0; i < this.jellyfishSpecs.length; i++) {
       const jf = this.jellyfishSpecs[i];
       const p = evaluateJellyfishPos(jf, time);
+      bounds.center.set(p.x, p.y, p.z);
+      bounds.radius = this.jellyfishRadius * jf.scale;
+      if (!this.mainInstanceView.intersectsSphere(bounds) && !this.reflectionInstanceView.intersectsSphere(bounds)) continue;
       const tiltX = Math.sin(time * 0.65 + jf.phase) * 0.14;
       const tiltZ = Math.cos(time * 0.52 + jf.phase * 1.2) * 0.14;
       d.position.set(p.x, p.y, p.z);
       d.rotation.set(tiltX, time * 0.16 + jf.phase, tiltZ);
       d.scale.setScalar(jf.scale);
       d.updateMatrix();
-      this.jellyfishMesh.setMatrixAt(i, d.matrix);
+      this.jellyfishInstances.appendSource(d.matrix, i);
     }
-    this.jellyfishMesh.instanceMatrix.needsUpdate = true;
+    this.jellyfishInstances.end();
 
     // 5) Update suspended undulating algae ribbons (44 in 1 InstancedMesh, A38 ④)
     const flowYaw = Math.atan2(-SEABED_CURRENT_DIR.z, SEABED_CURRENT_DIR.x);
+    this.algaeRibbonInstances.begin();
     for (let i = 0; i < this.algaeRibbonSpecs.length; i++) {
       const ar = this.algaeRibbonSpecs[i];
       const p = evaluateAlgaeRibbonPos(ar, time);
+      bounds.center.set(p.x, p.y, p.z);
+      bounds.radius = this.algaeRibbonRadius * Math.max(ar.length, ar.width * 2.2, 1);
+      if (!this.mainInstanceView.intersectsSphere(bounds) && !this.reflectionInstanceView.intersectsSphere(bounds)) continue;
       const roll = Math.sin(time * 0.9 + ar.phase) * 0.35;
       const pitch = Math.cos(time * 0.7 + ar.phase * 1.3) * 0.24;
       d.position.set(p.x, p.y, p.z);
       d.rotation.set(pitch, flowYaw + Math.sin(time * 0.4 + ar.phase) * 0.32, roll);
       d.scale.set(ar.length, ar.width * 2.2, 1.0);
       d.updateMatrix();
-      this.algaeRibbonMesh.setMatrixAt(i, d.matrix);
+      this.algaeRibbonInstances.appendSource(d.matrix, i);
     }
-    this.algaeRibbonMesh.instanceMatrix.needsUpdate = true;
+    this.algaeRibbonInstances.end();
   }
 
-  private submitVisibleFish(instances: FishPassBuffers, member: number, scale: number): void {
+  private visibleFishPasses(scale: number): number {
     // The fish bounds cover both their rotated body and the vertex shader's tail sweep.
     this.tmpSphere.set(this.animDummy.position, 0.75 * scale);
     const main = this.mainInstanceView.intersectsSphere(this.tmpSphere);
     const reflection = this.reflectionInstanceView.intersectsSphere(this.tmpSphere);
-    if (!main && !reflection) return;
+    return Number(main) | (Number(reflection) << 1);
+  }
+
+  private submitVisibleFish(instances: FishPassBuffers, member: number, passes: number): void {
     this.animDummy.updateMatrix();
-    if (main) instances.main.appendSource(this.animDummy.matrix, member);
-    if (reflection) instances.reflection.appendSource(this.animDummy.matrix, member);
+    if (passes & 1) instances.main.appendSource(this.animDummy.matrix, member);
+    if (passes & 2) instances.reflection.appendSource(this.animDummy.matrix, member);
   }
 
   /**
@@ -3738,11 +3775,13 @@ export class OceanStarController {
         entry.mode = 'near-real';
         entry.nearGroup.visible = true;
         entry.farMesh.visible = false;
+        this.sunShadows.invalidateFar();
       } else if (entry.mode === 'near-real' && dist > threshold + hyst &&
           !this.streaming.isFadingWithin(entry.nearGroup)) {
         entry.mode = 'far-silhouette';
         entry.nearGroup.visible = false;
         entry.farMesh.visible = true;
+        this.sunShadows.invalidateFar();
       }
     }
   }
@@ -3751,23 +3790,24 @@ export class OceanStarController {
     camera.updateMatrixWorld();
     const size = renderer.getDrawingBufferSize(this.drawingBufferSize);
     this.mainInstanceView.set(camera, size.x, size.y);
-    this.updateWaterReflectionCamera(camera);
+    if (this.reflectionCameraRevision !== this.mainInstanceView.revision) {
+      this.reflectionCameraRevision = this.mainInstanceView.revision;
+      this.updateWaterReflectionCamera(camera);
+    }
+    const mirrorPortrait = this.waterReflectionCamera.aspect < 1;
+    const { width, height } = this.waterReflectionRT;
     this.reflectionInstanceView.set(
-      this.waterReflectionCamera, this.waterReflectionRT.width, this.waterReflectionRT.height, this.waterReflectionClipPlane,
+      // Preserve the display-space LOD budget and the mirror's own visibility decisions.
+      this.waterReflectionCamera, (mirrorPortrait ? height : width) * 2,
+      (mirrorPortrait ? width : height) * 2, this.waterReflectionClipPlane,
     );
 
     const shadowEnabled = renderer.shadowMap.enabled && this.sunLight.castShadow;
-    if (shadowEnabled) {
-      const shadow = this.sunLight.shadow;
-      this.sunLight.updateWorldMatrix(true, false);
-      this.sunLight.target.updateWorldMatrix(true, false);
-      shadow.updateMatrices(this.sunLight);
-      this.shadowInstanceView.set(shadow.camera, shadow.mapSize.x, shadow.mapSize.y);
-    }
+    if (shadowEnabled) this.sunShadows.prepare(camera, this.mainInstanceView.revision);
     return {
       main: this.mainInstanceView,
       reflection: this.reflectionInstanceView,
-      shadow: shadowEnabled ? this.shadowInstanceView : undefined,
+      shadow: shadowEnabled ? this.sunShadows.farView : undefined,
     };
   }
 
@@ -3778,12 +3818,19 @@ export class OceanStarController {
     if (now !== undefined) {
       this.streaming.update(now, this.walker, camera, views, this.sunLight, -2, renderer);
     }
+    if (this.streamedShadowRevision !== this.streaming.shadowRevision) {
+      this.streamedShadowRevision = this.streaming.shadowRevision;
+      this.sunShadows.invalidateFar();
+    }
     const eye = views.main.position;
     const scale = this.getLodScale?.() ?? 1;
     for (const batch of this.lodBatches) {
       batch.select('main', views.main, eye, this.heroPos, scale);
       batch.select('reflection', views.reflection, eye, this.heroPos, scale);
-      batch.select('shadow', this.shadowInstanceView, eye, this.heroPos, scale, Boolean(views.shadow));
+      batch.select('shadow', this.sunShadows.nearView, eye, this.heroPos, scale, Boolean(views.shadow));
+      if (batch.select('shadowFar', this.sunShadows.farView, eye, this.heroPos, scale, Boolean(views.shadow))) {
+        this.sunShadows.invalidateFar();
+      }
     }
     this.bubbleRipples.select('main', views.main, eye, this.heroPos, scale);
   }
@@ -5328,13 +5375,20 @@ export class OceanStarController {
     }
 
     const shadowDepthTex = this.sunLight.shadow.map?.depthTexture ?? null;
-    if (this.sunLight.castShadow && shadowDepthTex && this.rendererRef?.shadowMap.enabled) {
+    const farShadow = this.sunShadows.farLight.shadow;
+    const farShadowDepth = farShadow.map?.depthTexture;
+    if (this.sunLight.castShadow && shadowDepthTex && farShadowDepth && this.rendererRef?.shadowMap.enabled) {
       sh.uSunShadowMap.value = shadowDepthTex;
       sh.uSunShadowMatrix.value.copy(this.sunLight.shadow.matrix);
+      sh.uFarSunShadowMatrix.value.copy(farShadow.matrix);
       sh.uHasShadowMap.value = 1.0;
     } else {
       sh.uHasShadowMap.value = 0.0;
     }
+  }
+
+  getShadowStatus() {
+    return this.sunShadows.getStatus();
   }
 
   /** Dynamic focus target distance (in meters) for depth-aware DOF (#11). */
@@ -5372,6 +5426,13 @@ export class OceanStarController {
     rc.updateProjectionMatrix();
     rc.updateMatrixWorld();
     this.mats.shared.uReflViewProj.value.multiplyMatrices(rc.projectionMatrix, rc.matrixWorldInverse);
+    const portrait = rc.aspect < 1;
+    this.mats.shared.uReflectionRotated.value = portrait ? 1 : 0;
+    if (portrait) {
+      // Fit the long axis of the mirrored image in the long axis of the same physical RT.
+      rc.projectionMatrix.premultiply(this.portraitReflectionRotation);
+      rc.projectionMatrixInverse.copy(rc.projectionMatrix).invert();
+    }
   }
 
   /** Render the mirrored view using the visibility and LOD snapshot prepared for this frame. */
@@ -5391,8 +5452,7 @@ export class OceanStarController {
     const prevFootBubVis = this.footBubbleMesh.visible;
     const prevShadow = renderer.shadowMap.enabled;
     const prevTarget = renderer.getRenderTarget();
-    const prevClearCol = new THREE.Color();
-    renderer.getClearColor(prevClearCol);
+    renderer.getClearColor(this.reflectionClearColor);
     const prevClearAlpha = renderer.getClearAlpha();
     const prevToneMapping = renderer.toneMapping;
     const prevClipPlanes = renderer.clippingPlanes;
@@ -5424,7 +5484,7 @@ export class OceanStarController {
       renderer.clippingPlanes = prevClipPlanes;
       renderer.localClippingEnabled = prevLocalClip;
       renderer.setRenderTarget(prevTarget);
-      renderer.setClearColor(prevClearCol, prevClearAlpha);
+      renderer.setClearColor(this.reflectionClearColor, prevClearAlpha);
       renderer.toneMapping = prevToneMapping;
       renderer.shadowMap.enabled = prevShadow;
       this.waterSurfaceDome.visible = prevDomeVis;
@@ -5607,6 +5667,8 @@ export class OceanStarController {
       ...this.fishSchools.flatMap(({ instances }) => [instances.main, instances.reflection]),
       this.smallFishBuffers.main,
       this.smallFishBuffers.reflection,
+      this.jellyfishInstances,
+      this.algaeRibbonInstances,
     ];
     return {
       batches: this.lodBatches.map((batch) => batch.audit()),
