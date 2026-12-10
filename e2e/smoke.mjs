@@ -16,6 +16,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { verifyQualityControls } from './quality.mjs';
 
 const { chromium } = await import('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -84,11 +85,11 @@ async function launchChromium() {
   }
 }
 
-async function openOceanStarReady(url, width, height) {
+async function openOceanStarReady(url, width, height, deviceScaleFactor = 1) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     const browser = await launchChromium();
     try {
-      const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+      const page = await browser.newPage({ viewport: { width, height }, hasTouch: true, deviceScaleFactor });
       await page.addInitScript(() => {
         window.__osReadyFired = false;
         window.__osReadyFirstSnap = null;
@@ -97,6 +98,7 @@ async function openOceanStarReady(url, width, height) {
           window.__osReadyFired = true;
           window.__osReadyFirstSnap = {
             detail: ev.detail,
+            tier: window.__seer?.quality.tier,
             heroSource: window.__seer?.robotView?.source ?? null,
             assets: window.__seer?.oceanStar?.getAssetSummary?.() ?? null,
             spawn: window.__seer?.oceanStar?.getStreamingStatus().firstFrame ?? null,
@@ -126,7 +128,9 @@ async function openOceanStarReady(url, width, height) {
 
 // ── 1. Direct root entry `/` — ready event, §0 invariants, rendering baseline, walking, HUD, portrait ──
 const rootUrl = BASE_URL.split('?')[0];
-const s1 = await openOceanStarReady(rootUrl, 844, 390);
+// The existing visual and A48 gates exercise the main rendering baseline.
+const highUrl = `${rootUrl}?quality=high`;
+const s1 = await openOceanStarReady(highUrl, 844, 390);
 try {
   const { page, readyMs } = s1;
   const E = (fn) => page.evaluate(fn);
@@ -474,11 +478,11 @@ try {
     assert.equal(tierStates.medium.dofMode, 'lite');
     assert.equal(tierStates.medium.vignetteStrength, 0.08);
     assert.equal(tierStates.medium.colorGrade, true);
-    assert.equal(tierStates.low.enabled, false);
+    assert.equal(tierStates.low.enabled, true);
     assert.equal(tierStates.low.dof, false);
     assert.equal(tierStates.low.dofMode, 'off');
-    assert.equal(tierStates.low.vignette, false);
-    assert.equal(tierStates.low.colorGrade, false);
+    assert.equal(tierStates.low.vignette, true);
+    assert.equal(tierStates.low.colorGrade, true);
     assert.equal(tierStates.high.aa, 'smaa');
     assert.equal(tierStates.high.dof, true);
     assert.equal(tierStates.high.dofMode, 'full');
@@ -2097,7 +2101,7 @@ try {
 
 // ── 2. Direct `?scene=ocean-star` entry still works ──
 const qsUrl = `${rootUrl}?scene=ocean-star`;
-const s2 = await openOceanStarReady(qsUrl, 844, 390);
+const s2 = await openOceanStarReady(qsUrl, 390, 844, 2);
 try {
   const { page, readyMs } = s2;
   assert.equal(await page.evaluate(() => window.__seer.scene), 'ocean-star');
@@ -2105,6 +2109,9 @@ try {
   assert.equal(await page.evaluate(() => window.__seer.oceanStar.getCameraMode()), 'free-play');
   assert.equal(await page.evaluate(() => window.__seer.oceanStar.isCameraOverridden()), false);
   step(`?scene=ocean-star direct entry ok (${readyMs}ms, free-play follow active)`);
+  const shotsDir = process.env.SEER_PRESET_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots') : undefined;
+  await verifyQualityControls(page, shotsDir);
+  step('A50/A51 medium default, saved tier, once-per-second FPS, 3 real rendering profiles, textured next frame and stable player/camera');
 } finally {
   await s2.browser.close().catch(() => {});
 }
@@ -2187,6 +2194,7 @@ try {
     assert.equal(recovered.rt.assets.failed, 0);
     assert.equal(recovered.rt.hasPrimitiveRobotNodes, false);
     assert.equal(recovered.rt.density.cc0ShellLoaded, true);
+    assert.equal(recovered.rt.postProcess.tier, 'medium', 'fresh direct entry should use medium');
     assert.equal(recovered.loadingVisible, false);
     step('startup retry kept the loading screen until the hero, ground maps and textured shell were ready');
   } finally {
@@ -2211,7 +2219,7 @@ try {
       if (requests === 2) await delayed;
       await route.continue().catch(() => {}); // The second request can already be cancelled by the page.
     });
-    await page.goto(rootUrl, { waitUntil: 'commit', timeout: 20000 });
+    await page.goto(highUrl, { waitUntil: 'commit', timeout: 20000 });
     await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
     const boot = await page.evaluate(() => ({
       status: window.__seer.oceanStar.getStreamingStatus(),

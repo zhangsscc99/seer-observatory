@@ -2,7 +2,9 @@
 // Unified white semi-transparent glassmorphism (DIRECTIVES C5 / GOAL-QUALITY §5.5).
 import './styles.css';
 import type { SwimState, ZoneId } from '../../game/ocean-star.ts';
+import type { QualityTier } from '../../render/quality.ts';
 import { ControlsHint } from './ControlsHint.ts';
+import { QualityControls } from './QualityControls.ts';
 import { ErrorAlert, LoadingOverlay, ToastBar, type ErrorAlertOptions } from './StatusOverlay.ts';
 import { applyOceanStarTheme } from './theme.ts';
 import { TouchPad, type TouchPadHandlers } from './TouchPad.ts';
@@ -13,6 +15,7 @@ export interface OceanStarHudOptions extends TouchPadHandlers {
   muted: boolean;
   isTouch?: boolean;
   glassFallback?: boolean;
+  quality?: { tier: QualityTier; onSelect: (tier: QualityTier) => void };
 }
 
 export interface HudMoveState {
@@ -28,6 +31,7 @@ export class OceanStarHud {
   readonly banner: ZoneBanner;
   readonly hint: ControlsHint;
   readonly touchPad: TouchPad;
+  readonly quality?: QualityControls;
   readonly moveStatusEl: HTMLDivElement;
   readonly loading: LoadingOverlay;
   readonly toast: ToastBar;
@@ -59,6 +63,10 @@ export class OceanStarHud {
     this.toast = new ToastBar();
     this.loading = new LoadingOverlay();
     this.errorAlert = new ErrorAlert();
+    if (opts.quality) {
+      this.quality = new QualityControls(opts.quality.tier, opts.quality.onSelect);
+      this.touchPad.topCluster.append(this.quality.settings);
+    }
 
     this.moveStatusEl = document.createElement('div');
     this.moveStatusEl.id = 'osMoveStatus';
@@ -77,6 +85,7 @@ export class OceanStarHud {
       this.banner.el,
       this.moveStatusEl,
       this.touchPad.topCluster,
+      ...(this.quality ? [this.quality.fps, this.quality.panel] : []),
       this.touchPad.bottomCluster,
       this.hint.el,
       this.toast.el,
@@ -158,6 +167,7 @@ export class OceanStarHud {
   destroy(): void {
     this.loading.destroy();
     this.toast.destroy();
+    this.quality?.destroy();
     this.mount.replaceChildren();
   }
 }

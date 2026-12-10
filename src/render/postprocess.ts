@@ -6,7 +6,7 @@
 // -> UnrealBloomPass (selective A40 bloom)
 // -> ColorGradeDofVignettePass (depth-aware 8-tap/4-tap Bokeh DOF + 8% soft vignette + A39/A40 split-toning, #11 + A38 ⑦)
 // -> SMAAPass (high) -> OutputPass (ACES + sRGB) -> FXAAShader (medium)
-// with automatic 3-tier quality degradation (high / medium / low) for mobile DPR <= 2.
+// with three selectable quality presets.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
@@ -17,8 +17,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { OCEAN_STAR_COLOR_SPEC } from '../game/ocean-star.ts';
 import { INSTANCE_PASS_LAYER } from './assets/ocean-star/instanceVisibility.ts';
-
-export type QualityTier = 'high' | 'medium' | 'low';
+import { DEFAULT_QUALITY_TIER, OCEAN_STAR_HIGH_BASELINE, QUALITY_PRESETS, type QualityTier } from './quality.ts';
 
 export interface PostProcessHooks {
   onPrepareVolumetrics?: (
@@ -41,30 +40,25 @@ export interface PostProcessStatus {
   outline: boolean;
   outlineTaps: number;
   ssao: boolean;
+  ssaoScale: number;
+  ssaoSize: readonly [number, number] | null;
   dof: boolean;
   dofMode: 'full' | 'lite' | 'off';
+  dofStrength: number;
+  dofMaxRadius: number;
   vignette: boolean;
   vignetteStrength: number;
   colorGrade: boolean;
   volumetricDepthSoft: boolean;
   volumetricShadowOcclusion: boolean;
-  aa: 'smaa' | 'fxaa' | 'msaa';
+  aa: 'smaa' | 'fxaa' | 'off';
+  renderScale: number;
   dprCap: number;
   shadowMapSize: number;
   lodScale: number;
 }
 
-export const POST_PROCESS_DEFAULTS = {
-  bloomThresholdHigh: OCEAN_STAR_COLOR_SPEC.bloom.threshold,
-  bloomThresholdMedium: OCEAN_STAR_COLOR_SPEC.bloom.threshold,
-  bloomStrengthHigh: OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh,
-  bloomStrengthMedium: OCEAN_STAR_COLOR_SPEC.bloom.strengthMedium,
-  bloomRadiusHigh: OCEAN_STAR_COLOR_SPEC.bloom.radius,
-  bloomRadiusMedium: OCEAN_STAR_COLOR_SPEC.bloom.radius,
-  vignetteStrength: 0.08,
-  dofMaxRadiusHigh: 2.4,
-  dofMaxRadiusMedium: 1.35,
-} as const;
+const VIGNETTE_STRENGTH = 0.08;
 
 // ── 1. Scene Render + 12-Sample Indigo-Tinted Underwater SSAO Pass (#09 + A44) ──
 const UnderwaterSSAOShader = {
@@ -115,17 +109,23 @@ const UnderwaterSSAOShader = {
     }
 
     void main() {
+      #ifndef AO_ONLY
       vec4 base = texture2D(tSceneColor, vUv);
       if (uAoEnabled < 0.5) {
         gl_FragColor = base;
         return;
       }
+      #endif
 
       float zC = sampleViewZ(vUv);
       // Skip water dome & very distant fogged silhouettes
       float distFade = 1.0 - smoothstep(18.0, 48.0, zC);
       if (distFade <= 0.001 || zC > uCameraFar * 0.92) {
+        #ifdef AO_ONLY
+        gl_FragColor = vec4(0.0, zC, 0.0, 1.0);
+        #else
         gl_FragColor = base;
+        #endif
         return;
       }
 
@@ -169,13 +169,53 @@ const UnderwaterSSAOShader = {
       // Keep sunlit horizontal sand warm & bright while giving caves, overhangs & rock crevices rich sculpted depth (#09/A45)
       aoFactor *= mix(0.26, 1.0, 1.0 - max(0.0, nV.y));
 
+      #ifdef AO_ONLY
+      gl_FragColor = vec4(aoFactor, zC, 0.0, 1.0);
+      #else
       // Tint crevice occlusion toward luminous cool-indigo submarine shadow (clean depth without dark mud!)
       vec3 indigoShadow = base.rgb * vec3(0.46, 0.49, 0.56) + vec3(0.010, 0.016, 0.028);
       vec3 shaded = mix(base.rgb, indigoShadow, aoFactor);
       gl_FragColor = vec4(shaded, base.a);
+      #endif
     }
   `,
 };
+
+const aoUpsampleFragment = /* glsl */ `
+  #include <packing>
+  uniform sampler2D tSceneColor;
+  uniform sampler2D tDepth;
+  uniform sampler2D tAo;
+  uniform vec2 uAoSize;
+  uniform float uCameraNear;
+  uniform float uCameraFar;
+  varying vec2 vUv;
+
+  vec2 aoTap(vec2 pixel, float weight, float depth) {
+    vec2 aoDepth = texture2D(tAo, (pixel + 0.5) / uAoSize).rg;
+    float depthWeight = 1.0 - smoothstep(0.12, 0.30 + depth * 0.025, abs(aoDepth.y - depth));
+    float w = weight * depthWeight;
+    return vec2(aoDepth.x * w, w);
+  }
+
+  void main() {
+    vec4 base = texture2D(tSceneColor, vUv);
+    float depth = -perspectiveDepthToViewZ(texture2D(tDepth, vUv).r, uCameraNear, uCameraFar);
+    if (depth >= 48.0) {
+      gl_FragColor = base;
+      return;
+    }
+    vec2 pos = vUv * uAoSize - 0.5;
+    vec2 cell = floor(pos);
+    vec2 f = fract(pos);
+    vec2 ao = aoTap(cell, (1.0 - f.x) * (1.0 - f.y), depth)
+            + aoTap(cell + vec2(1.0, 0.0), f.x * (1.0 - f.y), depth)
+            + aoTap(cell + vec2(0.0, 1.0), (1.0 - f.x) * f.y, depth)
+            + aoTap(cell + vec2(1.0, 1.0), f.x * f.y, depth);
+    vec3 indigoShadow = base.rgb * vec3(0.46, 0.49, 0.56) + vec3(0.010, 0.016, 0.028);
+    gl_FragColor = vec4(mix(base.rgb, indigoShadow, ao.x / max(ao.y, 0.08)), base.a);
+  }
+`;
 
 class SceneAndSSAOPass extends Pass {
   private readonly scene: THREE.Scene;
@@ -183,8 +223,17 @@ class SceneAndSSAOPass extends Pass {
   private readonly sceneRT: THREE.WebGLRenderTarget;
   private readonly fsQuad: FullScreenQuad;
   private readonly mat: THREE.ShaderMaterial;
+  private readonly aoMat: THREE.ShaderMaterial;
+  private readonly aoUpsampleMat: THREE.ShaderMaterial;
+  private readonly aoRT = new THREE.WebGLRenderTarget(1, 1, {
+    type: THREE.HalfFloatType,
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    depthBuffer: false,
+    format: THREE.RGFormat,
+  });
   readonly lastSceneInfo = { calls: 0, triangles: 0 };
-  aoEnabled = true;
+  aoScale = 1;
 
   constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera, sceneRT: THREE.WebGLRenderTarget) {
     super();
@@ -198,8 +247,37 @@ class SceneAndSSAOPass extends Pass {
       depthTest: false,
       depthWrite: false,
     });
+    this.aoMat = this.mat.clone();
+    this.aoMat.defines.AO_ONLY = 1;
+    this.aoMat.uniforms = this.mat.uniforms;
+    this.aoUpsampleMat = new THREE.ShaderMaterial({
+      uniforms: {
+        tSceneColor: this.mat.uniforms.tSceneColor,
+        tDepth: this.mat.uniforms.tDepth,
+        uCameraNear: this.mat.uniforms.uCameraNear,
+        uCameraFar: this.mat.uniforms.uCameraFar,
+        tAo: { value: this.aoRT.texture },
+        uAoSize: { value: new THREE.Vector2() },
+      },
+      vertexShader: UnderwaterSSAOShader.vertexShader,
+      fragmentShader: aoUpsampleFragment,
+      depthTest: false,
+      depthWrite: false,
+    });
     this.fsQuad = new FullScreenQuad(this.mat);
     this.needsSwap = true;
+  }
+
+  override setSize(width: number, height: number): void {
+    const scale = this.aoScale < 1 ? this.aoScale : 0;
+    this.aoRT.setSize(Math.max(1, Math.ceil(Math.floor(width) * scale)), Math.max(1, Math.ceil(Math.floor(height) * scale)));
+    this.aoUpsampleMat.uniforms.uAoSize.value.set(this.aoRT.width, this.aoRT.height);
+  }
+
+  getAoSize(): readonly [number, number] | null {
+    if (!this.aoScale) return null;
+    const target = this.aoScale < 1 ? this.aoRT : this.sceneRT;
+    return [target.width, target.height];
   }
 
   override render(
@@ -221,7 +299,7 @@ class SceneAndSSAOPass extends Pass {
     this.camera.layers.mask = prevLayerMask;
     renderer.autoClear = prevAutoClear;
 
-    // Step 2: Run indigo-tinted SSAO reading read-only sceneRT.texture & sceneRT.depthTexture into writeBuffer
+    // Full-resolution AO keeps the baseline single pass. Medium stores AO and view depth for upsampling.
     this.mat.uniforms.tSceneColor.value = this.sceneRT.texture;
     this.mat.uniforms.tDepth.value = this.sceneRT.depthTexture ?? null;
     this.mat.uniforms.uResolution.value.set(this.sceneRT.width, this.sceneRT.height);
@@ -231,14 +309,24 @@ class SceneAndSSAOPass extends Pass {
       this.camera.projectionMatrix.elements[0],
       this.camera.projectionMatrix.elements[5],
     );
-    this.mat.uniforms.uAoEnabled.value = this.aoEnabled ? 1.0 : 0.0;
+    this.mat.uniforms.uAoEnabled.value = this.aoScale > 0 ? 1.0 : 0.0;
 
+    this.fsQuad.material = this.mat;
+    if (this.aoScale > 0 && this.aoScale < 1) {
+      this.fsQuad.material = this.aoMat;
+      renderer.setRenderTarget(this.aoRT);
+      this.fsQuad.render(renderer);
+      this.fsQuad.material = this.aoUpsampleMat;
+    }
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.fsQuad.render(renderer);
   }
 
   override dispose(): void {
     this.mat.dispose();
+    this.aoMat.dispose();
+    this.aoUpsampleMat.dispose();
+    this.aoRT.dispose();
     this.fsQuad.dispose();
   }
 }
@@ -429,8 +517,8 @@ const OceanStarColorGradeShader = {
     uDofStrength: { value: 1.0 },
     // 0 = off, 1 = lite 4-tap (medium tier), 2 = full 8-tap Poisson disk (high tier)
     uDofQuality: { value: 2.0 },
-    uDofMaxRadius: { value: POST_PROCESS_DEFAULTS.dofMaxRadiusHigh },
-    uVignetteStrength: { value: POST_PROCESS_DEFAULTS.vignetteStrength },
+    uDofMaxRadius: { value: OCEAN_STAR_HIGH_BASELINE.dof.maxRadius },
+    uVignetteStrength: { value: VIGNETTE_STRENGTH },
     uGlobalSat: { value: 1.66 },
     uWarmHighlightTint: { value: new THREE.Vector3(1.105, 1.036, 0.888) },
     uCoolShadowTint: { value: new THREE.Vector3(0.936, 0.978, 1.064) },
@@ -618,20 +706,6 @@ class ColorGradeDofVignettePass extends ShaderPass {
   }
 }
 
-export function detectDefaultQualityTier(): QualityTier {
-  if (typeof window === 'undefined') return 'high';
-  const qs = new URLSearchParams(window.location.search);
-  const forced = qs.get('quality');
-  if (forced === 'high' || forced === 'medium' || forced === 'low') {
-    return forced;
-  }
-  const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-  const smallViewport = Math.min(window.innerWidth || 1280, window.innerHeight || 720) <= 520;
-  const cores = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 8;
-  if (coarsePointer && smallViewport && cores <= 4) return 'medium';
-  return 'high';
-}
-
 export class OceanStarPostPipeline {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
@@ -657,7 +731,7 @@ export class OceanStarPostPipeline {
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
-    initialTier: QualityTier = detectDefaultQualityTier(),
+    initialTier: QualityTier = DEFAULT_QUALITY_TIER,
   ) {
     this.renderer = renderer;
     this.scene = scene;
@@ -724,60 +798,31 @@ export class OceanStarPostPipeline {
     return this.tier;
   }
 
-  getDprCap(): number {
-    if (this.tier === 'low') return 1.0;
-    if (this.tier === 'medium') return 1.5;
-    return 2.0;
-  }
-
-  getLodScale(): number {
-    if (this.tier === 'low') return 0.65;
-    if (this.tier === 'medium') return 0.8;
-    return 1.0;
-  }
-
-  getShadowMapSize(): number {
-    if (this.tier === 'low') return 0;
-    const maxTex = this.renderer.capabilities.maxTextureSize || 4096;
-    if (this.tier === 'medium') return Math.min(2048, maxTex);
-    return Math.min(4096, maxTex);
-  }
-
   applyTier(tier: QualityTier): void {
     this.tier = tier;
-    const useComposer = tier !== 'low';
-    this.sceneSsaoPass.aoEnabled = tier === 'high';
-    this.godRayPass.enabled = useComposer;
-    this.outlinePass.enabled = useComposer;
-    this.bloomPass.enabled = useComposer;
-    this.bloomPass.strength =
-      tier === 'high' ? OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh : OCEAN_STAR_COLOR_SPEC.bloom.strengthMedium;
-    this.bloomPass.threshold = OCEAN_STAR_COLOR_SPEC.bloom.threshold;
-    this.bloomPass.radius = OCEAN_STAR_COLOR_SPEC.bloom.radius;
-    this.colorGradePass.enabled = useComposer;
-    this.colorGradePass.uniforms.uDofStrength.value = tier === 'high' ? 1.0 : tier === 'medium' ? 0.65 : 0.0;
-    this.colorGradePass.uniforms.uDofQuality.value = tier === 'high' ? 2.0 : tier === 'medium' ? 1.0 : 0.0;
-    this.colorGradePass.uniforms.uDofMaxRadius.value =
-      tier === 'high' ? POST_PROCESS_DEFAULTS.dofMaxRadiusHigh : POST_PROCESS_DEFAULTS.dofMaxRadiusMedium;
-    this.colorGradePass.uniforms.uVignetteStrength.value = useComposer ? POST_PROCESS_DEFAULTS.vignetteStrength : 0.0;
-    this.smaaPass.enabled = tier === 'high';
-    this.outputPass.enabled = useComposer;
-    this.fxaaPass.enabled = tier === 'medium';
-
-    // Re-sync DPR cap & render target dimensions immediately
-    const dpr = Math.min(window.devicePixelRatio || 1, this.getDprCap());
-    this.renderer.setPixelRatio(dpr);
-    this.composer.setPixelRatio(dpr);
+    const preset = QUALITY_PRESETS[tier];
+    this.sceneSsaoPass.aoScale = preset.ssaoScale;
+    this.outlinePass.enabled = preset.outline;
+    this.bloomPass.enabled = preset.bloomStrength > 0;
+    this.bloomPass.strength = preset.bloomStrength;
+    this.colorGradePass.uniforms.uDofStrength.value = preset.dof.strength;
+    this.colorGradePass.uniforms.uDofQuality.value = preset.dof.taps / 4;
+    this.colorGradePass.uniforms.uDofMaxRadius.value = preset.dof.maxRadius;
+    this.smaaPass.enabled = preset.aa === 'smaa';
+    this.fxaaPass.enabled = preset.aa === 'fxaa';
     this.setSize(this.width, this.height);
   }
 
   setSize(width: number, height: number): void {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
-    const dpr = Math.min(window.devicePixelRatio || 1, this.getDprCap());
-    this.renderer.setPixelRatio(dpr);
+    const { dprCap, renderScale } = QUALITY_PRESETS[this.tier];
+    const dpr = Math.min(window.devicePixelRatio || 1, dprCap) * renderScale;
+    if (this.renderer.getPixelRatio() !== dpr) {
+      this.renderer.setPixelRatio(dpr);
+      this.composer.setPixelRatio(dpr);
+    }
     this.renderer.setSize(this.width, this.height, false);
-    this.composer.setPixelRatio(dpr);
     this.composer.setSize(this.width, this.height);
 
     const pw = Math.max(1, Math.floor(this.width * dpr));
@@ -789,18 +834,6 @@ export class OceanStarPostPipeline {
   }
 
   render(): void {
-    if (this.tier === 'low') {
-      const prevMask = this.camera.layers.mask;
-      this.hooks.onPrepareVolumetrics?.(this.camera, null, this.width, this.height);
-      this.camera.layers.enable(0);
-      this.camera.layers.enable(2);
-      this.camera.layers.enable(INSTANCE_PASS_LAYER.main);
-      this.renderer.render(this.scene, this.camera);
-      this.sceneSsaoPass.lastSceneInfo.calls = this.renderer.info.render.calls;
-      this.sceneSsaoPass.lastSceneInfo.triangles = this.renderer.info.render.triangles;
-      this.camera.layers.mask = prevMask;
-      return;
-    }
     this.composer.render();
   }
 
@@ -812,30 +845,35 @@ export class OceanStarPostPipeline {
   }
 
   getStatus(): PostProcessStatus {
-    const enabled = this.tier !== 'low';
-    const dofMode: 'full' | 'lite' | 'off' = this.tier === 'high' ? 'full' : this.tier === 'medium' ? 'lite' : 'off';
+    const preset = QUALITY_PRESETS[this.tier];
+    const dofMode = preset.dof.taps === 8 ? 'full' : preset.dof.taps === 4 ? 'lite' : 'off';
     return {
-      enabled,
+      enabled: true,
       tier: this.tier,
       aces: this.renderer.toneMapping === THREE.ACESFilmicToneMapping,
-      bloom: enabled && this.bloomPass.enabled,
+      bloom: this.bloomPass.enabled,
       bloomThreshold: this.bloomPass.threshold,
       bloomStrength: this.bloomPass.strength,
       bloomRadius: this.bloomPass.radius,
-      colorGrade: enabled && this.colorGradePass.enabled,
-      outline: enabled && this.outlinePass.enabled,
-      outlineTaps: 2,
-      ssao: this.tier === 'high' && this.sceneSsaoPass.aoEnabled,
-      dof: enabled && this.colorGradePass.enabled && dofMode !== 'off' && (this.colorGradePass.uniforms.uDofStrength.value as number) > 0.01,
+      colorGrade: this.colorGradePass.enabled,
+      outline: this.outlinePass.enabled,
+      outlineTaps: this.outlinePass.enabled ? 2 : 0,
+      ssao: this.sceneSsaoPass.aoScale > 0,
+      ssaoScale: this.sceneSsaoPass.aoScale,
+      ssaoSize: this.sceneSsaoPass.getAoSize(),
+      dof: dofMode !== 'off',
       dofMode,
-      vignette: enabled && (this.colorGradePass.uniforms.uVignetteStrength.value as number) > 0.001,
-      vignetteStrength: enabled ? POST_PROCESS_DEFAULTS.vignetteStrength : 0,
-      volumetricDepthSoft: enabled,
-      volumetricShadowOcclusion: enabled && this.renderer.shadowMap.enabled,
-      aa: this.tier === 'high' ? 'smaa' : this.tier === 'medium' ? 'fxaa' : 'msaa',
-      dprCap: this.getDprCap(),
-      shadowMapSize: this.getShadowMapSize(),
-      lodScale: this.getLodScale(),
+      dofStrength: this.colorGradePass.uniforms.uDofStrength.value,
+      dofMaxRadius: this.colorGradePass.uniforms.uDofMaxRadius.value,
+      vignette: true,
+      vignetteStrength: VIGNETTE_STRENGTH,
+      volumetricDepthSoft: this.godRayPass.enabled,
+      volumetricShadowOcclusion: this.godRayPass.enabled && this.renderer.shadowMap.enabled,
+      aa: this.smaaPass.enabled ? 'smaa' : this.fxaaPass.enabled ? 'fxaa' : 'off',
+      renderScale: preset.renderScale,
+      dprCap: preset.dprCap,
+      shadowMapSize: Math.min(preset.shadow.mapSize, this.renderer.capabilities.maxTextureSize),
+      lodScale: preset.lodScale,
     };
   }
 }

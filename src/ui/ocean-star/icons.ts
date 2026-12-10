@@ -31,6 +31,12 @@ export function iconReset(size = 20): SVGSVGElement {
   ]);
 }
 
+export function iconSettings(size = 20): SVGSVGElement {
+  return createIcon(size, [
+    { tag: 'path', attrs: { d: 'M4 6h7m0-2v4m0-2h9M4 12h12m0-2v4m0-2h4M4 18h4m0-2v4m0-2h12' } },
+  ]);
+}
+
 export function iconVolumeOn(size = 20): SVGSVGElement {
   return createIcon(size, [
     { tag: 'path', attrs: { d: 'M11 5.5 6.8 9H4a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h2.8L11 18.5V5.5Z' } },

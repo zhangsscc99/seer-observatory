@@ -57,6 +57,8 @@ import {
   type UnderwaterHeightFogUniforms,
 } from './fogRig.ts';
 
+export const WATER_REFLECTION_STRENGTH = 0.78;
+
 export interface GenshinSharedUniforms extends UnderwaterHeightFogUniforms {
   uTime: { value: number };
   uSunDirWorld: { value: THREE.Vector3 };
@@ -2425,27 +2427,29 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
         // 5b) #07 Physically Accurate World-Plane Projected Planar Reflection (strictly outside Snell window in TIR mirror!)
         // Projects real water-plane hit point surfHitWorld (y = 16.5m) through mirrored reflection camera uReflViewProj:
         // zero screen-flip stair artifacts at +12m hover and zero oily double-images inside the Snell window!
-        vec4 reflClip = uReflViewProj * vec4(surfHitWorld, 1.0);
-        vec2 baseReflUv = (reflClip.xy / max(reflClip.w, 0.0001)) * 0.5 + 0.5;
-        float reflInBounds =
-          step(0.05, reflClip.w) *
-          smoothstep(0.01, 0.08, baseReflUv.x) * smoothstep(0.01, 0.08, 1.0 - baseReflUv.x) *
-          smoothstep(0.01, 0.08, baseReflUv.y) * smoothstep(0.01, 0.08, 1.0 - baseReflUv.y);
-        vec2 waveDistort = surfNormal.xz * vec2(0.014, 0.018) * mix(0.45, 0.85, smoothstep(0.08, 0.50, upY));
-        vec2 reflUv = clamp(baseReflUv + waveDistort, vec2(0.004), vec2(0.996));
-        // Soft 4-tap liquid ripple filter for clean organic underwater reflection
-        vec4 r0 = texture2D(uSceneReflectionMap, reflUv);
-        vec4 r1 = texture2D(uSceneReflectionMap, clamp(reflUv + vec2(0.004,  0.003), vec2(0.004), vec2(0.996)));
-        vec4 r2 = texture2D(uSceneReflectionMap, clamp(reflUv + vec2(-0.004, 0.003), vec2(0.004), vec2(0.996)));
-        vec4 r3 = texture2D(uSceneReflectionMap, clamp(reflUv + vec2(0.002, -0.004), vec2(0.004), vec2(0.996)));
-        vec4 sceneRefl = (r0 * 0.40 + r1 * 0.20 + r2 * 0.20 + r3 * 0.20);
-        // Beer-Lambert deep ocean absorption on reflected scene silhouettes + smooth distance fade
-        float reflDistFade = 1.0 - smoothstep(85.0, 210.0, planeT);
-        vec3 liquidSceneRefl = sceneRefl.rgb * vec3(0.95, 1.32, 1.62) + vec3(0.006, 0.044, 0.112) * (1.0 - sceneRefl.a * 0.5);
-        // Strictly confined to TIR mirror zone outside Snell window (ZERO bleed inside Snell core!)
-        float tirMirrorMask = clamp(ceilingMask * (1.0 - snellOverhead) * reflInBounds * sceneRefl.a * (0.58 + 0.42 * reflDistFade), 0.0, 1.0);
-        float reflMix = clamp(tirMirrorMask * uReflectionStrength * 0.64 * (0.76 + 0.24 * (1.0 - waveHeight * 0.35)), 0.0, 0.52);
-        tirCol = mix(tirCol, liquidSceneRefl, reflMix);
+        if (uReflectionStrength > 0.0) {
+          vec4 reflClip = uReflViewProj * vec4(surfHitWorld, 1.0);
+          vec2 baseReflUv = (reflClip.xy / max(reflClip.w, 0.0001)) * 0.5 + 0.5;
+          float reflInBounds =
+            step(0.05, reflClip.w) *
+            smoothstep(0.01, 0.08, baseReflUv.x) * smoothstep(0.01, 0.08, 1.0 - baseReflUv.x) *
+            smoothstep(0.01, 0.08, baseReflUv.y) * smoothstep(0.01, 0.08, 1.0 - baseReflUv.y);
+          vec2 waveDistort = surfNormal.xz * vec2(0.014, 0.018) * mix(0.45, 0.85, smoothstep(0.08, 0.50, upY));
+          vec2 reflUv = clamp(baseReflUv + waveDistort, vec2(0.004), vec2(0.996));
+          // Soft 4-tap liquid ripple filter for clean organic underwater reflection
+          vec4 r0 = texture2D(uSceneReflectionMap, reflUv);
+          vec4 r1 = texture2D(uSceneReflectionMap, clamp(reflUv + vec2(0.004,  0.003), vec2(0.004), vec2(0.996)));
+          vec4 r2 = texture2D(uSceneReflectionMap, clamp(reflUv + vec2(-0.004, 0.003), vec2(0.004), vec2(0.996)));
+          vec4 r3 = texture2D(uSceneReflectionMap, clamp(reflUv + vec2(0.002, -0.004), vec2(0.004), vec2(0.996)));
+          vec4 sceneRefl = (r0 * 0.40 + r1 * 0.20 + r2 * 0.20 + r3 * 0.20);
+          // Beer-Lambert deep ocean absorption on reflected scene silhouettes + smooth distance fade
+          float reflDistFade = 1.0 - smoothstep(85.0, 210.0, planeT);
+          vec3 liquidSceneRefl = sceneRefl.rgb * vec3(0.95, 1.32, 1.62) + vec3(0.006, 0.044, 0.112) * (1.0 - sceneRefl.a * 0.5);
+          // Strictly confined to TIR mirror zone outside Snell window (ZERO bleed inside Snell core!)
+          float tirMirrorMask = clamp(ceilingMask * (1.0 - snellOverhead) * reflInBounds * sceneRefl.a * (0.58 + 0.42 * reflDistFade), 0.0, 1.0);
+          float reflMix = clamp(tirMirrorMask * uReflectionStrength * 0.64 * (0.76 + 0.24 * (1.0 - waveHeight * 0.35)), 0.0, 0.52);
+          tirCol = mix(tirCol, liquidSceneRefl, reflMix);
+        }
 
         // Clean physical Fresnel transition between crisp circular Snell window and dark glassy TIR underside
         float fresnel = mix(0.02 + 0.98 * pow(1.0 - cosThetaI, 4.5), 1.0, 1.0 - snellOverhead);
@@ -3629,7 +3633,7 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     uBiomeWaterTint: { value: new THREE.Color(0xffffff) },
     uBiomeGodRayMul: { value: 1.0 },
     uSceneReflectionMap: { value: fallbackReflectionTex },
-    uReflectionStrength: { value: 0.78 },
+    uReflectionStrength: { value: WATER_REFLECTION_STRENGTH },
     uReflectionPass: { value: 0.0 },
     uReflViewProj: { value: new THREE.Matrix4() },
     uReflPlaneY: { value: 16.5 },
