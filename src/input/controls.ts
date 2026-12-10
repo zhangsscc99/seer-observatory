@@ -38,9 +38,9 @@ export class Controls {
 
   constructor(surface: HTMLElement) {
     this.base = document.createElement('div');
-    this.base.className = 'os-stick';
+    this.base.className = 'os-stick os-glass';
     this.knob = document.createElement('div');
-    this.knob.className = 'os-stick-knob';
+    this.knob.className = 'os-stick-knob os-glass';
     this.base.appendChild(this.knob);
     document.body.appendChild(this.base);
 

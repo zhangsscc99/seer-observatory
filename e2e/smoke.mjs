@@ -18,11 +18,14 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { measurePassVisibility } from '../scripts/instance-lod-metrics.mjs';
 import { verifyQualityControls } from './quality.mjs';
-import { captureLoadingCompletion, installLoadingProbe, verifyLoadingProgress, verifyLoadingReveal } from './ui.mjs';
+import {
+  captureLoadingCompletion, installLoadingProbe, verifyLoadingProgress, verifyLoadingReveal, verifyNoUiEmoji, verifyPortraitHud,
+} from './ui.mjs';
 
 const { chromium } = await import('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uiShotsDir = process.env.SEER_UI_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots') : undefined;
+verifyNoUiEmoji(ROOT);
 const LAUNCH_ARGS =
   process.platform === 'darwin' && !process.env.SEER_SWIFTSHADER
     ? ['--use-gl=angle', '--use-angle=metal', '--no-sandbox']
@@ -2183,6 +2186,8 @@ try {
   step(`?scene=ocean-star direct entry ok (${readyMs}ms, free-play follow active)`);
   const shotsDir = process.env.SEER_PRESET_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots') : undefined;
   await verifyPerformance(page);
+  const hudContrast = await verifyPortraitHud(page, uiShotsDir);
+  step(`A56 portrait HUD glass, custom icons, press scale and tabular numbers verified, contrast >= ${hudContrast.toFixed(2)}:1`);
   await verifyQualityControls(page, shotsDir);
   step('A50/A51 medium default, saved tier, once-per-second FPS, 3 real rendering profiles, textured next frame and stable player/camera');
 } finally {

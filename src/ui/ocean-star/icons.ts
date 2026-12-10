@@ -1,5 +1,3 @@
-// Minimal monochrome line-art SVG icons (zero emoji, inherits pure white glass text color).
-
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function createIcon(size: number, children: Array<{ tag: string; attrs: Record<string, string> }>): SVGSVGElement {
@@ -55,15 +53,16 @@ export function iconVolumeMuted(size = 20): SVGSVGElement {
 
 export function iconCompass(size = 14): SVGSVGElement {
   return createIcon(size, [
-    { tag: 'circle', attrs: { cx: '12', cy: '12', r: '8.5' } },
-    { tag: 'polygon', attrs: { points: '15.2,8.8 13.4,13.4 8.8,15.2 10.6,10.6' } },
+    { tag: 'circle', attrs: { cx: '12', cy: '12', r: '8', 'stroke-opacity': '.6' } },
+    { tag: 'path', attrs: { d: 'M12 2v4m0 12v4M2 12h4m12 0h4' } },
+    { tag: 'path', attrs: { d: 'm15.9 8.1-2.2 5.6-5.6 2.2 2.2-5.6 5.6-2.2Z', fill: 'currentColor', stroke: 'none' } },
   ]);
 }
 
 export function iconSprint(size = 15): SVGSVGElement {
   return createIcon(size, [
-    { tag: 'path', attrs: { d: 'M7 15.5 12 10.5 17 15.5' } },
-    { tag: 'path', attrs: { d: 'M7 10.5 12 5.5 17 10.5' } },
+    { tag: 'path', attrs: { d: 'm5 7 5 5-5 5m6-11 6 6-6 6' } },
+    { tag: 'path', attrs: { d: 'M17 12h3', 'stroke-opacity': '.55' } },
   ]);
 }
 
@@ -88,5 +87,33 @@ export function iconAlert(size = 22): SVGSVGElement {
     { tag: 'circle', attrs: { cx: '12', cy: '12', r: '9' } },
     { tag: 'path', attrs: { d: 'M12 8v5' } },
     { tag: 'path', attrs: { d: 'M12 16.2h.01' } },
+  ]);
+}
+
+export function iconPulse(size = 16): SVGSVGElement {
+  return createIcon(size, [
+    { tag: 'path', attrs: { d: 'M3 13h4l2.5-6 3.5 10 2.5-5H21' } },
+  ]);
+}
+
+export function iconStick(size = 15): SVGSVGElement {
+  return createIcon(size, [
+    { tag: 'circle', attrs: { cx: '12', cy: '12', r: '8.5', 'stroke-opacity': '.65' } },
+    { tag: 'path', attrs: { d: 'm12 12 3.5-3.5' } },
+    { tag: 'circle', attrs: { cx: '16.5', cy: '7.5', r: '2.5', fill: 'currentColor' } },
+  ]);
+}
+
+export function iconOrbit(size = 15): SVGSVGElement {
+  return createIcon(size, [
+    { tag: 'circle', attrs: { cx: '12', cy: '12', r: '2.5' } },
+    { tag: 'path', attrs: { d: 'M19 10c-3.6-4.4-14-3-14 2 0 3.6 7.3 5.5 12.6 2.9M19 6v4h-4' } },
+  ]);
+}
+
+export function iconLoading(size = 20): SVGSVGElement {
+  return createIcon(size, [
+    { tag: 'circle', attrs: { cx: '12', cy: '12', r: '8.5', 'stroke-opacity': '.25' } },
+    { tag: 'path', attrs: { d: 'M12 3.5a8.5 8.5 0 0 1 8.5 8.5' } },
   ]);
 }

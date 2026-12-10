@@ -1,6 +1,4 @@
 :root {
-  --os-grid: 12px;
-  --os-radius: 20px;
   --os-reveal-time: 250ms;
 }
 
@@ -112,7 +110,7 @@
   to { transform: translate(7px, -12px); }
 }
 
-.os-loading-card {
+.os-loading .os-loading-card {
   position: relative;
   display: grid;
   gap: calc(var(--os-grid) * 2);
@@ -134,7 +132,7 @@
   backdrop-filter: blur(18px);
 }
 
-.os-loading-card::before {
+.os-loading .os-loading-card::before {
   content: '';
   position: absolute;
   top: 0;
@@ -145,7 +143,7 @@
   pointer-events: none;
 }
 
-:root[data-os-glass='fallback'] .os-loading-card {
+:root[data-os-glass='fallback'] .os-loading .os-loading-card {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -397,7 +395,7 @@
 }
 
 @media (orientation: landscape) and (max-height: 480px) {
-  .os-loading-card {
+  .os-loading .os-loading-card {
     width: min(100%, 528px);
     grid-template-columns: 1fr 1.3fr;
     align-items: center;
@@ -419,7 +417,7 @@
       calc(var(--os-grid) + var(--os-sb)) calc(var(--os-grid) + var(--os-sl));
   }
 
-  .os-loading-card {
+  .os-loading .os-loading-card {
     gap: var(--os-grid);
     padding: var(--os-grid);
   }

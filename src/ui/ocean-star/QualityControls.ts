@@ -1,5 +1,5 @@
 import type { QualityTier } from '../../render/quality.ts';
-import { iconSettings } from './icons.ts';
+import { iconPulse, iconSettings } from './icons.ts';
 
 const LABELS = { low: '低', medium: '中', high: '高' } as const;
 const FPS_WINDOW_MS = 1000;
@@ -8,6 +8,7 @@ export class QualityControls {
   readonly settings = document.createElement('button');
   readonly panel = document.createElement('section');
   readonly fps = document.createElement('button');
+  private readonly fpsLabel = document.createElement('span');
   private readonly restoreFps = document.createElement('button');
   private readonly choices: HTMLButtonElement[] = [];
   private readonly frames: number[] = [];
@@ -51,6 +52,8 @@ export class QualityControls {
     this.fps.type = 'button';
     this.fps.id = 'osFps';
     this.fps.className = 'os-btn os-fps os-glass';
+    this.fpsLabel.className = 'os-fps-label';
+    this.fps.append(iconPulse(), this.fpsLabel);
     this.fps.addEventListener('click', () => {
       this.setFpsMode(this.fpsMode === 'fps' ? 'detailed' : 'hidden');
       if (this.fps.hidden) this.settings.focus({ preventScroll: true });
@@ -105,6 +108,7 @@ export class QualityControls {
   private setFpsMode(mode: typeof this.fpsMode): void {
     this.fpsMode = mode;
     this.fps.hidden = mode === 'hidden';
+    this.fps.toggleAttribute('data-detailed', mode === 'detailed');
     this.restoreFps.hidden = mode !== 'hidden';
     this.fps.title = mode === 'fps' ? '显示帧时间' : '隐藏帧率';
     this.updateFpsLabel();
@@ -114,6 +118,6 @@ export class QualityControls {
     if (this.fps.hidden) return;
     const fps = this.frameTime === null ? '—' : Math.round(FPS_WINDOW_MS / this.frameTime);
     const ms = this.frameTime === null ? '—' : this.frameTime.toFixed(1);
-    this.fps.textContent = this.fpsMode === 'detailed' ? `${fps} FPS · ${ms} ms` : `${fps} FPS`;
+    this.fpsLabel.textContent = this.fpsMode === 'detailed' ? `${fps} FPS · ${ms} ms` : `${fps} FPS`;
   }
 }

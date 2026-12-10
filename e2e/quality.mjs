@@ -14,7 +14,7 @@ function nextFpsUpdates(fps, count) {
       if (times.length === count) stop();
     });
     const timeout = setTimeout(stop, count * 3000);
-    observer.observe(el, { childList: true });
+    observer.observe(el, { childList: true, subtree: true });
   }), count);
 }
 
@@ -131,7 +131,7 @@ export async function verifyQualityControls(page, shotsDir) {
     css.removeProperty('--os-sr');
     return { top: rect.top, height: rect.height, rightInset: innerWidth - rect.right, actionBottom: action.bottom };
   });
-  assert.ok(bounds.top > bounds.actionBottom && bounds.rightInset >= 30 && bounds.height <= 30);
+  assert.ok(bounds.top > bounds.actionBottom && bounds.rightInset >= 30 && bounds.height >= 48);
   await screenshot('fps');
   await fps.click();
   assert.equal(await fps.isVisible(), false);

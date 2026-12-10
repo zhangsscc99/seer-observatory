@@ -268,7 +268,7 @@ function renderOneFrame(now: number): void {
 
   post.render();
   window.__frames++;
-  hud.quality?.recordFrame(now);
+  if (isReady) hud.quality?.recordFrame(now);
   if (qualityChange) {
     const status = post.getStatus();
     for (const resolve of qualityChange.resolve) resolve(status);

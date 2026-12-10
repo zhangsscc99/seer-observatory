@@ -1,4 +1,3 @@
-// Top-left white glassmorphism zone banner displaying Ocean Star title & live sub-zone.
 import { OCEAN_STAR, zoneLabel, type ZoneId } from '../../game/ocean-star.ts';
 import { iconCompass } from './icons.ts';
 import { ZONE_VISUALS } from './theme.ts';
@@ -14,14 +13,14 @@ export class ZoneBanner {
     this.el.className = 'os-zone-banner os-glass';
     this.el.id = 'osZoneBanner';
 
-    const title = document.createElement('div');
-    title.className = 'os-zone-title';
-    const mark = iconCompass(15);
+    const mark = iconCompass(26);
     mark.classList.add('os-zone-mark');
-    const titleTxt = document.createElement('span');
-    titleTxt.className = 'os-zone-heading';
-    titleTxt.textContent = OCEAN_STAR.title;
-    title.append(mark, titleTxt);
+
+    const copy = document.createElement('div');
+    const title = document.createElement('h1');
+    title.className = 'os-zone-heading';
+    title.textContent = '珊瑚浅滩';
+    title.setAttribute('aria-label', OCEAN_STAR.title);
 
     const sub = document.createElement('div');
     sub.className = 'os-zone-sub';
@@ -33,7 +32,8 @@ export class ZoneBanner {
     this.textEl.id = 'osZoneText';
     sub.append(this.dotEl, this.textEl);
 
-    this.el.append(title, sub);
+    copy.append(title, sub);
+    this.el.append(mark, copy);
     this.setZone('center-path');
   }
 
@@ -42,7 +42,8 @@ export class ZoneBanner {
     this.currentZone = zone;
     const vis = ZONE_VISUALS[zone];
     this.dotEl.style.opacity = String(vis.markerOpacity);
-    this.textEl.textContent = zoneLabel(zone);
+    this.textEl.textContent = vis.shortName;
+    this.el.title = zoneLabel(zone);
     this.el.dataset.zone = zone;
   }
 }
