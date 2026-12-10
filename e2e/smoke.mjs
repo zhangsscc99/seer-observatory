@@ -18,9 +18,11 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { measurePassVisibility } from '../scripts/instance-lod-metrics.mjs';
 import { verifyQualityControls } from './quality.mjs';
+import { captureLoadingCompletion, installLoadingProbe, verifyLoadingProgress, verifyLoadingReveal } from './ui.mjs';
 
 const { chromium } = await import('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const uiShotsDir = process.env.SEER_UI_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots') : undefined;
 const LAUNCH_ARGS =
   process.platform === 'darwin' && !process.env.SEER_SWIFTSHADER
     ? ['--use-gl=angle', '--use-angle=metal', '--no-sandbox']
@@ -2191,7 +2193,8 @@ try {
 {
   const browser = await launchChromium();
   try {
-    const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    await installLoadingProbe(page, Boolean(uiShotsDir));
     await page.addInitScript(() => {
       window.__osErrFired = false;
       window.__osReadyFired = false;
@@ -2204,7 +2207,12 @@ try {
     });
     page.on('pageerror', (e) => errors.push(String(e)));
 
-    const blockHero = (route) => route.abort();
+    let releaseProgress;
+    const heldProgress = new Promise((resolve) => { releaseProgress = resolve; });
+    const blockHero = async (route) => {
+      await heldProgress;
+      await route.abort();
+    };
     const blockStarfish = (route) => route.abort();
     const blockShell = (route) => route.abort();
     const blockGround = (route) => route.abort();
@@ -2212,8 +2220,17 @@ try {
     await page.route('**/models/oceanstar/starfish.glb', blockStarfish);
     await page.route('**/models/cc0/lambis_shell.glb', blockShell);
     await page.route('**/textures/oceanstar/coast_sand_01_diff.webp', blockGround);
+    await page.route('**/models/oceanstar/{arch-large,arch-small,gate-ruin,blob-green,stairs,cave-glow}.glb', async (route) => {
+      await heldProgress;
+      await route.continue();
+    });
 
-    await page.goto(rootUrl, { waitUntil: 'commit', timeout: 20000 });
+    try {
+      await page.goto(`${rootUrl}?glassFallback=0`, { waitUntil: 'commit', timeout: 20000 });
+      await verifyLoadingProgress(page, uiShotsDir);
+    } finally {
+      releaseProgress();
+    }
     await page.waitForFunction(() => Boolean(window.__osErrFired), undefined, { timeout: 60000 });
 
     const failState = await page.evaluate(() => {
@@ -2254,7 +2271,9 @@ try {
     assert.equal(await page.evaluate(() => window.__seer.oceanStar.revealed), false, 'the scene must wait for the textured shell');
     await page.unroute('**/models/cc0/lambis_shell.glb', blockShell);
     await page.click('#osRetryBtn');
+    if (uiShotsDir) await captureLoadingCompletion(page, uiShotsDir);
     await page.waitForFunction(() => Boolean(window.__osReadyFired), undefined, { timeout: 120000 });
+    await verifyLoadingReveal(page);
 
     const recovered = await page.evaluate(() => ({
       rt: window.__seer.oceanStar.verifyRuntime(),
@@ -2268,6 +2287,7 @@ try {
     assert.equal(recovered.rt.postProcess.tier, 'medium', 'fresh direct entry should use medium');
     assert.equal(recovered.loadingVisible, false);
     step('startup retry kept the loading screen until the hero, ground maps and textured shell were ready');
+    step('A56 loading tips, progress and glass verified, 250ms reveal played once, CLS=0');
   } finally {
     await browser.close().catch(() => {});
   }

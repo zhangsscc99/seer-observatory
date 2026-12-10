@@ -1,10 +1,9 @@
 // Composition root for Ocean Star · Coral Shoal (海洋星 · 珊瑚浅滩).
-// Strict §0 boot contract + unified white glassmorphism HUD (C5 / §5.5):
+// Strict §0 boot contract for Ocean Star:
 //   - Displays a full-screen Ocean Star loading screen with live percentage progress.
 //   - Loads seer-express.glb and the required spawn scene.
-//   - Once the first view is ready it reveals the scene & HUD, renders the complete
-//     first frame through EffectComposer (ACES + Outline + Bloom + SMAA/FXAA), and dispatch
-//     `ocean-star:ready` on window.
+//   - Renders the complete first frame through EffectComposer before the loading
+//     screen fades into it, then dispatches `ocean-star:ready` on window.
 //   - On any load failure, stays on the loading screen with a Retry button (never reveals partial state).
 //   - On WebGLRenderer init failure or context loss, shows the glassmorphism OceanStarHud error alert.
 import * as THREE from 'three';
@@ -294,46 +293,41 @@ async function runAssetLoad(): Promise<void> {
   loadingScreen.clearError();
   updateLoadingProgress();
 
-  const [heroRes, sceneRes] = await Promise.allSettled([
-    robotView.load((r) => {
-      heroWeight = r;
-      updateLoadingProgress();
-    }),
-    oceanStar.loadAndAssemble((loadedW) => {
-      sceneWeight = loadedW;
-      updateLoadingProgress();
-    }),
-  ]);
-
   try {
+    const [heroRes, sceneRes] = await Promise.allSettled([
+      robotView.load((r) => {
+        heroWeight = r;
+        updateLoadingProgress();
+      }),
+      oceanStar.loadAndAssemble((loadedW) => {
+        sceneWeight = loadedW;
+        updateLoadingProgress();
+      }),
+    ]);
     const failures = [heroRes, sceneRes].flatMap((result) => result.status === 'rejected' ? [result.reason] : []);
     if (failures.length) throw new Error(failures.map((error) => error instanceof Error ? error.message : String(error)).join('；'));
     oceanStar.update(0, 0, camera, controls, cam, sfx);
     await oceanStar.prepareFirstFrame(camera);
     oceanStar.reveal();
   } catch (error) {
+    loadAttemptRunning = false;
     lastLoadError = error instanceof Error ? error.message : String(error);
     loadingScreen.setError(lastLoadError);
     window.dispatchEvent(new CustomEvent('ocean-star:error', { detail: { message: lastLoadError } }));
     return;
-  } finally {
-    loadAttemptRunning = false;
   }
 
   // Render the prepared first view behind the loading screen.
-  heroWeight = 1;
-  sceneWeight = OCEAN_STAR_STARTUP_ASSET_COUNT;
-  updateLoadingProgress();
-
   hud.hideLoading(true);
+  last = performance.now();
+  renderOneFrame(last);
   canvas.classList.add('is-ready');
   hudMount.classList.add('is-ready');
 
+  await loadingScreen.hide();
   last = performance.now();
-  renderOneFrame(last);
-
-  loadingScreen.hide();
   isReady = true;
+  loadAttemptRunning = false;
   readyMs = Math.round(performance.now() - bootStart);
   resolveReadyPromise();
 
