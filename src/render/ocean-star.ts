@@ -4365,8 +4365,12 @@ export class OceanStarController {
     this.lastCameraRef = camera;
 
     const safeDt = Math.min(0.05, Math.max(0, Number.isFinite(dt) ? dt : 0));
+    const playerDt = controls.suspended ? 0 : safeDt;
 
-    if (this.revealed) {
+    if (controls.suspended) {
+      this.smoothMoveX = this.smoothMoveY = this.smoothRun = 0;
+      this.sprintParticleAccum = this.swimBubbleAccum = 0;
+    } else if (this.revealed) {
       const lookDrag = controls.consumeLook();
       if (!this.camOverride) {
         camState.yaw -= lookDrag.dx * 0.0055;
@@ -4518,18 +4522,18 @@ export class OceanStarController {
     // Track smooth underwater vertical swim Y closely and keep seabed touchdown exact (+-2cm).
     const prevHeroX = this.heroPos.x;
     const prevHeroZ = this.heroPos.z;
-    const posXZAlpha = expDampAlpha(safeDt, HERO_POS_XZ_TAU);
-    const posYAlpha = expDampAlpha(safeDt, this.walker.grounded ? HERO_POS_Y_TAU : 0.022);
+    const posXZAlpha = expDampAlpha(playerDt, HERO_POS_XZ_TAU);
+    const posYAlpha = expDampAlpha(playerDt, this.walker.grounded ? HERO_POS_Y_TAU : 0.022);
     this.heroPos.x += (this.walker.x - this.heroPos.x) * posXZAlpha;
     this.heroPos.z += (this.walker.z - this.heroPos.z) * posXZAlpha;
-    if (this.walker.justLanded) {
+    if (!controls.suspended && this.walker.justLanded) {
       this.heroPos.y = this.walker.y;
     } else {
       this.heroPos.y += (this.walker.y - this.heroPos.y) * posYAlpha;
     }
 
     const headDiff = wrapAngleRad(this.walker.heading - this.heroHeading);
-    const rawHeadStep = headDiff * expDampAlpha(safeDt, HERO_HEADING_TAU);
+    const rawHeadStep = headDiff * expDampAlpha(playerDt, HERO_HEADING_TAU);
     const maxHeadStep = Math.min(HERO_MAX_TURN_RAD_PER_FRAME, HERO_MAX_TURN_RAD_PER_SEC * safeDt);
     this.heroHeading = wrapAngleRad(this.heroHeading + clamp(rawHeadStep, -maxHeadStep, maxHeadStep));
 

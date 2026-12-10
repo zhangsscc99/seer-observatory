@@ -32,11 +32,14 @@ export class Controls {
   private lookId = -1;
   private lastX = 0;
   private lastY = 0;
+  private readonly surface: HTMLElement;
   private base: HTMLDivElement;
   private knob: HTMLDivElement;
+  private inputSuspended = false;
   private static readonly STICK_R = 56;
 
   constructor(surface: HTMLElement) {
+    this.surface = surface;
     this.base = document.createElement('div');
     this.base.className = 'os-stick';
     this.knob = document.createElement('div');
@@ -45,7 +48,8 @@ export class Controls {
     document.body.appendChild(this.base);
 
     window.addEventListener('keydown', (e) => {
-      if (e.repeat) return;
+      if (this.inputSuspended || e.repeat || e.defaultPrevented) return;
+      if (e.code === 'Space' && e.target instanceof HTMLButtonElement) return;
       this.keys.add(e.code);
       this.onAnyGesture();
       if (e.code === 'KeyR') this.onReset();
@@ -54,16 +58,10 @@ export class Controls {
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
     });
-    window.addEventListener('blur', () => {
-      this.keys.clear();
-      this.runBtn = false;
-      this.ascendBtn = false;
-      this.descendBtn = false;
-      this.ascend = false;
-      this.descend = false;
-    });
+    window.addEventListener('blur', () => this.clearInput());
 
     surface.addEventListener('pointerdown', (e) => {
+      if (this.inputSuspended) return;
       this.onAnyGesture();
       surface.setPointerCapture(e.pointerId);
       const leftHalf = e.clientX < window.innerWidth * 0.5;
@@ -113,7 +111,31 @@ export class Controls {
     };
     surface.addEventListener('pointerup', end);
     surface.addEventListener('pointercancel', end);
+    surface.addEventListener('lostpointercapture', end);
     surface.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  get suspended(): boolean {
+    return this.inputSuspended;
+  }
+
+  setSuspended(suspended: boolean): void {
+    if (suspended === this.inputSuspended) return;
+    this.inputSuspended = suspended;
+    this.clearInput();
+  }
+
+  private clearInput(): void {
+    this.keys.clear();
+    this.moveX = this.moveY = this.lookDX = this.lookDY = 0;
+    this.run = this.ascend = this.descend = false;
+    this.runBtn = this.ascendBtn = this.descendBtn = false;
+    for (const id of [this.stickId, this.lookId]) {
+      if (id >= 0 && this.surface.hasPointerCapture(id)) this.surface.releasePointerCapture(id);
+    }
+    this.stickId = this.lookId = -1;
+    this.stickX = this.stickY = 0;
+    this.base.style.display = 'none';
   }
 
   private key(...codes: string[]): boolean {
@@ -122,6 +144,7 @@ export class Controls {
 
   /** Call once per frame before reading movement state. */
   poll(): void {
+    if (this.inputSuspended) return;
     let x = (this.key('KeyD', 'ArrowRight') ? 1 : 0) - (this.key('KeyA', 'ArrowLeft') ? 1 : 0);
     let y = (this.key('KeyW', 'ArrowUp') ? 1 : 0) - (this.key('KeyS', 'ArrowDown') ? 1 : 0);
     const stickLen = Math.hypot(this.stickX, this.stickY);

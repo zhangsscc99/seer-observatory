@@ -31,6 +31,7 @@ export class InventoryPanel {
   private readonly portrait: HTMLImageElement;
   private readonly rotateButton: HTMLButtonElement;
   private readonly inventory: Inventory;
+  private readonly onOpenChange: (open: boolean) => void;
   private category: Category = 'pets';
   private tab: Tab = 'info';
   private pet: PetId;
@@ -38,8 +39,9 @@ export class InventoryPanel {
   private tool: InventoryItemId | null = null;
   private preview?: PetTurntable;
 
-  constructor(inventory: Inventory, actions: HTMLElement) {
+  constructor(inventory: Inventory, actions: HTMLElement, onOpenChange: (open: boolean) => void) {
     this.inventory = inventory;
+    this.onOpenChange = onOpenChange;
     this.pet = inventory.snapshot.equippedPet ?? 'beier';
 
     this.trigger = document.createElement('button');
@@ -49,7 +51,8 @@ export class InventoryPanel {
     this.trigger.setAttribute('aria-haspopup', 'dialog');
     this.trigger.setAttribute('aria-controls', 'osInventory');
     this.trigger.setAttribute('aria-expanded', 'false');
-    this.trigger.title = '精灵背包';
+    this.trigger.setAttribute('aria-keyshortcuts', 'B Tab');
+    this.trigger.title = '精灵背包（B / Tab）';
     this.trigger.append(inventoryIcon('backpack', 22), '背包');
     actions.append(this.trigger);
 
@@ -140,13 +143,25 @@ export class InventoryPanel {
     this.selectCategory('pets');
     this.selectTab('info');
 
-    this.trigger.addEventListener('click', () => this.open());
+    this.trigger.addEventListener('click', (event) => {
+      if (event.detail > 0) this.trigger.blur();
+      this.open();
+    });
     this.closeButton.addEventListener('click', () => this.close());
+    this.dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      this.close();
+    });
     this.dialog.addEventListener('close', () => {
+      if (this.isOpen) return;
+      this.dialog.classList.remove('is-closing');
       this.trigger.setAttribute('aria-expanded', 'false');
       this.preview?.pause();
+      this.onOpenChange(false);
     });
     this.dialog.addEventListener('contextmenu', (event) => event.preventDefault());
+    this.tabList.addEventListener('keydown', (event) => this.moveTabFocus(event));
+    this.bindRosterDrag();
     this.rotateButton.addEventListener('click', () => inventory.setAutoRotate(!inventory.snapshot.autoRotate));
     this.roster.addEventListener('click', (event) => {
       const card = (event.target as Element).closest<HTMLButtonElement>('button[data-pet]');
@@ -165,6 +180,23 @@ export class InventoryPanel {
     inventory.subscribe((state) => this.renderInventory(state));
   }
 
+  get isOpen(): boolean {
+    return this.dialog.open;
+  }
+
+  handleShortcut(event: KeyboardEvent): boolean {
+    if (event.altKey || event.ctrlKey || event.metaKey) return false;
+    const inGame = event.target === document.body || event.target instanceof HTMLCanvasElement;
+    const openWithTab = event.code === 'Tab' && !event.shiftKey && inGame && !this.isOpen;
+    if (event.code !== 'KeyB' && !openWithTab) return false;
+    event.preventDefault();
+    if (!event.repeat) {
+      if (this.isOpen) this.close();
+      else this.open();
+    }
+    return true;
+  }
+
   renderPreview(now: number): void {
     if (this.dialog.open && this.category === 'pets') this.preview?.render(now, this.inventory.snapshot.autoRotate);
   }
@@ -174,14 +206,20 @@ export class InventoryPanel {
   }
 
   private open(): void {
-    if (this.dialog.open) return;
+    if (this.isOpen) return;
+    this.dialog.classList.remove('is-closing');
     this.dialog.showModal();
     this.trigger.setAttribute('aria-expanded', 'true');
+    this.onOpenChange(true);
     this.selectPreview();
   }
 
   private close(): void {
-    this.dialog.close();
+    if (!this.isOpen || this.dialog.classList.contains('is-closing')) return;
+    this.dialog.classList.add('is-closing');
+    void Promise.allSettled(this.dialog.getAnimations().map((animation) => animation.finished)).then(() => {
+      this.dialog.close();
+    });
   }
 
   private selectCategory(category: Category): void {
@@ -196,9 +234,55 @@ export class InventoryPanel {
   private selectTab(tab: Tab): void {
     this.tab = tab;
     for (const button of this.tabList.querySelectorAll('button')) {
-      button.setAttribute('aria-selected', String(button.dataset.tab === tab));
+      const selected = button.dataset.tab === tab;
+      button.setAttribute('aria-selected', String(selected));
+      button.tabIndex = selected ? 0 : -1;
     }
     for (const [key, panel] of Object.entries(this.tabPanels)) panel.hidden = key !== tab;
+  }
+
+  private moveTabFocus(event: KeyboardEvent): void {
+    const choices = Object.keys(tabs) as Tab[];
+    const current = choices.indexOf(this.tab);
+    let next: number;
+    switch (event.key) {
+      case 'ArrowLeft': next = (current + choices.length - 1) % choices.length; break;
+      case 'ArrowRight': next = (current + 1) % choices.length; break;
+      case 'Home': next = 0; break;
+      case 'End': next = choices.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    this.selectTab(choices[next]);
+    this.tabList.querySelector<HTMLButtonElement>(`[data-tab="${this.tab}"]`)?.focus();
+  }
+
+  private bindRosterDrag(): void {
+    const track = this.roster;
+    let drag: { pointerId: number; x: number; scroll: number; active: boolean } | null = null;
+    track.addEventListener('pointerdown', (event) => {
+      if (event.pointerType !== 'mouse' || event.button !== 0) return;
+      drag = { pointerId: event.pointerId, x: event.clientX, scroll: track.scrollLeft, active: false };
+    });
+    track.addEventListener('pointermove', (event) => {
+      if (!drag || drag.pointerId !== event.pointerId || !(event.buttons & 1)) return;
+      const distance = event.clientX - drag.x;
+      if (!drag.active) {
+        if (Math.abs(distance) < 6) return;
+        drag.active = true;
+        track.setPointerCapture(event.pointerId);
+        track.classList.add('is-dragging');
+      }
+      track.scrollLeft = drag.scroll - distance;
+    });
+    const end = (event: PointerEvent) => {
+      if (drag?.pointerId !== event.pointerId) return;
+      drag = null;
+      track.classList.remove('is-dragging');
+    };
+    track.addEventListener('pointerup', end);
+    track.addEventListener('pointercancel', end);
+    track.addEventListener('lostpointercapture', end);
   }
 
   private selectItem(event: MouseEvent, material: boolean): void {

@@ -126,7 +126,7 @@ const hud = new OceanStarHud({
   },
 });
 const inventory = new Inventory();
-const inventoryPanel = new InventoryPanel(inventory, hud.touchPad.bottomCluster);
+const inventoryPanel = new InventoryPanel(inventory, hud.touchPad.bottomCluster, (open) => controls.setSuspended(open));
 
 // ── WebGL context loss/restore wiring (unified glassmorphism overlays) ─────
 canvas.addEventListener('webglcontextlost', (e) => {
@@ -151,6 +151,7 @@ controls.onReset = () => {
   hud.showToast('已回到起点');
 };
 window.addEventListener('keydown', (e) => {
+  if ((isReady && inventoryPanel.handleShortcut(e)) || inventoryPanel.isOpen) return;
   if (e.code === 'KeyM') {
     sfx.unlock();
     sfx.setMuted(!sfx.muted);
@@ -162,7 +163,7 @@ window.addEventListener('keydown', (e) => {
     sfx.play('confirm');
     hud.showToast(nextMode === 'ref1-replica' ? '已切换：REF1 复刻机位' : '已切换：自由游玩机位');
   }
-});
+}, { capture: true });
 
 // ── Responsive resize (uses actual canvas CSS box + DPR cap <= 2 + visualViewport/ResizeObserver) ──
 let lastViewportW = 0;

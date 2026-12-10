@@ -19,6 +19,7 @@
   --inventory-accent: #ffdda1;
   --inventory-radius: 20px;
   --inventory-gap: 14px;
+  --inventory-motion: 210ms;
   --inventory-bevel: linear-gradient(137deg, rgb(255 255 255 / .10), transparent 52%);
   --inventory-shadow: inset 0 1px 0 rgb(255 255 255 / .17), inset 0 0 20px rgb(255 255 255 / .036),
     0 12px 30px rgb(6 17 25 / .22), 0 3px 7px rgb(6 17 25 / .22);
@@ -43,7 +44,12 @@
   -webkit-touch-callout: none;
 }
 
-.inventory-dialog[open] { display: grid; }
+.inventory-dialog[open] {
+  display: grid;
+  animation: inventory-enter var(--inventory-motion) cubic-bezier(.2, .72, .2, 1) both;
+}
+
+.inventory-dialog.is-closing[open] { animation: inventory-leave var(--inventory-motion) ease-in both; }
 .inventory-dialog [hidden] { display: none !important; }
 .inventory-dialog *, .inventory-dialog *::before, .inventory-dialog *::after { box-sizing: border-box; }
 .inventory-dialog :where(h1, h2, h3, p, dl, dd, ul) { margin: 0; }
@@ -70,6 +76,24 @@
   background: rgb(5 17 25 / .52);
   -webkit-backdrop-filter: blur(7px);
   backdrop-filter: blur(7px);
+  animation: inventory-shade-in var(--inventory-motion) ease-out both;
+}
+
+.inventory-dialog.is-closing::backdrop { animation: inventory-shade-out var(--inventory-motion) ease-in both; }
+.inventory-dialog[open] :is(.inventory-body > section, .inventory-tab-panel):not([hidden]) {
+  animation: inventory-content-in 185ms ease-out both;
+}
+
+@keyframes inventory-enter { from { opacity: 0; transform: translateY(5px) scale(.972); } to { opacity: 1; transform: none; } }
+@keyframes inventory-leave { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(5px) scale(.972); } }
+@keyframes inventory-shade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes inventory-shade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes inventory-content-in { from { opacity: .35; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .inventory-dialog[open], .inventory-dialog.is-closing[open],
+  .inventory-dialog[open]::backdrop, .inventory-dialog.is-closing::backdrop,
+  .inventory-dialog[open] :is(.inventory-body > section, .inventory-tab-panel):not([hidden]) { animation: none; }
 }
 
 .inventory-header {
@@ -296,7 +320,7 @@
 .inventory-abilities { margin-top: 9px; }
 .inventory-abilities > div { padding: 9px 10px; }
 .inventory-abilities dt { color: var(--inventory-muted); font-size: 12px; }
-.inventory-abilities dd { display: grid; grid-template-columns: 2ch minmax(0, 1fr); align-items: center; gap: 8px; }
+.inventory-abilities dd { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 11px; }
 .inventory-abilities dd span { font-size: 20px; }
 
 .inventory-roster { grid-area: roster; min-width: 0; }
@@ -312,6 +336,9 @@
   scrollbar-width: thin;
   scrollbar-color: rgb(223 237 240 / .42) transparent;
 }
+
+.inventory-roster-track.is-dragging { cursor: grabbing; scroll-snap-type: none; }
+.inventory-roster-track.is-dragging button { cursor: grabbing; }
 
 .inventory-pet-card {
   flex: 0 0 clamp(124px, 17vw, 200px);
@@ -357,7 +384,6 @@
   align-content: center;
   gap: 5px;
   min-height: 86px;
-  min-width: 0;
   padding: 14px 1px 6px;
   font-size: 12px;
 }

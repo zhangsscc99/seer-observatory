@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { measurePassVisibility } from '../scripts/instance-lod-metrics.mjs';
+import { verifyInventory } from './inventory.mjs';
 import { verifyQualityControls } from './quality.mjs';
 
 const { chromium } = await import('playwright');
@@ -2183,6 +2184,9 @@ try {
   await verifyPerformance(page);
   await verifyQualityControls(page, shotsDir);
   step('A50/A51 medium default, saved tier, once-per-second FPS, 3 real rendering profiles, textured next frame and stable player/camera');
+  await page.keyboard.press('Escape');
+  await verifyInventory(page, process.env.SEER_INVENTORY_SHOTS ? path.join(ROOT, 'e2e/shots/inventory') : undefined);
+  step('A54/A55 inventory layout, GLB rotation, tabs, touch scrolling, storage and player input isolation');
 } finally {
   await s2.browser.close().catch(() => {});
 }
