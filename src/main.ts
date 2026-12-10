@@ -9,6 +9,7 @@
 //   - On WebGLRenderer init failure or context loss, shows the glassmorphism OceanStarHud error alert.
 import * as THREE from 'three';
 import { Sfx } from './audio/sfx.ts';
+import { Inventory } from './game/inventory.ts';
 import { OCEAN_STAR_CAMERAS, type CameraMode } from './game/ocean-star.ts';
 import { Controls } from './input/controls.ts';
 import { OCEAN_STAR_STARTUP_ASSET_COUNT } from './render/assets/ocean-star/glb-loader.ts';
@@ -17,6 +18,7 @@ import { OceanStarPostPipeline, type PostProcessStatus } from './render/postproc
 import { OCEAN_STAR_HIGH_BASELINE, readQualityTier, saveQualityTier, type QualityTier } from './render/quality.ts';
 import { buildRobot } from './render/robot.ts';
 import { LoadingScreen, OceanStarHud } from './ui/ocean-star/index.ts';
+import { InventoryPanel } from './ui/ocean-star/InventoryPanel.ts';
 
 declare global {
   interface Window {
@@ -123,6 +125,8 @@ const hud = new OceanStarHud({
     if (down) sfx.unlock();
   },
 });
+const inventory = new Inventory();
+new InventoryPanel(inventory, hud.touchPad.bottomCluster);
 
 // ── WebGL context loss/restore wiring (unified glassmorphism overlays) ─────
 canvas.addEventListener('webglcontextlost', (e) => {
