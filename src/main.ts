@@ -13,12 +13,8 @@ import { OCEAN_STAR_CAMERAS, type CameraMode } from './game/ocean-star.ts';
 import { Controls } from './input/controls.ts';
 import { OCEAN_STAR_STARTUP_ASSET_COUNT } from './render/assets/ocean-star/glb-loader.ts';
 import { OceanStarController, type OceanStarCameraState } from './render/ocean-star.ts';
-import {
-  detectDefaultQualityTier,
-  OceanStarPostPipeline,
-  type PostProcessStatus,
-  type QualityTier,
-} from './render/postprocess.ts';
+import { OceanStarPostPipeline, type PostProcessStatus } from './render/postprocess.ts';
+import { OCEAN_STAR_HIGH_BASELINE, readQualityTier, saveQualityTier, type QualityTier } from './render/quality.ts';
 import { buildRobot } from './render/robot.ts';
 import { LoadingScreen, OceanStarHud } from './ui/ocean-star/index.ts';
 
@@ -36,7 +32,7 @@ const hudMount = document.getElementById('ocean-star-hud') as HTMLElement;
 const loadingRoot = document.getElementById('ocean-star-loading-root') as HTMLElement;
 const sfx = new Sfx();
 
-const initialQuality = detectDefaultQualityTier();
+const initialQuality = readQualityTier();
 
 let renderer: THREE.WebGLRenderer;
 try {
@@ -60,11 +56,11 @@ try {
   });
   throw new Error('WebGLRenderer initialization failed');
 }
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, OCEAN_STAR_HIGH_BASELINE.dprCap));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.07;
-renderer.shadowMap.enabled = initialQuality !== 'low';
+renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
@@ -83,7 +79,6 @@ const cam: OceanStarCameraState = { yaw: 0.0, pitch: OCEAN_STAR_CAMERAS.freePlay
 oceanStar.mount(scene, renderer, robotView, {
   getRenderInfo: () => post.getSceneRenderInfo(),
   getPostStatus: () => post.getStatus(),
-  getLodScale: () => post.getLodScale(),
 });
 post.setHooks({
   onPrepareVolumetrics: (camRef, depthTex, w, h) => {
@@ -96,6 +91,13 @@ oceanStar.applyQualityTier(initialQuality);
 const hud = new OceanStarHud({
   mount: hudMount,
   muted: sfx.muted,
+  quality: {
+    tier: initialQuality,
+    onSelect(tier) {
+      saveQualityTier(tier);
+      void setQuality(tier);
+    },
+  },
   onToggleMute() {
     sfx.unlock();
     sfx.setMuted(!sfx.muted);
@@ -225,6 +227,7 @@ let last = performance.now();
 let time = 0;
 let rafStarted = false;
 let lastVisibleFrame = 0;
+let pendingQuality: { tier: QualityTier; resolve: Array<(status: PostProcessStatus) => void> } | undefined;
 window.__frames = 0;
 
 document.addEventListener('visibilitychange', () => {
@@ -243,6 +246,15 @@ function renderOneFrame(now: number): void {
     resize();
   }
 
+  // Resizing a drawing buffer clears it. Apply the whole change inside the frame that renders it.
+  const qualityChange = pendingQuality;
+  pendingQuality = undefined;
+  if (qualityChange && post.getTier() !== qualityChange.tier) {
+    post.applyTier(qualityChange.tier);
+    oceanStar.applyQualityTier(qualityChange.tier);
+    hud.quality?.setTier(qualityChange.tier);
+  }
+
   controls.poll();
   oceanStar.update(time, dt, camera, controls, cam, sfx, (zone) => hud.setZone(zone), now);
   oceanStar.renderWaterReflection();
@@ -257,6 +269,11 @@ function renderOneFrame(now: number): void {
 
   post.render();
   window.__frames++;
+  hud.quality?.recordFrame(now);
+  if (qualityChange) {
+    const status = post.getStatus();
+    for (const resolve of qualityChange.resolve) resolve(status);
+  }
 }
 
 function loop(now: number): void {
@@ -336,11 +353,12 @@ async function runAssetLoad(): Promise<void> {
   );
 }
 
-function setQuality(tier: QualityTier): PostProcessStatus {
-  post.applyTier(tier);
-  oceanStar.applyQualityTier(tier);
-  resize();
-  return post.getStatus();
+function setQuality(tier: QualityTier): Promise<PostProcessStatus> {
+  return new Promise((resolve) => {
+    pendingQuality ??= { tier, resolve: [] };
+    pendingQuality.tier = tier;
+    pendingQuality.resolve.push(resolve);
+  });
 }
 
 // ── Runtime hooks for e2e & visual verification ─────────────────────────────

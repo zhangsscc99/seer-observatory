@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { INSTANCE_PASS_LAYER, InstanceView } from './assets/ocean-star/instanceVisibility.ts';
+import { OCEAN_STAR_HIGH_BASELINE, type QualityPreset } from './quality.ts';
 
-export const NEAR_SHADOW_SIZE = 4096;
-const FAR_SHADOW_SIZE = 2048;
-const NEAR_DISTANCE = 40;
-const BLEND_END = 48;
+// The near footprint must fit one half-width tile of the medium preset's 128 m frustum.
+const NEAR_DISTANCE = 24;
+const BLEND_END = 30;
 const FRUSTUM_SIDES = [-1, 1];
+type ShadowPreset = QualityPreset['shadow'];
 
 export const ShadowCascadeBlend = /* glsl */ `
   float farShadowWeight(float distanceToEye) {
@@ -80,6 +81,8 @@ export class OceanStarShadows {
   readonly farLight: THREE.DirectionalLight;
   private readonly cropCamera = new THREE.OrthographicCamera();
   private readonly projectedEye = new THREE.Vector3();
+  private readonly projectedPlayer = new THREE.Vector3();
+  private readonly lastPlayer = new THREE.Vector3();
   private readonly corner = new THREE.Vector3();
   private readonly footprint = new THREE.Box2();
   private readonly cornerUv = new THREE.Vector2();
@@ -96,28 +99,32 @@ export class OceanStarShadows {
     0, 0, 0, 1,
   );
   private cameraRevision = -1;
+  private preset: ShadowPreset = OCEAN_STAR_HIGH_BASELINE.shadow;
 
   constructor(readonly nearLight: THREE.DirectionalLight) {
     installShadowSampling();
     this.farLight = nearLight.clone();
     this.farLight.name = 'ocean-star-sun-shadow-far';
     this.farLight.intensity = 0;
+    this.farLight.visible = false;
+    this.farLight.castShadow = false;
     this.farLight.target = nearLight.target;
     this.farLight.shadow.camera.layers.set(INSTANCE_PASS_LAYER.shadowFar);
-    this.farLight.shadow.mapSize.set(FAR_SHADOW_SIZE, FAR_SHADOW_SIZE);
-    this.farLight.shadow.radius = nearLight.shadow.radius * FAR_SHADOW_SIZE / NEAR_SHADOW_SIZE;
     this.farLight.shadow.autoUpdate = false;
     this.farLight.shadow.needsUpdate = true;
     const near = nearLight.shadow;
     const far = this.farLight.shadow;
     const updateNear = near.updateMatrices.bind(near);
     const updateFar = far.updateMatrices.bind(far);
-    near.getFrustum = () => this.nearView.frustum;
-    near.getViewport = () => this.nearViewport;
+    const nearFrustum = near.getFrustum.bind(near);
+    const nearViewport = near.getViewport.bind(near);
+    near.getFrustum = () => this.preset.cascaded ? this.nearView.frustum : nearFrustum();
+    near.getViewport = (face) => this.preset.cascaded ? this.nearViewport : nearViewport(face);
     far.getFrameExtents = () => this.farFrame;
     far.getViewport = () => this.farViewport;
     near.updateMatrices = (light) => {
       updateNear(light);
+      if (!this.preset.cascaded) return;
       this.nearGrid.copy(near.matrix);
       near.matrix.premultiply(this.nearTransform);
       near.map!.scissor.copy(this.nearScissor);
@@ -130,43 +137,65 @@ export class OceanStarShadows {
     };
   }
 
-  configure(renderer: THREE.WebGLRenderer, enabled: boolean): void {
+  configure(renderer: THREE.WebGLRenderer, preset: ShadowPreset): void {
     renderer.shadowMap.type = THREE.PCFShadowMap;
-    renderer.shadowMap.enabled = enabled;
-    this.nearLight.castShadow = enabled;
-    this.farLight.castShadow = enabled;
-    if (!enabled) return;
+    renderer.shadowMap.enabled = true;
+    this.nearLight.castShadow = true;
+    this.farLight.castShadow = preset.cascaded;
+    this.farLight.visible = preset.cascaded;
+
     const near = this.nearLight.shadow;
     const far = this.farLight.shadow;
-    if (!near.map) {
-      const size = Math.min(NEAR_SHADOW_SIZE, renderer.capabilities.maxTextureSize);
-      near.mapSize.set(size, size);
-      far.mapSize.set(size / 2, size / 2);
+    const size = Math.min(preset.mapSize, renderer.capabilities.maxTextureSize);
+    if (near.map && (near.map.width !== size || this.preset.cascaded !== preset.cascaded)) {
+      near.map.dispose();
+      near.map = null;
+      far.map = null;
+    }
+    this.preset = preset;
+    this.cameraRevision = -1;
+    near.mapSize.set(size, size);
+    near.radius = preset.radius;
+    far.mapSize.setScalar(size / 2);
+    far.radius = preset.radius * 0.5;
+    if (preset.cascaded && !near.map) {
       near.map = createShadowTarget(size);
       near.map.scissorTest = true;
       far.map = near.map;
     }
-    this.farLight.shadow.needsUpdate = true;
+    this.invalidateFar();
   }
 
-  prepare(camera: THREE.PerspectiveCamera, revision: number): void {
-    if (this.cameraRevision === revision) return;
+  get cascaded(): boolean {
+    return this.preset.cascaded;
+  }
+
+  prepare(camera: THREE.PerspectiveCamera, player: THREE.Vector3, revision: number): void {
+    const { cascaded, followsPlayer } = this.preset;
+    const sameView = !cascaded || this.cameraRevision === revision;
+    if (this.cameraRevision !== -1 && sameView && (!followsPlayer || this.lastPlayer.equals(player))) return;
     this.cameraRevision = revision;
+    this.lastPlayer.copy(player);
     const near = this.nearLight.shadow;
-    const far = this.farLight.shadow;
     this.nearLight.updateWorldMatrix(true, false);
-    this.farLight.updateWorldMatrix(true, false);
     this.nearLight.target.updateWorldMatrix(true, false);
-    far.updateMatrices(this.farLight);
+    this.updateCoverage(this.nearLight, player);
+    if (!cascaded) {
+      this.nearView.set(near.camera, near.mapSize.x, near.mapSize.y);
+      return;
+    }
+
+    this.farLight.updateWorldMatrix(true, false);
+    this.updateCoverage(this.farLight, player);
+    const far = this.farLight.shadow;
     this.farView.set(far.camera, far.mapSize.x, far.mapSize.y);
 
     // Keep the original world-to-shadow texel grid. Scissor the high-resolution writes
     // and cull casters outside the light-space footprint of the near receivers.
     const map = near.map!;
     const size = map.width;
-    // Project the 48 m receiver frustum into light space. Casters can be outside
+    // Project the near receiver frustum into light space. Casters can be outside
     // the eye frustum as long as their shadows reach its light-space footprint.
-    near.updateMatrices(this.nearLight);
     const center = this.projectedEye.copy(camera.position).applyMatrix4(this.nearGrid);
     this.footprint.makeEmpty().expandByPoint(this.cornerUv.set(center.x, center.y));
     const projection = camera.projectionMatrix.elements;
@@ -197,8 +226,31 @@ export class OceanStarShadows {
     this.nearView.set(this.cropCamera, x1 - x0, y1 - y0);
   }
 
+  private updateCoverage(light: THREE.DirectionalLight, player: THREE.Vector3): void {
+    const { shadow } = light;
+    const { camera } = shadow;
+    const { followsPlayer, halfExtent } = this.preset;
+    shadow.updateMatrices(light);
+    const center = this.projectedPlayer.set(0, 0, 0);
+    if (followsPlayer) center.copy(player).applyMatrix4(camera.matrixWorldInverse);
+    const texel = 2 * halfExtent / shadow.mapSize.x;
+    const x = Math.round(center.x / texel) * texel;
+    const y = Math.round(center.y / texel) * texel;
+    if (camera.left === x - halfExtent && camera.bottom === y - halfExtent &&
+        camera.right === x + halfExtent && camera.top === y + halfExtent) return;
+
+    // Move the shadow projection by whole texels while keeping the sun direction fixed.
+    camera.left = x - halfExtent;
+    camera.right = x + halfExtent;
+    camera.bottom = y - halfExtent;
+    camera.top = y + halfExtent;
+    camera.updateProjectionMatrix();
+    shadow.updateMatrices(light);
+    if (light === this.farLight) this.invalidateFar();
+  }
+
   invalidateFar(): void {
-    this.farLight.shadow.needsUpdate = true;
+    if (this.preset.cascaded) this.farLight.shadow.needsUpdate = true;
   }
 
   getStatus() {
@@ -206,8 +258,8 @@ export class OceanStarShadows {
     const { shadow: far } = this.farLight;
     return {
       enabled: this.nearLight.castShadow,
-      near: { size: near.map?.width ?? 0, maxDistance: NEAR_DISTANCE },
-      far: { size: far.map ? far.mapSize.x : 0, blendEnd: BLEND_END },
+      near: { size: near.map?.width ?? 0, maxDistance: this.cascaded ? NEAR_DISTANCE : null },
+      far: { size: far.map ? far.mapSize.x : 0, blendEnd: this.cascaded ? BLEND_END : null },
     };
   }
 }

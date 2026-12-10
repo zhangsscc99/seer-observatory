@@ -13,7 +13,7 @@ import { createStreamFadeMaterials, type FadeMaterials } from './stream-fade.ts'
 
 interface StreamViews {
   main: InstanceView;
-  reflection: InstanceView;
+  reflection?: InstanceView;
   shadow?: InstanceView;
 }
 
@@ -161,7 +161,8 @@ export class OceanStarStreaming {
   private readonly warmCamera = new THREE.Camera();
   private readonly emptyGeometry = new THREE.BufferGeometry();
   private readonly warmMesh = new THREE.Mesh(this.emptyGeometry, new THREE.MeshBasicMaterial());
-  private readonly limits: OceanStarStreamConfig;
+  private limits: OceanStarStreamConfig;
+  private limitVisibleDetail = false;
   private fade?: Fade;
   shadowRevision = 0;
   private awake = false;
@@ -185,6 +186,13 @@ export class OceanStarStreaming {
     if (config.fadeMs < 250 || config.fadeMs > 400) throw new RangeError('Ocean Star fade must be 250–400 ms');
     this.warmMesh.frustumCulled = false;
     this.warmScene.add(this.warmMesh);
+  }
+
+  setRadii(radii: OceanStarStreamConfig['radii'], limitVisibleDetail: boolean): void {
+    if (this.limits.radii === radii && this.limitVisibleDetail === limitVisibleDetail) return;
+    this.limits = { ...this.limits, radii };
+    this.limitVisibleDetail = limitVisibleDetail;
+    if (this.bootReady) this.awake = true;
   }
 
   addResident(info: StreamManifestEntry): void {
@@ -276,12 +284,16 @@ export class OceanStarStreaming {
     if (this.bootReady) return;
     const required = this.slots.flatMap((slot) => {
       this.inspect(slot, player, views, light, seabedMinY);
-      return slot.levels.filter((level) => level.pinned || (slot.referenced && level.lod === slot.selected()))
-        .map((level) => ({ slot, level }));
+      const selected = slot.selected();
+      const visible = slot.referenced && slot.levels.find((level) => this.limitVisibleDetail
+        ? level.lod >= selected && slot.distance <= this.limits.radii[level.lod].request
+        : level.lod === selected);
+      return slot.levels.filter((level) => level.pinned || level === visible)
+        .map((level) => ({ slot, level, show: level === visible || (level.pinned && level.lod === selected && !visible) }));
     });
     // A shared mesh can be required by several visible placements.
     const promises = new Map<Resource, Promise<THREE.BufferGeometry>>();
-    const loads = await Promise.allSettled(required.map(async ({ slot, level }) => {
+    const loads = await Promise.allSettled(required.map(async ({ slot, level, show }) => {
       const resource = level.resource;
       if (!resource.geometry) {
         let promise = promises.get(resource);
@@ -292,7 +304,7 @@ export class OceanStarStreaming {
         resource.geometry = await promise;
       }
       this.hold(slot, level, performance.now());
-      if (slot.selected() === level.lod) this.show(slot, level);
+      if (show) this.show(slot, level);
     }));
     const failure = loads.find((result) => result.status === 'rejected');
     if (failure?.status === 'rejected') throw failure.reason;
@@ -344,7 +356,7 @@ export class OceanStarStreaming {
     slot.distance = horizontalDistanceToBounds(player.x, player.z, slot.info.bounds);
     const shown = visibleInHierarchy(slot.mesh, this.scene);
     const main = shown && slot.info.camera && views.main.intersectsBox(slot.box);
-    const mirror = shown && slot.info.reflection && views.reflection.intersectsBox(slot.box);
+    const mirror = shown && slot.info.reflection && Boolean(views.reflection?.intersectsBox(slot.box));
     let shadow = false;
     if (shown && slot.info.shadow && views.shadow?.intersectsBox(slot.box)) {
       // A caster behind the camera can still affect a visible receiver. Test the projected volume down to the seabed.
@@ -353,7 +365,7 @@ export class OceanStarStreaming {
       this.shadowBox.copy(slot.box);
       this.shadowBox.min.addScaledVector(this.shadowEnd, 1).min(slot.box.min);
       this.shadowBox.max.addScaledVector(this.shadowEnd, 1).max(slot.box.max);
-      shadow = views.main.intersectsBox(this.shadowBox) || views.reflection.intersectsBox(this.shadowBox);
+      shadow = views.main.intersectsBox(this.shadowBox) || Boolean(views.reflection?.intersectsBox(this.shadowBox));
     }
     // Gameplay collisions use the resident heightfield/colliders. Keep solid mesh raycast detail near the camera arm.
     const collision = slot.info.collision === 'solid' && shown && slot.distance <= this.limits.prefetchM;
@@ -443,7 +455,7 @@ export class OceanStarStreaming {
 
   private canUnload(slot: Slot, level: Level, now: number): boolean {
     if (level.unloadAt === undefined || now <= level.unloadAt || level.pinned) return false;
-    if (level === slot.displayed && slot.referenced) return false;
+    if (level === slot.displayed && slot.referenced && !this.limitVisibleDetail) return false;
     return true;
   }
 

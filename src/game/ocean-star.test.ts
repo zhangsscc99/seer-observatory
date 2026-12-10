@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { OCEAN_STAR_HIGH_BASELINE, QUALITY_PRESETS } from '../render/quality.ts';
 import {
   horizontalDistanceToBounds,
   OCEAN_STAR_STREAM_DEFAULTS,
@@ -1294,9 +1295,9 @@ test('A38 ②③⑦ material class presets are pairwise distinct and postprocess
   assert.ok(matSrc.includes('fgFrameRock') && matSrc.includes('fgFrameSeagrass'), 'materials.ts must define darkened foreground framing materials');
   assert.ok(matSrc.includes('uSubsurfaceStr') && matSrc.includes('uIridescenceStr') && matSrc.includes('uTranslucencyStr'), 'materials.ts must render SSS, iridescence, and double-sided translucency');
   assert.ok(glbSrc.includes('MATERIAL_CLASS_PRESETS') && glbSrc.includes('GLB_MATERIAL_CLASS_MAP'), 'glb-loader.ts must classify GLB materials via MATERIAL_CLASS_PRESETS');
-  assert.ok(postSrc.includes('vignetteStrength: 0.08'), 'postprocess.ts must configure 8% vignette');
+  assert.ok(postSrc.includes('VIGNETTE_STRENGTH = 0.08'), 'postprocess.ts must configure 8% vignette');
   assert.ok(
-    postSrc.includes('uDofMinCoc') && postSrc.includes('computeCoc') &&
+    postSrc.includes('uDofQuality') && postSrc.includes('computeCoc') &&
       postSrc.includes('nearCoc') && postSrc.includes('farCoc') && postSrc.includes('depthWeight'),
     'postprocess.ts must implement depth-aware near/far DOF',
   );
@@ -1439,8 +1440,7 @@ test('A39/A27/A38 golden underwater sunlight, warm godrays, soft PCF shadows, an
 
   // 2) PCF filtering with the authored softened shadow radius
   assert.ok(oceanStarSrc.includes('THREE.PCFShadowMap'), 'expected PCF shadow filtering');
-  const radMatch = oceanStarSrc.match(/sun\.shadow\.radius\s*=\s*([0-9.]+)/);
-  assert.ok(radMatch && Number(radMatch[1]) >= 3.0, 'expected soft shadow radius >= 3.0');
+  assert.ok(OCEAN_STAR_HIGH_BASELINE.shadow.radius >= 3.0, 'expected baseline soft shadow radius >= 3.0');
 
   // 3) Volumetric godrays use warm gold colors (R > B, not pure cyan/white)
   const grSurfMatch = materialsSrc.match(/uColorSurface:\s*\{\s*value:\s*new THREE\.Color\(0x([0-9a-fA-F]{6})\)/);
@@ -1624,10 +1624,15 @@ test('Quality review #01/#02/#03/#04/#06/#10 + A44: multi-scale sand ripples, Vo
     'materials.ts must implement 1024px Voronoi filament caustics with <=0.85 boost clamp',
   );
 
+  // A44 quality-first: >= 2048 (4096 high / 2048 medium) shadow map & SSAO pass wired
+  assert.ok(postSrc.includes('SceneAndSSAOPass'), 'postprocess.ts must wire the SSAO pass');
+  assert.equal(QUALITY_PRESETS.high.ssaoScale, 1);
+  assert.equal(QUALITY_PRESETS.high.shadow.mapSize, 4096);
+  assert.ok(QUALITY_PRESETS.medium.shadow.mapSize >= 2048);
   // Depth-guided SSAO and the two shadow tiers used by surface lighting and light shafts.
   assert.ok(
     postSrc.includes('SceneAndSSAOPass') && postSrc.includes('guidedTap') &&
-      shadowSrc.includes('NEAR_SHADOW_SIZE = 4096') && shadowSrc.includes('FAR_SHADOW_SIZE = 2048') &&
+      shadowSrc.includes('nearView') && shadowSrc.includes('farView') &&
       matSrc.includes('farShadowWeight'),
     'half-size SSAO must resolve against depth and both shadow levels must reach the light shafts',
   );

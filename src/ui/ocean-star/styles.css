@@ -208,6 +208,72 @@
   color: var(--os-text-secondary);
 }
 
+.os-fps {
+  position: absolute;
+  top: calc(18px + var(--os-st) + var(--os-touch-min));
+  right: calc(14px + var(--os-sr));
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--os-radius-chip);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: var(--os-shadow-subtle);
+}
+
+.os-quality-panel {
+  position: fixed;
+  inset: calc(54px + var(--os-st) + var(--os-touch-min)) calc(14px + var(--os-sr)) auto auto;
+  width: min(230px, calc(100vw - 28px - var(--os-sl) - var(--os-sr)));
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--os-radius-md);
+  font: inherit;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.os-quality-panel h2 {
+  margin: 0 0 8px;
+  padding-inline: 3px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.os-quality-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.os-quality-option,
+.os-restore-fps {
+  padding: 0 6px;
+  color: var(--os-text-primary);
+  background: var(--os-glass-bg-subtle);
+  border: var(--os-border-width) solid var(--os-border-subtle);
+  border-radius: var(--os-radius-chip);
+  text-shadow: var(--os-text-shadow);
+}
+
+.os-quality-option[aria-pressed='true'] {
+  background: var(--os-glass-bg-active);
+  border-color: var(--os-border-hover);
+  box-shadow: var(--os-shadow-active);
+}
+
+.os-restore-fps {
+  width: 100%;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.os-fps[hidden],
+.os-restore-fps[hidden] {
+  display: none;
+}
+
 /* ── Bottom-right Action Cluster: Sprint + Ascend + Descend (each >= 48px) ─ */
 .os-bottom-actions {
   position: absolute;
@@ -491,7 +557,7 @@
   .os-zone-banner {
     left: calc(12px + var(--os-sl));
     top: calc(12px + var(--os-st));
-    max-width: calc(100vw - 142px);
+    max-width: calc(100vw - 192px - var(--os-sl) - var(--os-sr));
     padding: 9px 13px;
     border-radius: var(--os-radius-md);
   }
@@ -505,10 +571,17 @@
     font-size: 11px;
   }
 
+  .os-top-actions,
+  .os-fps {
+    right: calc(12px + var(--os-sr));
+  }
+
   .os-top-actions {
     gap: 8px;
+  }
+
+  .os-quality-panel {
     right: calc(12px + var(--os-sr));
-    top: calc(12px + var(--os-st));
   }
 
   .os-btn-icon {

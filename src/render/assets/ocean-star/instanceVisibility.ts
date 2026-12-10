@@ -264,7 +264,8 @@ export class StaticInstanceBatch {
             if (distance <= NEAR_LOD0_M || bounds.distanceToPoint(player) <= PLAYER_LOD0_M) {
               state.locked.push(id);
             } else {
-              level = selectGeometryLevel(state.previous[id] as LodLevel, this.lods, view.pixelsPerUnit(bounds) * this.scales[id]);
+              const pixelsPerUnit = view.pixelsPerUnit(bounds) * this.scales[id] * scale;
+              level = selectGeometryLevel(state.previous[id] as LodLevel, this.lods, pixelsPerUnit);
             }
             state.previous[id] = level;
           }

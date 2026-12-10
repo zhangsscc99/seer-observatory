@@ -1,7 +1,8 @@
 // Usage: node scripts/measure-perfc.mjs BASELINE_URL CURRENT_URL
-// Both URLs serve production builds. SEER_UNCAPPED=1 runs only unpaced rAF timings.
+// Use production builds of pre-merge main and the combined presets. SEER_UNCAPPED=1 runs only unpaced rAF timings.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { lockQualityCamera } from '../e2e/quality.mjs';
 
 const [baseline, current] = process.argv.slice(2);
 assert.ok(baseline && current, 'Provide the baseline and current production URLs.');
@@ -14,7 +15,13 @@ const viewports = [
   { width: 390, height: 844 },
 ];
 const poses = ['spawn', 'ref1-replica', 'water-lookup', 'terrace-cave', 'overview'];
-const scales = [1, 0.95, 0.90, 0.85, 0.80, 0.75];
+const downscales = [0.95, 0.90, 0.85, 0.80, 0.75];
+
+function qualityUrl(url, tier) {
+  const target = new URL(url);
+  target.searchParams.set('quality', tier);
+  return target.href;
+}
 
 async function launch() {
   try {
@@ -170,9 +177,14 @@ function compare(before, after) {
 
 const percentile = (list, p) => list.sort((a, b) => a - b)[Math.ceil(list.length * p) - 1];
 async function timing(page) {
+  await lockQualityCamera(page);
   const data = await page.evaluate(() => new Promise((resolve) => {
-    const { post, quality } = window.__seer;
+    const { post, quality, camera } = window.__seer;
     const { renderer } = post;
+    const gl = renderer.getContext();
+    const debug = gl.getExtension('WEBGL_debug_renderer_info');
+    const gpu = gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+    const pose = [...camera.matrixWorld.elements, camera.fov];
     const original = post.render;
     const frameMs = [];
     const calls = [];
@@ -187,7 +199,7 @@ async function timing(page) {
       if (frame >= 120) {
         calls.push(renderer.info.render.calls);
         tris.push(renderer.info.render.triangles);
-        scales.add(post.getStatus().renderScale ?? 1);
+        scales.add(post.getStatus().adaptiveScale ?? 1);
       }
       renderer.info.reset();
     };
@@ -197,7 +209,7 @@ async function timing(page) {
       if (++frame === 360) {
         post.render = original;
         renderer.info.autoReset = true;
-        resolve({ frameMs, calls, tris, scales: [...scales], tier: quality.tier });
+        resolve({ frameMs, calls, tris, scales: [...scales], tier: quality.tier, gpu, pose });
       } else {
         requestAnimationFrame(tick);
       }
@@ -205,7 +217,7 @@ async function timing(page) {
     requestAnimationFrame(tick);
   }));
   return {
-    tier: data.tier, samples: data.frameMs.length, scales: data.scales,
+    tier: data.tier, samples: data.frameMs.length, scales: data.scales, gpu: data.gpu, pose: data.pose,
     calls: percentile(data.calls, 0.5), tris: percentile(data.tris, 0.5),
     p50: percentile(data.frameMs, 0.5), p95: percentile(data.frameMs, 0.95),
   };
@@ -213,38 +225,54 @@ async function timing(page) {
 
 const browser = await launch();
 let failures = 0;
+function checkPixels(viewport, dpr, profile, pose, scale, before, after) {
+  const { p99, over8, edgePx, unmatched } = compare(before, after);
+  const pass = p99 <= 3 && over8 <= 0.005 && unmatched === 0;
+  if (!pass) failures++;
+  console.log(`${pass ? 'PASS' : 'FAIL'} ${viewport.width}×${viewport.height} @${dpr} ${profile} ${pose} scale=${scale} P99=${p99}/255 >8=${(over8 * 100).toFixed(3)}% edges=${edgePx}px (${unmatched} unmatched)`);
+}
+
 try {
   for (const viewport of viewports) {
     for (const dpr of process.env.SEER_UNCAPPED ? [] : [1, 2]) {
-      const reference = await open(browser, baseline, viewport, dpr, true);
-      const candidate = await open(browser, current, viewport, dpr, true);
+      // The full-quality reference keeps the same pass order, settings and depth grid.
+      const reference = await open(browser, qualityUrl(baseline, 'high'), viewport, dpr, true);
+      const high = await open(browser, qualityUrl(current, 'high'), viewport, dpr, true);
       for (const pose of poses) {
         const before = await capture(reference.page, pose, 1);
-        for (const scale of scales) {
-          const after = await capture(candidate.page, pose, scale);
-          const { p99, over8, edgePx, unmatched } = compare(before, after);
-          const pass = p99 <= 3 && over8 <= 0.005 && unmatched === 0;
-          if (!pass) failures++;
-          console.log(`${pass ? 'PASS' : 'FAIL'} ${viewport.width}×${viewport.height} @${dpr} ${pose} scale=${scale} P99=${p99}/255 >8=${(over8 * 100).toFixed(3)}% edges=${edgePx}px (${unmatched} unmatched)`);
+        const after = await capture(high.page, pose, 1);
+        checkPixels(viewport, dpr, 'high vs main', pose, 1, before, after);
+      }
+      assert.deepEqual([...reference.errors, ...high.errors], []);
+      await reference.page.close();
+      await high.page.close();
+
+      // Isolate the governor's effect from the medium preset's authored visual differences.
+      const medium = await open(browser, qualityUrl(current, 'medium'), viewport, dpr, true);
+      for (const pose of poses) {
+        const native = await capture(medium.page, pose, 1);
+        for (const scale of downscales) {
+          const scaled = await capture(medium.page, pose, scale);
+          checkPixels(viewport, dpr, 'medium adaptive', pose, scale, native, scaled);
         }
       }
-      assert.deepEqual([...reference.errors, ...candidate.errors], []);
-      await reference.page.close();
-      await candidate.page.close();
+      assert.deepEqual(medium.errors, []);
+      await medium.page.close();
     }
 
-    const results = [];
-    for (const url of [baseline, current]) {
-      const { page, errors } = await open(browser, url, viewport, 2, false);
-      results.push(await timing(page));
+    const results = {};
+    for (const [name, url, tier] of [
+      ['main', baseline, 'high'], ['high', current, 'high'], ['medium', current, 'medium'], ['low', current, 'low'],
+    ]) {
+      const { page, errors } = await open(browser, qualityUrl(url, tier), viewport, 2, false);
+      results[name] = await timing(page);
+      assert.equal(results[name].tier, tier);
+      assert.deepEqual(results[name].pose, results.main.pose, `${name} camera must match main`);
       assert.deepEqual(errors, []);
       await page.close();
     }
-    const [before, after] = results;
-    const improvement = Object.fromEntries(['calls', 'tris', 'p50', 'p95'].map((key) => [
-      key, Number((100 * (before[key] - after[key]) / before[key]).toFixed(2)),
-    ]));
-    console.log(JSON.stringify({ ...viewport, before, after, improvement }));
+    for (const result of Object.values(results)) delete result.pose;
+    console.log(JSON.stringify({ ...viewport, uncapped: Boolean(process.env.SEER_UNCAPPED), ...results }));
   }
 } finally {
   await browser.close();

@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { measurePassVisibility } from '../scripts/instance-lod-metrics.mjs';
+import { verifyQualityControls } from './quality.mjs';
 
 const { chromium } = await import('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -85,11 +86,11 @@ async function launchChromium() {
   }
 }
 
-async function openOceanStarReady(url, width, height) {
+async function openOceanStarReady(url, width, height, deviceScaleFactor = 1) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     const browser = await launchChromium();
     try {
-      const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+      const page = await browser.newPage({ viewport: { width, height }, hasTouch: true, deviceScaleFactor });
       await page.addInitScript(() => {
         window.__osReadyFired = false;
         window.__osReadyFirstSnap = null;
@@ -98,6 +99,7 @@ async function openOceanStarReady(url, width, height) {
           window.__osReadyFired = true;
           window.__osReadyFirstSnap = {
             detail: ev.detail,
+            tier: window.__seer?.quality.tier,
             heroSource: window.__seer?.robotView?.source ?? null,
             assets: window.__seer?.oceanStar?.getAssetSummary?.() ?? null,
             spawn: window.__seer?.oceanStar?.getStreamingStatus().firstFrame ?? null,
@@ -128,26 +130,8 @@ async function openOceanStarReady(url, width, height) {
   throw new Error(`failed to open ${url} after 3 attempts`);
 }
 
-// ── 1. Direct root entry `/` — ready event, §0 invariants, rendering baseline, walking, HUD, portrait ──
-const rootUrl = BASE_URL.split('?')[0];
-const s1 = await openOceanStarReady(rootUrl, 844, 390);
-try {
-  const { page, readyMs } = s1;
-  const E = (fn) => page.evaluate(fn);
-
-  const firstSnap = await E(() => window.__osReadyFirstSnap);
-  assert.ok(firstSnap, 'ocean-star:ready event did not fire');
-  assert.equal(firstSnap.heroSource, 'express', `first-frame heroSource='${firstSnap.heroSource}' !== 'express'`);
-  assert.ok(firstSnap.assets.expected > 0);
-  assert.equal(firstSnap.assets.loaded, firstSnap.assets.expected, 'first-frame spawn GLBs must be ready');
-  assert.ok(firstSnap.spawn?.ready && firstSnap.spawn.realGeometrySlots > 0, 'first-frame terrain must be ready');
-  assert.equal(firstSnap.assets.failed, 0, `first-frame failed glbs=${firstSnap.assets.failed} !== 0`);
-  assert.equal(firstSnap.hasPrimitiveRobotNodes, false, 'primitive robot nodes found on first frame');
-  assert.equal(firstSnap.loadingVisible, false, 'loading screen still visible after ready');
-  assert.equal(firstSnap.revealed, true, 'scene must be revealed on ready');
-  step(`direct entry / fired ocean-star:ready in ${readyMs}ms (express hero, ${firstSnap.assets.loaded} spawn GLBs, loading hidden)`);
-
-  const performance = await E(() => {
+async function verifyPerformance(page) {
+  const performance = await page.evaluate(() => {
     const { post, oceanStar, quality } = window.__seer;
     const governor = new post.governor.constructor();
     const transitions = [];
@@ -167,11 +151,11 @@ try {
     const p95 = percentile.getStatus();
     const current = post.getPerformanceStatus();
     const reflection = oceanStar.waterReflectionRT;
-    post.setRenderScale(0.75);
+    for (let i = 0; i < 360; i++) post.recordFrameTime(32);
     const scaled = post.getPerformanceStatus();
-    post.setRenderScale(current.renderScale);
+    for (let i = 0; i < 960; i++) post.recordFrameTime(16);
     return {
-      current, scaled, min, max, transitions, p95,
+      current, scaled, min, max, transitions, p95, recovered: post.getPerformanceStatus(),
       finalScale: governor.scale,
       reflection: [reflection.width, reflection.height],
       shadows: oceanStar.getShadowStatus(),
@@ -193,17 +177,38 @@ try {
   assert.deepEqual(ssao, { width: Math.ceil(scene.width / 2), height: Math.ceil(scene.height / 2) });
   assert.deepEqual(performance.reflection, [384, 216]);
   assert.deepEqual(performance.shadows, {
-    enabled: true, near: { size: 4096, maxDistance: 40 }, far: { size: 2048, blendEnd: 48 },
+    enabled: true, near: { size: 2048, maxDistance: 24 }, far: { size: 1024, blendEnd: 30 },
   });
   assert.equal(performance.scaled.cas, true);
   assert.equal(performance.scaled.renderScale, 0.75);
-  assert.deepEqual(performance.scaled.volumetrics, { width: Math.floor(scene.width * 0.95), height: Math.floor(scene.height * 0.95) });
+  assert.deepEqual(performance.scaled.volumetrics, { width: Math.floor(scene.width * 0.75), height: Math.floor(scene.height * 0.75) });
   assert.ok(performance.scaled.bloom.width < performance.current.bloom.width);
   assert.ok(performance.scaled.bloom.height < performance.current.bloom.height);
-  await E(() => window.__seer.setQuality('high'));
-  const stableFrame = await E(() => window.__frames);
-  await page.waitForFunction((frame) => window.__frames >= frame + 2, stableFrame);
-  step('mobile medium, 60-frame p95, bounded scale switching, half-size RTs and blended shadow levels');
+  assert.deepEqual(performance.recovered.volumetrics, scene);
+  assert.equal(performance.recovered.renderScale, 1);
+  step('default medium, 60-frame p95, bounded scale switching, half-size RTs and blended shadow levels');
+}
+
+// ── 1. Direct root entry `/` — ready event, §0 invariants, rendering baseline, walking, HUD, portrait ──
+const rootUrl = BASE_URL.split('?')[0];
+// The existing visual and A48 gates exercise the main rendering baseline.
+const highUrl = `${rootUrl}?quality=high`;
+const s1 = await openOceanStarReady(highUrl, 844, 390);
+try {
+  const { page, readyMs } = s1;
+  const E = (fn) => page.evaluate(fn);
+
+  const firstSnap = await E(() => window.__osReadyFirstSnap);
+  assert.ok(firstSnap, 'ocean-star:ready event did not fire');
+  assert.equal(firstSnap.heroSource, 'express', `first-frame heroSource='${firstSnap.heroSource}' !== 'express'`);
+  assert.ok(firstSnap.assets.expected > 0);
+  assert.equal(firstSnap.assets.loaded, firstSnap.assets.expected, 'first-frame spawn GLBs must be ready');
+  assert.ok(firstSnap.spawn?.ready && firstSnap.spawn.realGeometrySlots > 0, 'first-frame terrain must be ready');
+  assert.equal(firstSnap.assets.failed, 0, `first-frame failed glbs=${firstSnap.assets.failed} !== 0`);
+  assert.equal(firstSnap.hasPrimitiveRobotNodes, false, 'primitive robot nodes found on first frame');
+  assert.equal(firstSnap.loadingVisible, false, 'loading screen still visible after ready');
+  assert.equal(firstSnap.revealed, true, 'scene must be revealed on ready');
+  step(`direct entry / fired ocean-star:ready in ${readyMs}ms (express hero, ${firstSnap.assets.loaded} spawn GLBs, loading hidden)`);
 
   const report = await E(() => window.__seer.oceanStar.verifyRuntime());
   assert.equal(report.heroSource, 'express');
@@ -531,16 +536,16 @@ try {
       await page.waitForFunction((target) => window.__frames >= target, tf + 2, { timeout: 15000 });
     }
     assert.equal(errors.length, errCountBefore, `quality tier switching emitted errors: ${errors.slice(errCountBefore).join('; ')}`);
-    assert.equal(tierStates.medium.aa, 'smaa');
+    assert.equal(tierStates.medium.aa, 'fxaa');
     assert.equal(tierStates.medium.dof, true);
     assert.equal(tierStates.medium.dofMode, 'lite');
     assert.equal(tierStates.medium.vignetteStrength, 0.08);
     assert.equal(tierStates.medium.colorGrade, true);
-    assert.equal(tierStates.low.enabled, false);
+    assert.equal(tierStates.low.enabled, true);
     assert.equal(tierStates.low.dof, false);
     assert.equal(tierStates.low.dofMode, 'off');
-    assert.equal(tierStates.low.vignette, false);
-    assert.equal(tierStates.low.colorGrade, false);
+    assert.equal(tierStates.low.vignette, true);
+    assert.equal(tierStates.low.colorGrade, true);
     assert.equal(tierStates.high.aa, 'smaa');
     assert.equal(tierStates.high.dof, true);
     assert.equal(tierStates.high.dofMode, 'full');
@@ -2166,7 +2171,7 @@ try {
 
 // ── 2. Direct `?scene=ocean-star` entry still works ──
 const qsUrl = `${rootUrl}?scene=ocean-star`;
-const s2 = await openOceanStarReady(qsUrl, 844, 390);
+const s2 = await openOceanStarReady(qsUrl, 390, 844, 2);
 try {
   const { page, readyMs } = s2;
   assert.equal(await page.evaluate(() => window.__seer.scene), 'ocean-star');
@@ -2174,6 +2179,10 @@ try {
   assert.equal(await page.evaluate(() => window.__seer.oceanStar.getCameraMode()), 'free-play');
   assert.equal(await page.evaluate(() => window.__seer.oceanStar.isCameraOverridden()), false);
   step(`?scene=ocean-star direct entry ok (${readyMs}ms, free-play follow active)`);
+  const shotsDir = process.env.SEER_PRESET_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots') : undefined;
+  await verifyPerformance(page);
+  await verifyQualityControls(page, shotsDir);
+  step('A50/A51 medium default, saved tier, once-per-second FPS, 3 real rendering profiles, textured next frame and stable player/camera');
 } finally {
   await s2.browser.close().catch(() => {});
 }
@@ -2256,6 +2265,7 @@ try {
     assert.equal(recovered.rt.assets.failed, 0);
     assert.equal(recovered.rt.hasPrimitiveRobotNodes, false);
     assert.equal(recovered.rt.density.cc0ShellLoaded, true);
+    assert.equal(recovered.rt.postProcess.tier, 'medium', 'fresh direct entry should use medium');
     assert.equal(recovered.loadingVisible, false);
     step('startup retry kept the loading screen until the hero, ground maps and textured shell were ready');
   } finally {
@@ -2280,7 +2290,7 @@ try {
       if (requests === 2) await delayed;
       await route.continue().catch(() => {}); // The second request can already be cancelled by the page.
     });
-    await page.goto(rootUrl, { waitUntil: 'commit', timeout: 20000 });
+    await page.goto(highUrl, { waitUntil: 'commit', timeout: 20000 });
     await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
     const boot = await page.evaluate(() => ({
       status: window.__seer.oceanStar.getStreamingStatus(),

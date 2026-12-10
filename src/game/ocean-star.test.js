@@ -5,29 +5,6 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-// src/game/ocean-star-streaming.ts
-var OCEAN_STAR_STREAM_DEFAULTS = {
-  radii: [
-    { request: 40, unload: 48 },
-    { request: 80, unload: 92 },
-    { request: 160, unload: 184 }
-  ],
-  unloadDelayMs: 2e3,
-  fadeMs: 320,
-  frameCpuMs: 2,
-  maxNewTriangles: 16384,
-  maxGeometryBytes: 512 * 1024,
-  prefetchM: 12
-};
-function horizontalDistanceToBounds(x, z, bounds) {
-  const dx = Math.max(bounds[0] - x, 0, x - bounds[3]);
-  const dz = Math.max(bounds[2] - z, 0, z - bounds[5]);
-  return Math.hypot(dx, dz);
-}
-function streamRetryDelay(attempt) {
-  return Math.min(32e3, 1e3 * 2 ** Math.max(0, attempt - 1));
-}
-
 // src/game/rng.ts
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -4297,6 +4274,85 @@ function analyzeGodRayLayout(shafts, dustMoteCount, seed = GOD_RAY_A46_SPEC.seed
   };
 }
 
+// src/game/ocean-star-streaming.ts
+var OCEAN_STAR_STREAM_DEFAULTS = {
+  radii: [
+    { request: 40, unload: 48 },
+    { request: 80, unload: 92 },
+    { request: 160, unload: 184 }
+  ],
+  unloadDelayMs: 2e3,
+  fadeMs: 320,
+  frameCpuMs: 2,
+  maxNewTriangles: 16384,
+  maxGeometryBytes: 512 * 1024,
+  prefetchM: 12
+};
+function horizontalDistanceToBounds(x, z, bounds) {
+  const dx = Math.max(bounds[0] - x, 0, x - bounds[3]);
+  const dz = Math.max(bounds[2] - z, 0, z - bounds[5]);
+  return Math.hypot(dx, dz);
+}
+function streamRetryDelay(attempt) {
+  return Math.min(32e3, 1e3 * 2 ** Math.max(0, attempt - 1));
+}
+
+// src/render/quality.ts
+var OCEAN_STAR_HIGH_BASELINE = {
+  renderScale: 1,
+  adaptiveEffects: false,
+  dprCap: 2,
+  ssaoScale: 1,
+  reflectionSize: [768, 432],
+  shadow: { mapSize: 4096, halfExtent: 115, radius: 4.5, followsPlayer: false, cascaded: false },
+  bloomStrength: OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh,
+  dof: { taps: 8, strength: 1, maxRadius: 2.4 },
+  outline: true,
+  aa: "smaa",
+  streamRadii: OCEAN_STAR_STREAM_DEFAULTS.radii,
+  lodScale: 1,
+  density: { particles: 1, fish: 1, bubbles: 1 },
+  shaderLevel: 2,
+  godRayCount: 32
+};
+var QUALITY_PRESETS = {
+  low: {
+    renderScale: 0.75,
+    adaptiveEffects: false,
+    dprCap: 1,
+    ssaoScale: 0,
+    reflectionSize: null,
+    shadow: { mapSize: 1024, halfExtent: 30, radius: 2, followsPlayer: true, cascaded: false },
+    bloomStrength: 0,
+    dof: { taps: 0, strength: 0, maxRadius: 0 },
+    outline: false,
+    aa: "off",
+    streamRadii: [{ request: 30, unload: 36 }, { request: 60, unload: 69 }, { request: 120, unload: 138 }],
+    lodScale: 0.7,
+    density: { particles: 0.45, fish: 0.45, bubbles: 0.4 },
+    shaderLevel: 0,
+    godRayCount: 14
+  },
+  medium: {
+    renderScale: 0.9,
+    adaptiveEffects: true,
+    dprCap: 1.5,
+    ssaoScale: 0.5,
+    reflectionSize: [384, 216],
+    shadow: { mapSize: 2048, halfExtent: 64, radius: 3.2, followsPlayer: true, cascaded: true },
+    bloomStrength: OCEAN_STAR_COLOR_SPEC.bloom.strengthMedium,
+    dof: { taps: 4, strength: 0.65, maxRadius: 1.35 },
+    outline: true,
+    aa: "fxaa",
+    streamRadii: [{ request: 36, unload: 43 }, { request: 72, unload: 83 }, { request: 144, unload: 166 }],
+    lodScale: 0.9,
+    density: { particles: 0.8, fish: 0.85, bubbles: 0.75 },
+    shaderLevel: 1,
+    godRayCount: 24
+  },
+  high: OCEAN_STAR_HIGH_BASELINE
+};
+
 // src/game/ocean-star.test.ts
 var world = buildOceanStarWorld();
 var report = analyzeOceanStarWalkability(world, 0.5);
@@ -5359,9 +5415,9 @@ test("A38 \u2461\u2462\u2466 material class presets are pairwise distinct and po
   assert.ok(matSrc.includes("fgFrameRock") && matSrc.includes("fgFrameSeagrass"), "materials.ts must define darkened foreground framing materials");
   assert.ok(matSrc.includes("uSubsurfaceStr") && matSrc.includes("uIridescenceStr") && matSrc.includes("uTranslucencyStr"), "materials.ts must render SSS, iridescence, and double-sided translucency");
   assert.ok(glbSrc.includes("MATERIAL_CLASS_PRESETS") && glbSrc.includes("GLB_MATERIAL_CLASS_MAP"), "glb-loader.ts must classify GLB materials via MATERIAL_CLASS_PRESETS");
-  assert.ok(postSrc.includes("vignetteStrength: 0.08"), "postprocess.ts must configure 8% vignette");
+  assert.ok(postSrc.includes("VIGNETTE_STRENGTH = 0.08"), "postprocess.ts must configure 8% vignette");
   assert.ok(
-    postSrc.includes("uDofMinCoc") && postSrc.includes("computeCoc") && postSrc.includes("nearCoc") && postSrc.includes("farCoc") && postSrc.includes("depthWeight"),
+    postSrc.includes("uDofQuality") && postSrc.includes("computeCoc") && postSrc.includes("nearCoc") && postSrc.includes("farCoc") && postSrc.includes("depthWeight"),
     "postprocess.ts must implement depth-aware near/far DOF"
   );
   assert.ok(
@@ -5485,8 +5541,7 @@ test("A39/A27/A38 golden underwater sunlight, warm godrays, soft PCF shadows, an
   assert.ok(sG >= 184 && sG <= 207, `main sun light green channel 0x${sG.toString(16)} outside #ffb85c..#ffcf8f`);
   assert.ok(sB >= 92 && sB <= 143, `main sun light blue channel 0x${sB.toString(16)} outside #ffb85c..#ffcf8f`);
   assert.ok(oceanStarSrc.includes("THREE.PCFShadowMap"), "expected PCF shadow filtering");
-  const radMatch = oceanStarSrc.match(/sun\.shadow\.radius\s*=\s*([0-9.]+)/);
-  assert.ok(radMatch && Number(radMatch[1]) >= 3, "expected soft shadow radius >= 3.0");
+  assert.ok(OCEAN_STAR_HIGH_BASELINE.shadow.radius >= 3, "expected baseline soft shadow radius >= 3.0");
   const grSurfMatch = materialsSrc.match(/uColorSurface:\s*\{\s*value:\s*new THREE\.Color\(0x([0-9a-fA-F]{6})\)/);
   const grDeepMatch = materialsSrc.match(/uColorDeep:\s*\{\s*value:\s*new THREE\.Color\(0x([0-9a-fA-F]{6})\)/);
   assert.ok(grSurfMatch && grDeepMatch, "expected godray uColorSurface and uColorDeep hex colors");
@@ -5620,8 +5675,12 @@ test("Quality review #01/#02/#03/#04/#06/#10 + A44: multi-scale sand ripples, Vo
     matSrc.includes("type: 'voronoi-filament'") && matSrc.includes("worleyEdge") && matSrc.includes("const size = 1024;") && matSrc.includes("min(0.85,"),
     "materials.ts must implement 1024px Voronoi filament caustics with <=0.85 boost clamp"
   );
+  assert.ok(postSrc.includes("SceneAndSSAOPass"), "postprocess.ts must wire the SSAO pass");
+  assert.equal(QUALITY_PRESETS.high.ssaoScale, 1);
+  assert.equal(QUALITY_PRESETS.high.shadow.mapSize, 4096);
+  assert.ok(QUALITY_PRESETS.medium.shadow.mapSize >= 2048);
   assert.ok(
-    postSrc.includes("SceneAndSSAOPass") && postSrc.includes("guidedTap") && shadowSrc.includes("NEAR_SHADOW_SIZE = 4096") && shadowSrc.includes("FAR_SHADOW_SIZE = 2048") && matSrc.includes("farShadowWeight"),
+    postSrc.includes("SceneAndSSAOPass") && postSrc.includes("guidedTap") && shadowSrc.includes("nearView") && shadowSrc.includes("farView") && matSrc.includes("farShadowWeight"),
     "half-size SSAO must resolve against depth and both shadow levels must reach the light shafts"
   );
   const hiFiles = [

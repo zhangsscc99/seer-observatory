@@ -34,13 +34,13 @@
      - `ScreenSpaceOutlinePass`（基于深度 + 亮度梯度 Sobel 的屏幕空间细描边，描边着色为冷靛蓝紫，随距离雾化衰减，不增加任何几何面数）
      - `UnrealBloomPass`（高阈值 `0.86`、低强度 `0.22–0.28`，仅对水晶、石碑符文、洞口暖光与云缘起柔辉）
      - `OutputPass`（标准 ACES Filmic 色调映射 + sRGB 输出）
-     - `SMAAPass`（高/中档抗锯齿；低档自动降级为 `FXAA` 或直出 MSAA）
+     - `SMAAPass`（高档抗锯齿，中档使用 FXAA）
 - **能达成 REF1 / §5 的哪几条**：
   - ✅ **全部达成**：2–3 阶卡通 ramp + 冷紫阴影 + 柔和高光 + 清晰边缘光 + 手绘感贴图 + 干净屏幕空间描边 + 真实软阴影与脚底接触 AO + 动态沙地焦散 + 斜射体积光 + 三层雾与空气透视 + ACES + 轻 Bloom + SMAA 抗锯齿 + 海草风摆 + 稀疏粒子。
 - **移动端代价**：中高可控（DPR ≤ 2，高档约 `14–19 ms`；开启分级降级后中低端机可压回 `≤ 16–20 ms`；显存增量约 `12–18 MB` 离屏缓冲）。
 - **实现复杂度**：中等（全部基于 `three/addons` 原生模块，零外部重型依赖）。
 - **主要风险**：
-  - 低端移动端/软件渲染下高分辨率 `UnrealBloomPass` + `SMAAPass` 带宽压力大 → 必须内建画质档位自动降级与 URL 参数覆盖（`?quality=high|medium|low`）。
+  - 低端移动端与软件渲染下高分辨率 `UnrealBloomPass` 和 `SMAAPass` 带宽压力大。通过画质设置降低开销，测试可用 `?quality=high|medium|low` 固定档位。
   - 后处理叠加可能导致饱和度抬高或过曝 → 必须通过 ACES 曝光校准与自动化取色断言门禁（中位饱和度 ≤ REF1×1.25、5 区色相偏差 ≤ 25°）锁定。
 
 ### 方案 C：全场景离线烘焙 Lightmap / AO 贴图 + 前向实时补光
@@ -78,17 +78,9 @@
 2. **完全基于 `three r187` 原生能力**：无额外重型依赖，配合 §0「全量加载完再一次性 reveal」策略（主角 `seer-express.glb` + 20 件场景 GLB 共 2.40 MB 并行加载，加载期间展示海洋星主题进度加载界面，失败可原地重试、绝不退回任何丑陋占位）。
 3. **资产与性能双达标**：现有 Draco + WebP 资产包保持 `2.40 MB`（远低于 `14 MB`），同时在加载器中挂载 `MeshoptDecoder` 与 `KTX2Loader` 扩展接口；重复植被/珊瑚/蘑菇/岩石走 `InstancedMesh` + 距离 LoD，draw calls 严控在 `≤ 320`、三角面 `≤ 700k`。
 
-### 移动端画质分级与降级策略（保底 p95 ≤ 22 ms）
+### A49–A51 画质档位
 
-运行时根据设备硬件/屏幕/渲染器能力自动选择档位（也可通过 `?quality=high|medium|low` 强制测试，并暴露在 `window.__seer.quality`）：
-
-| 档位 | 适用环境 | DPR 上限 | 后处理链 | 阴影分辨率 | LoD 距离倍率 | 保住的核心视觉特征 |
-| --- | --- | :---: | --- | :---: | :---: | --- |
-| **`high`** | 桌面 GPU / 旗舰手机 | `2.0` | `RenderPass` → `OutlinePass` → `UnrealBloomPass` → `OutputPass(ACES)` → `SMAAPass` | `1024×1024` PCFSoft | `1.0×` | 完整 100% 特性：细描边、柔辉光、SMAA、实时软阴影、接触 AO、焦散、体积光、三层雾 |
-| **`medium`** | 中端移动 GPU / 触屏平板 | `1.5` | `RenderPass` → `OutlinePass` → `UnrealBloomPass(半分辨率)` → `OutputPass(ACES)` → `FXAAPass` | `512×512` PCFSoft | `0.8×` | 保住卡通 3 阶光影、冷紫阴影、描边、轻 Bloom、接触 AO、动态焦散、三层雾与全部地标 |
-| **`low`** | 入门手机 / 软件渲染降级 | `1.0` | 直出主 Pass（原生 ACES ToneMapping + 硬件 MSAA） | 关闭实时 ShadowMap，**保留接触阴影 AO 贴片** | `0.65×` | 仍保住 REF1 完整配色、3 阶卡通 ramp、冷紫阴影、边缘光、脚底接触 AO（绝不悬浮）、动态焦散与三层雾 |
-
-> **口径说明**：本机 CI/自动化校验运行在 Headless Chromium + SwiftShader 软件 WebGL 下，软件帧率不可直接等同手机真机帧率；每轮迭代将同时记录：(a) `high`/`medium`/`low` 档位下的实测 draw calls、三角面、显存 RT 数量；(b) 同机降级档位相对帧时比值与像素填充预算估算，明确标注软件口径，不拿 headless 冒充真机 p95。
+首次进入使用中档，手动选择保存在 `localStorage`。高档对应 `f61edfa` 的完整渲染路径。中档启用半分辨率 SSAO、半分辨率反射、两级阴影，以及带 CAS 的自适应后处理。各档参数、帧时预算和竖屏对照见 [OCEAN-STAR-PRESETS.md](./OCEAN-STAR-PRESETS.md)。
 
 ---
 

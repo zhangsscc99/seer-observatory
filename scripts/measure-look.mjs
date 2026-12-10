@@ -87,7 +87,7 @@ async function spawnPreview() {
   });
   server = child;
   serverPort = port;
-  URL = `http://127.0.0.1:${port}/seer/?scene=ocean-star`;
+  URL = `http://127.0.0.1:${port}/seer/?scene=ocean-star&quality=high`;
   for (let i = 0; i < 40; i++) {
     if (child.exitCode !== null) break;
     if (await pingHealth(port)) return true;
@@ -98,9 +98,11 @@ async function spawnPreview() {
 
 async function ensureServer() {
   if (EXPLICIT_URL) {
-    URL = EXPLICIT_URL.includes('scene=ocean-star')
-      ? EXPLICIT_URL
-      : `${EXPLICIT_URL}${EXPLICIT_URL.includes('?') ? '&' : '?'}scene=ocean-star`;
+    // Colorimetry and the per-pass budgets are calibrated against the main baseline.
+    const target = new URL(EXPLICIT_URL);
+    target.searchParams.set('scene', 'ocean-star');
+    target.searchParams.set('quality', 'high');
+    URL = target.href;
     return;
   }
   if (server && server.exitCode === null && (await pingHealth(serverPort))) return;

@@ -28,6 +28,14 @@ export class RenderScaleGovernor {
     this.p95 = 0;
   }
 
+  reset(): void {
+    this.level = SCALES.length - 1;
+    this.frame = 0;
+    this.lastSwitch = 0;
+    this.switches = 0;
+    this.resetSamples();
+  }
+
   record(frameMs: number): boolean {
     if (!Number.isFinite(frameMs) || frameMs <= 0) return false;
     this.frame++;
