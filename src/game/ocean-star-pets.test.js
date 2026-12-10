@@ -2432,19 +2432,21 @@ function petVolumeIsClear(x, y, z, radius, height, obstacles) {
   return true;
 }
 var CompanionMotion = class {
-  constructor(world2, obstacles) {
-    this.world = world2;
-    this.obstacles = obstacles;
-    this.reset(world2.spawn, world2.spawn.heading);
-  }
   position = { x: 0, y: 0, z: 0 };
   heading = 0;
   pitch = 0;
+  world;
+  obstacles;
   lastHero = { x: 0, y: 0, z: 0 };
   bearing = 0;
   vx = 0;
   vz = 0;
   phase = 0;
+  constructor(world2, obstacles) {
+    this.world = world2;
+    this.obstacles = obstacles;
+    this.reset(world2.spawn, world2.spawn.heading);
+  }
   reset(hero, heading) {
     this.bearing = heading + SLOT_BEARING;
     Object.assign(this.position, this.slot(hero));
@@ -2579,12 +2581,7 @@ function buildBeierHomes(world2, obstacles) {
   return homes;
 }
 var BeierMotion = class {
-  constructor(home) {
-    this.home = home;
-    this.position = { x: home.x, y: home.y, z: home.z };
-    this.heading = home.heading;
-    this.phase = home.phase;
-  }
+  home;
   position;
   heading;
   pitch = 0;
@@ -2594,6 +2591,12 @@ var BeierMotion = class {
   phase;
   vx = 0;
   vz = 0;
+  constructor(home) {
+    this.home = home;
+    this.position = { x: home.x, y: home.y, z: home.z };
+    this.heading = home.heading;
+    this.phase = home.phase;
+  }
   update(hero, dt2, world2, obstacles, neighbors, companion) {
     if (dt2 <= 0) return;
     const pet = this.position;

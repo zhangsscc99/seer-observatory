@@ -35,13 +35,17 @@ export class CompanionMotion {
   readonly position: Vec3 = { x: 0, y: 0, z: 0 };
   heading = 0;
   pitch = 0;
+  private readonly world: OceanStarWorld;
+  private readonly obstacles: readonly CameraObstacleVolume[];
   private readonly lastHero: Vec3 = { x: 0, y: 0, z: 0 };
   private bearing = 0;
   private vx = 0;
   private vz = 0;
   private phase = 0;
 
-  constructor(private readonly world: OceanStarWorld, private readonly obstacles: readonly CameraObstacleVolume[]) {
+  constructor(world: OceanStarWorld, obstacles: readonly CameraObstacleVolume[]) {
+    this.world = world;
+    this.obstacles = obstacles;
     this.reset(world.spawn, world.spawn.heading);
   }
 
@@ -198,6 +202,7 @@ export function buildBeierHomes(world: OceanStarWorld, obstacles: readonly Camer
 }
 
 export class BeierMotion {
+  readonly home: BeierHome;
   readonly position: Vec3;
   heading: number;
   pitch = 0;
@@ -208,7 +213,8 @@ export class BeierMotion {
   private vx = 0;
   private vz = 0;
 
-  constructor(readonly home: BeierHome) {
+  constructor(home: BeierHome) {
+    this.home = home;
     this.position = { x: home.x, y: home.y, z: home.z };
     this.heading = home.heading;
     this.phase = home.phase;
