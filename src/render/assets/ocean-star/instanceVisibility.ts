@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { selectGeometryLevel, triangleCount, type GeometryLods, type LodLevel } from './geometryLod.ts';
 
 // Layers 0 and 2 still carry ordinary scene meshes and volumetrics.
-export const INSTANCE_PASS_LAYER = { main: 3, reflection: 4, shadow: 5 } as const;
+export const INSTANCE_PASS_LAYER = { main: 3, reflection: 4, shadow: 5, shadowFar: 6 } as const;
 export type InstancePass = keyof typeof INSTANCE_PASS_LAYER;
 
 export class InstanceView {
@@ -10,10 +10,17 @@ export class InstanceView {
   readonly position = new THREE.Vector3();
   private readonly viewProjection = new THREE.Matrix4();
   private readonly worldToCamera = new THREE.Matrix4();
+  private readonly projection = new THREE.Matrix4();
+  private readonly clipPlane = new THREE.Plane();
+  private width = 0;
+  private height = 0;
+  private coordinateSystem?: THREE.CoordinateSystem;
+  private reversedDepth = false;
   private pixelScale = 0;
   private near = 0;
   private perspective = false;
   private clip: THREE.Plane | null = null;
+  revision = 0;
 
   set(
     camera: THREE.PerspectiveCamera | THREE.OrthographicCamera,
@@ -21,18 +28,30 @@ export class InstanceView {
     height: number,
     clip: THREE.Plane | null = null,
   ): void {
+    if (width === this.width && height === this.height && camera.near === this.near &&
+        camera.coordinateSystem === this.coordinateSystem && camera.reversedDepth === this.reversedDepth &&
+        this.worldToCamera.equals(camera.matrixWorldInverse) && this.projection.equals(camera.projectionMatrix) &&
+        (clip ? this.clip?.equals(clip) : this.clip === null)) return;
+    this.revision++;
+    this.width = width;
+    this.height = height;
+    this.coordinateSystem = camera.coordinateSystem;
+    this.reversedDepth = camera.reversedDepth;
     this.position.setFromMatrixPosition(camera.matrixWorld);
     this.worldToCamera.copy(camera.matrixWorldInverse);
+    this.projection.copy(camera.projectionMatrix);
     this.viewProjection.multiplyMatrices(camera.projectionMatrix, this.worldToCamera);
     this.frustum.setFromProjectionMatrix(this.viewProjection, camera.coordinateSystem, camera.reversedDepth);
     const p = camera.projectionMatrix.elements;
     this.perspective = 'isPerspectiveCamera' in camera;
     // Off-axis depth error also moves the projected point towards or away from the image edge.
-    const gainX = this.perspective ? Math.hypot(1, 1 / p[0]) : 1;
-    const gainY = this.perspective ? Math.hypot(1, 1 / p[5]) : 1;
-    this.pixelScale = Math.max(width * p[0] * gainX, height * p[5] * gainY) * 0.5;
+    const projectionX = Math.hypot(p[0], p[4]);
+    const projectionY = Math.hypot(p[1], p[5]);
+    const gainX = this.perspective ? Math.hypot(projectionX, 1) : projectionX;
+    const gainY = this.perspective ? Math.hypot(projectionY, 1) : projectionY;
+    this.pixelScale = Math.max(width * gainX, height * gainY) * 0.5;
     this.near = camera.near;
-    this.clip = clip;
+    this.clip = clip ? this.clipPlane.copy(clip) : null;
   }
 
   intersectsBox(box: THREE.Box3): boolean {
@@ -88,6 +107,12 @@ interface BatchPass {
   levels: PassLevel[];
   previous: Uint8Array;
   locked: number[];
+  view?: InstanceView;
+  revision?: number;
+  eye: THREE.Vector3;
+  player: THREE.Vector3;
+  scale: number;
+  active: boolean;
 }
 
 interface InstanceCell {
@@ -105,6 +130,8 @@ interface StaticBatchOptions {
 const CELL_SIZE_M = 24;
 const NEAR_LOD0_M = 5;
 const PLAYER_LOD0_M = 3.5;
+// Low ornaments keep their baked contact shadows at distance.
+export const FAR_SHADOW_MIN_HEIGHT_M = 1.25;
 
 /** One compact buffer per pass and level. Neighbouring instances share a visibility test and draw batch. */
 export class StaticInstanceBatch {
@@ -170,7 +197,9 @@ export class StaticInstanceBatch {
     this.cells = [...cells.values()];
 
     for (const pass of Object.keys(INSTANCE_PASS_LAYER) as InstancePass[]) {
-      if (pass !== 'main' && (mainOnly || (pass === 'shadow' && !castShadow))) continue;
+      const shadowPass = pass === 'shadow' || pass === 'shadowFar';
+      if (pass !== 'main' && (mainOnly || (shadowPass && !castShadow))) continue;
+      if (pass === 'shadowFar' && !this.bounds.some((box) => box.max.y - box.min.y >= FAR_SHADOW_MIN_HEIGHT_M)) continue;
       const geometryLevels = lods?.map(({ geometry }) => geometry) ?? [mesh.geometry];
       const levels = geometryLevels.map((geometry, index): PassLevel => {
         const passMesh = pass === 'main' && index === 0
@@ -187,11 +216,14 @@ export class StaticInstanceBatch {
           passMesh.scale.copy(mesh.scale);
           parent.add(passMesh);
         }
-        passMesh.castShadow = pass === 'shadow';
+        passMesh.castShadow = shadowPass;
         configurePassMesh(passMesh, pass);
         return { mesh: passMesh, members: [], next: [] };
       });
-      this.passes[pass] = { levels, previous: new Uint8Array(this.totalCount), locked: [] };
+      this.passes[pass] = {
+        levels, previous: new Uint8Array(this.totalCount), locked: [],
+        eye: new THREE.Vector3(), player: new THREE.Vector3(), scale: 0, active: false,
+      };
     }
   }
 
@@ -202,9 +234,18 @@ export class StaticInstanceBatch {
     player: THREE.Vector3,
     scale: number,
     active = true,
-  ): void {
+  ): boolean {
     const state = this.passes[pass];
-    if (!state) return;
+    if (!state) return false;
+    if (!active && !state.active) return false;
+    if (view.revision !== undefined && view === state.view && view.revision === state.revision &&
+        active === state.active && scale === state.scale && state.eye.equals(mainEye) && state.player.equals(player)) return false;
+    state.view = view;
+    state.revision = view.revision;
+    state.active = active;
+    state.scale = scale;
+    state.eye.copy(mainEye);
+    state.player.copy(player);
 
     const range = this.maxDistance * scale;
     state.locked.length = 0;
@@ -213,6 +254,7 @@ export class StaticInstanceBatch {
         if (!view.intersectsBox(cell.bounds) || cell.bounds.distanceToPoint(mainEye) > range) continue;
         for (const id of cell.members) {
           const bounds = this.bounds[id];
+          if (pass === 'shadowFar' && bounds.max.y - bounds.min.y < FAR_SHADOW_MIN_HEIGHT_M) continue;
           if (!view.intersectsBox(bounds)) continue;
           const distance = bounds.distanceToPoint(mainEye);
           if (distance > range) continue;
@@ -230,10 +272,12 @@ export class StaticInstanceBatch {
         }
       }
     }
-    for (const level of state.levels) this.commit(level);
+    let changed = false;
+    for (const level of state.levels) if (this.commit(level)) changed = true;
+    return changed;
   }
 
-  private commit(level: PassLevel): void {
+  private commit(level: PassLevel): boolean {
     const { mesh, members, next } = level;
     if (next.length !== members.length || next.some((id, index) => id !== members[index])) {
       for (let i = 0; i < next.length; i++) {
@@ -250,8 +294,11 @@ export class StaticInstanceBatch {
       mesh.visible = next.length > 0;
       level.members = next;
       level.next = members;
+      level.next.length = 0;
+      return true;
     }
     level.next.length = 0;
+    return false;
   }
 
   get visibleCount(): number {
