@@ -10,6 +10,7 @@ import { decodeOceanStarAsset, downloadOceanStarAsset } from './asset-queue.ts';
 import catalog from './stream-catalog.json';
 import { materialTextureBindings, type StreamSource } from './streaming.ts';
 import { MATERIAL_CLASS_PRESETS, type MaterialClassId, type OceanStarMaterials } from './materials.ts';
+import { ProjectedCaustics } from './surface-optics.ts';
 import {
   clampRgbHexSaturation,
   MATERIAL_SATURATION_CAPS,
@@ -930,6 +931,7 @@ function createCalibratedToonMaterial(
        vec3 osRawTexCol = vec3(1.0);
        float osRuneGlowMask = 0.0;
        ${OS_SAT_CLAMP_GLSL}
+       ${ProjectedCaustics}
        float osHash21(vec2 p) {
          p = fract(p * vec2(123.34, 456.21));
          p += dot(p, p + 45.32);
@@ -1115,18 +1117,14 @@ function createCalibratedToonMaterial(
             float wDepth = max(0.6, uWaterSurfaceY - vOsWorldPos.y);
             float depthAtten = clamp(exp(-max(0.0, wDepth - 6.5) * 0.082), 0.32, 1.08);
             float shallowK = clamp(1.0 - (wDepth - 5.5) / 14.0, 0.0, 1.0);
-            vec2 projXZ = vOsWorldPos.xz - (sDirG.xz / max(sDirG.y, 0.35)) * vOsWorldPos.y;
-            vec2 gWarp = vec2(sin(projXZ.y * 0.34 + uTime * 0.55) * 0.036, cos(projXZ.x * 0.32 - uTime * 0.48) * 0.036);
-            vec2 cUv1 = projXZ * 0.14 + gWarp + vec2(uTime * 0.018, uTime * 0.013);
-            vec2 cUv2 = mat2(0.75, -0.66, 0.66, 0.75) * projXZ * 0.185 - gWarp * 0.8 + vec2(-uTime * 0.015, uTime * 0.016) + vec2(0.31, 0.67);
-            vec3 cs1 = texture2D(uCausticMap, cUv1).rgb;
-            vec3 cs2 = texture2D(uCausticMap, cUv2).rgb;
-            float pEnv = smoothstep(0.20, 0.82, cs1.g * 0.55 + cs2.g * 0.45);
-            float cWeb = (max(cs1.r * 0.78, cs2.r * 0.72) + cs1.r * cs2.r * 0.42 + cs1.b * cs2.b * 0.24 * shallowK) * (0.34 + 0.66 * pEnv);
+            vec2 surfaceXZ = vOsWorldPos.xz + sDirG.xz * (wDepth / max(sDirG.y, 0.35));
+            float cWeb = projectedCaustic(uCausticMap, surfaceXZ, wDepth, uTime, shallowK);
             float upMask = smoothstep(0.18, 0.74, osN.y);
             float cFade = 1.0 - smoothstep(14.0, 32.0, length(cameraPosition - vOsWorldPos));
             vec3 cTint = mix(vec3(0.76, 0.86, 0.90), vec3(0.92, 0.90, 0.76), shallowK);
-            vec3 cAdd = cTint * cWeb * uOsCausticStr * min(depthAtten, 0.85) * upMask * (0.30 + 0.70 * cFade) * (0.45 + 0.55 * sunLit);
+            float warmDirect = max(0.0, dot(reflectedLight.directDiffuse, vec3(1.08, 0.16, -0.42)));
+            float causticVis = smoothstep(0.03, 0.24, warmDirect);
+            vec3 cAdd = cTint * cWeb * uOsCausticStr * min(depthAtten, 0.85) * upMask * (0.30 + 0.70 * cFade) * causticVis;
             gl_FragColor.rgb += cAdd / (vec3(1.0) + cAdd * 0.90);
           }
 
