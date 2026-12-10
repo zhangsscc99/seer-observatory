@@ -1286,12 +1286,12 @@ function normalizeTripoGlb<Id extends ToonGlbId>(
 
 const PET_CALIBRATION: Record<OceanStarPetId, GlbCalibration> = {
   yanhuohou: {
-    category: 'coral', baseRotY: 0, tint: 0xffffff, satBoost: 1, brightness: 1.12,
+    category: 'coral', baseRotY: -Math.PI / 2, tint: 0xffffff, satBoost: 1, brightness: 1.12,
     maxSaturation: 0.86, albedoFloor: 0.022, normalScale: 0.62, sssStrength: 0,
     rimColor: 0xffd9af, rimStrength: 0.24, coolShadowStrength: 0.25, specStrength: 0.15,
   },
   beier: {
-    category: 'coral', baseRotY: 0, tint: 0xffffff, satBoost: 1, brightness: 1.10,
+    category: 'coral', baseRotY: -Math.PI / 2, tint: 0xffffff, satBoost: 1, brightness: 1.10,
     maxSaturation: 0.83, albedoFloor: 0.022, normalScale: 0.62, sssStrength: 0,
     rimColor: 0xbaf4de, rimStrength: 0.22, coolShadowStrength: 0.27, specStrength: 0.22,
   },

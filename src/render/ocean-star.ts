@@ -1692,7 +1692,7 @@ export class OceanStarController {
     this.group = new THREE.Group();
     this.group.name = 'ocean-star-scene';
     this.group.visible = false;
-    this.pets = new OceanStarPets(this.world, this.mats);
+    this.pets = new OceanStarPets(this.world, this.mats, this.camObstacles);
     this.group.add(this.pets.group);
     this.streaming = new OceanStarStreaming(this.group, streamConfig);
 
@@ -4183,6 +4183,7 @@ export class OceanStarController {
     this.clearFootParticles();
     this.heroPos.set(this.walker.x, this.walker.y, this.walker.z);
     this.heroHeading = this.walker.heading;
+    this.pets.resetCompanion(this.heroPos, this.heroHeading);
     this.heroInitialized = true;
     this.camInitialized = false;
     this.resetCameraSprings();
@@ -4543,6 +4544,7 @@ export class OceanStarController {
     this.heroHeading = wrapAngleRad(this.heroHeading + clamp(rawHeadStep, -maxHeadStep, maxHeadStep));
 
     const visualSpeed = safeDt > 1e-4 ? Math.hypot(this.heroPos.x - prevHeroX, this.heroPos.z - prevHeroZ) / safeDt : 0;
+    this.pets.updateCompanion(this.heroPos, this.heroHeading, safeDt);
 
     if (this.robotView) {
       this.robotView.group.visible = this.revealed && (!this.camOverride || this.camOverride.showHero);

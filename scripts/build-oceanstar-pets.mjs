@@ -42,7 +42,7 @@ for (const [name, triangleLimit] of [['yanhuohou', 10500], ['beier', 2400]]) {
   }
   const [reduced, error] = MeshoptSimplifier.simplifyWithAttributes(
     indices, positions, 3, attributes, 5, [0.12, 0.12, 0.12, 0.4, 0.4], null,
-    triangleLimit * 3, 0.045, ['Permissive'],
+    triangleLimit * 3, 0.045,
   );
   if (reduced.length / 3 > triangleLimit) throw new Error(`${name}: triangle budget exceeded`);
   const [remap, count] = MeshoptEncoder.reorderMesh(reduced, true, true);
