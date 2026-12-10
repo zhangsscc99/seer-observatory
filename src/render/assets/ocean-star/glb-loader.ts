@@ -46,6 +46,9 @@ export type OceanStarGlbId =
   | 'crystal'
   | 'mushroom-pink';
 
+export type OceanStarPetId = 'yanhuohou' | 'beier';
+type ToonGlbId = OceanStarGlbId | OceanStarPetId;
+
 export interface GlbCalibration {
   /** Material color category enforcing A40 per-category saturation ceiling */
   category: MaterialColorCategory;
@@ -59,6 +62,7 @@ export interface GlbCalibration {
   brightness: number;
   /** Shadow floor lift for bright soft toon props */
   albedoFloor?: number;
+  maxSaturation?: number;
   /** Optional cool-stone recolor target (e.g. blue-grey plateau-a -> warm sandstone) */
   recolorCoolTo?: number;
   recolorCoolStrength?: number;
@@ -95,7 +99,7 @@ export interface GlbCalibration {
   sandBurialHeight?: number;
 }
 
-const GLB_MATERIAL_CLASS_MAP: Record<OceanStarGlbId, MaterialClassId> = {
+const GLB_MATERIAL_CLASS_MAP: Record<ToonGlbId, MaterialClassId> = {
   'rock-pitted-a': 'rock',
   'stone-emblem': 'rock',
   'coral-orange': 'coral',
@@ -116,6 +120,8 @@ const GLB_MATERIAL_CLASS_MAP: Record<OceanStarGlbId, MaterialClassId> = {
   'seaweed-green': 'seagrass',
   crystal: 'shell',
   'mushroom-pink': 'coral',
+  yanhuohou: 'coral',
+  beier: 'shell',
 };
 
 export interface OceanStarGlbSpec {
@@ -562,8 +568,8 @@ export const STREAMED_CAVE_ID = 'cave-crystal' as const;
 const STARTUP_GLBS = OCEAN_STAR_GLB_CATALOG.filter((spec) => spec.id !== STREAMED_CAVE_ID);
 export const OCEAN_STAR_STARTUP_ASSET_COUNT = STARTUP_GLBS.length + 4; // Coarse cave, shell, terrain maps and first-frame geometry
 
-export interface LoadedGlbAsset {
-  id: OceanStarGlbId;
+export interface LoadedGlbAsset<Id extends ToonGlbId = OceanStarGlbId> {
+  id: Id;
   /** Normalized single geometry: centered X/Z, base resting on y=0, height=1.0 */
   geometry: THREE.BufferGeometry;
   /** Calibrated Genshin-style cel-shaded material matching REF1 palette */
@@ -638,7 +644,8 @@ function createCalibratedToonMaterial(
   srcMat: THREE.Material | undefined,
   cal: GlbCalibration,
   mats: OceanStarMaterials,
-  assetId: OceanStarGlbId = 'rock-pitted-a',
+  assetId: ToonGlbId = 'rock-pitted-a',
+  packedPbr: THREE.Texture | null = null,
 ): THREE.MeshToonMaterial {
   const matClass: MaterialClassId = cal.materialClass ?? GLB_MATERIAL_CLASS_MAP[assetId] ?? 'rock';
   const preset = MATERIAL_CLASS_PRESETS[matClass];
@@ -657,12 +664,14 @@ function createCalibratedToonMaterial(
     map,
     normalMap,
     normalScale: new THREE.Vector2(nScale, nScale),
+    aoMap: packedPbr,
+    aoMapIntensity: 0.65,
     gradientMap: mats.gradientMap,
     side: cal.doubleSided || preset.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
   });
   mat.name = `ocean-star:${assetId}`;
 
-  const maxSat = MATERIAL_SATURATION_CAPS[cal.category];
+  const maxSat = cal.maxSaturation ?? MATERIAL_SATURATION_CAPS[cal.category];
   const clampedTintHex = clampRgbHexSaturation(cal.tint, maxSat);
   const clampedRimHex = clampRgbHexSaturation(cal.rimColor, Math.min(maxSat, 0.22));
   const clampedRecolorHex = clampRgbHexSaturation(cal.recolorCoolTo ?? 0xffffff, maxSat);
@@ -729,7 +738,7 @@ function createCalibratedToonMaterial(
   }
 
   mat.customProgramCacheKey = () =>
-    `os-glb-uw-v10-${matClass}-${cal.category}-${recolorStr > 0 ? 1 : 0}-${colorModeNum}-${glowMode}-${sway > 0 ? 1 : 0}-${causticStr > 0 ? 1 : 0}-${rockDetail > 0 ? 1 : 0}-${sssStr > 0 ? 1 : 0}-${iridStr > 0 ? 1 : 0}`;
+    `os-glb-uw-v10-${matClass}-${cal.category}-${recolorStr > 0 ? 1 : 0}-${colorModeNum}-${glowMode}-${sway > 0 ? 1 : 0}-${causticStr > 0 ? 1 : 0}-${rockDetail > 0 ? 1 : 0}-${sssStr > 0 ? 1 : 0}-${iridStr > 0 ? 1 : 0}-${packedPbr ? 1 : 0}`;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = mats.shared.uTime;
@@ -993,6 +1002,12 @@ function createCalibratedToonMaterial(
           vec3 osViewDirW = normalize(cameraPosition - vOsWorldPos);
           vec3 osSunDir = normalize(uSunDirWorld);
           float osMicroRough = uOsMatRoughness;
+          float osMetalness = uOsMatMetalness;
+          ${packedPbr ? `// Tripo packs ambient occlusion, roughness and metalness into RGB.
+          vec3 packedPbr = texture2D(aoMap, vAoMapUv).rgb;
+          osMicroRough = packedPbr.g;
+          osMetalness = packedPbr.b;
+          osN = normalize(transformNormalByInverseViewMatrix(normal, viewMatrix));` : ''}
 
           // Triplanar geological rock strata, multi-scale detail normals, curvature crevice AO & weathered edge wear
           if (uOsRockDetail > 0.001) {
@@ -1059,7 +1074,7 @@ function createCalibratedToonMaterial(
           float specPow = mix(42.0, 9.0, specRough);
           float specScale = mix(1.50, 0.38, specRough);
           float osSpec = smoothstep(0.50, 0.92, pow(max(dot(osN, osHalf), 0.0), specPow)) * uOsSpecStr * specScale * sunLit;
-          vec3 osSpecCol = mix(vec3(0.94, 0.96, 0.98), gl_FragColor.rgb * 1.15 + vec3(0.18), clamp(uOsMatMetalness * 1.2, 0.0, 0.75));
+          vec3 osSpecCol = mix(vec3(0.94, 0.96, 0.98), gl_FragColor.rgb * 1.15 + vec3(0.18), clamp(osMetalness * 1.2, 0.0, 0.75));
           gl_FragColor.rgb += osSpecCol * osSpec;
 
           // #04 + A38 ③ View-dependent underwater subsurface translucency for corals (fleshy backlit coral tips & branches)
@@ -1229,27 +1244,33 @@ function disposeGlbScene(root: THREE.Object3D, keepGeometry?: THREE.BufferGeomet
   }
 }
 
-function normalizeTripoGlb(
-  id: OceanStarGlbId,
+function normalizeTripoGlb<Id extends ToonGlbId>(
+  id: Id,
   root: THREE.Object3D,
   cal: GlbCalibration,
   mats: OceanStarMaterials,
-  { originalBounds, requireNormalMap }: { originalBounds?: readonly number[]; requireNormalMap?: boolean } = {},
-): LoadedGlbAsset {
+  { originalBounds, requireNormalMap, requirePbr }: {
+    originalBounds?: readonly number[];
+    requireNormalMap?: boolean;
+    requirePbr?: boolean;
+  } = {},
+): LoadedGlbAsset<Id> {
   let geo: THREE.BufferGeometry | undefined;
   let material: THREE.MeshToonMaterial | undefined;
   try {
     const mesh = glbMesh(root);
     const src = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
     if (!src.map || !mesh.geometry.hasAttribute('uv')) throw new Error(`${id}: missing albedo or UVs`);
-    if (requireNormalMap && ![src.map, src.normalMap].every((texture) => {
+    const packedPbr = requirePbr ? src.roughnessMap : null;
+    const requiredMaps = requirePbr ? [src.map, src.normalMap, packedPbr, src.metalnessMap] : [src.map, src.normalMap];
+    if ((requirePbr || requireNormalMap) && !requiredMaps.every((texture) => {
       const image = texture?.image as { width?: number; height?: number } | undefined;
       return (image?.width ?? 0) > 0 && (image?.height ?? 0) > 0;
     })) {
-      throw new Error(`${id}: missing base color or normal texture`);
+      throw new Error(`${id}: missing required textures`);
     }
     geo = normalizeGeometry(mesh, cal.baseRotY, originalBounds);
-    material = createCalibratedToonMaterial(src, cal, mats, id);
+    material = createCalibratedToonMaterial(src, cal, mats, id, packedPbr);
     const size = geo.boundingBox!.getSize(new THREE.Vector3());
     return {
       id,
@@ -1261,6 +1282,24 @@ function normalizeTripoGlb(
   } finally {
     disposeGlbScene(root, geo, material);
   }
+}
+
+const PET_CALIBRATION: Record<OceanStarPetId, GlbCalibration> = {
+  yanhuohou: {
+    category: 'coral', baseRotY: 0, tint: 0xffffff, satBoost: 1, brightness: 1.12,
+    maxSaturation: 0.86, albedoFloor: 0.022, normalScale: 0.62, sssStrength: 0,
+    rimColor: 0xffd9af, rimStrength: 0.24, coolShadowStrength: 0.25, specStrength: 0.15,
+  },
+  beier: {
+    category: 'coral', baseRotY: 0, tint: 0xffffff, satBoost: 1, brightness: 1.10,
+    maxSaturation: 0.83, albedoFloor: 0.022, normalScale: 0.62, sssStrength: 0,
+    rimColor: 0xbaf4de, rimStrength: 0.22, coolShadowStrength: 0.27, specStrength: 0.22,
+  },
+};
+
+export async function loadOceanStarPet(id: OceanStarPetId, mats: OceanStarMaterials): Promise<LoadedGlbAsset<OceanStarPetId>> {
+  const gltf = await loadOceanStarGltf(`${import.meta.env.BASE_URL}models/pets/${id}.glb`);
+  return normalizeTripoGlb(id, gltf.scene, PET_CALIBRATION[id], mats, { requirePbr: true });
 }
 
 export function caveCrystalStreamSource(): StreamSource {
