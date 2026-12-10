@@ -1,8 +1,9 @@
 import {
-  cameraVolumeSignedDist, maxSupportHeightAround, OCEAN_STAR, type CameraObstacleVolume,
+  biomeAt, cameraVolumeSignedDist, maxSupportHeightAround, OCEAN_STAR, pathCenterXAt, supportHeightAt,
+  type CameraObstacleVolume,
   type OceanStarWorld, type Vec3,
 } from './ocean-star.ts';
-import { angleDelta, clamp, damp } from './rng.ts';
+import { angleDelta, clamp, damp, mulberry32 } from './rng.ts';
 
 export const COMPANION = {
   height: 0.78,
@@ -14,7 +15,7 @@ export const COMPANION = {
 } as const;
 
 const COMPANION_MIN_DISTANCE = OCEAN_STAR.playerRadius + COMPANION.radius + COMPANION.heroClearance;
-const SLOT_BEARING = -1.72; // To the player's right and slightly behind.
+const SLOT_BEARING = -1.04; // Forward flank keeps the companion in the narrow portrait view.
 const SLOT_TURNS = [0, Math.PI / 3, -Math.PI / 3, Math.PI * 2 / 3, -Math.PI * 2 / 3, Math.PI];
 const STEER_TURNS = [0, 0.68, -0.68, 1.24, -1.24, 1.72, -1.72];
 
@@ -138,5 +139,125 @@ export class CompanionMotion {
     const desiredHeading = idleHeading + angleDelta(idleHeading, travelHeading) * moving;
     this.heading += clamp(angleDelta(this.heading, desiredHeading) * damp(9, dt), -5.6 * dt, 5.6 * dt);
     this.pitch += ((Math.sin(this.phase) * 0.024 + pace * 0.044) - this.pitch) * damp(8, dt);
+  }
+}
+
+const BEIER_HABITATS = [
+  { habitat: 'reef', biome: 'core', count: 5, spreadX: 2.2, spreadZ: 2.7 },
+  { habitat: 'coral-forest', biome: 'north', count: 3, spreadX: 3.1, spreadZ: 3.5 },
+  { habitat: 'sand-flat', biome: 'south', count: 4, spreadX: 2.7, spreadZ: 2.5 },
+] as const;
+
+type BeierHabitat = typeof BEIER_HABITATS[number]['habitat'];
+
+export const BEIER = {
+  radius: 0.43,
+  height: 0.61,
+  approach: 1.85,
+  relax: 2.35,
+  homeSpacing: 1.06,
+  roamRadius: 1.08,
+  roamSpeed: 0.23,
+  retreatSpeed: 0.62,
+} as const;
+
+export interface BeierHome extends Vec3 {
+  habitat: BeierHabitat;
+  height: number;
+  heading: number;
+  phase: number;
+}
+
+export function buildBeierHomes(world: OceanStarWorld, obstacles: readonly CameraObstacleVolume[]): BeierHome[] {
+  const rng = mulberry32(530175);
+  const homes: BeierHome[] = [];
+  for (const { habitat, biome, count, spreadX, spreadZ } of BEIER_HABITATS) {
+    const center = world.biomes[biome].waypoint;
+    let placed = 0;
+    for (let i = 0; i < 240 && placed < count; i++) {
+      const angle = rng() * Math.PI * 2;
+      const radial = Math.sqrt(rng());
+      const x = center.x + Math.cos(angle) * radial * spreadX;
+      const z = center.z + Math.sin(angle) * radial * spreadZ;
+      if (biomeAt(x, z) !== biome || Math.hypot(x - world.spawn.x, z - world.spawn.z) < 1.95) continue;
+      if (habitat === 'reef' && Math.abs(x - pathCenterXAt(z)) < 0.52) continue;
+      if (homes.some((home) => Math.hypot(x - home.x, z - home.z) < BEIER.homeSpacing)) continue;
+      const y = maxSupportHeightAround(x, z, BEIER.radius, world) + 0.018;
+      if (y - supportHeightAt(x, z, world) > 0.16 || !petVolumeIsClear(x, y, z, BEIER.radius, BEIER.height, obstacles)) continue;
+      homes.push({
+        habitat, x, y, z,
+        height: 0.49 + rng() * 0.10,
+        heading: Math.atan2(world.spawn.x - x, world.spawn.z - z) + (rng() - 0.5) * 0.94,
+        phase: rng() * Math.PI * 2,
+      });
+      placed++;
+    }
+    if (placed < count) throw new Error(`Beier habitat ${habitat} has only ${placed}/${count} clear sites`);
+  }
+  return homes;
+}
+
+export class BeierMotion {
+  readonly position: Vec3;
+  heading: number;
+  pitch = 0;
+  roll = 0;
+  tuck = 0;
+  retreating = false;
+  private phase: number;
+  private vx = 0;
+  private vz = 0;
+
+  constructor(readonly home: BeierHome) {
+    this.position = { x: home.x, y: home.y, z: home.z };
+    this.heading = home.heading;
+    this.phase = home.phase;
+  }
+
+  update(
+    hero: Vec3, dt: number, world: OceanStarWorld, obstacles: readonly CameraObstacleVolume[],
+    neighbors: readonly BeierMotion[], companion: Vec3,
+  ): void {
+    if (dt <= 0) return;
+    const pet = this.position;
+    const awayX = pet.x - hero.x;
+    const awayZ = pet.z - hero.z;
+    const heroDistance = Math.hypot(awayX, awayZ, Math.max(0, Math.abs(pet.y - hero.y) - 0.55));
+    this.retreating = heroDistance < (this.retreating ? BEIER.relax : BEIER.approach);
+    this.tuck += ((this.retreating ? 1 : 0) - this.tuck) * damp(this.retreating ? 8 : 3.2, dt);
+
+    this.phase += dt * 0.59;
+    let aimX = this.home.x + Math.cos(this.phase) * 0.43 - pet.x;
+    let aimZ = this.home.z + Math.sin(this.phase * 0.83) * 0.33 - pet.z;
+    let speed: number = BEIER.roamSpeed;
+    if (this.retreating) {
+      const away = heroDistance > 0.01 ? Math.atan2(awayX, awayZ) : this.home.heading + Math.PI;
+      aimX = Math.sin(away);
+      aimZ = Math.cos(away);
+      speed = BEIER.retreatSpeed;
+    }
+    const gain = Math.min(1.8, speed / Math.max(0.001, Math.hypot(aimX, aimZ)));
+    this.vx += (aimX * gain - this.vx) * damp(5.5, dt);
+    this.vz += (aimZ * gain - this.vz) * damp(5.5, dt);
+    const travel = Math.hypot(this.vx, this.vz) * dt;
+    const angle = Math.atan2(this.vx, this.vz);
+    let facing = this.home.heading + Math.sin(this.phase) * 0.36;
+    for (const turn of STEER_TURNS) {
+      const x = pet.x + Math.sin(angle + turn) * travel;
+      const z = pet.z + Math.cos(angle + turn) * travel;
+      if (Math.hypot(this.home.x - x, this.home.z - z) > BEIER.roamRadius) continue;
+      if (neighbors.some((other) => other !== this && Math.hypot(x - other.position.x, z - other.position.z) < BEIER.radius * 2)) continue;
+      if (Math.abs(companion.y - pet.y) < BEIER.height && Math.hypot(x - companion.x, z - companion.z) < BEIER.radius + COMPANION.radius) continue;
+      const y = maxSupportHeightAround(x, z, BEIER.radius, world) + 0.018;
+      if (Math.abs(y - pet.y) > travel * 0.72 + 0.001 || !petVolumeIsClear(x, y, z, BEIER.radius, BEIER.height, obstacles)) continue;
+      pet.x = x;
+      pet.y = y;
+      pet.z = z;
+      if (this.retreating) facing = angle + turn;
+      break;
+    }
+    this.heading += clamp(angleDelta(this.heading, facing) * damp(4.2, dt), -2.7 * dt, 2.7 * dt);
+    this.pitch = Math.sin(this.phase * 2.6) * (0.045 - this.tuck * 0.03) - this.tuck * 0.07;
+    this.roll = Math.cos(this.phase * 2.0) * (0.06 - this.tuck * 0.044);
   }
 }

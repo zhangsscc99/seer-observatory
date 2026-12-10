@@ -4544,7 +4544,8 @@ export class OceanStarController {
     this.heroHeading = wrapAngleRad(this.heroHeading + clamp(rawHeadStep, -maxHeadStep, maxHeadStep));
 
     const visualSpeed = safeDt > 1e-4 ? Math.hypot(this.heroPos.x - prevHeroX, this.heroPos.z - prevHeroZ) / safeDt : 0;
-    this.pets.updateCompanion(this.heroPos, this.heroHeading, safeDt);
+    this.pets.showCompanion(!this.camOverride || this.camOverride.showHero);
+    this.pets.update(this.heroPos, this.heroHeading, safeDt);
 
     if (this.robotView) {
       this.robotView.group.visible = this.revealed && (!this.camOverride || this.camOverride.showHero);
@@ -5158,7 +5159,6 @@ export class OceanStarController {
       camera.updateProjectionMatrix();
     }
 
-    this.pets.showCompanion(!this.camOverride || this.camOverride.showHero);
     this.mats.timeUniform.value = time;
     this.waterSurfaceDome.position.copy(camera.position);
     this.motes.position.y = Math.sin(time * 0.6) * 0.28;

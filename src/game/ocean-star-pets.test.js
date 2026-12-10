@@ -2419,7 +2419,7 @@ var COMPANION = {
   maxSpeed: 12.4
 };
 var COMPANION_MIN_DISTANCE = OCEAN_STAR.playerRadius + COMPANION.radius + COMPANION.heroClearance;
-var SLOT_BEARING = -1.72;
+var SLOT_BEARING = -1.04;
 var SLOT_TURNS = [0, Math.PI / 3, -Math.PI / 3, Math.PI * 2 / 3, -Math.PI * 2 / 3, Math.PI];
 var STEER_TURNS = [0, 0.68, -0.68, 1.24, -1.24, 1.72, -1.72];
 function petVolumeIsClear(x, y, z, radius, height, obstacles) {
@@ -2532,6 +2532,111 @@ var CompanionMotion = class {
     this.pitch += (Math.sin(this.phase) * 0.024 + pace * 0.044 - this.pitch) * damp(8, dt2);
   }
 };
+var BEIER_HABITATS = [
+  { habitat: "reef", biome: "core", count: 5, spreadX: 2.2, spreadZ: 2.7 },
+  { habitat: "coral-forest", biome: "north", count: 3, spreadX: 3.1, spreadZ: 3.5 },
+  { habitat: "sand-flat", biome: "south", count: 4, spreadX: 2.7, spreadZ: 2.5 }
+];
+var BEIER = {
+  radius: 0.43,
+  height: 0.61,
+  approach: 1.85,
+  relax: 2.35,
+  homeSpacing: 1.06,
+  roamRadius: 1.08,
+  roamSpeed: 0.23,
+  retreatSpeed: 0.62
+};
+function buildBeierHomes(world2, obstacles) {
+  const rng = mulberry32(530175);
+  const homes = [];
+  for (const { habitat, biome, count, spreadX, spreadZ } of BEIER_HABITATS) {
+    const center = world2.biomes[biome].waypoint;
+    let placed = 0;
+    for (let i = 0; i < 240 && placed < count; i++) {
+      const angle = rng() * Math.PI * 2;
+      const radial = Math.sqrt(rng());
+      const x = center.x + Math.cos(angle) * radial * spreadX;
+      const z = center.z + Math.sin(angle) * radial * spreadZ;
+      if (biomeAt(x, z) !== biome || Math.hypot(x - world2.spawn.x, z - world2.spawn.z) < 1.95) continue;
+      if (habitat === "reef" && Math.abs(x - pathCenterXAt(z)) < 0.52) continue;
+      if (homes.some((home) => Math.hypot(x - home.x, z - home.z) < BEIER.homeSpacing)) continue;
+      const y = maxSupportHeightAround(x, z, BEIER.radius, world2) + 0.018;
+      if (y - supportHeightAt(x, z, world2) > 0.16 || !petVolumeIsClear(x, y, z, BEIER.radius, BEIER.height, obstacles)) continue;
+      homes.push({
+        habitat,
+        x,
+        y,
+        z,
+        height: 0.49 + rng() * 0.1,
+        heading: Math.atan2(world2.spawn.x - x, world2.spawn.z - z) + (rng() - 0.5) * 0.94,
+        phase: rng() * Math.PI * 2
+      });
+      placed++;
+    }
+    if (placed < count) throw new Error(`Beier habitat ${habitat} has only ${placed}/${count} clear sites`);
+  }
+  return homes;
+}
+var BeierMotion = class {
+  constructor(home) {
+    this.home = home;
+    this.position = { x: home.x, y: home.y, z: home.z };
+    this.heading = home.heading;
+    this.phase = home.phase;
+  }
+  position;
+  heading;
+  pitch = 0;
+  roll = 0;
+  tuck = 0;
+  retreating = false;
+  phase;
+  vx = 0;
+  vz = 0;
+  update(hero, dt2, world2, obstacles, neighbors, companion) {
+    if (dt2 <= 0) return;
+    const pet = this.position;
+    const awayX = pet.x - hero.x;
+    const awayZ = pet.z - hero.z;
+    const heroDistance = Math.hypot(awayX, awayZ, Math.max(0, Math.abs(pet.y - hero.y) - 0.55));
+    this.retreating = heroDistance < (this.retreating ? BEIER.relax : BEIER.approach);
+    this.tuck += ((this.retreating ? 1 : 0) - this.tuck) * damp(this.retreating ? 8 : 3.2, dt2);
+    this.phase += dt2 * 0.59;
+    let aimX = this.home.x + Math.cos(this.phase) * 0.43 - pet.x;
+    let aimZ = this.home.z + Math.sin(this.phase * 0.83) * 0.33 - pet.z;
+    let speed = BEIER.roamSpeed;
+    if (this.retreating) {
+      const away = heroDistance > 0.01 ? Math.atan2(awayX, awayZ) : this.home.heading + Math.PI;
+      aimX = Math.sin(away);
+      aimZ = Math.cos(away);
+      speed = BEIER.retreatSpeed;
+    }
+    const gain = Math.min(1.8, speed / Math.max(1e-3, Math.hypot(aimX, aimZ)));
+    this.vx += (aimX * gain - this.vx) * damp(5.5, dt2);
+    this.vz += (aimZ * gain - this.vz) * damp(5.5, dt2);
+    const travel = Math.hypot(this.vx, this.vz) * dt2;
+    const angle = Math.atan2(this.vx, this.vz);
+    let facing = this.home.heading + Math.sin(this.phase) * 0.36;
+    for (const turn of STEER_TURNS) {
+      const x = pet.x + Math.sin(angle + turn) * travel;
+      const z = pet.z + Math.cos(angle + turn) * travel;
+      if (Math.hypot(this.home.x - x, this.home.z - z) > BEIER.roamRadius) continue;
+      if (neighbors.some((other) => other !== this && Math.hypot(x - other.position.x, z - other.position.z) < BEIER.radius * 2)) continue;
+      if (Math.abs(companion.y - pet.y) < BEIER.height && Math.hypot(x - companion.x, z - companion.z) < BEIER.radius + COMPANION.radius) continue;
+      const y = maxSupportHeightAround(x, z, BEIER.radius, world2) + 0.018;
+      if (Math.abs(y - pet.y) > travel * 0.72 + 1e-3 || !petVolumeIsClear(x, y, z, BEIER.radius, BEIER.height, obstacles)) continue;
+      pet.x = x;
+      pet.y = y;
+      pet.z = z;
+      if (this.retreating) facing = angle + turn;
+      break;
+    }
+    this.heading += clamp(angleDelta(this.heading, facing) * damp(4.2, dt2), -2.7 * dt2, 2.7 * dt2);
+    this.pitch = Math.sin(this.phase * 2.6) * (0.045 - this.tuck * 0.03) - this.tuck * 0.07;
+    this.roll = Math.cos(this.phase * 2) * (0.06 - this.tuck * 0.044);
+  }
+};
 
 // src/game/ocean-star-pets.test.ts
 var world = buildOceanStarWorld();
@@ -2592,4 +2697,42 @@ test("the companion stays clear of the seabed, steps and reef obstacles along th
     const distance = Math.hypot(x - hero.x, z - hero.z);
     assert.ok(distance <= COMPANION.maxDistance && distance >= OCEAN_STAR.playerRadius + COMPANION.radius + COMPANION.heroClearance - 1e-8);
   }
+});
+test("Beier populate three unequal habitat clusters on clear seabed", () => {
+  const obstacles = buildCameraObstacles(world);
+  const homes = buildBeierHomes(world, obstacles);
+  const habitats = { reef: { biome: "core", count: 0 }, "coral-forest": { biome: "north", count: 0 }, "sand-flat": { biome: "south", count: 0 } };
+  assert.deepEqual(homes, buildBeierHomes(world, obstacles));
+  assert.ok(homes.length >= 10);
+  for (const [index, home] of homes.entries()) {
+    const habitat = habitats[home.habitat];
+    habitat.count++;
+    assert.equal(biomeAt(home.x, home.z), habitat.biome);
+    const center = world.biomes[biomeAt(home.x, home.z)].waypoint;
+    assert.ok(Math.hypot(home.x - center.x, home.z - center.z) < 3.6);
+    assert.ok(petVolumeIsClear(home.x, home.y, home.z, BEIER.radius, BEIER.height, obstacles));
+    assert.ok(homes.slice(index + 1).every((other) => Math.hypot(home.x - other.x, home.z - other.z) >= BEIER.homeSpacing));
+  }
+  assert.deepEqual(Object.values(habitats).map(({ count }) => count), [5, 3, 4]);
+});
+test("nearby players trigger a slow Beier retreat and the shell relaxes once they leave", () => {
+  const flatWorld = { ...world, terrainHeight: () => 0, colliders: [], steps: [] };
+  const pet = new BeierMotion({ x: 0, y: 0.018, z: 0, phase: 1, heading: 0, height: 0.54, habitat: "reef" });
+  const hero = { x: 0, y: 2.7, z: -1.15 };
+  const companion = { x: 20, y: 0, z: 20 };
+  pet.update(hero, dt, flatWorld, [], [pet], companion);
+  assert.equal(pet.retreating, false);
+  hero.y = 0;
+  for (let i = 0; i < 55; i++) {
+    const previous = { ...pet.position };
+    pet.update(hero, dt, flatWorld, [], [pet], companion);
+    assert.equal(pet.retreating, true);
+    assert.ok(Math.hypot(previous.x - pet.position.x, previous.z - pet.position.z) <= BEIER.retreatSpeed * dt + 1e-8);
+  }
+  assert.ok(pet.position.z > 0.3 && pet.tuck > 0.9);
+  hero.z = -4;
+  for (let i = 0; i < 120; i++) pet.update(hero, dt, flatWorld, [], [pet], companion);
+  assert.equal(pet.retreating, false);
+  assert.ok(pet.tuck < 0.01);
+  assert.ok(Math.hypot(pet.position.x, pet.position.z) < BEIER.roamRadius);
 });

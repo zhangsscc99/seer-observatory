@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { COMPANION, CompanionMotion, petVolumeIsClear } from './ocean-star-pets.ts';
-import { buildCameraObstacles, buildOceanStarWorld, maxSupportHeightAround, OCEAN_STAR } from './ocean-star.ts';
+import { BEIER, BeierMotion, buildBeierHomes, COMPANION, CompanionMotion, petVolumeIsClear } from './ocean-star-pets.ts';
+import { biomeAt, buildCameraObstacles, buildOceanStarWorld, maxSupportHeightAround, OCEAN_STAR } from './ocean-star.ts';
 import { angleDelta } from './rng.ts';
 
 const world = buildOceanStarWorld();
@@ -66,4 +66,44 @@ test('the companion stays clear of the seabed, steps and reef obstacles along th
     const distance = Math.hypot(x - hero.x, z - hero.z);
     assert.ok(distance <= COMPANION.maxDistance && distance >= OCEAN_STAR.playerRadius + COMPANION.radius + COMPANION.heroClearance - 1e-8);
   }
+});
+
+test('Beier populate three unequal habitat clusters on clear seabed', () => {
+  const obstacles = buildCameraObstacles(world);
+  const homes = buildBeierHomes(world, obstacles);
+  const habitats = { reef: { biome: 'core', count: 0 }, 'coral-forest': { biome: 'north', count: 0 }, 'sand-flat': { biome: 'south', count: 0 } };
+  assert.deepEqual(homes, buildBeierHomes(world, obstacles));
+  assert.ok(homes.length >= 10);
+  for (const [index, home] of homes.entries()) {
+    const habitat = habitats[home.habitat];
+    habitat.count++;
+    assert.equal(biomeAt(home.x, home.z), habitat.biome);
+    const center = world.biomes[biomeAt(home.x, home.z)].waypoint;
+    assert.ok(Math.hypot(home.x - center.x, home.z - center.z) < 3.6);
+    assert.ok(petVolumeIsClear(home.x, home.y, home.z, BEIER.radius, BEIER.height, obstacles));
+    assert.ok(homes.slice(index + 1).every((other) => Math.hypot(home.x - other.x, home.z - other.z) >= BEIER.homeSpacing));
+  }
+  assert.deepEqual(Object.values(habitats).map(({ count }) => count), [5, 3, 4]);
+});
+
+test('nearby players trigger a slow Beier retreat and the shell relaxes once they leave', () => {
+  const flatWorld = { ...world, terrainHeight: () => 0, colliders: [], steps: [] };
+  const pet = new BeierMotion({ x: 0, y: 0.018, z: 0, phase: 1, heading: 0, height: 0.54, habitat: 'reef' });
+  const hero = { x: 0, y: 2.7, z: -1.15 };
+  const companion = { x: 20, y: 0, z: 20 };
+  pet.update(hero, dt, flatWorld, [], [pet], companion);
+  assert.equal(pet.retreating, false);
+  hero.y = 0;
+  for (let i = 0; i < 55; i++) {
+    const previous = { ...pet.position };
+    pet.update(hero, dt, flatWorld, [], [pet], companion);
+    assert.equal(pet.retreating, true);
+    assert.ok(Math.hypot(previous.x - pet.position.x, previous.z - pet.position.z) <= BEIER.retreatSpeed * dt + 1e-8);
+  }
+  assert.ok(pet.position.z > 0.3 && pet.tuck > 0.9);
+  hero.z = -4;
+  for (let i = 0; i < 120; i++) pet.update(hero, dt, flatWorld, [], [pet], companion);
+  assert.equal(pet.retreating, false);
+  assert.ok(pet.tuck < 0.01);
+  assert.ok(Math.hypot(pet.position.x, pet.position.z) < BEIER.roamRadius);
 });

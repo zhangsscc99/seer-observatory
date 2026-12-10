@@ -40,7 +40,7 @@ export interface OceanStarContactShadowResult {
 let cachedRadialTex: THREE.CanvasTexture | null = null;
 let cachedLinearTex: THREE.CanvasTexture | null = null;
 
-function createUnderwaterContactTextures(): { radial: THREE.CanvasTexture; linear: THREE.CanvasTexture } {
+export function createUnderwaterContactTextures(): { radial: THREE.CanvasTexture; linear: THREE.CanvasTexture } {
   if (!cachedRadialTex) {
     const c = document.createElement('canvas');
     c.width = 128;
