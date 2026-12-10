@@ -126,7 +126,7 @@ const hud = new OceanStarHud({
   },
 });
 const inventory = new Inventory();
-new InventoryPanel(inventory, hud.touchPad.bottomCluster);
+const inventoryPanel = new InventoryPanel(inventory, hud.touchPad.bottomCluster);
 
 // ── WebGL context loss/restore wiring (unified glassmorphism overlays) ─────
 canvas.addEventListener('webglcontextlost', (e) => {
@@ -272,6 +272,7 @@ function renderOneFrame(now: number): void {
   });
 
   post.render();
+  inventoryPanel.renderPreview(now);
   window.__frames++;
   hud.quality?.recordFrame(now);
   if (qualityChange) {
@@ -375,6 +376,8 @@ window.__seer = {
   controls,
   sfx,
   hud,
+  inventory,
+  inventoryPanel,
   loadingScreen,
   post,
   cam,

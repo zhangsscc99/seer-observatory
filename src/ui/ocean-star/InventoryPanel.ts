@@ -5,6 +5,7 @@ import {
   INVENTORY_ITEMS, PET_SPECIES,
   type Inventory, type InventoryItemId, type InventoryState, type OwnedPet, type PetId,
 } from '../../game/inventory.ts';
+import { PetTurntable } from '../../render/pet-turntable.ts';
 import { iconSettings, inventoryIcon } from './icons.ts';
 import { experience, renderAbilities, renderCodex, renderEmpty, renderItems, renderPetInfo } from './inventory-content.ts';
 
@@ -26,6 +27,7 @@ export class InventoryPanel {
   private readonly roster: HTMLElement;
   private readonly rosterCount: HTMLElement;
   private readonly stage: HTMLElement;
+  private readonly stageView: HTMLElement;
   private readonly portrait: HTMLImageElement;
   private readonly rotateButton: HTMLButtonElement;
   private readonly inventory: Inventory;
@@ -34,6 +36,7 @@ export class InventoryPanel {
   private pet: PetId;
   private material: InventoryItemId | null = null;
   private tool: InventoryItemId | null = null;
+  private preview?: PetTurntable;
 
   constructor(inventory: Inventory, actions: HTMLElement) {
     this.inventory = inventory;
@@ -65,7 +68,10 @@ export class InventoryPanel {
         <section class="inventory-pets" data-category-panel="pets" aria-label="精灵">
           <section class="inventory-stage inventory-glass" aria-label="3D 精灵预览">
             <div class="inventory-stage-caption"><h2></h2><span class="inventory-element"></span></div>
-            <div class="inventory-stage-view"><img alt="" draggable="false"></div>
+            <div class="inventory-stage-view">
+              <img alt="" draggable="false" loading="lazy">
+              <span class="inventory-preview-error" role="status">3D 预览暂不可用</span>
+            </div>
           </section>
           <section class="inventory-detail inventory-glass" aria-label="精灵详情">
             <div class="inventory-tabs" role="tablist" aria-label="精灵详情标签"></div>
@@ -106,6 +112,7 @@ export class InventoryPanel {
     this.roster = find('.inventory-roster-track');
     this.rosterCount = find('.inventory-roster-count');
     this.stage = find('.inventory-stage');
+    this.stageView = find('.inventory-stage-view');
     this.portrait = find('.inventory-stage-view img');
     this.rotateButton = find('.inventory-toggle');
 
@@ -135,7 +142,10 @@ export class InventoryPanel {
 
     this.trigger.addEventListener('click', () => this.open());
     this.closeButton.addEventListener('click', () => this.close());
-    this.dialog.addEventListener('close', () => this.trigger.setAttribute('aria-expanded', 'false'));
+    this.dialog.addEventListener('close', () => {
+      this.trigger.setAttribute('aria-expanded', 'false');
+      this.preview?.pause();
+    });
     this.dialog.addEventListener('contextmenu', (event) => event.preventDefault());
     this.rotateButton.addEventListener('click', () => inventory.setAutoRotate(!inventory.snapshot.autoRotate));
     this.roster.addEventListener('click', (event) => {
@@ -155,10 +165,19 @@ export class InventoryPanel {
     inventory.subscribe((state) => this.renderInventory(state));
   }
 
+  renderPreview(now: number): void {
+    if (this.dialog.open && this.category === 'pets') this.preview?.render(now, this.inventory.snapshot.autoRotate);
+  }
+
+  inspectPreview() {
+    return this.preview?.inspect() ?? null;
+  }
+
   private open(): void {
     if (this.dialog.open) return;
     this.dialog.showModal();
     this.trigger.setAttribute('aria-expanded', 'true');
+    this.selectPreview();
   }
 
   private close(): void {
@@ -171,6 +190,7 @@ export class InventoryPanel {
       button.setAttribute('aria-pressed', String(button.dataset.category === category));
     }
     for (const [key, panel] of Object.entries(this.panels)) panel.hidden = key !== category;
+    this.selectPreview();
   }
 
   private selectTab(tab: Tab): void {
@@ -218,6 +238,7 @@ export class InventoryPanel {
       inventoryIcon(this.pet === 'beier' ? 'droplet' : 'flame', 15), species.element,
     );
     this.portrait.src = thumbnails[this.pet];
+    this.selectPreview();
     for (const card of this.roster.querySelectorAll<HTMLButtonElement>('button[data-pet]')) {
       card.setAttribute('aria-pressed', String(card.dataset.pet === this.pet));
     }
@@ -227,6 +248,19 @@ export class InventoryPanel {
     } else {
       renderEmpty(this.tabPanels.info, 'lock', '贝尔 · 待收服', '收服贝尔后可查看等级、经验和技能。');
       renderEmpty(this.tabPanels.abilities, 'lock', '能力尚未解锁', '收服贝尔后可查看能力值。');
+    }
+  }
+
+  private selectPreview(): void {
+    if (!this.dialog.open || this.category !== 'pets') {
+      this.preview?.pause();
+      return;
+    }
+    try {
+      this.preview ??= new PetTurntable(this.stageView);
+      this.preview.select(this.pet);
+    } catch {
+      this.stageView.dataset.preview = 'unavailable';
     }
   }
 
@@ -256,6 +290,7 @@ export class InventoryPanel {
     image.src = thumbnails[id];
     image.alt = '';
     image.draggable = false;
+    image.loading = 'lazy';
     card.innerHTML = `<span><strong>${PET_SPECIES[id].name}</strong><small>${pet ? `Lv. ${pet.level}` : '待收服'}</small></span>
       ${pet ? experience(pet) : '<span class="inventory-empty-meter" aria-hidden="true"></span>'}`;
     card.prepend(image);
