@@ -79,6 +79,13 @@ import type { Sfx } from '../audio/sfx.ts';
 import type { Controls } from '../input/controls.ts';
 import type { PostProcessStatus, QualityTier } from './postprocess.ts';
 import type { HeroAnimationSnapshot, HeroSourceState, RobotView } from './robot.ts';
+import { buildBladeLods, buildGeometryLods, geometryLodsReady, type GeometryLods } from './assets/ocean-star/geometryLod.ts';
+import {
+  AnimatedInstanceBuffer,
+  INSTANCE_PASS_LAYER,
+  InstanceView,
+  StaticInstanceBatch,
+} from './assets/ocean-star/instanceVisibility.ts';
 import { enhanceGlbUnderwaterLighting } from './assets/ocean-star/materials.ts';
 import {
   buildChunkedTerrainSystem,
@@ -95,7 +102,6 @@ import {
   createOceanStarContactShadows,
   createPebbleGeometry,
   createSeagrassBladeGeometry,
-  createSeashellFallbackGeometry,
   createSmallCoralGeometry,
   createSmallFishGeometry,
   getHeightFogSnapshot,
@@ -198,14 +204,6 @@ interface InstanceTransform {
   rotZ?: number;
 }
 
-interface LodManagedBatch {
-  mesh: THREE.InstancedMesh;
-  maxDist: number;
-  totalCount: number;
-  centers: Array<[number, number, number]>;
-  matrices: THREE.Matrix4[];
-}
-
 interface ProximityLodEntry {
   spec: ProximityLandmarkSpec;
   nearGroup: THREE.Group;
@@ -220,7 +218,7 @@ function buildInstancedFromTransforms(
   mat: THREE.Material,
   items: InstanceTransform[],
   opts: { castShadow?: boolean; receiveShadow?: boolean } = {},
-): THREE.InstancedMesh {
+): THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material> {
   const mesh = new THREE.InstancedMesh(geo, mat, items.length);
   mesh.name = name;
   mesh.castShadow = Boolean(opts.castShadow);
@@ -344,9 +342,7 @@ interface BubbleItem {
 }
 
 interface BubbleGroupRuntime {
-  biome: BiomeId;
-  mesh: THREE.InstancedMesh;
-  paramsAttr: THREE.InstancedBufferAttribute;
+  instances: AnimatedInstanceBuffer;
   items: BubbleItem[];
 }
 
@@ -417,10 +413,9 @@ function buildBubbleStreams(
   groups: BubbleGroupRuntime[];
   items: BubbleItem[];
   vents: BubbleVentSpec[];
-  rippleMesh: THREE.InstancedMesh;
+  ripples: StaticInstanceBatch;
   rippleCount: number;
-  sandDustMesh: THREE.InstancedMesh;
-  sandDustAttr: THREE.InstancedBufferAttribute;
+  sandDust: AnimatedInstanceBuffer;
   sandPuffs: BubbleSandPuffItem[];
   totalBubbles: number;
 } {
@@ -581,24 +576,13 @@ function buildBubbleStreams(
     const groupItems = items.filter((it) => it.biome === biome);
     if (!groupItems.length) continue;
     const geo = new THREE.SphereGeometry(1, 16, 12);
-    const bubbleParams = new Float32Array(groupItems.length * 4);
-    for (let i = 0; i < groupItems.length; i++) {
-      const b = groupItems[i];
-      bubbleParams[i * 4] = b.seed;
-      bubbleParams[i * 4 + 1] = b.deformAmp;
-      bubbleParams[i * 4 + 2] = b.tier * 0.5;
-      bubbleParams[i * 4 + 3] = 1.0;
-    }
-    const paramsAttr = new THREE.InstancedBufferAttribute(bubbleParams, 4);
-    paramsAttr.setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('aBubbleParams', paramsAttr);
+    geo.setAttribute('aBubbleParams', new THREE.InstancedBufferAttribute(new Float32Array(groupItems.length * 4), 4));
 
     const mesh = new THREE.InstancedMesh(geo, mats.bubble, groupItems.length);
     mesh.name = `underwater-bubbles-${biome}`;
     mesh.renderOrder = 4;
-    mesh.frustumCulled = false;
     group.add(mesh);
-    groups.push({ biome, mesh, paramsAttr, items: groupItems });
+    groups.push({ instances: new AnimatedInstanceBuffer(mesh, 'main', 'aBubbleParams'), items: groupItems });
   }
 
   // ── Emission Point Concentric Ripples (2 staggered rings per vent, terrain-normal aligned) ──
@@ -609,7 +593,6 @@ function buildBubbleStreams(
   const rippleMesh = new THREE.InstancedMesh(rippleGeo, mats.bubbleRipple, rippleCount);
   rippleMesh.name = 'underwater-bubble-ripples';
   rippleMesh.renderOrder = 3;
-  rippleMesh.frustumCulled = false;
 
   const dummy = new THREE.Object3D();
   const upVec = new THREE.Vector3(0, 1, 0);
@@ -642,9 +625,11 @@ function buildBubbleStreams(
       rippleParams[rIdx * 4 + 3] = v.kind === 'crevice' ? 1.0 : 0.0;
     }
   }
-  rippleGeo.setAttribute('aRippleParams', new THREE.InstancedBufferAttribute(rippleParams, 4));
-  rippleMesh.instanceMatrix.needsUpdate = true;
+  const rippleAttr = new THREE.InstancedBufferAttribute(rippleParams, 4);
+  rippleAttr.setUsage(THREE.DynamicDrawUsage);
+  rippleGeo.setAttribute('aRippleParams', rippleAttr);
   group.add(rippleMesh);
+  const ripples = new StaticInstanceBatch(rippleMesh, group, { mainOnly: true, params: rippleAttr });
 
   // ── Emission Point Sand-Dust / Silt Disturbance Motes (5 subtle puffs per vent) ──
   const sandPuffs: BubbleSandPuffItem[] = [];
@@ -667,15 +652,11 @@ function buildBubbleStreams(
     }
   }
   const dustGeo = new THREE.PlaneGeometry(1, 1);
-  const dustParams = new Float32Array(sandPuffs.length * 4);
-  const sandDustAttr = new THREE.InstancedBufferAttribute(dustParams, 4);
-  sandDustAttr.setUsage(THREE.DynamicDrawUsage);
-  dustGeo.setAttribute('aDustParams', sandDustAttr);
+  dustGeo.setAttribute('aDustParams', new THREE.InstancedBufferAttribute(new Float32Array(sandPuffs.length * 4), 4));
 
   const sandDustMesh = new THREE.InstancedMesh(dustGeo, mats.bubbleSandDust, sandPuffs.length);
   sandDustMesh.name = 'underwater-bubble-sand-puffs';
   sandDustMesh.renderOrder = 3;
-  sandDustMesh.frustumCulled = false;
   group.add(sandDustMesh);
 
   return {
@@ -683,10 +664,9 @@ function buildBubbleStreams(
     groups,
     items,
     vents,
-    rippleMesh,
+    ripples,
     rippleCount,
-    sandDustMesh,
-    sandDustAttr,
+    sandDust: new AnimatedInstanceBuffer(sandDustMesh, 'main', 'aDustParams'),
     sandPuffs,
     totalBubbles: items.length,
   };
@@ -708,8 +688,28 @@ interface FishInstanceRuntime {
 
 interface FishSchoolRuntime {
   spec: FishSchoolSpec;
-  mesh: THREE.InstancedMesh;
+  instances: FishPassBuffers;
   fish: FishInstanceRuntime[];
+}
+
+interface FishPassBuffers {
+  main: AnimatedInstanceBuffer;
+  reflection: AnimatedInstanceBuffer;
+}
+
+function buildFishPassBuffers(
+  mesh: THREE.InstancedMesh,
+  parent: THREE.Group,
+  attribute: string,
+): FishPassBuffers {
+  const reflection = new THREE.InstancedMesh(mesh.geometry.clone(), mesh.material, mesh.count);
+  reflection.name = `${mesh.name}-reflection`;
+  reflection.renderOrder = mesh.renderOrder;
+  parent.add(mesh, reflection);
+  return {
+    main: new AnimatedInstanceBuffer(mesh, 'main', attribute),
+    reflection: new AnimatedInstanceBuffer(reflection, 'reflection', attribute),
+  };
 }
 
 interface SmallFishInstanceRuntime {
@@ -780,9 +780,8 @@ function buildFishSchools(
     const mesh = new THREE.InstancedMesh(geo, matByLayer[spec.depthLayer], fish.length);
     mesh.name = `underwater-fish-school-${spec.id}`;
     mesh.renderOrder = 2;
-    mesh.frustumCulled = false;
-    group.add(mesh);
-    schools.push({ spec, mesh, fish });
+    const instances = buildFishPassBuffers(mesh, group, 'aFishParams');
+    schools.push({ spec, instances, fish });
     totalFish += fish.length;
     countByLayer[spec.depthLayer] += fish.length;
   }
@@ -1501,17 +1500,16 @@ export class OceanStarController {
   private readonly bubbleGroups: BubbleGroupRuntime[];
   private readonly bubbleItems: BubbleItem[];
   private readonly bubbleVents: BubbleVentSpec[];
-  private readonly bubbleRippleMesh: THREE.InstancedMesh;
+  private readonly bubbleRipples: StaticInstanceBatch;
   private readonly bubbleRippleCount: number;
   private readonly bubbleTotalCount: number;
-  private readonly bubbleSandDustMesh: THREE.InstancedMesh;
-  private readonly bubbleSandDustAttr: THREE.InstancedBufferAttribute;
+  private readonly bubbleSandDust: AnimatedInstanceBuffer;
   private readonly bubbleSandPuffs: BubbleSandPuffItem[];
   private readonly fishGroupRoot: THREE.Group;
   private readonly fishSchools: FishSchoolRuntime[];
   private readonly fishTotalCount: number;
   private readonly fishCountByLayer: Record<FishDepthLayer, number>;
-  private readonly smallFishMesh: THREE.InstancedMesh;
+  private readonly smallFishBuffers: FishPassBuffers;
   private readonly smallFishItems: SmallFishInstanceRuntime[];
   private readonly smallFishCount: number;
   private readonly jellyfishMesh: THREE.InstancedMesh;
@@ -1539,7 +1537,7 @@ export class OceanStarController {
   private readonly tmpColorA = new THREE.Color();
   private readonly tmpColorB = new THREE.Color();
   private readonly animDummy = new THREE.Object3D();
-  private readonly lodBatches: LodManagedBatch[] = [];
+  private readonly lodBatches: StaticInstanceBatch[] = [];
   private readonly proximityLodEntries: ProximityLodEntry[] = [];
   private cachedWalkability: WalkabilityReport | null = null;
   private expandedHorizonMeta: { layers: number; arches: number; silhouettes: number } = {
@@ -1588,8 +1586,10 @@ export class OceanStarController {
   private readonly tmpLook = new THREE.Vector3();
   private readonly tmpFoot = new THREE.Vector3();
   private readonly tmpHead = new THREE.Vector3();
-  private readonly tmpFrustum = new THREE.Frustum();
-  private readonly tmpProjScreen = new THREE.Matrix4();
+  private readonly mainInstanceView = new InstanceView();
+  private readonly reflectionInstanceView = new InstanceView();
+  private readonly shadowInstanceView = new InstanceView();
+  private readonly drawingBufferSize = new THREE.Vector2();
   private readonly tmpSphere = new THREE.Sphere();
 
   // Damped protagonist input, visual transform, and third-person spring-arm camera state
@@ -1671,6 +1671,8 @@ export class OceanStarController {
     sun.shadow.camera.right = 115;
     sun.shadow.camera.top = 115;
     sun.shadow.camera.bottom = -115;
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.camera.layers.enable(INSTANCE_PASS_LAYER.shadow);
     sun.shadow.bias = -0.00045;
     sun.shadow.normalBias = 0.085;
     sun.shadow.radius = 4.5;
@@ -1699,6 +1701,7 @@ export class OceanStarController {
     this.waterReflectionRT.texture.name = 'water-reflection-layer';
     this.waterReflectionRT.texture.generateMipmaps = false;
     this.mats.shared.uSceneReflectionMap.value = this.waterReflectionRT.texture;
+    this.waterReflectionCamera.layers.enable(INSTANCE_PASS_LAYER.reflection);
 
     this.terrainSystem = buildChunkedTerrainSystem(this.mats, this.world);
     this.groundMesh = this.terrainSystem.primaryMesh;
@@ -1714,11 +1717,10 @@ export class OceanStarController {
     this.bubbleGroups = bubbles.groups;
     this.bubbleItems = bubbles.items;
     this.bubbleVents = bubbles.vents;
-    this.bubbleRippleMesh = bubbles.rippleMesh;
+    this.bubbleRipples = bubbles.ripples;
     this.bubbleRippleCount = bubbles.rippleCount;
     this.bubbleTotalCount = bubbles.totalBubbles;
-    this.bubbleSandDustMesh = bubbles.sandDustMesh;
-    this.bubbleSandDustAttr = bubbles.sandDustAttr;
+    this.bubbleSandDust = bubbles.sandDust;
     this.bubbleSandPuffs = bubbles.sandPuffs;
     this.group.add(this.bubbleGroupRoot);
 
@@ -1730,10 +1732,9 @@ export class OceanStarController {
     this.group.add(this.fishGroupRoot);
 
     const smallFish = buildSmallFishShoals(this.mats, this.world);
-    this.smallFishMesh = smallFish.mesh;
+    this.smallFishBuffers = buildFishPassBuffers(smallFish.mesh, this.group, 'aFryParams');
     this.smallFishItems = smallFish.items;
     this.smallFishCount = smallFish.totalCount;
-    this.group.add(this.smallFishMesh);
 
     const jellies = buildJellyfishGroup(this.mats, this.world);
     this.jellyfishMesh = jellies.mesh;
@@ -1869,8 +1870,6 @@ export class OceanStarController {
       });
     }
     this.group.add(this.footBubbleMesh);
-
-    this.animateUnderwaterLife(0, 0);
   }
 
   mount(
@@ -1950,7 +1949,7 @@ export class OceanStarController {
 
   /**
    * Load all 20 Tripo GLB assets + CC0 terrain PBR textures + CC0 lambis_shell.glb in parallel.
-   * Rejects if any required 20 GLB fails (§0 zero placeholder contract).
+   * Waits for the original textured assets and their resident geometry levels before revealing.
    */
   async loadAndAssemble(
     onProgress?: (loadedWeight: number, total: number) => void,
@@ -1959,8 +1958,10 @@ export class OceanStarController {
       oceanStarGlbBank.loadAll(this.mats, onProgress),
       this.mats.loadTerrainTextures(),
       loadCc0ShellAsset(this.mats),
+      geometryLodsReady,
     ]);
-    this.cc0ShellLoaded = Boolean(cc0Shell);
+    if (!cc0Shell) throw new Error('场景资源加载失败：lambis_shell.glb');
+    this.cc0ShellLoaded = true;
     if (!this.assembled) {
       this.assembleFromGlbs(glbMap, cc0Shell);
       this.assembled = true;
@@ -1984,30 +1985,9 @@ export class OceanStarController {
     this.revealed = true;
   }
 
-  private registerLodBatch(mesh: THREE.InstancedMesh, items: InstanceTransform[], maxDist: number): void {
-    const dummy = new THREE.Object3D();
-    const matrices: THREE.Matrix4[] = [];
-    const centers: Array<[number, number, number]> = [];
-    for (const t of items) {
-      dummy.position.set(t.x, t.y, t.z);
-      dummy.rotation.set(t.rotX ?? 0, t.rotY, t.rotZ ?? 0);
-      dummy.scale.set(t.sx, t.sy, t.sz);
-      dummy.updateMatrix();
-      matrices.push(dummy.matrix.clone());
-      centers.push([t.x, t.y, t.z]);
-    }
-    this.lodBatches.push({
-      mesh,
-      maxDist,
-      totalCount: items.length,
-      centers,
-      matrices,
-    });
-  }
-
   private assembleFromGlbs(
     glbMap: Map<OceanStarGlbId, LoadedGlbAsset>,
-    cc0Shell: LoadedGlbAsset | null,
+    cc0Shell: LoadedGlbAsset,
   ): void {
     if (this.assembledGroup) {
       this.group.remove(this.assembledGroup);
@@ -2072,15 +2052,14 @@ export class OceanStarController {
       geo: THREE.BufferGeometry,
       mat: THREE.Material,
       transforms: InstanceTransform[],
-      opts: { castShadow?: boolean; receiveShadow?: boolean; lodDist?: number } = {},
+      opts: { castShadow?: boolean; receiveShadow?: boolean; lodDist?: number; geometryLod?: true | GeometryLods } = {},
     ): THREE.InstancedMesh | null => {
       if (!transforms.length) return null;
       const mesh = buildInstancedFromTransforms(name, geo, mat, transforms, opts);
       root.add(mesh);
       this.instancedElementsCount += transforms.length;
-      if (opts.lodDist) {
-        this.registerLodBatch(mesh, transforms, opts.lodDist);
-      }
+      const lods = opts.geometryLod === true ? buildGeometryLods(geo) : opts.geometryLod;
+      this.lodBatches.push(new StaticInstanceBatch(mesh, root, { maxDistance: opts.lodDist, lods }));
       return mesh;
     };
 
@@ -2560,6 +2539,7 @@ export class OceanStarController {
         castShadow: false,
         receiveShadow: true,
         lodDist: 40,
+        geometryLod: true,
       });
       for (const p of list) {
         addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.02, p.scale.z * 1.02);
@@ -2606,6 +2586,7 @@ export class OceanStarController {
         castShadow: false,
         receiveShadow: true,
         lodDist: 40,
+        geometryLod: true,
       });
       for (const p of list) {
         if (p.tier === 'near' && p.pos.y < 1.2) addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.5, p.scale.z * 1.5);
@@ -2734,10 +2715,12 @@ export class OceanStarController {
         sy: p.scale.y,
         sz: p.scale.z,
       }));
-      addInstancedBatch('grass-tuft-instanced', createGrassTuftGeometry(), this.mats.grass, transforms, {
+      const grassLods = buildBladeLods((lod) => createGrassTuftGeometry(undefined, undefined, lod));
+      addInstancedBatch('grass-tuft-instanced', grassLods[0].geometry, this.mats.grass, transforms, {
         castShadow: false,
         receiveShadow: true,
         lodDist: 38,
+        geometryLod: grassLods,
       });
     }
 
@@ -2745,7 +2728,8 @@ export class OceanStarController {
     // + outer mid-lagoon swaying seagrass/kelp clusters (OS-WORLD)
     {
       this.seagrassBandGroups = 0;
-      const bladeGeo = createSeagrassBladeGeometry();
+      const bladeLods = buildBladeLods((lod) => createSeagrassBladeGeometry(undefined, undefined, lod));
+      const bladeGeo = bladeLods[0].geometry;
       const nonFarSeagrass = byKindNonFar('seagrass-blade');
       for (let bIdx = 0; bIdx < this.world.ecology.seagrassBands.length; bIdx++) {
         const band = this.world.ecology.seagrassBands[bIdx];
@@ -2770,6 +2754,7 @@ export class OceanStarController {
           castShadow: false,
           receiveShadow: true,
           lodDist: 46,
+          geometryLod: bladeLods,
         });
         this.seagrassBandGroups++;
       }
@@ -2788,6 +2773,7 @@ export class OceanStarController {
           castShadow: false,
           receiveShadow: true,
           lodDist: 44,
+          geometryLod: bladeLods,
         });
       }
     }
@@ -2855,21 +2841,20 @@ export class OceanStarController {
         rotY: p.rotY,
         rotX: Math.sin(idx * 2.13) * 0.14,
         rotZ: Math.cos(idx * 1.81) * 0.14,
-        sx: p.scale.x * (cc0Shell ? 0.34 : 1.0),
-        sy: p.scale.y * (cc0Shell ? 0.34 : 1.0),
-        sz: p.scale.z * (cc0Shell ? 0.34 : 1.0),
+        sx: p.scale.x * 0.34,
+        sy: p.scale.y * 0.34,
+        sz: p.scale.z * 0.34,
       }));
-      const shellGeo = cc0Shell ? cc0Shell.geometry : createSeashellFallbackGeometry();
-      const shellMat = cc0Shell ? cc0Shell.material : this.mats.shell;
-      this.cc0ShellMat = cc0Shell ? cc0Shell.material : null;
-      addInstancedBatch('cc0-seashells-instanced', shellGeo, shellMat, transforms, {
+      this.cc0ShellMat = cc0Shell.material;
+      addInstancedBatch('cc0-seashells-instanced', cc0Shell.geometry, cc0Shell.material, transforms, {
         castShadow: false,
         receiveShadow: true,
         lodDist: 34,
+        geometryLod: true,
       });
       for (const p of shells) {
         if (p.tier === 'near') {
-          const sx = p.scale.x * (cc0Shell ? 0.34 : 1.0);
+          const sx = p.scale.x * 0.34;
           addContactShadow(p.pos.x, p.pos.z, sx * 2.1, sx * 1.9, 0.014, p.rotY);
         }
       }
@@ -3081,14 +3066,14 @@ export class OceanStarController {
         pittedPeakAsset.geometry,
         this.mats.ridgeNear,
         pittedPeakTransforms,
-        { castShadow: false, receiveShadow: true, lodDist: 220 },
+        { castShadow: false, receiveShadow: true, lodDist: 220, geometryLod: true },
       );
       addInstancedBatch(
         'distant-mountain-glb-plateau-mesas',
         plateauPeakAsset.geometry,
         this.mats.horizonNear,
         plateauPeakTransforms,
-        { castShadow: false, receiveShadow: true, lodDist: 220 },
+        { castShadow: false, receiveShadow: true, lodDist: 220, geometryLod: true },
       );
       this.distantRealPeakCount = pittedPeakTransforms.length + plateauPeakTransforms.length;
 
@@ -3404,11 +3389,11 @@ export class OceanStarController {
 
   private animateUnderwaterLife(time: number, dt = 0): void {
     const d = this.animDummy;
+    const bounds = this.tmpSphere;
     // 1) Update all per-biome A29 Fresnel bubble chain groups (reef crevices & sand vents)
     for (const grp of this.bubbleGroups) {
-      const bParams = grp.paramsAttr.array as Float32Array;
-      for (let i = 0; i < grp.items.length; i++) {
-        const b = grp.items[i];
+      grp.instances.begin();
+      for (const b of grp.items) {
         const frac = (((time * b.speed) / b.spanY + b.phase) % 1 + 1) % 1;
         const y = b.minY + frac * b.spanY;
 
@@ -3434,6 +3419,9 @@ export class OceanStarController {
         const sx = Math.max(0.001, r * xzStretch * (1.0 + cap1));
         const sy = Math.max(0.001, r * b.oblateY * (1.0 - cap1 * 0.85));
         const sz = Math.max(0.001, r * xzStretch * (1.0 + cap2));
+        bounds.center.set(x, y, z);
+        bounds.radius = Math.max(sx, sy, sz) * (1 + 1.22 * b.deformAmp);
+        if (!this.mainInstanceView.intersectsSphere(bounds)) continue;
 
         // Gentle aerodynamic tilt leaning into instantaneous horizontal sway velocity
         const velX = Math.cos(ang1) * b.swayAmp * swayEnv;
@@ -3442,17 +3430,14 @@ export class OceanStarController {
         d.rotation.set(clamp(velZ * 0.45, -0.22, 0.22), b.seed * 0.5, clamp(-velX * 0.45, -0.22, 0.22));
         d.scale.set(sx, sy, sz);
         d.updateMatrix();
-        grp.mesh.setMatrixAt(i, d.matrix);
-        bParams[i * 4 + 3] = lifeAlpha;
+        grp.instances.append(d.matrix, b.seed, b.deformAmp, b.tier * 0.5, lifeAlpha);
       }
-      grp.mesh.instanceMatrix.needsUpdate = true;
-      grp.paramsAttr.needsUpdate = true;
+      grp.instances.end();
     }
 
     // Subtle swirling sand-dust / silt disturbance around bubble emission vents
-    const dParams = this.bubbleSandDustAttr.array as Float32Array;
-    for (let i = 0; i < this.bubbleSandPuffs.length; i++) {
-      const p = this.bubbleSandPuffs[i];
+    this.bubbleSandDust.begin();
+    for (const p of this.bubbleSandPuffs) {
       const frac = (((time * p.speed + p.phase) % 1) + 1) % 1;
       const spread = Math.pow(frac, 0.75) * p.driftRadius;
       const swirlAng = p.driftAngle + frac * 1.4 + Math.sin(time * 1.2 + p.seed * 6.28) * 0.35;
@@ -3461,20 +3446,17 @@ export class OceanStarController {
       const py = p.ventY + 0.03 + frac * p.riseHeight;
       const lifeAlpha = Math.sin(frac * Math.PI) * (1.0 - frac * 0.35);
       const curSize = p.size * (0.65 + frac * 1.15);
+      bounds.center.set(px, py, pz);
+      bounds.radius = curSize * Math.SQRT1_2;
+      if (!this.mainInstanceView.intersectsSphere(bounds)) continue;
 
       d.position.set(px, py, pz);
       d.rotation.set(0, 0, 0);
       d.scale.setScalar(1);
       d.updateMatrix();
-      this.bubbleSandDustMesh.setMatrixAt(i, d.matrix);
-
-      dParams[i * 4] = lifeAlpha;
-      dParams[i * 4 + 1] = p.seed;
-      dParams[i * 4 + 2] = p.kind === 'crevice' ? 1.0 : 0.0;
-      dParams[i * 4 + 3] = curSize;
+      this.bubbleSandDust.append(d.matrix, lifeAlpha, p.seed, p.kind === 'crevice' ? 1 : 0, curSize);
     }
-    this.bubbleSandDustMesh.instanceMatrix.needsUpdate = true;
-    this.bubbleSandDustAttr.needsUpdate = true;
+    this.bubbleSandDust.end();
 
     // 2) Update all 3 fixed closed-loop fish schools with smooth player-approach scatter
     const heroRef = this.heroInitialized
@@ -3484,6 +3466,8 @@ export class OceanStarController {
     const regroupAlpha = dt > 0 ? expDampAlpha(dt, 0.95) : 1.0;
 
     for (const school of this.fishSchools) {
+      school.instances.main.begin();
+      school.instances.reflection.begin();
       for (let i = 0; i < school.fish.length; i++) {
         const f = school.fish[i];
         const nominal = evaluateFishLoopPos(school.spec, f.indexInSchool, time);
@@ -3519,13 +3503,15 @@ export class OceanStarController {
         d.position.set(x, y, z);
         d.rotation.set(0, yaw, Math.sin(time * tailFreq + f.phase) * (f.scattered ? 0.16 : 0.08));
         d.scale.set(f.scale, f.scale * 0.92, f.scale);
-        d.updateMatrix();
-        school.mesh.setMatrixAt(i, d.matrix);
+        this.submitVisibleFish(school.instances, i, f.scale);
       }
-      school.mesh.instanceMatrix.needsUpdate = true;
+      school.instances.main.end();
+      school.instances.reflection.end();
     }
 
-    // 3) Update schooling small fish / reef fry (100 fish in 1 InstancedMesh, A38 ④)
+    // 3) Update schooling small fish / reef fry (one compact buffer per view)
+    this.smallFishBuffers.main.begin();
+    this.smallFishBuffers.reflection.begin();
     for (let i = 0; i < this.smallFishItems.length; i++) {
       const sf = this.smallFishItems[i];
       const p = evaluateSmallFishPos(sf.shoal, sf.indexInShoal, time);
@@ -3543,10 +3529,10 @@ export class OceanStarController {
       d.position.set(p.x, p.y, p.z);
       d.rotation.set(0, yaw, bank);
       d.scale.set(sf.scale, sf.scale, sf.scale);
-      d.updateMatrix();
-      this.smallFishMesh.setMatrixAt(i, d.matrix);
+      this.submitVisibleFish(this.smallFishBuffers, i, sf.scale);
     }
-    this.smallFishMesh.instanceMatrix.needsUpdate = true;
+    this.smallFishBuffers.main.end();
+    this.smallFishBuffers.reflection.end();
 
     // 4) Update translucent pulsing drifting jellyfish (18 in 1 InstancedMesh, A38 ④)
     for (let i = 0; i < this.jellyfishSpecs.length; i++) {
@@ -3576,6 +3562,17 @@ export class OceanStarController {
       this.algaeRibbonMesh.setMatrixAt(i, d.matrix);
     }
     this.algaeRibbonMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private submitVisibleFish(instances: FishPassBuffers, member: number, scale: number): void {
+    // The fish bounds cover both their rotated body and the vertex shader's tail sweep.
+    this.tmpSphere.set(this.animDummy.position, 0.75 * scale);
+    const main = this.mainInstanceView.intersectsSphere(this.tmpSphere);
+    const reflection = this.reflectionInstanceView.intersectsSphere(this.tmpSphere);
+    if (!main && !reflection) return;
+    this.animDummy.updateMatrix();
+    if (main) instances.main.appendSource(this.animDummy.matrix, member);
+    if (reflection) instances.reflection.appendSource(this.animDummy.matrix, member);
   }
 
   /**
@@ -3698,49 +3695,10 @@ export class OceanStarController {
     this.eastGodRayMesh.visible = we > 0.04;
   }
 
-  private updateLod(camPos: THREE.Vector3, camera?: THREE.PerspectiveCamera): void {
+  private updateLod(camPos: THREE.Vector3): void {
     const scale = this.getLodScale?.() ?? 1.0;
-
-    // 1. Update chunked terrain 3-level LOD around camera
     this.terrainSystem.updateLod(camPos, scale);
 
-    // Optional view-frustum culling for instanced LOD batches (eliminates offscreen GLB tris behind camera!)
-    let useFrustum = false;
-    if (camera) {
-      camera.updateMatrixWorld();
-      this.tmpProjScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      this.tmpFrustum.setFromProjectionMatrix(this.tmpProjScreen);
-      useFrustum = true;
-    }
-
-    // 2. Update distance + frustum-culled instanced batches
-    for (const batch of this.lodBatches) {
-      const limitSq = (batch.maxDist * scale) ** 2;
-      const cullRad = batch.maxDist > 80 ? 14.0 : 7.5;
-      let visibleCount = 0;
-      for (let i = 0; i < batch.totalCount; i++) {
-        const [cx, cy, cz] = batch.centers[i];
-        const dx = cx - camPos.x;
-        const dy = cy - camPos.y;
-        const dz = cz - camPos.z;
-        const distSq = dx * dx + dy * dy + dz * dz;
-        if (distSq > limitSq) continue;
-        // Keep close-range instances (<14m) always active so shadows & reflections near player never pop
-        if (useFrustum && distSq > 196) {
-          this.tmpSphere.center.set(cx, cy, cz);
-          this.tmpSphere.radius = cullRad;
-          if (!this.tmpFrustum.intersectsSphere(this.tmpSphere)) continue;
-        }
-        batch.mesh.setMatrixAt(visibleCount, batch.matrices[i]);
-        visibleCount++;
-      }
-      if (batch.mesh.count !== visibleCount) {
-        batch.mesh.count = visibleCount;
-        batch.mesh.instanceMatrix.needsUpdate = true;
-      }
-    }
-
-    // 3. Update proximity real-geometry LOD landmarks (far silhouette <-> near real 3D geometry!)
     const hyst = 2.0;
     for (let i = 0; i < this.proximityLodEntries.length; i++) {
       const entry = this.proximityLodEntries[i];
@@ -3757,6 +3715,34 @@ export class OceanStarController {
         entry.farMesh.visible = true;
       }
     }
+  }
+
+  private prepareInstancePasses(camera: THREE.PerspectiveCamera): void {
+    const renderer = this.rendererRef;
+    if (!renderer) return;
+    camera.updateMatrixWorld();
+    const size = renderer.getDrawingBufferSize(this.drawingBufferSize);
+    this.mainInstanceView.set(camera, size.x, size.y);
+    this.updateWaterReflectionCamera(camera);
+    this.reflectionInstanceView.set(
+      this.waterReflectionCamera, this.waterReflectionRT.width, this.waterReflectionRT.height, this.waterReflectionClipPlane,
+    );
+
+    const shadowEnabled = renderer.shadowMap.enabled && this.sunLight.castShadow;
+    if (shadowEnabled) {
+      const shadow = this.sunLight.shadow;
+      this.sunLight.updateWorldMatrix(true, false);
+      shadow.updateMatrices(this.sunLight);
+      this.shadowInstanceView.set(shadow.camera, shadow.mapSize.x, shadow.mapSize.y);
+    }
+    const eye = this.mainInstanceView.position;
+    const scale = this.getLodScale?.() ?? 1;
+    for (const batch of this.lodBatches) {
+      batch.select('main', this.mainInstanceView, eye, this.heroPos, scale);
+      batch.select('reflection', this.reflectionInstanceView, eye, this.heroPos, scale);
+      batch.select('shadow', this.shadowInstanceView, eye, this.heroPos, scale, shadowEnabled);
+    }
+    this.bubbleRipples.select('main', this.mainInstanceView, eye, this.heroPos, scale);
   }
 
   /** Move player directly to a walkable coordinate (used by e2e proximity-LOD & exploration tests). */
@@ -5053,12 +5039,11 @@ export class OceanStarController {
       });
     }
 
+    // Commit all three visibility sets and LODs before either camera renders this frame.
+    if (this.assembled) this.updateLod(camera.position);
+    this.prepareInstancePasses(camera);
     this.animateUnderwaterLife(time, safeDt);
     this.updateFootParticles(safeDt, time);
-
-    if (this.assembled) {
-      this.updateLod(camera.position, camera);
-    }
     onZoneChange?.(this.walker.zone);
   }
 
@@ -5147,7 +5132,7 @@ export class OceanStarController {
     tmpCam.lookAt(0, 0, 0);
     tmpCam.updateMatrixWorld();
 
-    const probeGeo = this.bubbleGroups[0]?.mesh.geometry ?? new THREE.SphereGeometry(1, 18, 14);
+    const probeGeo = this.bubbleGroups[0]?.instances.mesh.geometry ?? new THREE.SphereGeometry(1, 18, 14);
     const probeMesh = new THREE.Mesh(probeGeo, this.mats.bubble);
     probeMesh.scale.set(1.06, 0.88, 1.06);
     tmpScene.add(probeMesh);
@@ -5317,24 +5302,13 @@ export class OceanStarController {
     return clamp(dist + 2.2, 4.5, 22.0);
   }
 
-  /**
-   * Renders the live mirrored 3D scene into `waterReflectionRT` so the overhead water surface dome
-   * and shallow-water seabed pools reflect actual scene landmarks (corals, cliffs, stairs, ridges)
-   * rather than purely procedural waves (A38 ⑤).
-   */
-  renderWaterReflection(camera: THREE.PerspectiveCamera): void {
-    const renderer = this.rendererRef;
-    const scene = this.sceneRef;
-    if (!renderer || !scene || !this.revealed) return;
-
-    this.lastCameraRef = camera;
+  private updateWaterReflectionCamera(camera: THREE.PerspectiveCamera): void {
     // #07: Lock planar reflection mirror strictly to the true physical water surface y = 16.5m
     const planeY = OCEAN_STAR.waterSurfaceY;
     this.waterReflectionPlaneY = planeY;
     this.mats.shared.uReflPlaneY.value = planeY;
     this.waterReflectionClipPlane.constant = planeY + 0.15;
 
-    camera.updateMatrixWorld();
     camera.getWorldDirection(this.reflDirTmp);
     this.reflLookTmp.copy(camera.position).addScaledVector(this.reflDirTmp, 24.0);
 
@@ -5354,6 +5328,13 @@ export class OceanStarController {
     rc.updateProjectionMatrix();
     rc.updateMatrixWorld();
     this.mats.shared.uReflViewProj.value.multiplyMatrices(rc.projectionMatrix, rc.matrixWorldInverse);
+  }
+
+  /** Render the mirrored view using the visibility and LOD snapshot prepared for this frame. */
+  renderWaterReflection(): void {
+    const renderer = this.rendererRef;
+    const scene = this.sceneRef;
+    if (!renderer || !scene || !this.revealed) return;
 
     // Hide dome & tiny atmospheric overlays during reflection pass for speed and crisp landmark silhouettes
     const prevDomeVis = this.waterSurfaceDome.visible;
@@ -5393,7 +5374,7 @@ export class OceanStarController {
       renderer.setRenderTarget(this.waterReflectionRT);
       renderer.setClearColor(0x041a42, 0.0);
       renderer.clear(true, true, true);
-      renderer.render(scene, rc);
+      renderer.render(scene, this.waterReflectionCamera);
       this.waterReflectionFrames++;
     } finally {
       renderer.clippingPlanes = prevClipPlanes;
@@ -5426,7 +5407,7 @@ export class OceanStarController {
     const cam = this.lastCameraRef;
     if (!renderer || !cam) return null;
 
-    this.renderWaterReflection(cam);
+    this.renderWaterReflection();
 
     const rtW = this.waterReflectionRT.width;
     const rtH = this.waterReflectionRT.height;
@@ -5575,6 +5556,24 @@ export class OceanStarController {
     return found;
   }
 
+  getInstanceLodReport() {
+    const animated = [
+      ...this.bubbleGroups.map(({ instances }) => instances),
+      this.bubbleSandDust,
+      ...this.fishSchools.flatMap(({ instances }) => [instances.main, instances.reflection]),
+      this.smallFishBuffers.main,
+      this.smallFishBuffers.reflection,
+    ];
+    return {
+      batches: this.lodBatches.map((batch) => batch.audit()),
+      animated: animated.map(({ mesh }) => ({
+        name: mesh.name,
+        count: mesh.count,
+        matrixVersion: mesh.instanceMatrix.version,
+      })),
+    };
+  }
+
   verifyRuntime(): OceanStarRuntimeReport {
     const anchors: Record<string, number> = {};
     for (const name of REQUIRED_ANCHORS) {
@@ -5611,7 +5610,7 @@ export class OceanStarController {
     let visibleInstances = 0;
     let totalInstances = 0;
     for (const b of this.lodBatches) {
-      visibleInstances += b.mesh.count;
+      visibleInstances += b.visibleCount;
       totalInstances += b.totalCount;
     }
 
@@ -5860,9 +5859,9 @@ export class OceanStarController {
       valueHierarchy: {
         tiers: ['foreground-dark', 'midground-midtone', 'background-bright-mist'],
         fgFrameRockCount:
-          ((this.group.getObjectByName('fg-frame-rocks-instanced') as THREE.InstancedMesh | undefined)?.count ?? 0),
+          this.lodBatches.find(({ mesh }) => mesh.name === 'fg-frame-rocks-instanced')?.totalCount ?? 0,
         fgFrameSeagrassCount:
-          ((this.group.getObjectByName('fg-frame-seagrass-instanced') as THREE.InstancedMesh | undefined)?.count ?? 0),
+          this.lodBatches.find(({ mesh }) => mesh.name === 'fg-frame-seagrass-instanced')?.totalCount ?? 0,
       },
       materialClasses: (() => {
         const sceneClassCounts: Record<MaterialClassId, number> = {
@@ -5873,7 +5872,7 @@ export class OceanStarController {
           seagrass: 0,
         };
         this.group.traverse((o) => {
-          if (o instanceof THREE.Mesh) {
+          if (o instanceof THREE.Mesh && !o.userData.instancePassCopy) {
             const mats = Array.isArray(o.material) ? o.material : [o.material];
             for (const m of mats) {
               const cls = m?.userData?.materialClass as MaterialClassId | undefined;
@@ -6046,7 +6045,7 @@ export class OceanStarController {
 
     this.group.traverse((obj) => {
       const m = obj as THREE.Mesh;
-      if (!m.isMesh || !m.geometry) return;
+      if (!m.isMesh || !m.geometry || m.userData.instancePassCopy) return;
       const name = m.name || 'unnamed';
       if (
         name === 'underwater-surface-dome' ||

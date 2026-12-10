@@ -1,0 +1,323 @@
+import * as THREE from 'three';
+import { selectGeometryLevel, triangleCount, type GeometryLods, type LodLevel } from './geometryLod.ts';
+
+// Layers 0 and 2 still carry ordinary scene meshes and volumetrics.
+export const INSTANCE_PASS_LAYER = { main: 3, reflection: 4, shadow: 5 } as const;
+export type InstancePass = keyof typeof INSTANCE_PASS_LAYER;
+
+export class InstanceView {
+  readonly frustum = new THREE.Frustum();
+  readonly position = new THREE.Vector3();
+  private readonly viewProjection = new THREE.Matrix4();
+  private readonly worldToCamera = new THREE.Matrix4();
+  private pixelScale = 0;
+  private near = 0;
+  private perspective = false;
+  private clip: THREE.Plane | null = null;
+
+  set(
+    camera: THREE.PerspectiveCamera | THREE.OrthographicCamera,
+    width: number,
+    height: number,
+    clip: THREE.Plane | null = null,
+  ): void {
+    this.position.setFromMatrixPosition(camera.matrixWorld);
+    this.worldToCamera.copy(camera.matrixWorldInverse);
+    this.viewProjection.multiplyMatrices(camera.projectionMatrix, this.worldToCamera);
+    this.frustum.setFromProjectionMatrix(this.viewProjection, camera.coordinateSystem, camera.reversedDepth);
+    const p = camera.projectionMatrix.elements;
+    this.perspective = 'isPerspectiveCamera' in camera;
+    // Off-axis depth error also moves the projected point towards or away from the image edge.
+    const gainX = this.perspective ? Math.hypot(1, 1 / p[0]) : 1;
+    const gainY = this.perspective ? Math.hypot(1, 1 / p[5]) : 1;
+    this.pixelScale = Math.max(width * p[0] * gainX, height * p[5] * gainY) * 0.5;
+    this.near = camera.near;
+    this.clip = clip;
+  }
+
+  intersectsBox(box: THREE.Box3): boolean {
+    if (this.clip) {
+      const n = this.clip.normal;
+      const farthest = n.x * (n.x < 0 ? box.min.x : box.max.x) +
+        n.y * (n.y < 0 ? box.min.y : box.max.y) +
+        n.z * (n.z < 0 ? box.min.z : box.max.z);
+      if (farthest + this.clip.constant < 0) return false;
+    }
+    return this.frustum.intersectsBox(box);
+  }
+
+  intersectsSphere(sphere: THREE.Sphere): boolean {
+    return (!this.clip || this.clip.distanceToPoint(sphere.center) >= -sphere.radius) &&
+      this.frustum.intersectsSphere(sphere);
+  }
+
+  pixelsPerUnit(box: THREE.Box3): number {
+    if (!this.perspective) return this.pixelScale;
+    const m = this.worldToCamera.elements;
+    const nearestDepth = -(
+      m[2] * (m[2] < 0 ? box.min.x : box.max.x) +
+      m[6] * (m[6] < 0 ? box.min.y : box.max.y) +
+      m[10] * (m[10] < 0 ? box.min.z : box.max.z) + m[14]
+    );
+    return this.pixelScale / Math.max(this.near, nearestDepth);
+  }
+}
+
+export function uploadInstancePrefix(attribute: THREE.InstancedBufferAttribute, count: number): void {
+  if (count === 0) return;
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0, count * attribute.itemSize);
+  attribute.needsUpdate = true;
+}
+
+function configurePassMesh(mesh: THREE.InstancedMesh, pass: InstancePass): void {
+  mesh.layers.set(INSTANCE_PASS_LAYER[pass]);
+  mesh.frustumCulled = false;
+  mesh.count = 0;
+  mesh.visible = false;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+}
+
+interface PassLevel {
+  mesh: THREE.InstancedMesh;
+  members: number[];
+  next: number[];
+}
+
+interface BatchPass {
+  levels: PassLevel[];
+  previous: Uint8Array;
+  locked: number[];
+}
+
+interface InstanceCell {
+  members: number[];
+  bounds: THREE.Box3;
+}
+
+interface StaticBatchOptions {
+  maxDistance?: number;
+  lods?: GeometryLods;
+  mainOnly?: boolean;
+  params?: THREE.InstancedBufferAttribute;
+}
+
+const CELL_SIZE_M = 24;
+const NEAR_LOD0_M = 5;
+const PLAYER_LOD0_M = 3.5;
+
+/** One compact buffer per pass and level. Neighbouring instances share a visibility test and draw batch. */
+export class StaticInstanceBatch {
+  readonly totalCount: number;
+  private readonly maxDistance: number;
+  private readonly lods?: GeometryLods;
+  private readonly matrices: THREE.Matrix4[];
+  private readonly bounds: THREE.Box3[];
+  private readonly scales: number[];
+  private readonly cells: InstanceCell[];
+  private readonly passes: Partial<Record<InstancePass, BatchPass>> = {};
+  private readonly params?: {
+    destination: THREE.InstancedBufferAttribute;
+    source: Float32Array;
+  };
+  private readonly point = new THREE.Vector3();
+  private readonly material: THREE.Material;
+  private readonly textures: Array<[string, THREE.Texture]>;
+
+  constructor(
+    readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>,
+    parent: THREE.Group,
+    { maxDistance = Infinity, lods, mainOnly = false, params }: StaticBatchOptions = {},
+  ) {
+    this.maxDistance = maxDistance;
+    this.lods = lods;
+    this.totalCount = mesh.count;
+    this.material = mesh.material;
+    this.textures = Object.entries(mesh.material).filter((entry): entry is [string, THREE.Texture] =>
+      entry[1]?.isTexture === true);
+    if (params) this.params = { destination: params, source: new Float32Array(params.array) };
+
+    const castShadow = mesh.castShadow;
+    mesh.updateWorldMatrix(true, false);
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const localBounds = mesh.geometry.boundingBox!.clone();
+    const horizontalSway = Number(mesh.material.userData.maxHorizontalSway ?? 0);
+    localBounds.expandByVector(new THREE.Vector3(horizontalSway, 0, horizontalSway));
+    const cells = new Map<string, InstanceCell>();
+    const worldMatrix = new THREE.Matrix4();
+    this.matrices = [];
+    this.bounds = [];
+    this.scales = [];
+    for (let i = 0; i < this.totalCount; i++) {
+      const matrix = new THREE.Matrix4();
+      mesh.getMatrixAt(i, matrix);
+      worldMatrix.multiplyMatrices(mesh.matrixWorld, matrix);
+      const bounds = localBounds.clone().applyMatrix4(worldMatrix);
+      this.matrices.push(matrix);
+      this.bounds.push(bounds);
+      this.scales.push(worldMatrix.getMaxScaleOnAxis());
+
+      bounds.getCenter(this.point);
+      const key = `${Math.floor(this.point.x / CELL_SIZE_M)},${Math.floor(this.point.z / CELL_SIZE_M)}`;
+      let cell = cells.get(key);
+      if (!cell) {
+        cell = { members: [], bounds: new THREE.Box3() };
+        cells.set(key, cell);
+      }
+      cell.members.push(i);
+      cell.bounds.union(bounds);
+    }
+    this.cells = [...cells.values()];
+
+    for (const pass of Object.keys(INSTANCE_PASS_LAYER) as InstancePass[]) {
+      if (pass !== 'main' && (mainOnly || (pass === 'shadow' && !castShadow))) continue;
+      const geometryLevels = lods?.map(({ geometry }) => geometry) ?? [mesh.geometry];
+      const levels = geometryLevels.map((geometry, index): PassLevel => {
+        const passMesh = pass === 'main' && index === 0
+          ? mesh
+          : new THREE.InstancedMesh(geometry, this.material, this.totalCount);
+        if (passMesh !== mesh) {
+          passMesh.name = `${mesh.name}-${pass}-lod${index}`;
+          passMesh.renderOrder = mesh.renderOrder;
+          passMesh.receiveShadow = mesh.receiveShadow;
+          passMesh.customDepthMaterial = mesh.customDepthMaterial;
+          passMesh.userData.instancePassCopy = true;
+          passMesh.position.copy(mesh.position);
+          passMesh.quaternion.copy(mesh.quaternion);
+          passMesh.scale.copy(mesh.scale);
+          parent.add(passMesh);
+        }
+        passMesh.castShadow = pass === 'shadow';
+        configurePassMesh(passMesh, pass);
+        return { mesh: passMesh, members: [], next: [] };
+      });
+      this.passes[pass] = { levels, previous: new Uint8Array(this.totalCount), locked: [] };
+    }
+  }
+
+  select(
+    pass: InstancePass,
+    view: InstanceView,
+    mainEye: THREE.Vector3,
+    player: THREE.Vector3,
+    scale: number,
+    active = true,
+  ): void {
+    const state = this.passes[pass];
+    if (!state) return;
+
+    const range = this.maxDistance * scale;
+    state.locked.length = 0;
+    if (active) {
+      for (const cell of this.cells) {
+        if (!view.intersectsBox(cell.bounds) || cell.bounds.distanceToPoint(mainEye) > range) continue;
+        for (const id of cell.members) {
+          const bounds = this.bounds[id];
+          if (!view.intersectsBox(bounds)) continue;
+          const distance = bounds.distanceToPoint(mainEye);
+          if (distance > range) continue;
+
+          let level: LodLevel = 0;
+          if (this.lods) {
+            if (distance <= NEAR_LOD0_M || bounds.distanceToPoint(player) <= PLAYER_LOD0_M) {
+              state.locked.push(id);
+            } else {
+              level = selectGeometryLevel(state.previous[id] as LodLevel, this.lods, view.pixelsPerUnit(bounds) * this.scales[id]);
+            }
+            state.previous[id] = level;
+          }
+          state.levels[level].next.push(id);
+        }
+      }
+    }
+    for (const level of state.levels) this.commit(level);
+  }
+
+  private commit(level: PassLevel): void {
+    const { mesh, members, next } = level;
+    if (next.length !== members.length || next.some((id, index) => id !== members[index])) {
+      for (let i = 0; i < next.length; i++) {
+        const id = next[i];
+        mesh.setMatrixAt(i, this.matrices[id]);
+        if (this.params) {
+          const { destination, source } = this.params;
+          destination.array.set(source.subarray(id * destination.itemSize, (id + 1) * destination.itemSize), i * destination.itemSize);
+        }
+      }
+      uploadInstancePrefix(mesh.instanceMatrix, next.length);
+      if (this.params) uploadInstancePrefix(this.params.destination, next.length);
+      mesh.count = next.length;
+      mesh.visible = next.length > 0;
+      level.members = next;
+      level.next = members;
+    }
+    level.next.length = 0;
+  }
+
+  get visibleCount(): number {
+    return this.passes.main!.levels.reduce((count, level) => count + level.mesh.count, 0);
+  }
+
+  audit() {
+    const material = this.material as unknown as Record<string, unknown>;
+    const passes = Object.fromEntries(Object.entries(this.passes).map(([pass, state]) => [
+      pass,
+      {
+        levels: state.levels.map(({ mesh, members }) => ({
+          triangles: triangleCount(mesh.geometry),
+          matrixVersion: mesh.instanceMatrix.version,
+          members: [...members],
+        })),
+        locked: state.locked.length,
+        lockedOutsideLod0: state.locked.filter((id) => !state.levels[0].members.includes(id)).length,
+      },
+    ]));
+    return {
+      name: this.mesh.name,
+      totalCount: this.totalCount,
+      triangles: this.lods?.map(({ geometry }) => triangleCount(geometry)) ?? [triangleCount(this.mesh.geometry)],
+      geometryErrors: this.lods?.map(({ error }) => error) ?? [0],
+      passes,
+      materialReady: this.textures.every(([key, texture]) => {
+        const image = texture.image as { width?: number; height?: number } | undefined;
+        return material[key] === texture && Boolean(image?.width && image?.height);
+      }) && Object.values(this.passes).every(({ levels }) =>
+        levels.every(({ mesh }) => mesh.material === this.material && mesh.material.visible)),
+      textures: this.textures.map(([key]) => key),
+    };
+  }
+}
+
+/** A per-pass buffer for moving instances. It uploads only the compacted prefix written this frame. */
+export class AnimatedInstanceBuffer {
+  readonly params: THREE.InstancedBufferAttribute;
+  readonly source: Float32Array;
+
+  constructor(readonly mesh: THREE.InstancedMesh, pass: 'main' | 'reflection', attribute: string) {
+    this.params = mesh.geometry.getAttribute(attribute) as THREE.InstancedBufferAttribute;
+    this.source = new Float32Array(this.params.array);
+    this.params.setUsage(THREE.DynamicDrawUsage);
+    configurePassMesh(mesh, pass);
+  }
+
+  begin(): void {
+    this.mesh.count = 0;
+  }
+
+  append(matrix: THREE.Matrix4, x: number, y: number, z: number, w: number): void {
+    const index = this.mesh.count++;
+    this.mesh.setMatrixAt(index, matrix);
+    this.params.setXYZW(index, x, y, z, w);
+  }
+
+  appendSource(matrix: THREE.Matrix4, member: number): void {
+    const i = member * 4;
+    this.append(matrix, this.source[i], this.source[i + 1], this.source[i + 2], this.source[i + 3]);
+  }
+
+  end(): void {
+    this.mesh.visible = this.mesh.count > 0;
+    uploadInstancePrefix(this.mesh.instanceMatrix, this.mesh.count);
+    uploadInstancePrefix(this.params, this.mesh.count);
+  }
+}

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../../../game/rng.ts';
+import type { LodLevel } from './geometryLod.ts';
 
 /** Add vertical-gradient vertex colors to a non-indexed geometry. */
 export function paintVerticalGradient(
@@ -492,11 +493,37 @@ export function createPebbleGeometry(variant = 0): THREE.BufferGeometry {
   });
 }
 
+interface BladeRow {
+  y: number;
+  lx: number;
+  lz: number;
+  cx: number;
+  cz: number;
+  rx: number;
+  rz: number;
+}
+
+function appendBladeBand(verts: number[], lower: BladeRow, upper: BladeRow, lowerRib: boolean, upperRib: boolean): void {
+  if (lowerRib) {
+    verts.push(lower.lx, lower.y, lower.lz, lower.cx, lower.y, lower.cz, upper.cx, upper.y, upper.cz);
+    verts.push(lower.lx, lower.y, lower.lz, upper.cx, upper.y, upper.cz, upper.lx, upper.y, upper.lz);
+    verts.push(lower.cx, lower.y, lower.cz, lower.rx, lower.y, lower.rz, upper.rx, upper.y, upper.rz);
+    verts.push(lower.cx, lower.y, lower.cz, upper.rx, upper.y, upper.rz, upper.cx, upper.y, upper.cz);
+  } else if (upperRib) {
+    verts.push(lower.lx, lower.y, lower.lz, lower.rx, lower.y, lower.rz, upper.cx, upper.y, upper.cz);
+    verts.push(lower.lx, lower.y, lower.lz, upper.cx, upper.y, upper.cz, upper.lx, upper.y, upper.lz);
+    verts.push(lower.rx, lower.y, lower.rz, upper.rx, upper.y, upper.rz, upper.cx, upper.y, upper.cz);
+  } else {
+    verts.push(lower.lx, lower.y, lower.lz, lower.rx, lower.y, lower.rz, upper.rx, upper.y, upper.rz);
+    verts.push(lower.lx, lower.y, lower.lz, upper.rx, upper.y, upper.rz, upper.lx, upper.y, upper.lz);
+  }
+}
+
 /** Stylized swaying underwater coastal grass / moss tuft with 5-seg arched V-midrib blades (#04). */
-export function createGrassTuftGeometry(bladeCount = 12, height = 0.56): THREE.BufferGeometry {
+export function createGrassTuftGeometry(bladeCount = 12, height = 0.56, lod: LodLevel = 0): THREE.BufferGeometry {
   const rng = mulberry32(4109);
   const parts: THREE.BufferGeometry[] = [];
-  const segs = 5;
+  const segs = [5, 3, 2][lod];
   for (let i = 0; i < bladeCount; i++) {
     const a = (i / bladeCount) * Math.PI * 2 + (rng() - 0.5) * 0.42;
     const h = height * (0.62 + rng() * 0.52);
@@ -505,7 +532,7 @@ export function createGrassTuftGeometry(bladeCount = 12, height = 0.56): THREE.B
     const twist = (rng() - 0.5) * 0.55;
     const verts: number[] = [];
 
-    const sampleRow = (t: number): [number, number, number, number, number, number] => {
+    const sampleRow = (t: number): BladeRow => {
       const y = t * h * (1.0 - 0.14 * t * t);
       const hw = w0 * Math.pow(1.0 - t, 0.72);
       const bendZ = arch * Math.pow(t, 1.55);
@@ -518,25 +545,20 @@ export function createGrassTuftGeometry(bladeCount = 12, height = 0.56): THREE.B
       const lz = bendZ - hw * sT;
       const rx = hw * cT;
       const rz = bendZ + hw * sT;
-      return [lx, y, lz, rx, rz, bendZ - midRib];
+      return { lx, y, lz, rx, rz, cx: 0, cz: bendZ - midRib };
     };
 
     for (let s = 0; s < segs; s++) {
       const t0 = s / segs;
       const t1 = (s + 1) / segs;
-      const [lx0, y0, lz0, rx0, rz0, cz0] = sampleRow(t0);
-      const [lx1, y1, lz1, rx1, rz1, cz1] = sampleRow(t1);
+      const lower = sampleRow(t0);
+      const upper = sampleRow(t1);
       if (s < segs - 1) {
-        // Left half of V-midrib blade
-        verts.push(lx0, y0, lz0, 0, y0, cz0, 0, y1, cz1);
-        verts.push(lx0, y0, lz0, 0, y1, cz1, lx1, y1, lz1);
-        // Right half of V-midrib blade
-        verts.push(0, y0, cz0, rx0, y0, rz0, rx1, y1, rz1);
-        verts.push(0, y0, cz0, rx1, y1, rz1, 0, y1, cz1);
+        appendBladeBand(verts, lower, upper, lod < 2, true);
       } else {
         // Tapered curved tip
-        verts.push(lx0, y0, lz0, 0, y0, cz0, 0, y1, cz1);
-        verts.push(0, y0, cz0, rx0, y0, rz0, 0, y1, cz1);
+        verts.push(lower.lx, lower.y, lower.lz, lower.cx, lower.y, lower.cz, upper.cx, upper.y, upper.cz);
+        verts.push(lower.cx, lower.y, lower.cz, lower.rx, lower.y, lower.rz, upper.cx, upper.y, upper.cz);
       }
     }
     const blade = new THREE.BufferGeometry();
@@ -557,10 +579,10 @@ export function createGrassTuftGeometry(bladeCount = 12, height = 0.56): THREE.B
  * Replaces 4-seg flat paper strips with 8 organic varied-width 3D midrib blades
  * featuring natural S-curve arch, helical tip twist, and root-to-tip translucency gradient.
  */
-export function createSeagrassBladeGeometry(ribbonCount = 8, height = 1.12): THREE.BufferGeometry {
+export function createSeagrassBladeGeometry(ribbonCount = 8, height = 1.12, lod: LodLevel = 0): THREE.BufferGeometry {
   const rng = mulberry32(4327);
   const parts: THREE.BufferGeometry[] = [];
-  const segs = 7;
+  const segs = [7, 4, 3][lod];
   for (let i = 0; i < ribbonCount; i++) {
     const angle = (i / ribbonCount) * Math.PI * 2 + (rng() - 0.5) * 0.48;
     const h = height * (0.64 + rng() * 0.48);
@@ -593,10 +615,7 @@ export function createSeagrassBladeGeometry(ribbonCount = 8, height = 1.12): THR
       const r0 = rowAt(s / segs);
       const r1 = rowAt((s + 1) / segs);
       if (s < segs - 1) {
-        verts.push(r0.lx, r0.y, r0.lz, r0.cx, r0.y, r0.cz, r1.cx, r1.y, r1.cz);
-        verts.push(r0.lx, r0.y, r0.lz, r1.cx, r1.y, r1.cz, r1.lx, r1.y, r1.lz);
-        verts.push(r0.cx, r0.y, r0.cz, r0.rx, r0.y, r0.rz, r1.rx, r1.y, r1.rz);
-        verts.push(r0.cx, r0.y, r0.cz, r1.rx, r1.y, r1.rz, r1.cx, r1.y, r1.cz);
+        appendBladeBand(verts, r0, r1, lod < 2, lod < 2 || s === segs - 2);
       } else {
         verts.push(r0.lx, r0.y, r0.lz, r0.cx, r0.y, r0.cz, r1.cx, r1.y, r1.cz);
         verts.push(r0.cx, r0.y, r0.cz, r0.rx, r0.y, r0.rz, r1.cx, r1.y, r1.cz);

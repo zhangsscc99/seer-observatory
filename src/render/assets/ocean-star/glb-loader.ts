@@ -663,6 +663,7 @@ function createCalibratedToonMaterial(
   const glowMode = cal.glowKind === 'cyan' ? 1 : cal.glowKind === 'pink' ? 2 : cal.glowKind === 'warm' ? 3 : 0;
   const glowStr = cal.glowStrength ?? 0;
   const sway = cal.sway ?? 0;
+  mat.userData.maxHorizontalSway = sway * 1.4 * 1.3;
   const coolStr = cal.coolShadowStrength ?? 0.42;
   const specStr = cal.specStrength !== undefined ? cal.specStrength * 0.65 + preset.specStrength * 0.35 : preset.specStrength;
   const causticStr = cal.causticStrength ?? 0;
@@ -1179,6 +1180,13 @@ function normalizeTripoGlb(
   };
 }
 
+function hasTexturedLodMaterial(asset: LoadedGlbAsset): boolean {
+  return [asset.material.map, asset.material.normalMap].every((texture) => {
+    const image = texture?.image as { width?: number; height?: number } | undefined;
+    return (image?.width ?? 0) > 0 && (image?.height ?? 0) > 0;
+  });
+}
+
 /**
  * Single-fetch asset bank for Ocean Star's 20 compressed Tripo GLBs.
  * Zero procedural fallback: supports full parallel load, progress tracking, and retry on error.
@@ -1234,6 +1242,9 @@ export class OceanStarGlbBank {
               this.errors.set(id, msg);
               reject(new Error(msg));
               return;
+            }
+            if (id === 'coral-orange' && !hasTexturedLodMaterial(asset)) {
+              throw new Error(`GLB ${spec.file} is missing its base color or normal texture`);
             }
             this.resolved.set(id, asset);
             this.states.set(id, 'loaded');
@@ -1377,9 +1388,12 @@ export function loadCc0ShellAsset(mats: OceanStarMaterials): Promise<LoadedGlbAs
       (gltf) => {
         try {
           const asset = normalizeTripoGlb('starfish', gltf.scene, shellCal, mats);
-          if (asset) {
-            cc0ShellCache = asset;
+          if (!asset || !hasTexturedLodMaterial(asset)) {
+            cc0ShellPromise = null;
+            resolve(null);
+            return;
           }
+          cc0ShellCache = asset;
           resolve(asset);
         } catch {
           cc0ShellPromise = null;
