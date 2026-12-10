@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { measurePassVisibility } from '../scripts/instance-lod-metrics.mjs';
+import { verifyOceanStarPets } from './ocean-star-pets.mjs';
 import { verifyQualityControls } from './quality.mjs';
 
 const { chromium } = await import('playwright');
@@ -209,6 +210,8 @@ try {
   assert.equal(firstSnap.loadingVisible, false, 'loading screen still visible after ready');
   assert.equal(firstSnap.revealed, true, 'scene must be revealed on ready');
   step(`direct entry / fired ocean-star:ready in ${readyMs}ms (express hero, ${firstSnap.assets.loaded} spawn GLBs, loading hidden)`);
+  const pets = await verifyOceanStarPets(page);
+  step(`A53 pets ${pets.count.companion}/${pets.count.beier}, contrast ≥${Math.min(...pets.contrast.map(({ ratio }) => ratio)).toFixed(2)}:1, +${pets.added.calls} calls / +${pets.added.triangles} tris`);
 
   const report = await E(() => window.__seer.oceanStar.verifyRuntime());
   assert.equal(report.heroSource, 'express');

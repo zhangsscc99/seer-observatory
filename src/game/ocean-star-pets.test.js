@@ -2419,7 +2419,7 @@ var COMPANION = {
   maxSpeed: 12.4
 };
 var COMPANION_MIN_DISTANCE = OCEAN_STAR.playerRadius + COMPANION.radius + COMPANION.heroClearance;
-var SLOT_BEARING = -1.04;
+var SLOT_BEARING = -0.86;
 var SLOT_TURNS = [0, Math.PI / 3, -Math.PI / 3, Math.PI * 2 / 3, -Math.PI * 2 / 3, Math.PI];
 var STEER_TURNS = [0, 0.68, -0.68, 1.24, -1.24, 1.72, -1.72];
 function petVolumeIsClear(x, y, z, radius, height, obstacles) {

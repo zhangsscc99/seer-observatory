@@ -7,6 +7,7 @@ import { createUnderwaterContactTextures } from './assets/ocean-star/contactShad
 import { loadOceanStarPet } from './assets/ocean-star/glb-loader.ts';
 import { INSTANCE_PASS_LAYER } from './assets/ocean-star/instanceVisibility.ts';
 import type { OceanStarMaterials } from './assets/ocean-star/materials.ts';
+import { OceanStarPetNames } from './ocean-star-pet-names.ts';
 
 export const OCEAN_STAR_PET_ASSET_COUNT = 2;
 
@@ -14,6 +15,7 @@ export class OceanStarPets {
   readonly group = new THREE.Group();
   readonly follow: CompanionMotion;
   readonly beier: readonly BeierMotion[];
+  nameplates?: OceanStarPetNames;
   private companion?: THREE.Mesh;
   private wild?: THREE.InstancedMesh;
   private contact?: THREE.InstancedMesh;
@@ -64,6 +66,7 @@ export class OceanStarPets {
       })(),
     ]);
     for (const item of results) if (item.status === 'rejected') throw item.reason;
+    this.nameplates ??= new OceanStarPetNames(this.companion!, this.wild!);
     if (!this.contact) {
       const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
       const material = new THREE.MeshBasicMaterial({

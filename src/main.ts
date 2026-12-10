@@ -84,6 +84,7 @@ post.setHooks({
     oceanStar.syncVolumetricUniforms(camRef, depthTex, w, h);
   },
   getFocusDistance: (camRef) => oceanStar.getFocusTargetDistance(camRef),
+  renderNameplates: (rendererRef, camRef, depth) => oceanStar.pets.nameplates?.render(rendererRef, camRef, depth),
 });
 oceanStar.applyQualityTier(initialQuality);
 

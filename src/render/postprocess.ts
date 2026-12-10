@@ -28,6 +28,10 @@ export interface PostProcessHooks {
     height: number,
   ) => void;
   getFocusDistance?: (camera: THREE.PerspectiveCamera) => number;
+  renderNameplates?: (renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, depth: THREE.DepthTexture | null) => {
+    calls: number;
+    triangles: number;
+  } | undefined;
 }
 
 export interface PostProcessStatus {
@@ -824,6 +828,7 @@ export class OceanStarPostPipeline {
   private adaptiveScale = 1;
   private width = 1280;
   private height = 720;
+  private nameplateInfo = { calls: 0, triangles: 0 };
 
   constructor(
     renderer: THREE.WebGLRenderer,
@@ -891,6 +896,7 @@ export class OceanStarPostPipeline {
   setHooks(hooks: PostProcessHooks): void {
     this.hooks.onPrepareVolumetrics = hooks.onPrepareVolumetrics;
     this.hooks.getFocusDistance = hooks.getFocusDistance;
+    this.hooks.renderNameplates = hooks.renderNameplates;
   }
 
   getTier(): QualityTier {
@@ -977,12 +983,13 @@ export class OceanStarPostPipeline {
 
   render(): void {
     this.composer.render();
+    this.nameplateInfo = this.hooks.renderNameplates?.(this.renderer, this.camera, this.sceneRT.depthTexture) ?? { calls: 0, triangles: 0 };
   }
 
   getSceneRenderInfo(): { calls: number; triangles: number } {
     return {
-      calls: this.sceneSsaoPass.lastSceneInfo.calls,
-      triangles: this.sceneSsaoPass.lastSceneInfo.triangles,
+      calls: this.sceneSsaoPass.lastSceneInfo.calls + this.nameplateInfo.calls,
+      triangles: this.sceneSsaoPass.lastSceneInfo.triangles + this.nameplateInfo.triangles,
     };
   }
 
