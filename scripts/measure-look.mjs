@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareWithRef1 } from './ref1-metrics.mjs';
 import { checkInstanceLods, measureInstanceTransitions, measurePassVisibility } from './instance-lod-metrics.mjs';
+import { measureNaturalLight } from './natlight-metrics.mjs';
 
 const { chromium } = await import('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -48,7 +49,7 @@ const THRESH = {
 const EXPLICIT_URL = process.env.SEER_URL;
 let server = null;
 let serverPort = 0;
-let URL = EXPLICIT_URL || '';
+let sceneUrl = EXPLICIT_URL || '';
 
 async function pingHealth(port) {
   try {
@@ -87,7 +88,7 @@ async function spawnPreview() {
   });
   server = child;
   serverPort = port;
-  URL = `http://127.0.0.1:${port}/seer/?scene=ocean-star&quality=high`;
+  sceneUrl = `http://127.0.0.1:${port}/seer/?scene=ocean-star&quality=high`;
   for (let i = 0; i < 40; i++) {
     if (child.exitCode !== null) break;
     if (await pingHealth(port)) return true;
@@ -102,7 +103,7 @@ async function ensureServer() {
     const target = new URL(EXPLICIT_URL);
     target.searchParams.set('scene', 'ocean-star');
     target.searchParams.set('quality', 'high');
-    URL = target.href;
+    sceneUrl = target.href;
     return;
   }
   if (server && server.exitCode === null && (await pingHealth(serverPort))) return;
@@ -156,7 +157,7 @@ async function openReady(width, height, errors) {
       });
       page.on('pageerror', (e) => errors.push(String(e)));
       const t0 = Date.now();
-      await page.goto(URL, { waitUntil: 'commit', timeout: 25000 });
+      await page.goto(sceneUrl, { waitUntil: 'commit', timeout: 25000 });
       await page.waitForFunction(
         () => Boolean(window.__osReadyFired) || Boolean(window.__seer?.isReady),
         undefined,
@@ -176,6 +177,24 @@ const waitFrames = async (page, n) => {
   const start = await page.evaluate(() => window.__frames ?? 0);
   await page.waitForFunction((target) => (window.__frames ?? 0) >= target, start + n, { timeout: 60000 });
 };
+
+function reportNaturalLight({ shafts, east, caustics, surface }) {
+  const profiles = shafts.flat();
+  const widths = profiles.map(({ widthVariation }) => widthVariation).sort((a, b) => a - b);
+  const widthCv = (widths[2] + widths[3]) / 2;
+  const shaftPass = widthCv >= 0.46 && profiles.every(({ count, peak }) => count >= 3 && peak >= 35);
+  const eastPass = east.every(({ illuminated, fraction }) => illuminated >= 12000 && fraction >= 0.02);
+  const causticPass = caustics.every(({ patches, lowLight, crest }) =>
+    patches >= 60 && lowLight >= 0.42 && lowLight <= 0.85 && crest >= 25);
+  const surfacePass = surface.every(({ contrast, bright, mirrorDelta }) =>
+    contrast >= 12 && bright >= 185 && mirrorDelta >= 4);
+  console.log('── Natural underwater light (1280x720, t = 1.25 / 4.75 / 9.5 s)');
+  console.log(`${shaftPass ? 'PASS' : 'FAIL'}  shaft FWHM variation median=${widthCv.toFixed(3)} >= 0.46 ${JSON.stringify(shafts)}`);
+  console.log(`${eastPass ? 'PASS' : 'FAIL'}  cliff shadow interruption >= 2% ${JSON.stringify(east)}`);
+  console.log(`${causticPass ? 'PASS' : 'FAIL'}  caustic quiet sand 42–85%, P96 gain >= 25 ${JSON.stringify(caustics)}`);
+  console.log(`${surfacePass ? 'PASS' : 'FAIL'}  surface P90–P10 >= 12, P90 >= 185, mirror P90 delta >= 4 ${JSON.stringify(surface)}`);
+  return shaftPass && eastPass && causticPass && surfacePass;
+}
 
 async function stats(page, png) {
   return page.evaluate(async (b64) => {
@@ -902,6 +921,11 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
           'distant-mountain-glb-plateau-mesas'].every((name) => exercised.has(name));
       console.log(`${pixelPass ? 'PASS' : 'FAIL'}  fixed-camera LOD pixels P99=${p99}/255 <= 3/255, Δ>8/255 area=${(over8 * 100).toFixed(3)}% <= 0.5%, ${exercised.size} batches, missing materials=${transitions.missingMaterials}, A/A changed pixels=${transitions.controlChanged}`);
       viewOk &&= pixelPass;
+
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await waitFrames(page, 2);
+      const naturalLightPass = reportNaturalLight(await measureNaturalLight(page));
+      viewOk &&= naturalLightPass;
     }
   } finally {
     await browser.close().catch(() => {});

@@ -897,6 +897,10 @@ interface GodRaySpec {
   brightness: number;
 }
 
+function sunShaftTilt(mats: OceanStarMaterials): THREE.Quaternion {
+  return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), mats.shared.uSunDirWorld.value);
+}
+
 /**
  * A46 Organic Multi-Layer Volumetric Underwater God Rays (32 clustered shafts + sparse shaft-interior dust motes):
  * Driven 1:1 by deterministic seeded `buildVolumetricGodRayLayout(GOD_RAY_A46_SPEC.seed)`:
@@ -914,8 +918,8 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): {
   const layout = buildVolumetricGodRayLayout(GOD_RAY_A46_SPEC.seed);
   const specs = layout.shafts;
 
-  // Smooth 24-sided open tapered cylinder (24 radial x 10 height segs for organic wave-bent volumetric shafts)
-  const geo = new THREE.CylinderGeometry(0.54, 1.52, 1.0, 24, 10, true);
+  // Back faces bound the view ray. The shader integrates the beam inside this volume.
+  const geo = new THREE.BoxGeometry(2.5, 1, 2.5);
   const shaftParams = new Float32Array(specs.length * 4);
   const shaftStyle = new Float32Array(specs.length * 4);
   for (let i = 0; i < specs.length; i++) {
@@ -929,7 +933,7 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): {
     shaftStyle[i * 4] = s.flickerFreqHz;
     shaftStyle[i * 4 + 1] = s.colorTemp;
     shaftStyle[i * 4 + 2] = s.edgeSoftness;
-    shaftStyle[i * 4 + 3] = layerId;
+    shaftStyle[i * 4 + 3] = layerId + (s.scope === 'core' ? 0 : 3);
   }
   geo.setAttribute('aShaftParams', new THREE.InstancedBufferAttribute(shaftParams, 4));
   geo.setAttribute('aShaftStyle', new THREE.InstancedBufferAttribute(shaftStyle, 4));
@@ -942,11 +946,13 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): {
   mesh.layers.set(2);
 
   const dummy = new THREE.Object3D();
+  const sunTilt = sunShaftTilt(mats);
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
     dummy.position.set(s.pos[0], s.pos[1], s.pos[2]);
     dummy.rotation.set(s.rotX, 0, s.rotZ);
-    dummy.scale.set(s.diameterScale, s.height, s.diameterScale);
+    dummy.quaternion.premultiply(sunTilt);
+    dummy.scale.set(s.diameterScale * 1.9, s.height, s.diameterScale * 1.9);
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
   }
@@ -957,11 +963,14 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): {
   const motePos = new Float32Array(motes.length * 3);
   const moteSizes = new Float32Array(motes.length);
   const moteAnim = new Float32Array(motes.length * 3);
+  const pos = new THREE.Vector3();
   for (let i = 0; i < motes.length; i++) {
     const m = motes[i];
-    motePos[i * 3] = m.x;
-    motePos[i * 3 + 1] = m.y;
-    motePos[i * 3 + 2] = m.z;
+    const [x, y, z] = specs[m.shaftId].pos;
+    pos.set(m.x - x, m.y - y, m.z - z).applyQuaternion(sunTilt);
+    motePos[i * 3] = x + pos.x;
+    motePos[i * 3 + 1] = y + pos.y;
+    motePos[i * 3 + 2] = z + pos.z;
     moteSizes[i] = m.size;
     moteAnim[i * 3] = m.phase;
     moteAnim[i * 3 + 1] = m.twinkleHz;
@@ -987,8 +996,8 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): {
 function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.InstancedMesh; mat: THREE.ShaderMaterial } {
   const mat = mats.godRay.clone();
   mat.uniforms.uTime = mats.shared.uTime;
-  mat.uniforms.uQualityLevel = mats.shared.uQualityLevel;
   mat.uniforms.uWaterSurfaceY = mats.shared.uWaterSurfaceY;
+  mat.uniforms.uSunDirWorld = mats.shared.uSunDirWorld;
   mat.uniforms.uSceneDepth = mats.shared.uSceneDepth;
   mat.uniforms.uUseSceneDepth = mats.shared.uUseSceneDepth;
   mat.uniforms.uResolution = mats.shared.uResolution;
@@ -998,6 +1007,7 @@ function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.Instance
   mat.uniforms.uSunShadowMatrix = mats.shared.uSunShadowMatrix;
   mat.uniforms.uFarSunShadowMatrix = mats.shared.uFarSunShadowMatrix;
   mat.uniforms.uHasShadowMap = mats.shared.uHasShadowMap;
+  mat.uniforms.uBiomeLightMul = mats.shared.uBiomeLightMul;
   mat.uniforms.uBiomeGodRayMul = { value: 1.0 };
   mat.uniforms.uColorDeep = { value: new THREE.Color(0x6e92b4) };
   mat.uniforms.uColorSurface = { value: new THREE.Color(0xc4d8e8) };
@@ -1011,7 +1021,7 @@ function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.Instance
     { pos: [6.7, 8.9, 2.3], topScale: 0.92, height: 18.6, rotZ: 0.09, rotX: 0.04, phase: 4.1, depthWeight: 1.04, swayAmp: 0.22, brightness: 1.42, flickerHz: 0.44, colorTemp: 0.55, edgeSoft: 0.26 },
   ];
 
-  const geo = new THREE.CylinderGeometry(0.62, 1.95, 1.0, 24, 8, true);
+  const geo = new THREE.BoxGeometry(2.5, 1, 2.5);
   const shaftParams = new Float32Array(specs.length * 4);
   const shaftStyle = new Float32Array(specs.length * 4);
   for (let i = 0; i < specs.length; i++) {
@@ -1023,7 +1033,7 @@ function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.Instance
     shaftStyle[i * 4] = s.flickerHz;
     shaftStyle[i * 4 + 1] = s.colorTemp;
     shaftStyle[i * 4 + 2] = s.edgeSoft;
-    shaftStyle[i * 4 + 3] = 1.0;
+    shaftStyle[i * 4 + 3] = i === 1 ? 0 : i === 2 ? 2 : 1;
   }
   geo.setAttribute('aShaftParams', new THREE.InstancedBufferAttribute(shaftParams, 4));
   geo.setAttribute('aShaftStyle', new THREE.InstancedBufferAttribute(shaftStyle, 4));
@@ -1035,11 +1045,13 @@ function buildEastCliffGodRays(mats: OceanStarMaterials): { mesh: THREE.Instance
   mesh.layers.set(2);
 
   const dummy = new THREE.Object3D();
+  const sunTilt = sunShaftTilt(mats);
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
     dummy.position.set(s.pos[0], s.pos[1], s.pos[2]);
     dummy.rotation.set(s.rotX, 0, s.rotZ);
-    dummy.scale.set(s.topScale, s.height, s.topScale);
+    dummy.quaternion.premultiply(sunTilt);
+    dummy.scale.set(s.topScale * 1.9, s.height, s.topScale * 1.9);
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
   }
@@ -3781,7 +3793,7 @@ export class OceanStarController {
     const godRayBoost =
       wc * core.godRayBoost + wn * north.godRayBoost + we * east.godRayBoost + ws * south.godRayBoost;
     this.mats.shared.uBiomeGodRayMul.value = godRayBoost;
-    this.eastGodRayMat.uniforms.uOpacity.value = we * 0.20;
+    this.eastGodRayMat.uniforms.uOpacity.value = we * 0.12;
     this.eastGodRayMesh.visible = we > 0.04;
   }
 

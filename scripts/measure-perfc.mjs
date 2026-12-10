@@ -1,11 +1,14 @@
-// Usage: node scripts/measure-perfc.mjs BASELINE_URL CURRENT_URL
-// Use production builds of pre-merge main and the combined presets. SEER_UNCAPPED=1 runs only unpaced rAF timings.
+// Usage: node scripts/measure-perfc.mjs BASELINE_URL CURRENT_URL [--lighting-change]
+// Use production builds. SEER_UNCAPPED=1 runs only unpaced rAF timings.
+// --lighting-change reports authored high-tier color differences and still gates settings, silhouettes and medium scaling.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { lockQualityCamera } from '../e2e/quality.mjs';
 
-const [baseline, current] = process.argv.slice(2);
+const [baseline, current, compareMode] = process.argv.slice(2);
 assert.ok(baseline && current, 'Provide the baseline and current production URLs.');
+assert.ok(compareMode === undefined || compareMode === '--lighting-change', `Unknown mode: ${compareMode}`);
+const lightingChange = compareMode === '--lighting-change';
 const args = process.platform === 'darwin' && !process.env.SEER_SWIFTSHADER
   ? ['--use-gl=angle', '--use-angle=metal', '--no-sandbox']
   : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'];
@@ -225,11 +228,11 @@ async function timing(page) {
 
 const browser = await launch();
 let failures = 0;
-function checkPixels(viewport, dpr, profile, pose, scale, before, after) {
+function checkPixels(viewport, dpr, profile, pose, scale, before, after, gateColor = true) {
   const { p99, over8, edgePx, unmatched } = compare(before, after);
-  const pass = p99 <= 3 && over8 <= 0.005 && unmatched === 0;
+  const pass = unmatched === 0 && (gateColor ? p99 <= 3 && over8 <= 0.005 : true);
   if (!pass) failures++;
-  console.log(`${pass ? 'PASS' : 'FAIL'} ${viewport.width}×${viewport.height} @${dpr} ${profile} ${pose} scale=${scale} P99=${p99}/255 >8=${(over8 * 100).toFixed(3)}% edges=${edgePx}px (${unmatched} unmatched)`);
+  console.log(`${pass ? 'PASS' : 'FAIL'} ${viewport.width}×${viewport.height} @${dpr} ${profile} ${pose} scale=${scale} P99=${p99}/255 >8=${(over8 * 100).toFixed(3)}%${gateColor ? '' : ' (color info)'} edges=${edgePx}px (${unmatched} unmatched)`);
 }
 
 try {
@@ -238,10 +241,18 @@ try {
       // The full-quality reference keeps the same pass order, settings and depth grid.
       const reference = await open(browser, qualityUrl(baseline, 'high'), viewport, dpr, true);
       const high = await open(browser, qualityUrl(current, 'high'), viewport, dpr, true);
+      if (lightingChange) {
+        const highSettings = (page) => page.evaluate(() => ({
+          preset: window.__seer.oceanStar.quality,
+          post: window.__seer.post.getStatus(),
+        }));
+        assert.deepEqual(await highSettings(high.page), await highSettings(reference.page), 'high-tier settings changed');
+        console.log(`PASS ${viewport.width}×${viewport.height} @${dpr} high-tier settings match main`);
+      }
       for (const pose of poses) {
         const before = await capture(reference.page, pose, 1);
         const after = await capture(high.page, pose, 1);
-        checkPixels(viewport, dpr, 'high vs main', pose, 1, before, after);
+        checkPixels(viewport, dpr, 'high vs main', pose, 1, before, after, !lightingChange);
       }
       assert.deepEqual([...reference.errors, ...high.errors], []);
       await reference.page.close();
