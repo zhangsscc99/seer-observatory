@@ -83,6 +83,7 @@ export interface InventoryStack {
 export interface PetCapture {
   readonly pet: PetId;
   readonly encounterId: string;
+  readonly outcome?: 'victory' | 'captured';
 }
 
 export interface InventoryState {
@@ -143,7 +144,8 @@ function isStack(item: InventoryStack): boolean {
 
 function isCapture(capture: PetCapture): boolean {
   return Boolean(capture && Object.hasOwn(PET_SPECIES, capture.pet) &&
-    typeof capture.encounterId === 'string' && capture.encounterId.trim());
+    typeof capture.encounterId === 'string' && capture.encounterId.trim() &&
+    (capture.outcome === undefined || capture.outcome === 'victory' || capture.outcome === 'captured'));
 }
 
 function restoreInventory(raw: string, fromLegacySave: boolean): InventoryState | undefined {
@@ -243,8 +245,8 @@ export class Inventory {
     return true;
   }
 
-  recordPetCapture(pet: PetId, encounterId: string): boolean {
-    const capture = { pet, encounterId };
+  recordPetCapture(pet: PetId, encounterId: string, outcome?: PetCapture['outcome']): boolean {
+    const capture = outcome === undefined ? { pet, encounterId } : { pet, encounterId, outcome };
     if (!isCapture(capture) || this.state.captures.some((entry) => entry.encounterId === encounterId)) return false;
     const owned = this.state.pets.some(({ id }) => id === pet);
     this.update({

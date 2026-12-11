@@ -136,10 +136,11 @@ export class Controls {
       }
       if (e.pointerId === this.lookId) this.lookId = -1;
       if (this.targetPress?.pointerId === e.pointerId) {
-        const { index } = this.targetPress;
+        const { index, x, y } = this.targetPress;
+        const tapped = e.type === 'pointerup' && Math.hypot(e.clientX - x, e.clientY - y) <= (e.pointerType === 'mouse' ? 6 : 10);
         this.targetPress = undefined;
         this.highlight(undefined, false);
-        if (e.type === 'pointerup') this.surfaceTargets?.activate(index);
+        if (tapped) this.surfaceTargets?.activate(index);
       }
     };
     surface.addEventListener('pointerup', end);

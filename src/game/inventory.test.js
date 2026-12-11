@@ -86,7 +86,7 @@ function isStack(item) {
   return Boolean(item && Object.hasOwn(INVENTORY_ITEMS, item.id) && isCount(item.quantity) && isTimestamp(item.pickedUpAt));
 }
 function isCapture(capture) {
-  return Boolean(capture && Object.hasOwn(PET_SPECIES, capture.pet) && typeof capture.encounterId === "string" && capture.encounterId.trim());
+  return Boolean(capture && Object.hasOwn(PET_SPECIES, capture.pet) && typeof capture.encounterId === "string" && capture.encounterId.trim() && (capture.outcome === void 0 || capture.outcome === "victory" || capture.outcome === "captured"));
 }
 function restoreInventory(raw, fromLegacySave) {
   const saved = JSON.parse(raw);
@@ -169,8 +169,8 @@ var Inventory = class {
     this.update({ scans: [...this.state.scans, id] });
     return true;
   }
-  recordPetCapture(pet, encounterId) {
-    const capture = { pet, encounterId };
+  recordPetCapture(pet, encounterId, outcome) {
+    const capture = outcome === void 0 ? { pet, encounterId } : { pet, encounterId, outcome };
     if (!isCapture(capture) || this.state.captures.some((entry) => entry.encounterId === encounterId)) return false;
     const owned = this.state.pets.some(({ id }) => id === pet);
     this.update({
@@ -321,4 +321,17 @@ test("individual Beier captures grow the codex once and persist alongside the sp
   assert.equal(restored.snapshot.pets.filter(({ id }) => id === "beier").length, 1);
   assert.equal(restored.snapshot.captures.length, 2);
   assert.deepEqual(new Inventory(storage).snapshot, restored.snapshot);
+});
+test("capture and victory keep separate outcomes without dropping prior Beier records", () => {
+  const storage = memoryStorage();
+  const inventory = new Inventory(storage);
+  assert.ok(inventory.recordPetCapture("beier", "ocean-star:beier:0"));
+  assert.ok(inventory.recordPetCapture("beier", "ocean-star:beier:1", "victory"));
+  assert.ok(inventory.recordPetCapture("beier", "ocean-star:beier:2", "captured"));
+  assert.equal(inventory.recordPetCapture("beier", "ocean-star:beier:1", "captured"), false);
+  assert.deepEqual(new Inventory(storage).snapshot.captures, [
+    { pet: "beier", encounterId: "ocean-star:beier:0" },
+    { pet: "beier", encounterId: "ocean-star:beier:1", outcome: "victory" },
+    { pet: "beier", encounterId: "ocean-star:beier:2", outcome: "captured" }
+  ]);
 });

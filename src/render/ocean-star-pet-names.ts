@@ -51,7 +51,7 @@ export class OceanStarPetNames {
   private readonly outputSize = new THREE.Vector2();
 
   constructor(private readonly companion: PetBody, private readonly wild: THREE.InstancedMesh<THREE.BufferGeometry>) {
-    this.names = [NAMES[0], ...Array<typeof NAMES[1]>(wild.instanceMatrix.count).fill(NAMES[1])];
+    this.names = [NAMES[0], ...Array<typeof NAMES[1]>(wild.count).fill(NAMES[1])];
     const geometry = new THREE.PlaneGeometry(1, 1);
     const tiles = this.names.flatMap((_, i) => [TILE_WIDTHS[i === 0 ? 0 : 1] / ATLAS_WIDTH, i === 0 ? 0.5 : 0]);
     geometry.setAttribute('atlasTile', new THREE.InstancedBufferAttribute(new Float32Array(tiles), 2));

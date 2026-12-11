@@ -86,7 +86,8 @@ post.setHooks({
     oceanStar.syncVolumetricUniforms(camRef, depthTex, w, h);
   },
   getFocusDistance: (camRef) => oceanStar.getFocusTargetDistance(camRef),
-  renderNameplates: (rendererRef, camRef, depth) => battle.active ? undefined : oceanStar.pets.nameplates?.render(rendererRef, camRef, depth),
+  renderNameplates: (rendererRef, camRef, depth) =>
+    battle.active ? { calls: 0, triangles: 0 } : oceanStar.pets.nameplates?.render(rendererRef, camRef, depth),
 });
 oceanStar.applyQualityTier(initialQuality);
 
@@ -107,7 +108,6 @@ const hud = new OceanStarHud({
     return sfx.muted;
   },
   onReset() {
-    if (battle.active) return;
     sfx.unlock();
     oceanStar.resetToSpawn(cam);
     sfx.play('confirm');
@@ -127,10 +127,13 @@ const hud = new OceanStarHud({
   },
 });
 const inventory = new Inventory();
-const inventoryPanel = new InventoryPanel(inventory, hud.touchPad.bottomCluster, (open) => controls.setSuspended(open || battle.active));
+const inventoryPanel = new InventoryPanel(inventory, hud.touchPad.bottomCluster, (open) => controls.setSuspended(open));
 const battle = new OceanStarBattle({
-  mount: hudMount, canvas, camera, hero: robotView.group, oceanStar, post, inventory, controls, sfx,
-  canStart: () => isReady && !inventoryPanel.isOpen && !controls.suspended,
+  mount: hudMount, canvas, camera, oceanStar, post, inventory, controls, sfx,
+  canStart: () => isReady && !inventoryPanel.isOpen,
+  onExit(outcome) {
+    if (outcome === 'fled' || outcome === 'defeat') hud.showToast(outcome === 'fled' ? '已撤离战斗' : '战斗失败 · 已返回探索');
+  },
 });
 
 // ── WebGL context loss/restore wiring (unified glassmorphism overlays) ─────
@@ -150,7 +153,7 @@ controls.onAnyGesture = () => {
   sfx.unlock();
 };
 controls.onReset = () => {
-  if (!isReady || battle.active) return;
+  if (!isReady) return;
   oceanStar.resetToSpawn(cam);
   sfx.play('confirm');
   hud.showToast('已回到起点');
@@ -267,8 +270,8 @@ function renderOneFrame(now: number): void {
   }
 
   controls.poll();
-  const battleFrame = battle.prepareFrame(now);
-  oceanStar.update(time, dt, camera, controls, cam, sfx, (zone) => hud.setZone(zone), now, battleFrame);
+  const battleFocus = battle.prepareFrame(now);
+  oceanStar.update(time, dt, camera, controls, cam, sfx, (zone) => hud.setZone(zone), now, battleFocus);
   oceanStar.renderWaterReflection();
   hud.setMoveState({
     running: controls.run,
@@ -378,11 +381,11 @@ window.__seer = {
   robotView,
   camera,
   controls,
+  battle,
   sfx,
   hud,
   inventory,
   inventoryPanel,
-  battle,
   loadingScreen,
   post,
   cam,

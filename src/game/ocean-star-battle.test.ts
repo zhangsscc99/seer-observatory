@@ -1,88 +1,126 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BATTLE_HP, BATTLE_INTRO_MS, BATTLE_PUSH_MS, BATTLE_TURN_MS, BeierBattle, battleIntro } from './ocean-star-battle.ts';
+import {
+  BATTLE_CAPTURE_FRACTION, BATTLE_HP, BATTLE_IMPACT_MS, BATTLE_INTRO_MS, BATTLE_PUSH_MS, BATTLE_TURN_MS,
+  BeierBattle, battleIntro, type BattleCommand,
+} from './ocean-star-battle.ts';
+import { Inventory, PET_SPECIES } from './inventory.ts';
 
-test('the eased push and side transition meet the intro budget and finish with neutral optics', () => {
+const HEAVY = { kind: 'skill', slot: 1 } as const;
+const FOCUS = { kind: 'skill', slot: 2 } as const;
+
+function play(battle: BeierBattle, command: BattleCommand, now: number): number {
+  assert.ok(battle.choose(command, now));
+  assert.ok(battle.advance(now + BATTLE_IMPACT_MS));
+  assert.ok(battle.advance(now + BATTLE_TURN_MS));
+  if (battle.snapshot.action?.actor === 'beier') {
+    assert.ok(battle.advance(now + BATTLE_TURN_MS + BATTLE_IMPACT_MS));
+    assert.ok(battle.advance(now + 2 * BATTLE_TURN_MS));
+  }
+  return now + 2 * BATTLE_TURN_MS;
+}
+
+test('the intro eases in place from the original view to a two-shot and clears the lens', () => {
+  assert.ok(BATTLE_INTRO_MS <= 1400);
   assert.ok(BATTLE_PUSH_MS >= 800 && BATTLE_PUSH_MS <= 1200);
-  assert.ok(BATTLE_INTRO_MS > BATTLE_PUSH_MS && BATTLE_INTRO_MS <= 1400);
-  assert.equal(battleIntro(0).push, 0);
-  assert.ok(battleIntro(BATTLE_PUSH_MS / 2).push > 0.7);
-  assert.equal(battleIntro(BATTLE_PUSH_MS).push, 1);
-  assert.equal(battleIntro(BATTLE_PUSH_MS).pair, 0);
-  const impact = battleIntro(270);
-  assert.ok(impact.distortion >= 1.03 && impact.distortion <= 1.08);
-  assert.ok(impact.flash > 0.5 && impact.vignette > 0.2 && Math.abs(impact.shake) > 0.001);
-  assert.ok(impact.otherOpacity > 0 && impact.otherOpacity < 1);
-  const end = battleIntro(BATTLE_INTRO_MS);
-  assert.equal(end.pair, 1);
-  assert.equal(end.otherOpacity, 0);
-  assert.equal(end.distortion, 1);
-  assert.equal(end.vignette, 0);
-  assert.equal(end.flash, 0);
+  const start = battleIntro(0);
+  const hit = battleIntro(270);
+  const twoShot = battleIntro(BATTLE_INTRO_MS);
+
+  assert.equal(start.push, 0);
+  assert.equal(start.distortion, 1);
+  assert.equal(start.otherOpacity, 1);
+  assert.equal(hit.pair, 0);
+  assert.ok(hit.push > 0.5);
+  assert.ok(hit.distortion >= 1.03 && hit.distortion <= 1.08);
+  assert.ok(hit.flash > 0.5 && hit.vignette > 0 && hit.shake !== 0);
+  assert.equal(battleIntro(470).otherOpacity, 0);
+  assert.equal(twoShot.push, 1);
+  assert.equal(twoShot.pair, 1);
+  assert.equal(twoShot.distortion, 1);
+  assert.equal(twoShot.vignette + twoShot.flash, 0);
 });
 
-test('commands spend a turn, counterattacks are spaced, and skills cool down for one turn', () => {
+test('PP is spent on selection, HP changes at impact and the log precedes the counterturn', () => {
+  const battle = new BeierBattle(new Inventory(), () => 0.55);
   assert.ok(BATTLE_TURN_MS >= 600 && BATTLE_TURN_MS <= 1000);
-  const battle = new BeierBattle(() => 0.9);
-  assert.equal(battle.choose('skill', 100), true);
+  const initial = battle.snapshot;
+  assert.ok(battle.choose(HEAVY, 0));
+  assert.equal(battle.snapshot.pp[1], initial.pp[1] - 1);
+  assert.equal(battle.choose(HEAVY, 0), false);
+  assert.equal(battle.advance(BATTLE_IMPACT_MS - 1), false);
+  assert.deepEqual(battle.snapshot.hp, BATTLE_HP);
+  assert.ok(battle.advance(BATTLE_IMPACT_MS));
+  assert.equal(battle.snapshot.hit?.damage, 15);
   assert.equal(battle.snapshot.hp.beier, BATTLE_HP.beier - 15);
-  assert.deepEqual(battle.snapshot.hit, { target: 'beier', action: '能量脉冲', damage: 15, at: 100, skill: true });
-  assert.equal(battle.choose('attack', 101), false);
-  assert.equal(battle.advance(100 + BATTLE_TURN_MS - 1), false);
-  assert.equal(battle.advance(100 + BATTLE_TURN_MS), true);
-  assert.equal(battle.snapshot.hit?.target, 'seer');
-  assert.equal(battle.snapshot.hit?.action, '冲撞');
-  assert.equal(battle.snapshot.hp.seer, BATTLE_HP.seer - 9);
-  assert.equal(battle.advance(100 + BATTLE_TURN_MS * 2), true);
+  assert.deepEqual(battle.snapshot.log, initial.log);
+  assert.ok(battle.advance(BATTLE_TURN_MS));
+  assert.match(battle.snapshot.log.at(-1)!, /烈焰冲撞.*15/);
+  assert.equal(Boolean(battle.snapshot.hit), false);
+  assert.equal(battle.snapshot.action?.name, PET_SPECIES.beier.skills[2].name);
+  assert.ok(battle.advance(BATTLE_TURN_MS + BATTLE_IMPACT_MS));
+  assert.equal(battle.snapshot.hit?.target, 'player');
+  assert.ok(battle.snapshot.hp.player < BATTLE_HP.player);
+  assert.ok(battle.advance(2 * BATTLE_TURN_MS));
+  assert.ok(battle.snapshot.canChoose);
   assert.equal(battle.snapshot.round, 2);
-  assert.equal(battle.choose('skill', 1700), false);
-  assert.equal(battle.choose('attack', 1700), true);
-  battle.advance(1700 + BATTLE_TURN_MS);
-  battle.advance(1700 + BATTLE_TURN_MS * 2);
-  assert.equal(battle.snapshot.canUseSkill, true);
 });
 
-test('the finishing blow has a damage beat and prevents another enemy action', () => {
-  const battle = new BeierBattle(() => 0.1);
+test('capture is enabled only on the player turn at positive HP of 30 percent or lower', () => {
+  const battle = new BeierBattle(new Inventory(), () => 0);
+  assert.equal(battle.choose({ kind: 'capture' }, 0), false);
+  let now = play(battle, HEAVY, 0);
+  assert.equal(battle.snapshot.canCapture, false);
+  assert.ok(battle.choose(HEAVY, now));
+  assert.ok(battle.advance(now + BATTLE_IMPACT_MS));
+  assert.ok(battle.snapshot.hp.beier <= BATTLE_HP.beier * BATTLE_CAPTURE_FRACTION);
+  assert.equal(battle.snapshot.canCapture, false);
+  assert.ok(battle.advance(now + BATTLE_TURN_MS));
+  assert.ok(battle.advance(now + BATTLE_TURN_MS + BATTLE_IMPACT_MS));
+  now += 2 * BATTLE_TURN_MS;
+  assert.ok(battle.advance(now));
+  assert.ok(battle.snapshot.canCapture);
+  play(battle, { kind: 'capture' }, now);
+  assert.equal(battle.snapshot.outcome, 'captured');
+  assert.equal(battle.snapshot.canCapture, false);
+});
+
+test('healing consumes one potion and guard and focus affect the following strike', () => {
+  const inventory = new Inventory();
+  let random = 0;
+  const battle = new BeierBattle(inventory, () => random);
+  assert.equal(battle.choose({ kind: 'item' }, 0), false);
+  let now = play(battle, FOCUS, 0);
+  assert.equal(battle.snapshot.potions, 3);
+  random = 0.30;
+  now = play(battle, { kind: 'item' }, now);
+  assert.equal(battle.snapshot.potions, 2);
+  assert.equal(inventory.snapshot.items.find(({ id }) => id === 'potion')?.quantity, 2);
+  assert.equal(battle.snapshot.hp.player, BATTLE_HP.player);
+  assert.ok(battle.choose(HEAVY, now));
+  assert.ok(battle.advance(now + BATTLE_IMPACT_MS));
+  assert.ok(battle.snapshot.hit?.critical);
+  assert.equal(battle.snapshot.hit?.damage, 11);
+});
+
+test('victory, defeat and fleeing all stop subsequent commands', () => {
+  const victor = new BeierBattle(new Inventory(), () => 0);
   let now = 0;
-  for (const command of ['skill', 'attack', 'skill'] as const) {
-    assert.equal(battle.choose(command, now), true);
-    now += BATTLE_TURN_MS;
-    if (battle.snapshot.hp.beier) {
-      assert.equal(battle.advance(now), true);
-      assert.equal(battle.snapshot.hit?.action, '水枪');
-      now += BATTLE_TURN_MS;
-      battle.advance(now);
-    }
-  }
-  assert.equal(battle.snapshot.hp.beier, 0);
-  assert.equal(battle.snapshot.hit?.damage, BATTLE_HP.beier - 23);
-  assert.equal(battle.snapshot.outcome, null);
-  assert.equal(battle.advance(now - 1), false);
-  assert.equal(battle.advance(now), true);
-  assert.equal(battle.snapshot.outcome, 'victory');
-  assert.equal(battle.advance(now + BATTLE_TURN_MS), false);
-  assert.equal(battle.choose('flee', now), false);
-});
+  for (let i = 0; i < 3; i++) now = play(victor, HEAVY, now);
+  assert.equal(victor.snapshot.outcome, 'victory');
+  assert.equal(victor.snapshot.hp.beier, 0);
+  assert.equal(victor.choose({ kind: 'capture' }, now), false);
+  assert.equal(victor.advance(now + BATTLE_TURN_MS), false);
 
-test('an immediate flee and a knockout both end the encounter without victory', () => {
-  const fled = new BeierBattle();
-  assert.equal(fled.choose('flee', 0), true);
+  const defeated = new BeierBattle(new Inventory(), () => 0);
+  now = 0;
+  for (let i = 0; i < 6; i++) now = play(defeated, FOCUS, now);
+  assert.equal(defeated.snapshot.outcome, 'defeat');
+  assert.equal(defeated.snapshot.hp.player, 0);
+  assert.equal(defeated.choose({ kind: 'flee' }, now), false);
+
+  const fled = new BeierBattle(new Inventory());
+  assert.ok(fled.choose({ kind: 'flee' }, 0));
   assert.equal(fled.snapshot.outcome, 'fled');
-  assert.equal(fled.snapshot.hit, null);
   assert.deepEqual(fled.snapshot.hp, BATTLE_HP);
-
-  const lost = new BeierBattle(() => 0.1);
-  let now = 0;
-  for (let i = 0; i < 4; i++) {
-    assert.equal(lost.choose('attack', now), true);
-    now += BATTLE_TURN_MS;
-    lost.advance(now);
-    now += BATTLE_TURN_MS;
-    lost.advance(now);
-  }
-  assert.equal(lost.snapshot.hp.seer, 0);
-  assert.equal(lost.snapshot.hit?.damage, 9);
-  assert.equal(lost.snapshot.outcome, 'defeat');
-  assert.equal(lost.snapshot.canChoose, false);
 });

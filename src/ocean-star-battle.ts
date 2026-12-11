@@ -1,28 +1,32 @@
 import * as THREE from 'three';
-import { BATTLE_INTRO_MS, BeierBattle, battleIntro, smoothstep, type BattleCommand } from './game/ocean-star-battle.ts';
-import type { Inventory } from './game/inventory.ts';
-import { OCEAN_STAR, supportHeightAt } from './game/ocean-star.ts';
-import type { Controls } from './input/controls.ts';
 import type { Sfx } from './audio/sfx.ts';
-import type { OceanStarController, OceanStarBattleFrame } from './render/ocean-star.ts';
-import { beierEncounterId } from './render/ocean-star-pets.ts';
+import type { Inventory } from './game/inventory.ts';
+import {
+  BATTLE_INTRO_MS, BATTLE_TURN_MS, BeierBattle, battleIntro, smoothstep, type BattleCommand, type BattleOutcome,
+} from './game/ocean-star-battle.ts';
+import { COMPANION } from './game/ocean-star-pets.ts';
+import { supportHeightAt } from './game/ocean-star.ts';
+import type { Controls } from './input/controls.ts';
 import type { OceanStarBattleCamera } from './render/ocean-star-battle-camera.ts';
+import { beierEncounterId } from './render/ocean-star-pets.ts';
+import type { OceanStarController } from './render/ocean-star.ts';
 import type { OceanStarPostPipeline } from './render/postprocess.ts';
 import { BattleHud } from './ui/ocean-star/BattleHud.ts';
 
 const RETURN_MS = 880;
-const DAMAGE_MS = 720;
+const HIT_FLASH_MS = 235;
 
 interface Encounter {
   readonly index: number;
   readonly rounds: BeierBattle;
   readonly shot: OceanStarBattleCamera;
   readonly startedAt: number;
-  readonly heroStart: THREE.Vector3;
-  readonly heroHeading: number;
+  readonly playerStart: THREE.Vector3;
+  readonly playerHeading: number;
   readonly enemyStart: THREE.Vector3;
   readonly enemyHeading: number;
   readonly axis: THREE.Vector3;
+  readonly sideways: THREE.Vector3;
   introMs?: number;
   returnAt?: number;
 }
@@ -31,13 +35,13 @@ interface BattleOptions {
   mount: HTMLElement;
   canvas: HTMLCanvasElement;
   camera: THREE.PerspectiveCamera;
-  hero: THREE.Object3D;
   oceanStar: OceanStarController;
   post: OceanStarPostPipeline;
   inventory: Inventory;
   controls: Controls;
   sfx: Sfx;
   canStart: () => boolean;
+  onExit: (outcome: BattleOutcome) => void;
 }
 
 export class OceanStarBattle {
@@ -45,7 +49,7 @@ export class OceanStarBattle {
   private readonly hud: BattleHud;
   private readonly screen = new THREE.Vector2();
   private readonly flashCenter = new THREE.Vector2();
-  private readonly heroPosition = new THREE.Vector3();
+  private readonly playerPosition = new THREE.Vector3();
   private readonly enemyPosition = new THREE.Vector3();
   private readonly projected = new THREE.Vector3();
   private returnFinished = false;
@@ -53,7 +57,8 @@ export class OceanStarBattle {
   constructor(private readonly options: BattleOptions) {
     const { mount, controls, oceanStar, inventory } = options;
     this.hud = new BattleHud(mount, (command) => this.choose(command), () => this.leave(performance.now()));
-    oceanStar.pets.restoreCaptures(inventory.snapshot.captures.filter(({ pet }) => pet === 'beier').map(({ encounterId }) => encounterId));
+    oceanStar.pets.restoreCaptures(inventory.snapshot.captures
+      .filter(({ pet }) => pet === 'beier').map(({ encounterId }) => encounterId));
     controls.surfaceTargets = {
       pick: (event) => this.pick(event),
       highlight: (index, pressed) => oceanStar.pets.highlightBeier(index, pressed),
@@ -70,7 +75,10 @@ export class OceanStarBattle {
     return session ? {
       index: session.index,
       introMs: session.introMs ?? null,
+      startedAt: session.startedAt,
       returning: session.returnAt !== undefined,
+      originalCamera: session.shot.original.position.toArray(),
+      originalRotation: session.shot.original.rotation.toArray(),
       rounds: session.rounds.snapshot,
     } : null;
   }
@@ -84,7 +92,7 @@ export class OceanStarBattle {
   }
 
   private start(index: number): void {
-    const { camera, hero, oceanStar, controls, sfx, canStart } = this.options;
+    const { camera, oceanStar, controls, inventory, sfx, canStart } = this.options;
     if (this.active || !canStart()) return;
     const startedAt = performance.now();
     if (!oceanStar.pets.beginEncounter(index)) return;
@@ -92,20 +100,23 @@ export class OceanStarBattle {
     const shot = oceanStar.createBattleCamera(camera, index);
     const enemy = oceanStar.pets.beier[index];
     const enemyStart = new THREE.Vector3().copy(enemy.position);
-    const axis = shot.hero.clone().sub(enemyStart).setY(0).normalize();
+    const axis = shot.player.clone().sub(enemyStart).setY(0).normalize();
     this.session = {
-      index, shot, startedAt, rounds: new BeierBattle(), axis,
-      heroStart: hero.position.clone(), heroHeading: hero.rotation.y,
+      index, shot, startedAt, rounds: new BeierBattle(inventory), axis,
+      sideways: new THREE.Vector3(axis.z, 0, -axis.x),
+      playerStart: new THREE.Vector3().copy(oceanStar.pets.follow.position),
+      playerHeading: oceanStar.pets.follow.heading,
       enemyStart, enemyHeading: enemy.heading,
     };
-    this.hud.begin();
+    this.hud.begin(this.session.rounds.playerLevel);
     sfx.play('prompt');
   }
 
   private choose(command: BattleCommand): void {
     const now = performance.now();
-    if (!this.session?.introMs || this.session.returnAt !== undefined || !this.session.rounds.choose(command, now)) return;
-    this.syncRound(this.session, now);
+    const session = this.session;
+    if (!session?.introMs || session.returnAt !== undefined || !session.rounds.choose(command, now)) return;
+    this.syncRound(session, now);
   }
 
   private leave(now: number): void {
@@ -121,18 +132,21 @@ export class OceanStarBattle {
       this.leave(now);
       return;
     }
-    if (state.outcome === 'victory') {
-      inventory.recordPetCapture('beier', beierEncounterId(session.index));
-      oceanStar.pets.captureParticipant();
+    if (state.outcome === 'victory' || state.outcome === 'captured') {
+      inventory.recordPetCapture('beier', beierEncounterId(session.index), state.outcome);
+      oceanStar.pets.retireParticipant();
       sfx.play('confirm');
-    } else if (state.hit?.at === now) {
+    }
+    if (state.hit?.at === now) {
       this.hud.showDamage(state.hit);
       sfx.play('land');
+    } else if (!state.hit) {
+      this.hud.clearDamage();
     }
     this.hud.update(state);
   }
 
-  prepareFrame(now: number): OceanStarBattleFrame | undefined {
+  prepareFrame(now: number): number | undefined {
     const session = this.session;
     if (!session) return;
     const { camera, oceanStar, post } = this.options;
@@ -148,73 +162,68 @@ export class OceanStarBattle {
     const returning = session.returnAt !== undefined;
     const progress = returning ? THREE.MathUtils.clamp((now - session.returnAt!) / RETURN_MS, 0, 1) : 0;
     const opening = battleIntro(elapsed);
+    // Reverse the same collision-checked paths, then leave the exploration springs where they were.
     const push = returning ? 1 - smoothstep((progress - 0.39) / 0.61) : opening.push;
     const pair = returning ? 1 - smoothstep(progress / 0.39) : opening.pair;
     const opacity = returning ? smoothstep((progress - 0.35) / 0.65) : opening.otherOpacity;
-    const staged = returning ? 1 - smoothstep((progress - 0.34) / 0.66) : smoothstep((elapsed - 240) / 640);
-    const tilt = returning ? 0 : opening.shake;
+    const staged = returning ? 1 - smoothstep((progress - 0.34) / 0.66) : smoothstep((elapsed - 390) / 690);
+    const focusDistance = session.shot.apply(push, pair, returning ? 0 : opening.shake);
 
-    const focusDistance = session.shot.apply(push, pair, tilt);
-    this.heroPosition.copy(session.heroStart).lerp(session.shot.hero, staged);
-    if (staged > 0 && staged < 1 && session.heroStart.distanceToSquared(session.shot.hero) > 0.01) {
-      this.heroPosition.y = Math.max(this.heroPosition.y, supportHeightAt(this.heroPosition.x, this.heroPosition.z, oceanStar.world));
+    this.playerPosition.copy(session.playerStart).lerp(session.shot.player, staged);
+    if (staged > 0 && staged < 1) {
+      const { x, z } = this.playerPosition;
+      this.playerPosition.y = Math.max(this.playerPosition.y, supportHeightAt(x, z, oceanStar.world) + 0.08);
     }
     this.enemyPosition.copy(session.enemyStart);
 
-    const { hit } = session.rounds.snapshot;
+    const { hit, action } = session.rounds.animation;
     const hitAge = !returning && hit ? Math.max(0, now - hit.at) : Infinity;
-    if (hit && hitAge < DAMAGE_MS) {
-      const impact = Math.sin(Math.PI * Math.min(1, hitAge / 350));
-      const heroAttacks = hit.target === 'beier';
-      this.heroPosition.addScaledVector(session.axis, (heroAttacks ? -0.24 : 0.12) * impact);
-      this.enemyPosition.addScaledVector(session.axis, (heroAttacks ? -0.12 : 0.22) * impact);
-    } else {
-      this.hud.clearDamage();
+    const flash = 1 - smoothstep(hitAge / HIT_FLASH_MS);
+    if (!returning && action && (action.command.kind === 'attack' || action.command.kind === 'skill')) {
+      const step = Math.max(0, Math.min(1, (now - action.startedAt) / (BATTLE_TURN_MS * 0.68)));
+      const lunge = 0.23 * Math.sin(Math.PI * step);
+      if (action.actor === 'player') this.playerPosition.addScaledVector(session.axis, -lunge);
+      else this.enemyPosition.addScaledVector(session.axis, lunge);
+    }
+    if (hit && hitAge < HIT_FLASH_MS) {
+      const shake = flash * Math.sin(hitAge * 0.091) * 0.10;
+      if (hit.target === 'player') this.playerPosition.addScaledVector(session.sideways, shake);
+      else this.enemyPosition.addScaledVector(session.sideways, shake);
     }
 
     const facing = Math.atan2(-session.axis.x, -session.axis.z);
-    const enemyFacing = Math.atan2(session.axis.x, session.axis.z);
-    const enemyView = Math.atan2(camera.position.x - session.enemyStart.x, camera.position.z - session.enemyStart.z);
-    const profile = Math.atan2(Math.sin(enemyView - enemyFacing), Math.cos(enemyView - enemyFacing));
-    const cheek = Math.sign(profile) * Math.min(Math.PI / 3, Math.max(0, Math.abs(profile) - Math.PI / 3) * 0.85);
-    const heroHeading = this.turnToward(session.heroHeading, facing, staged);
-    const enemyHeading = this.turnToward(session.enemyHeading, enemyFacing + cheek * pair, staged);
-    oceanStar.pets.showBattleFrame(opacity, this.enemyPosition, enemyHeading);
+    const playerHeading = this.turnToward(session.playerHeading, facing, staged);
+    const enemyHeading = this.turnToward(session.enemyHeading, facing + Math.PI, staged);
+    oceanStar.pets.showBattleFrame(opacity, this.playerPosition, playerHeading, this.enemyPosition, enemyHeading, staged,
+      hit?.target, flash);
 
     camera.updateMatrixWorld();
     if (session.introMs === undefined) {
       this.projected.copy(session.shot.target).project(camera);
       this.flashCenter.set(this.projected.x * 0.5 + 0.5, this.projected.y * 0.5 + 0.5);
       post.setBattleLens(opening, this.flashCenter);
-    } else if (hit && hitAge < DAMAGE_MS) {
-      const height = hit.target === 'seer' ? OCEAN_STAR.heroVisualHeight : oceanStar.pets.beier[session.index].home.height;
-      const target = hit.target === 'seer' ? this.heroPosition : this.enemyPosition;
-      this.projected.copy(target);
-      this.projected.y += height + 0.10;
+    } else if (hit && !returning) {
+      const playerHit = hit.target === 'player';
+      const height = playerHit ? COMPANION.height : oceanStar.pets.beier[session.index].home.height;
+      this.projected.copy(playerHit ? this.playerPosition : this.enemyPosition);
+      this.projected.y += height + 0.07;
       this.projected.project(camera);
       this.hud.positionDamage(50 + 50 * this.projected.x, 50 - 50 * this.projected.y);
-      this.projected.copy(target);
-      this.projected.y += height * 0.48;
-      this.projected.project(camera);
-      this.flashCenter.set(this.projected.x * 0.5 + 0.5, this.projected.y * 0.5 + 0.5);
-      post.setBattleLens({
-        distortion: 1, vignette: 0, flash: (hit.skill ? 0.39 : 0.24) * (1 - smoothstep(hitAge / 290)),
-        shockRadius: 0.03 + hitAge * 0.00075,
-      }, this.flashCenter);
-    } else {
-      post.setBattleLens();
     }
+    if (session.introMs !== undefined) post.setBattleLens();
     this.returnFinished = returning && progress >= 1;
-    return { heroPosition: this.heroPosition, heroHeading, focusDistance };
+    return focusDistance;
   }
 
   finishFrame(): void {
-    if (!this.returnFinished) return;
+    if (!this.returnFinished || !this.session) return;
+    const outcome = this.session.rounds.snapshot.outcome;
     this.returnFinished = false;
     this.session = undefined;
     this.options.oceanStar.pets.endEncounter();
     this.options.controls.setSuspended(false);
     this.hud.end();
+    if (outcome) this.options.onExit(outcome);
   }
 
   private turnToward(from: number, to: number, progress: number): number {

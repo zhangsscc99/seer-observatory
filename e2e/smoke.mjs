@@ -2200,8 +2200,9 @@ try {
   const { fireYaw, beierYaw } = await verifyInventory(page,
     process.env.SEER_INVENTORY_SHOTS ? path.join(ROOT, 'e2e/shots/inventory') : undefined);
   step(`A59/A60 two bag categories and owned pets, GLB codex thumbnails and links, 3s preview yaw ${fireYaw.toFixed(2)}°/${beierYaw.toFixed(2)}°, storage and input isolation`);
-  const battle = await verifyOceanStarBattle(page, process.env.SEER_BATTLE_SHOTS ? path.join(ROOT, 'e2e/shots/battle') : undefined);
-  step(`A66 opening ${Math.round(battle.openingMs)}ms, combat ${battle.battleFps.toFixed(1)}/${battle.exploreFps.toFixed(1)} exploration FPS, flee/victory camera errors ${battle.cameraError.toFixed(3)}/${battle.victoryError.toFixed(3)}m and persistent capture`);
+  const battle = await verifyOceanStarBattle(page,
+    process.env.SEER_BATTLE_SHOTS ? path.join(ROOT, 'e2e/shots/battle') : undefined);
+  step(`A66/A67 touch pick, ${battle.introMs.toFixed(0)}ms intro, white combat HUD, PP/damage/log, capture/victory persistence, camera return ${battle.cameraError.toFixed(3)}m, ${battle.battleFps.toFixed(1)} battle / ${battle.explorationFps.toFixed(1)} exploration FPS`);
 } finally {
   await s2.browser.close().catch(() => {});
 }
