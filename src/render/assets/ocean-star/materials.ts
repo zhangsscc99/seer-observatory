@@ -3284,6 +3284,7 @@ function createJellyfishMaterial(shared: GenshinSharedUniforms): THREE.ShaderMat
       varying vec3 vWorldPos;
       varying float vTintMix;
       varying float vPulse;
+      varying float vBattleOpacity;
 
       void main() {
         vec3 p = position;
@@ -3294,6 +3295,7 @@ function createJellyfishMaterial(shared: GenshinSharedUniforms): THREE.ShaderMat
         vPulse = pulse * 0.5 + 0.5;
         vTintMix = aJellyParams.z;
         vColorMask = color;
+        vBattleOpacity = instanceColor.x;
 
         if (color.r > 0.5) {
           // Bell umbrella rhythmic radial flare & vertical compression
@@ -3331,6 +3333,7 @@ function createJellyfishMaterial(shared: GenshinSharedUniforms): THREE.ShaderMat
       varying vec3 vWorldPos;
       varying float vTintMix;
       varying float vPulse;
+      varying float vBattleOpacity;
 
       void main() {
         vec3 N = normalize(vWorldNormal);
@@ -3369,7 +3372,7 @@ function createJellyfishMaterial(shared: GenshinSharedUniforms): THREE.ShaderMat
         float fogT = clamp(smoothstep(16.0, 48.0, camDist) * 0.65, 0.0, 0.70);
         col = mix(col, uFogColor * 0.90, fogT);
         alpha *= (1.0 - fogT * 0.55);
-        gl_FragColor = vec4(col, alpha);
+        gl_FragColor = vec4(col, alpha * vBattleOpacity);
       }
     `,
   });
@@ -3397,6 +3400,7 @@ function createAlgaeRibbonMaterial(shared: GenshinSharedUniforms): THREE.ShaderM
       varying float vTint;
       varying float vCamDist;
       varying float vCrest;
+      varying float vBattleOpacity;
 
       void main() {
         vec3 p = position;
@@ -3410,6 +3414,7 @@ function createAlgaeRibbonMaterial(shared: GenshinSharedUniforms): THREE.ShaderM
         vUv = uv;
         vTint = aRibbonParams.z;
         vCrest = w1 * 0.5 + 0.5;
+        vBattleOpacity = instanceColor.x;
 
         vec4 wp = vec4(p, 1.0);
         #ifdef USE_INSTANCING
@@ -3426,6 +3431,7 @@ function createAlgaeRibbonMaterial(shared: GenshinSharedUniforms): THREE.ShaderM
       varying float vTint;
       varying float vCamDist;
       varying float vCrest;
+      varying float vBattleOpacity;
 
       void main() {
         // Calm olive-sage to sea-teal translucent algae filament colors (A40)
@@ -3442,7 +3448,7 @@ function createAlgaeRibbonMaterial(shared: GenshinSharedUniforms): THREE.ShaderM
         col = mix(col, uFogColor * 0.85, fogT);
         alpha *= (1.0 - fogT * 0.65);
         if (alpha < 0.02) discard;
-        gl_FragColor = vec4(col, alpha);
+        gl_FragColor = vec4(col, alpha * vBattleOpacity);
       }
     `,
   });

@@ -278,9 +278,9 @@ function renderOneFrame(now: number): void {
   }
 
   controls.poll();
-  const battleFocus = battle.prepareFrame(now);
+  const battleFrame = battle.prepareFrame(now);
   oceanStar.update(time, dt, camera, controls, cam, sfx,
-    oceanStar.sceneId === deepSceneId ? undefined : (zone) => hud.setZone(zone), now, battleFocus);
+    oceanStar.sceneId === deepSceneId ? undefined : (zone) => hud.setZone(zone), now, battleFrame);
   if (!controls.suspended && oceanStar.collectNearbySupply(inventory)) {
     sfx.play('confirm');
     hud.showToast('已拾取经验芯片 ×1');

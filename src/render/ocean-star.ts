@@ -75,6 +75,7 @@ import {
   type ProximityLandmarkSpec,
   type SmallFishShoalSpec,
   type SwimState,
+  type Vec3,
   type WalkabilityReport,
   type ZoneId,
 } from '../game/ocean-star.ts';
@@ -85,7 +86,8 @@ import { DEEP_WATER, DEEP_WATER_LIFE, DEEP_WATER_LOOK_VIEWS } from '../game/spac
 import type { Sfx } from '../audio/sfx.ts';
 import type { Controls } from '../input/controls.ts';
 import { OCEAN_STAR_PET_ASSET_COUNT, OceanStarPets } from './ocean-star-pets.ts';
-import { OceanStarBattleCamera } from './ocean-star-battle-camera.ts';
+import { OceanStarBattleCamera, type OceanStarBattleFrame } from './ocean-star-battle-camera.ts';
+import { OceanStarBattleOcclusion, type BattleProp } from './ocean-star-battle-occlusion.ts';
 import { buildDeepWaterScene, type DeepWaterScene } from './ocean-star-deep.ts';
 import { OceanStarShadows } from './ocean-star-shadows.ts';
 import { DEEP_WATER_LOOK, DEEP_WATER_QUALITY, deepWaterEmission, type EmissionOcclusion } from './deep-water.ts';
@@ -1648,6 +1650,8 @@ export class OceanStarController {
   private readonly tmpColorB = new THREE.Color();
   private readonly animDummy = new THREE.Object3D();
   private readonly lodBatches: StaticInstanceBatch[] = [];
+  private readonly battleForeground: THREE.Group;
+  private readonly battleLandmarks: THREE.Group[] = [];
   private readonly proximityLodEntries: ProximityLodEntry[] = [];
   private cachedWalkability: WalkabilityReport | null = null;
   private expandedHorizonMeta: { layers: number; arches: number; silhouettes: number } = {
@@ -1717,6 +1721,7 @@ export class OceanStarController {
   private readonly camWorldToLocal = new THREE.Matrix4();
   private readonly camWorldToLocalLinear = new THREE.Matrix3();
   private readonly camGeometryTrees = new WeakMap<THREE.BufferGeometry, MeshBVH>();
+  private readonly battleOcclusion = new OceanStarBattleOcclusion(this.camGeometryTrees);
   private smoothMoveX = 0;
   private smoothMoveY = 0;
   private smoothRun = 0;
@@ -1864,7 +1869,7 @@ export class OceanStarController {
     this.smallFishCount = smallFish.totalCount;
 
     const jellies = buildJellyfishGroup(this.mats, this.world);
-    this.jellyfishInstances = new AnimatedInstanceBuffer(jellies.mesh, 'main', 'aJellyParams');
+    this.jellyfishInstances = new AnimatedInstanceBuffer(jellies.mesh, 'main', 'aJellyParams', true);
     jellies.mesh.layers.enable(INSTANCE_PASS_LAYER.reflection);
     jellies.mesh.geometry.computeBoundingSphere();
     const bell = jellies.mesh.geometry.boundingSphere!;
@@ -1873,7 +1878,7 @@ export class OceanStarController {
     this.shallowGroup.add(jellies.mesh);
 
     const algae = buildAlgaeRibbonsGroup(this.mats, this.world);
-    this.algaeRibbonInstances = new AnimatedInstanceBuffer(algae.mesh, 'main', 'aRibbonParams');
+    this.algaeRibbonInstances = new AnimatedInstanceBuffer(algae.mesh, 'main', 'aRibbonParams', true);
     algae.mesh.layers.enable(INSTANCE_PASS_LAYER.reflection);
     algae.mesh.geometry.computeBoundingSphere();
     const ribbon = algae.mesh.geometry.boundingSphere!;
@@ -1921,6 +1926,7 @@ export class OceanStarController {
       fgFrameGroup.add(cluster);
     }
     this.shallowGroup.add(fgFrameGroup);
+    this.battleForeground = fgFrameGroup;
 
     // A46 Organic multi-layer clustered underwater volumetric god rays + sparse shaft-interior dust motes
     const rays = buildVolumetricGodRays(this.mats);
@@ -2253,6 +2259,7 @@ export class OceanStarController {
       this.shallowGroup.remove(this.assembledGroup);
     }
     this.lodBatches.length = 0;
+    this.battleLandmarks.length = 0;
     this.proximityLodEntries.length = 0;
     this.instancedElementsCount = 0;
 
@@ -2312,14 +2319,17 @@ export class OceanStarController {
       geo: THREE.BufferGeometry,
       mat: THREE.Material,
       transforms: InstanceTransform[],
-      opts: { castShadow?: boolean; receiveShadow?: boolean; lodDist?: number; geometryLod?: true | GeometryLods } = {},
+      opts: { castShadow?: boolean; receiveShadow?: boolean; lodDist?: number; geometryLod?: true | GeometryLods;
+        battleFade?: boolean } = {},
     ): THREE.InstancedMesh | null => {
       if (!transforms.length) return null;
       const mesh = buildInstancedFromTransforms(name, geo, mat, transforms, opts);
       root.add(mesh);
       this.instancedElementsCount += transforms.length;
       const lods = opts.geometryLod === true ? buildGeometryLods(geo) : opts.geometryLod;
-      this.lodBatches.push(new StaticInstanceBatch(mesh, root, { maxDistance: opts.lodDist, lods }));
+      this.lodBatches.push(new StaticInstanceBatch(mesh, root, {
+        maxDistance: opts.lodDist, lods, battleFade: opts.battleFade ?? true,
+      }));
       return mesh;
     };
 
@@ -2338,6 +2348,7 @@ export class OceanStarController {
       c.rotation.y = p.rotY;
       c.scale.set(p.scale.x, p.scale.y, p.scale.z);
       root.add(c);
+      if (name === 'orange-coral' || name === 'blob-coral') this.battleLandmarks.push(c);
       return c;
     };
 
@@ -2917,6 +2928,7 @@ export class OceanStarController {
           castShadow: true,
           receiveShadow: true,
           lodDist: 175,
+          battleFade: false,
         });
         for (const p of farRocks) {
           addContactShadow(p.pos.x, p.pos.z, p.scale.x * 2.1, p.scale.z * 2.1, 0.028, p.rotY);
@@ -2938,7 +2950,7 @@ export class OceanStarController {
           buildLandmarkSilhouetteGeometry('coral-forest'),
           this.mats.distantSilhouette,
           transforms,
-          { castShadow: false, receiveShadow: false, lodDist: 175 },
+          { castShadow: false, receiveShadow: false, lodDist: 175, battleFade: false },
         );
       }
       const farKelp = byKindFar('seagrass-blade');
@@ -2957,7 +2969,7 @@ export class OceanStarController {
           buildLandmarkSilhouetteGeometry('kelp-forest'),
           this.mats.distantSilhouette,
           transforms,
-          { castShadow: false, receiveShadow: false, lodDist: 175 },
+          { castShadow: false, receiveShadow: false, lodDist: 175, battleFade: false },
         );
       }
     }
@@ -3326,14 +3338,14 @@ export class OceanStarController {
         pittedPeakAsset.geometry,
         this.mats.ridgeNear,
         pittedPeakTransforms,
-        { castShadow: false, receiveShadow: true, lodDist: 220, geometryLod: true },
+        { castShadow: false, receiveShadow: true, lodDist: 220, geometryLod: true, battleFade: false },
       );
       addInstancedBatch(
         'distant-mountain-glb-plateau-mesas',
         plateauPeakAsset.geometry,
         this.mats.horizonNear,
         plateauPeakTransforms,
-        { castShadow: false, receiveShadow: true, lodDist: 220, geometryLod: true },
+        { castShadow: false, receiveShadow: true, lodDist: 220, geometryLod: true, battleFade: false },
       );
       this.distantRealPeakCount = pittedPeakTransforms.length + plateauPeakTransforms.length;
 
@@ -3365,6 +3377,7 @@ export class OceanStarController {
         castShadow: false,
         receiveShadow: true,
         lodDist: 185,
+        battleFade: false,
       });
       this.distantTalusScreeCount = screeTransforms.length;
     }
@@ -3582,6 +3595,9 @@ export class OceanStarController {
         farMesh.visible = true;
         container.add(nearGroup);
         proxGroup.add(container);
+        if (lm.kind === 'coral-forest' || lm.kind === 'kelp-forest' || lm.kind === 'rock-spire') {
+          this.battleLandmarks.push(container);
+        }
 
         this.proximityLodEntries.push({
           spec: lm,
@@ -3823,18 +3839,11 @@ export class OceanStarController {
       bounds.radius = this.jellyfishRadius * jf.scale;
       if (!this.mainInstanceView.intersectsSphere(bounds) &&
           !(this.quality.reflectionSize && this.reflectionInstanceView.intersectsSphere(bounds))) continue;
-      const tiltX = Math.sin(time * 0.65 + jf.phase) * 0.14;
-      const tiltZ = Math.cos(time * 0.52 + jf.phase * 1.2) * 0.14;
-      d.position.set(p.x, p.y, p.z);
-      d.rotation.set(tiltX, time * 0.16 + jf.phase, tiltZ);
-      d.scale.setScalar(jf.scale);
-      d.updateMatrix();
-      this.jellyfishInstances.appendSource(d.matrix, i);
+      this.jellyfishInstances.appendSource(this.jellyfishMatrix(jf, p, time), i);
     }
     this.jellyfishInstances.end();
 
     // 5) Update suspended undulating algae ribbons (44 in 1 InstancedMesh, A38 ④)
-    const flowYaw = Math.atan2(-SEABED_CURRENT_DIR.z, SEABED_CURRENT_DIR.x);
     this.algaeRibbonInstances.begin();
     for (let i = 0; i < this.algaeRibbonSpecs.length; i++) {
       const ar = this.algaeRibbonSpecs[i];
@@ -3843,15 +3852,30 @@ export class OceanStarController {
       bounds.radius = this.algaeRibbonRadius * Math.max(ar.length, ar.width * 2.2, 1);
       if (!this.mainInstanceView.intersectsSphere(bounds) &&
           !(this.quality.reflectionSize && this.reflectionInstanceView.intersectsSphere(bounds))) continue;
-      const roll = Math.sin(time * 0.9 + ar.phase) * 0.35;
-      const pitch = Math.cos(time * 0.7 + ar.phase * 1.3) * 0.24;
-      d.position.set(p.x, p.y, p.z);
-      d.rotation.set(pitch, flowYaw + Math.sin(time * 0.4 + ar.phase) * 0.32, roll);
-      d.scale.set(ar.length, ar.width * 2.2, 1.0);
-      d.updateMatrix();
-      this.algaeRibbonInstances.appendSource(d.matrix, i);
+      this.algaeRibbonInstances.appendSource(this.algaeRibbonMatrix(ar, p, time), i);
     }
     this.algaeRibbonInstances.end();
+  }
+
+  private jellyfishMatrix(jf: JellyfishSpec, position: Vec3, time: number): THREE.Matrix4 {
+    const d = this.animDummy;
+    d.position.copy(position);
+    d.rotation.set(Math.sin(time * 0.65 + jf.phase) * 0.14,
+      time * 0.16 + jf.phase, Math.cos(time * 0.52 + jf.phase * 1.2) * 0.14);
+    d.scale.setScalar(jf.scale);
+    d.updateMatrix();
+    return d.matrix;
+  }
+
+  private algaeRibbonMatrix(ar: AlgaeRibbonSpec, position: Vec3, time: number): THREE.Matrix4 {
+    const d = this.animDummy;
+    const flowYaw = Math.atan2(-SEABED_CURRENT_DIR.z, SEABED_CURRENT_DIR.x);
+    d.position.copy(position);
+    d.rotation.set(Math.cos(time * 0.7 + ar.phase * 1.3) * 0.24,
+      flowYaw + Math.sin(time * 0.4 + ar.phase) * 0.32, Math.sin(time * 0.9 + ar.phase) * 0.35);
+    d.scale.set(ar.length, ar.width * 2.2, 1);
+    d.updateMatrix();
+    return d.matrix;
   }
 
   private visibleFishPasses(scale: number): number {
@@ -4084,6 +4108,35 @@ export class OceanStarController {
       reflection,
       shadow: shadowEnabled ? (cascaded ? farView : nearView) : undefined,
     };
+  }
+
+  private visitBattleProps(time: number, region: THREE.Box3, offer: (prop: BattleProp) => void): void {
+    for (const batch of this.lodBatches) {
+      batch.forEachBattleInstance(region, (index, matrixWorld) => offer({
+        mesh: batch.mesh, index, matrixWorld, castsShadow: batch.hasPass('shadowFar'),
+        setOpacity: (opacity) => batch.setBattleOpacity(index, opacity),
+      }));
+    }
+    for (const group of [this.battleForeground, ...this.battleLandmarks]) {
+      group.traverseVisible((object) => {
+        if (!(object instanceof THREE.Mesh) || Array.isArray(object.material)) return;
+        object.updateWorldMatrix(true, false);
+        offer({ mesh: object, matrixWorld: object.matrixWorld });
+      });
+    }
+
+    const worldMatrix = new THREE.Matrix4();
+    const submit = (instances: AnimatedInstanceBuffer, index: number, localMatrix: THREE.Matrix4) => {
+      const mesh = instances.mesh as THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+      offer({ mesh, index, matrixWorld: worldMatrix.multiplyMatrices(mesh.matrixWorld, localMatrix),
+        setOpacity: (opacity) => instances.setBattleOpacity(index, opacity) });
+    };
+    for (const [index, jellyfish] of this.jellyfishSpecs.entries()) {
+      submit(this.jellyfishInstances, index, this.jellyfishMatrix(jellyfish, evaluateJellyfishPos(jellyfish, time), time));
+    }
+    for (const [index, ribbon] of this.algaeRibbonSpecs.entries()) {
+      submit(this.algaeRibbonInstances, index, this.algaeRibbonMatrix(ribbon, evaluateAlgaeRibbonPos(ribbon, time), time));
+    }
   }
 
   private prepareInstancePasses(camera: THREE.PerspectiveCamera, now?: number): void {
@@ -4475,6 +4528,10 @@ export class OceanStarController {
       (from, to) => this.landmarkBlocksRay(from, to));
   }
 
+  getBattleOcclusionReport() {
+    return this.battleOcclusion.audit();
+  }
+
   resetToSpawn(camState?: OceanStarCameraState): void {
     this.walker.reset(this.world.spawn, this.world.spawn.heading);
     this.cameraMode = 'free-play';
@@ -4683,12 +4740,12 @@ export class OceanStarController {
     sfx?: Sfx,
     onZoneChange?: (zone: ZoneId) => void,
     now?: number,
-    battleFocusDistance?: number,
+    battleFrame?: OceanStarBattleFrame,
   ): void {
     if (!this.active) return;
     this.lastCameraRef = camera;
     this.cameraStateRef = camState;
-    this.battleFocusDistance = battleFocusDistance;
+    const battleFocusDistance = this.battleFocusDistance = battleFrame?.focusDistance;
     const inBattle = battleFocusDistance !== undefined;
 
     const safeDt = Math.min(0.05, Math.max(0, Number.isFinite(dt) ? dt : 0));
@@ -5545,6 +5602,11 @@ export class OceanStarController {
 
     // Commit all three visibility sets and LODs before either camera renders this frame.
     if (this.assembled) this.updateLod(camera.position);
+    if (now !== undefined && (battleFrame?.occlusionShot || this.battleOcclusion.active) &&
+        this.battleOcclusion.update(now, battleFrame?.occlusionShot, camera, this.pets.battleBodies(),
+          (region, offer) => this.visitBattleProps(time, region, offer), battleFrame?.returnAt)) {
+      this.sunShadows.invalidateFar();
+    }
     this.prepareInstancePasses(camera, now);
     this.animateUnderwaterLife(time, safeDt);
     this.updateFootParticles(safeDt, time);

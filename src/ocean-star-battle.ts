@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import type { Sfx } from './audio/sfx.ts';
 import type { Inventory } from './game/inventory.ts';
 import {
-  BATTLE_INTRO_MS, BATTLE_TURN_MS, BeierBattle, battleIntro, smoothstep, type BattleCommand, type BattleOutcome,
+  BATTLE_INTRO_MS, BATTLE_PUSH_MS, BATTLE_TURN_MS, BeierBattle, battleIntro, smoothstep, type BattleCommand, type BattleOutcome,
 } from './game/ocean-star-battle.ts';
 import { COMPANION } from './game/ocean-star-pets.ts';
 import { supportHeightAt } from './game/ocean-star.ts';
 import type { Controls } from './input/controls.ts';
 import { CaptureCapsule } from './render/capture-capsule.ts';
-import type { OceanStarBattleCamera } from './render/ocean-star-battle-camera.ts';
+import type { OceanStarBattleCamera, OceanStarBattleFrame } from './render/ocean-star-battle-camera.ts';
 import { beierEncounterId } from './render/ocean-star-pets.ts';
 import type { OceanStarController } from './render/ocean-star.ts';
 import type { OceanStarPostPipeline } from './render/postprocess.ts';
@@ -150,7 +150,7 @@ export class OceanStarBattle {
     this.hud.update(state);
   }
 
-  prepareFrame(now: number): number | undefined {
+  prepareFrame(now: number): OceanStarBattleFrame | undefined {
     const session = this.session;
     if (!session) return;
     this.capsule.hide();
@@ -226,7 +226,8 @@ export class OceanStarBattle {
     }
     if (session.introMs !== undefined) post.setBattleLens();
     this.returnFinished = returning && progress >= 1;
-    return focusDistance;
+    const occlusionShot = returning || elapsed < BATTLE_PUSH_MS ? undefined : pair === 1 ? 'two-shot' : 'close-up';
+    return { focusDistance, occlusionShot, returnAt: session.returnAt };
   }
 
   renderCapture(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
