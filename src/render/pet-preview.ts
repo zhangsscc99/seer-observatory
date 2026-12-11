@@ -5,18 +5,20 @@ import yanhuohouUrl from '../../assets-src/models/pets/yanhuohou.glb?url';
 import type { PetId } from '../game/inventory.ts';
 
 const modelUrls: Record<PetId, string> = { yanhuohou: yanhuohouUrl, beier: beierUrl };
-const modelYaw: Record<PetId, number> = { yanhuohou: -1.48, beier: -1.32 };
+// Align the faces of the source meshes to the camera on +Z.
+const frontYaw: Record<PetId, number> = { yanhuohou: -1.27, beier: -1.23 };
 
 interface PreviewModel {
   root: THREE.Group;
   triangles: number;
 }
 
-export class PetTurntable {
+export class PetPreview {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(32, 1, 0.1, 20);
   private readonly renderer: THREE.WebGLRenderer;
   private readonly pivot = new THREE.Group();
+  private readonly platform = new THREE.Group();
   private readonly loader = new GLTFLoader();
   private readonly models = new Map<PetId, Promise<PreviewModel>>();
   private readonly host: HTMLElement;
@@ -24,7 +26,6 @@ export class PetTurntable {
   private model: PreviewModel | null = null;
   private lastFrame: number | null = null;
   private elapsed = 0;
-  private yaw = 0;
   private needsResize = true;
 
   constructor(host: HTMLElement) {
@@ -70,31 +71,20 @@ export class PetTurntable {
     );
     inlay.rotation.x = -Math.PI / 2;
     inlay.position.y = 0.002;
-    this.scene.add(this.pivot, pedestal, inlay, key, fill, rim, ambient);
+    this.platform.add(pedestal, inlay);
+    this.scene.add(this.pivot, this.platform, key, fill, rim, ambient);
   }
 
   select(id: PetId): void {
     if (id === this.pet) return;
     this.pet = id;
     this.model = null;
-    this.pivot.clear();
     this.elapsed = 0;
-    this.yaw = modelYaw[id];
     this.pause();
     this.host.dataset.preview = 'loading';
 
-    let loading = this.models.get(id);
-    if (!loading) {
-      loading = this.load(id).catch((error: unknown) => {
-        this.models.delete(id);
-        throw error;
-      });
-      this.models.set(id, loading);
-    }
-    void loading.then((model) => {
-      if (id !== this.pet) return;
-      this.model = model;
-      this.pivot.add(model.root);
+    void this.modelFor(id).then((model) => {
+      if (id === this.pet) this.model = model;
     }, () => {
       if (id !== this.pet) return;
       this.host.dataset.preview = 'unavailable';
@@ -107,30 +97,40 @@ export class PetTurntable {
     this.needsResize = true;
   }
 
-  render(now: number, autoRotate: boolean): void {
+  render(now: number): void {
     if (!this.model || (this.lastFrame !== null && now - this.lastFrame < 1000 / 30)) return;
     if (this.needsResize) {
       const { clientWidth: width, clientHeight: height } = this.host;
       if (!width || !height) return;
-      const aspect = width / height;
-      const distance = 4.25 / Math.min(1, aspect / 0.84);
-      this.camera.aspect = aspect;
-      this.camera.position.set(0, 0.65 + distance * 0.28, distance);
-      this.camera.lookAt(0, 0.65, 0);
-      this.camera.updateProjectionMatrix();
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-      this.renderer.setSize(width, height, false);
+      this.resize(width, height, Math.min(window.devicePixelRatio || 1, 1.5), 'stage');
       this.needsResize = false;
     }
 
     const dt = this.lastFrame === null ? 0 : Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     this.elapsed += dt;
-    if (autoRotate) this.yaw = (this.yaw + dt * 0.30) % (2 * Math.PI);
-    this.pivot.rotation.y = this.yaw;
-    this.pivot.position.y = 0.060 + Math.sin(this.elapsed * 2.0) * 0.026;
-    this.renderer.render(this.scene, this.camera);
+    this.draw(this.model, 0.032 + Math.sin(this.elapsed * 1.7) * 0.009, true);
     if (this.host.dataset.preview !== 'ready') this.host.dataset.preview = 'ready';
+  }
+
+  async renderThumbnail(id: PetId, canvas: HTMLCanvasElement): Promise<void> {
+    if (canvas.dataset.preview === 'ready') return;
+    try {
+      const model = await this.modelFor(id);
+      if (!canvas.getClientRects().length || canvas.dataset.preview === 'ready') return;
+      const context = canvas.getContext('2d');
+      if (!context) return;
+
+      // Capture a still on the shared renderer while the stage is hidden.
+      this.host.dataset.preview = 'loading';
+      this.needsResize = true;
+      this.resize(canvas.width, canvas.height, 1, 'thumbnail');
+      this.draw(model, 0, false);
+      context.drawImage(this.renderer.domElement, 0, 0);
+      canvas.dataset.preview = 'ready';
+    } catch {
+      // Keep the built-in front portrait and retry on the next visit.
+    }
   }
 
   inspect() {
@@ -139,8 +139,43 @@ export class PetTurntable {
       id: this.pet,
       source: modelUrls[this.pet],
       triangles: this.model.triangles,
-      matrix: this.pivot.matrixWorld.toArray(),
+      matrix: this.model.root.matrixWorld.toArray(),
+      cameraDirection: this.camera.getWorldDirection(new THREE.Vector3()).toArray(),
     };
+  }
+
+  private resize(width: number, height: number, pixelRatio: number, framing: 'stage' | 'thumbnail'): void {
+    const aspect = width / height;
+    const cameraHeight = framing === 'stage' ? 0.71 : 0.86;
+    const distance = (framing === 'stage' ? 4.1 : 3.85) / Math.min(1, aspect / 1.02);
+    this.camera.aspect = aspect;
+    this.camera.position.set(0, cameraHeight, distance);
+    this.camera.lookAt(0, cameraHeight, 0);
+    this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(pixelRatio);
+    this.renderer.setSize(width, height, false);
+  }
+
+  private draw(model: PreviewModel, y: number, showPlatform: boolean): void {
+    if (model.root.parent !== this.pivot) {
+      this.pivot.clear();
+      this.pivot.add(model.root);
+    }
+    this.pivot.position.y = y;
+    this.platform.visible = showPlatform;
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private modelFor(id: PetId): Promise<PreviewModel> {
+    let loading = this.models.get(id);
+    if (!loading) {
+      loading = this.load(id).catch((error: unknown) => {
+        this.models.delete(id);
+        throw error;
+      });
+      this.models.set(id, loading);
+    }
+    return loading;
   }
 
   private async load(id: PetId): Promise<PreviewModel> {
@@ -159,6 +194,7 @@ export class PetTurntable {
     const scale = Math.min(1.70 / size.y, 1.81 / Math.hypot(size.x, size.z));
     root.position.sub(new THREE.Vector3(center.x, bounds.min.y, center.z));
     normalized.scale.setScalar(scale);
+    normalized.rotation.y = frontYaw[id];
     normalized.add(root);
     return { root: normalized, triangles };
   }

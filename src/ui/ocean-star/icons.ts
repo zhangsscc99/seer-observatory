@@ -31,7 +31,6 @@ const inventoryGlyphs = {
   droplet: 'M12 2c3 5 7 8 7 13a7 7 0 0 1-14 0c0-5 4-8 7-13Zm-4 13c0 2 1 3 2 4',
   potion: 'M9 3h6m-5 0v6l-5 7a3 3 0 0 0 2.5 5h9a3 3 0 0 0 2.5-5l-5-7V3m-7 12h10m-5 1v3m-1.5-1.5h3',
   chip: 'M6 6h12v12H6zM9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4m-8-7-4 5h3l-1 3',
-  lock: 'M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zm7 4v3',
   empty: 'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4m-7-8h6m-3-3v6',
   sparkle: 'M12 2c.8 6 3 9.2 10 10-7 .8-9.2 4-10 10-.8-6-3-9.2-10-10 7-.8 9.2-4 10-10Z',
 } as const;

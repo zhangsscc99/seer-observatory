@@ -9,6 +9,9 @@ var PET_SPECIES = {
     number: "008",
     element: "\u706B\u7CFB",
     temperament: "\u52C7\u6562",
+    role: "\u73A9\u5BB6\u7CBE\u7075",
+    habitat: "\u968F\u73A9\u5BB6\u63A2\u7D22",
+    habits: "\u52C7\u6562\u597D\u52A8\uFF0C\u5E38\u8E66\u8DF3\u7740\u8DDF\u968F\u73A9\u5BB6\u3002",
     starter: { level: 18, xp: 680, xpNext: 1e3 },
     skills: [
       { name: "\u706B\u82B1", power: 40, pp: 25 },
@@ -23,6 +26,9 @@ var PET_SPECIES = {
     number: "019",
     element: "\u6C34\u7CFB",
     temperament: "\u6C89\u7740",
+    role: "\u91CE\u751F\u7CBE\u7075",
+    habitat: "\u73CA\u745A\u6D45\u6EE9",
+    habits: "\u5E38\u5728\u73CA\u745A\u95F4\u7F13\u6E38\uFF0C\u9047\u5230\u52A8\u9759\u4F1A\u7F29\u8FDB\u58F3\u91CC\u3002",
     starter: { level: 8, xp: 0, xpNext: 300 },
     skills: [
       { name: "\u6C34\u67AA", power: 40, pp: 25 },
@@ -42,21 +48,21 @@ var SCAN_SITES = {
   "sand-flat": { name: "\u6C99\u539F", description: "\u6D0B\u6D41\u5728\u7EC6\u6C99\u4E0A\u7559\u4E0B\u7F13\u6162\u53D8\u52A8\u7684\u7EB9\u8DEF\u3002" },
   "crystal-cave": { name: "\u6D77\u5E95\u6D1E\u7A74", description: "\u5CA9\u58C1\u95F4\u7684\u6676\u7C07\u5728\u6D77\u6C34\u4E2D\u6298\u5C04\u5FAE\u5149\u3002" }
 };
-var INVENTORY_STORAGE_KEY = "oceanstar.inventory.v1";
+var INVENTORY_STORAGE_KEY = "oceanstar.inventory.v2";
+var LEGACY_STORAGE_KEY = "oceanstar.inventory.v1";
 function starterPet(id) {
   return { id, ...PET_SPECIES[id].starter };
 }
 function starterInventory() {
   const pickedUpAt = Date.now();
   return {
-    pets: [starterPet("yanhuohou")],
+    pets: [starterPet("yanhuohou"), starterPet("beier")],
     equippedPet: "yanhuohou",
     items: [
       { id: "potion", quantity: 3, pickedUpAt },
       { id: "chip", quantity: 2, pickedUpAt }
     ],
-    scans: [],
-    autoRotate: true
+    scans: []
   };
 }
 function browserStorage() {
@@ -78,18 +84,18 @@ function isOwnedPet(pet) {
 function isStack(item) {
   return Boolean(item && Object.hasOwn(INVENTORY_ITEMS, item.id) && isCount(item.quantity) && isTimestamp(item.pickedUpAt));
 }
-function restoreInventory(raw) {
+function restoreInventory(raw, fromLegacySave) {
   const saved = JSON.parse(raw);
   if (!saved || !Array.isArray(saved.pets) || !Array.isArray(saved.items) || !Array.isArray(saved.scans)) return;
   const pets = [...new Map(saved.pets.filter(isOwnedPet).map((pet) => [pet.id, pet])).values()];
+  if (fromLegacySave && !pets.some(({ id }) => id === "beier")) pets.push(starterPet("beier"));
   const items = [...new Map(saved.items.filter(isStack).map((item) => [item.id, item])).values()];
   const scans = [...new Set(saved.scans.filter((id) => Object.hasOwn(SCAN_SITES, id)))];
   return {
     pets,
     items,
     scans,
-    equippedPet: pets.find(({ id }) => id === saved.equippedPet)?.id ?? pets[0]?.id ?? null,
-    autoRotate: saved.autoRotate !== false
+    equippedPet: pets.find(({ id }) => id === saved.equippedPet)?.id ?? pets[0]?.id ?? null
   };
 }
 var Inventory = class {
@@ -99,13 +105,15 @@ var Inventory = class {
   constructor(storage = browserStorage()) {
     this.storage = storage;
     let restored;
+    let raw;
     try {
-      const raw = storage?.getItem(INVENTORY_STORAGE_KEY);
-      if (raw) restored = restoreInventory(raw);
+      raw = storage?.getItem(INVENTORY_STORAGE_KEY);
+      const saved = raw || storage?.getItem(LEGACY_STORAGE_KEY);
+      if (saved) restored = restoreInventory(saved, !raw);
     } catch {
     }
     this.state = restored ?? starterInventory();
-    if (!restored) this.persist();
+    if (!raw || !restored) this.persist();
   }
   get snapshot() {
     return this.state;
@@ -155,9 +163,6 @@ var Inventory = class {
     this.update({ scans: [...this.state.scans, id] });
     return true;
   }
-  setAutoRotate(autoRotate) {
-    if (this.state.autoRotate !== autoRotate) this.update({ autoRotate });
-  }
   update(patch) {
     this.state = { ...this.state, ...patch };
     this.persist();
@@ -172,6 +177,7 @@ var Inventory = class {
 };
 
 // src/game/inventory.test.ts
+var legacyStorageKey = "oceanstar.inventory.v1";
 function memoryStorage() {
   const values = /* @__PURE__ */ new Map();
   return {
@@ -181,13 +187,15 @@ function memoryStorage() {
     }
   };
 }
-test("inventory creates the starter companion and persists the initial supplies", () => {
+test("inventory creates both owned pets and persists the initial supplies", () => {
   const storage = memoryStorage();
   const inventory = new Inventory(storage);
-  assert.deepEqual(inventory.snapshot.pets.map(({ id }) => id), ["yanhuohou"]);
+  assert.deepEqual(inventory.snapshot.pets, [
+    { id: "yanhuohou", level: 18, xp: 680, xpNext: 1e3 },
+    { id: "beier", level: 8, xp: 0, xpNext: 300 }
+  ]);
   assert.equal(inventory.snapshot.equippedPet, "yanhuohou");
   assert.deepEqual(inventory.snapshot.items.map(({ id }) => id), ["potion", "chip"]);
-  assert.equal(inventory.equipPet("beier"), false);
   assert.deepEqual(new Inventory(storage).snapshot, inventory.snapshot);
 });
 test("inventory drops empty stacks and only notifies subscribers of actual changes", () => {
@@ -206,15 +214,16 @@ test("inventory drops empty stacks and only notifies subscribers of actual chang
   inventory.addItem("potion");
   assert.deepEqual(quantities, [void 0, 2, 5, 2, void 0]);
 });
-test("inventory restores captures, equipment, scans and turntable preference", () => {
+test("inventory restores pets, equipment and scans and persists pet removal", () => {
   const storage = memoryStorage();
   const inventory = new Inventory(storage);
-  assert.equal(inventory.addPet("beier"), true);
   assert.equal(inventory.addPet("beier"), false);
+  assert.equal(inventory.removePet("beier"), true);
+  assert.equal(inventory.equipPet("beier"), false);
+  assert.equal(inventory.addPet("beier"), true);
   assert.equal(inventory.equipPet("beier"), true);
   assert.equal(inventory.recordScan("crystal-cave"), true);
   assert.equal(inventory.recordScan("crystal-cave"), false);
-  inventory.setAutoRotate(false);
   inventory.removeItem("chip", 2);
   const restored = new Inventory(storage);
   assert.deepEqual(restored.snapshot, inventory.snapshot);
@@ -224,7 +233,7 @@ test("inventory restores captures, equipment, scans and turntable preference", (
   assert.equal(restored.removePet("yanhuohou"), true);
   assert.equal(new Inventory(storage).snapshot.equippedPet, null);
 });
-test("inventory restores pets and tools from saves with retired item stacks", () => {
+test("inventory preserves trained pets and tools when migrating a legacy save", () => {
   const storage = memoryStorage();
   const expected = {
     pets: [
@@ -236,12 +245,32 @@ test("inventory restores pets and tools from saves with retired item stacks", ()
       { id: "potion", quantity: 9, pickedUpAt: 90 },
       { id: "chip", quantity: 2, pickedUpAt: 90 }
     ],
-    scans: ["coral-forest"],
-    autoRotate: false
+    scans: ["coral-forest"]
   };
   const retired = ["shell", "coral", "crystal", "kelp"].map((id) => ({ id, quantity: 4, pickedUpAt: 120 }));
-  storage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify({ ...expected, items: [...retired, ...expected.items] }));
+  storage.setItem(legacyStorageKey, JSON.stringify({ ...expected, items: [...retired, ...expected.items], autoRotate: false }));
   assert.deepEqual(new Inventory(storage).snapshot, expected);
+  assert.deepEqual(JSON.parse(storage.getItem(INVENTORY_STORAGE_KEY)), expected);
+});
+test("inventory grants a missing Beier once when migrating a legacy save", () => {
+  const storage = memoryStorage();
+  const savedPet = { id: "yanhuohou", level: 21, xp: 904, xpNext: 1200 };
+  storage.setItem(legacyStorageKey, JSON.stringify({
+    pets: [savedPet],
+    equippedPet: savedPet.id,
+    items: [],
+    scans: ["coral-forest"],
+    autoRotate: true
+  }));
+  const migrated = new Inventory(storage);
+  assert.deepEqual(migrated.snapshot, {
+    pets: [savedPet, { id: "beier", level: 8, xp: 0, xpNext: 300 }],
+    equippedPet: "yanhuohou",
+    items: [],
+    scans: ["coral-forest"]
+  });
+  assert.equal(migrated.removePet("beier"), true);
+  assert.deepEqual(new Inventory(storage).snapshot.pets, [savedPet]);
 });
 test("inventory recovers from malformed or inaccessible storage", () => {
   const storage = memoryStorage();
@@ -255,6 +284,6 @@ test("inventory recovers from malformed or inaccessible storage", () => {
       throw new Error("denied");
     }
   });
-  assert.equal(denied.addPet("beier"), true);
+  assert.equal(denied.equipPet("beier"), true);
   assert.equal(denied.snapshot.pets.length, 2);
 });

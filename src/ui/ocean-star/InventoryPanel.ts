@@ -4,11 +4,11 @@ import beierThumb from '../../../assets-src/models/pets/beier-preview.png?url';
 import {
   PET_SPECIES, type Inventory, type InventoryItemId, type InventoryState, type OwnedPet, type PetId,
 } from '../../game/inventory.ts';
-import { PetTurntable } from '../../render/pet-turntable.ts';
-import { iconSettings, inventoryIcon } from './icons.ts';
-import { experience, renderAbilities, renderCodex, renderEmpty, renderPetInfo, renderTools } from './inventory-content.ts';
+import { PetPreview } from '../../render/pet-preview.ts';
+import { inventoryIcon } from './icons.ts';
+import { experience, renderAbilities, renderCodex, renderEmpty, renderPetInfo, renderScans, renderTools } from './inventory-content.ts';
 
-const categories = { pets: '精灵', codex: '图鉴', settings: '设置' } as const;
+const categories = { pets: '精灵', codex: '图鉴' } as const;
 const tabs = { info: '信息', abilities: '能力', tools: '道具' } as const;
 const thumbnails: Record<PetId, string> = { yanhuohou: yanhuohouThumb, beier: beierThumb };
 const rosterCapacity = 6;
@@ -23,24 +23,25 @@ export class InventoryPanel {
   private readonly tabList: HTMLElement;
   private readonly panels: Record<Category, HTMLElement>;
   private readonly tabPanels: Record<Tab, HTMLElement>;
+  private readonly scanPanel: HTMLElement;
   private readonly roster: HTMLElement;
   private readonly rosterCount: HTMLElement;
   private readonly stage: HTMLElement;
   private readonly stageView: HTMLElement;
   private readonly portrait: HTMLImageElement;
-  private readonly rotateButton: HTMLButtonElement;
+  private readonly codexLink: HTMLButtonElement;
   private readonly inventory: Inventory;
   private readonly onOpenChange: (open: boolean) => void;
   private category: Category = 'pets';
   private tab: Tab = 'info';
-  private pet: PetId;
+  private pet: PetId | null;
   private tool: InventoryItemId | null = null;
-  private preview?: PetTurntable;
+  private preview?: PetPreview;
 
   constructor(inventory: Inventory, actions: HTMLElement, onOpenChange: (open: boolean) => void) {
     this.inventory = inventory;
     this.onOpenChange = onOpenChange;
-    this.pet = inventory.snapshot.equippedPet ?? 'beier';
+    this.pet = inventory.snapshot.equippedPet;
 
     this.trigger = document.createElement('button');
     this.trigger.type = 'button';
@@ -70,7 +71,10 @@ export class InventoryPanel {
       <div class="inventory-body">
         <section class="inventory-pets" data-category-panel="pets" aria-label="精灵">
           <section class="inventory-stage inventory-glass" aria-label="3D 精灵预览">
-            <div class="inventory-stage-caption"><h2></h2><span class="inventory-element"></span></div>
+            <div class="inventory-stage-caption">
+              <div class="inventory-stage-identity"><h2></h2><span class="inventory-element"></span></div>
+              <button type="button" class="inventory-codex-link inventory-button inventory-glass">查看图鉴</button>
+            </div>
             <div class="inventory-stage-view">
               <img alt="" draggable="false" loading="lazy">
               <span class="inventory-preview-error" role="status">3D 预览暂不可用</span>
@@ -89,13 +93,6 @@ export class InventoryPanel {
           </section>
         </section>
         <section class="inventory-category inventory-scroll inventory-glass" data-category-panel="codex" aria-label="图鉴" tabindex="0" hidden></section>
-        <section class="inventory-category inventory-scroll inventory-glass" data-category-panel="settings" aria-label="设置" tabindex="0" hidden>
-          <div class="inventory-section-heading"><h2>设置</h2></div>
-          <div class="inventory-setting inventory-glass">
-            <div><strong>预览自动旋转</strong><p>控制精灵转台的旋转。</p></div>
-            <button type="button" class="inventory-button inventory-toggle" aria-label="预览自动旋转"></button>
-          </div>
-        </section>
       </div>`;
 
     const find = <T extends HTMLElement>(selector: string): T => this.dialog.querySelector<T>(selector)!;
@@ -107,8 +104,9 @@ export class InventoryPanel {
     this.panels = {
       pets: find('[data-category-panel="pets"]'),
       codex: find('[data-category-panel="codex"]'),
-      settings: find('[data-category-panel="settings"]'),
     };
+    renderCodex(this.panels.codex, thumbnails);
+    this.scanPanel = find('.inventory-codex-scans');
     this.tabPanels = {
       info: find('[data-tab-panel="info"]'), abilities: find('[data-tab-panel="abilities"]'), tools: find('[data-tab-panel="tools"]'),
     };
@@ -117,14 +115,14 @@ export class InventoryPanel {
     this.stage = find('.inventory-stage');
     this.stageView = find('.inventory-stage-view');
     this.portrait = find('.inventory-stage-view img');
-    this.rotateButton = find('.inventory-toggle');
+    this.codexLink = find('.inventory-codex-link');
 
     for (const category of Object.keys(categories) as Category[]) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'inventory-nav-button inventory-button';
       button.dataset.category = category;
-      button.append(category === 'settings' ? iconSettings(21) : inventoryIcon(category, 21), categories[category]);
+      button.append(inventoryIcon(category, 21), categories[category]);
       button.addEventListener('click', () => this.selectCategory(category));
       this.nav.append(button);
     }
@@ -162,7 +160,7 @@ export class InventoryPanel {
     this.dialog.addEventListener('contextmenu', (event) => event.preventDefault());
     this.tabList.addEventListener('keydown', (event) => this.moveTabFocus(event));
     this.bindRosterDrag();
-    this.rotateButton.addEventListener('click', () => inventory.setAutoRotate(!inventory.snapshot.autoRotate));
+    this.codexLink.addEventListener('click', () => this.showPetInCodex());
     this.roster.addEventListener('click', (event) => {
       const card = (event.target as Element).closest<HTMLButtonElement>('button[data-pet]');
       if (!card) return;
@@ -197,7 +195,7 @@ export class InventoryPanel {
   }
 
   renderPreview(now: number): void {
-    if (this.dialog.open && this.category === 'pets') this.preview?.render(now, this.inventory.snapshot.autoRotate);
+    if (this.dialog.open && this.category === 'pets' && this.pet) this.preview?.render(now);
   }
 
   inspectPreview() {
@@ -228,6 +226,14 @@ export class InventoryPanel {
     }
     for (const [key, panel] of Object.entries(this.panels)) panel.hidden = key !== category;
     this.selectPreview();
+  }
+
+  private showPetInCodex(): void {
+    const entry = this.panels.codex.querySelector<HTMLElement>(`[data-codex-pet="${this.pet}"]`);
+    if (!entry) return;
+    this.selectCategory('codex');
+    entry.focus({ preventScroll: true });
+    entry.scrollIntoView({ block: 'nearest' });
   }
 
   private selectTab(tab: Tab): void {
@@ -295,45 +301,55 @@ export class InventoryPanel {
   }
 
   private renderInventory(state: InventoryState): void {
-    if (this.pet !== 'beier' && !state.pets.some(({ id }) => id === this.pet)) this.pet = state.equippedPet ?? 'beier';
+    if (!state.pets.some(({ id }) => id === this.pet)) this.pet = state.equippedPet;
     this.renderRoster(state.pets);
     this.renderPet(state);
     renderTools(this.tabPanels.tools, state.items, this.tool);
-    renderCodex(this.panels.codex, state.scans);
-    this.rotateButton.setAttribute('aria-pressed', String(state.autoRotate));
-    this.rotateButton.textContent = state.autoRotate ? '开启' : '关闭';
+    renderScans(this.scanPanel, state.scans);
   }
 
   private renderPet(state: InventoryState): void {
     const pet = state.pets.find(({ id }) => id === this.pet);
-    const species = PET_SPECIES[this.pet];
-    this.stage.dataset.pet = this.pet;
+    this.stage.hidden = !pet;
+    if (!pet) {
+      this.selectPreview();
+      renderEmpty(this.tabPanels.info, 'pets', '暂无随行精灵', '获得的精灵会出现在随行队伍里。');
+      renderEmpty(this.tabPanels.abilities, 'pets', '暂无能力值', '选择随行精灵后可查看能力值。');
+      return;
+    }
+
+    const species = PET_SPECIES[pet.id];
+    this.stage.dataset.pet = pet.id;
     this.stage.querySelector('h2')!.textContent = species.name;
     this.stage.querySelector('.inventory-element')!.replaceChildren(
-      inventoryIcon(this.pet === 'beier' ? 'droplet' : 'flame', 15), species.element,
+      inventoryIcon(pet.id === 'beier' ? 'droplet' : 'flame', 15), species.element,
     );
-    this.portrait.src = thumbnails[this.pet];
+    this.portrait.src = thumbnails[pet.id];
+    this.codexLink.setAttribute('aria-label', `查看图鉴（${species.name}）`);
     this.selectPreview();
     for (const card of this.roster.querySelectorAll<HTMLButtonElement>('button[data-pet]')) {
-      card.setAttribute('aria-pressed', String(card.dataset.pet === this.pet));
+      card.setAttribute('aria-pressed', String(card.dataset.pet === pet.id));
     }
-    if (pet) {
-      renderPetInfo(this.tabPanels.info, pet, state.equippedPet === pet.id);
-      renderAbilities(this.tabPanels.abilities, pet);
-    } else {
-      renderEmpty(this.tabPanels.info, 'lock', '贝尔 · 待收服', '收服贝尔后可查看等级、经验和技能。');
-      renderEmpty(this.tabPanels.abilities, 'lock', '能力尚未解锁', '收服贝尔后可查看能力值。');
-    }
+    renderPetInfo(this.tabPanels.info, pet, state.equippedPet === pet.id);
+    renderAbilities(this.tabPanels.abilities, pet);
   }
 
   private selectPreview(): void {
-    if (!this.dialog.open || this.category !== 'pets') {
+    if (!this.dialog.open) return;
+    if (this.category === 'pets' && !this.pet) {
       this.preview?.pause();
       return;
     }
     try {
-      this.preview ??= new PetTurntable(this.stageView);
-      this.preview.select(this.pet);
+      this.preview ??= new PetPreview(this.stageView);
+      if (this.category === 'pets' && this.pet) {
+        this.preview.select(this.pet);
+      } else {
+        this.preview.pause();
+        for (const canvas of this.panels.codex.querySelectorAll<HTMLCanvasElement>('[data-codex-preview]')) {
+          void this.preview.renderThumbnail(canvas.dataset.codexPreview as PetId, canvas);
+        }
+      }
     } catch {
       this.stageView.dataset.preview = 'unavailable';
     }
@@ -343,8 +359,7 @@ export class InventoryPanel {
     this.rosterCount.textContent = `${pets.length} / ${rosterCapacity}`;
     const scroll = this.roster.scrollLeft;
     const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLButtonElement>('.inventory-pet-card[data-pet]')?.dataset.pet;
-    const cards = pets.map((pet) => this.petCard(pet.id, pet));
-    if (!pets.some(({ id }) => id === 'beier')) cards.push(this.petCard('beier'));
+    const cards = pets.map((pet) => this.petCard(pet));
     this.roster.replaceChildren(...cards);
     for (let i = cards.length; i < rosterCapacity; i++) {
       const slot = document.createElement('div');
@@ -356,7 +371,8 @@ export class InventoryPanel {
     if (focused) this.roster.querySelector<HTMLButtonElement>(`[data-pet="${focused}"]`)?.focus({ preventScroll: true });
   }
 
-  private petCard(id: PetId, pet?: OwnedPet): HTMLButtonElement {
+  private petCard(pet: OwnedPet): HTMLButtonElement {
+    const { id } = pet;
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'inventory-pet-card inventory-button inventory-glass';
@@ -366,8 +382,7 @@ export class InventoryPanel {
     image.alt = '';
     image.draggable = false;
     image.loading = 'lazy';
-    card.innerHTML = `<span><strong>${PET_SPECIES[id].name}</strong><small>${pet ? `Lv. ${pet.level}` : '待收服'}</small></span>
-      ${pet ? experience(pet) : '<span class="inventory-empty-meter" aria-hidden="true"></span>'}`;
+    card.innerHTML = `<span><strong>${PET_SPECIES[id].name}</strong><small>Lv. ${pet.level}</small></span>${experience(pet)}`;
     card.prepend(image);
     return card;
   }

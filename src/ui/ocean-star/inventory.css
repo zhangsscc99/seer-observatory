@@ -183,10 +183,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 14px 17px;
+  padding: 8px 17px;
   pointer-events: none;
 }
 
+.inventory-stage-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; }
 .inventory-stage-caption h2 { font-size: clamp(21px, 3vw, 30px); font-weight: 680; letter-spacing: .07em; }
 .inventory-element {
   display: inline-flex;
@@ -202,7 +203,15 @@
 }
 
 .inventory-stage[data-pet='beier'] .inventory-element { color: #bdebf6; }
-.inventory-stage-view { position: absolute; inset: 35px 0 0; display: grid; place-items: center; }
+.inventory-codex-link {
+  flex: none;
+  padding: 0 11px;
+  color: var(--inventory-ink);
+  font-size: 12px;
+  pointer-events: auto;
+}
+.inventory-codex-link:hover { background-color: rgb(255 255 255 / .12); }
+.inventory-stage-view { position: absolute; inset: 52px 0 0; display: grid; place-items: center; }
 .inventory-stage-view img { display: block; width: min(84%, 350px); height: 95%; object-fit: contain; }
 .inventory-stage-canvas { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; }
 .inventory-stage-view[data-preview='ready'] .inventory-stage-canvas { visibility: visible; }
@@ -253,7 +262,7 @@
 .inventory-xp-label { display: flex; justify-content: space-between; gap: 6px; margin: 8px 0 5px; }
 .inventory-xp-label span:last-child { color: var(--inventory-ink); }
 
-.inventory-meter, .inventory-empty-meter {
+.inventory-meter {
   display: block;
   width: 100%;
   height: 5px;
@@ -342,7 +351,7 @@
 .inventory-pet-card img { width: 56px; height: 52px; object-fit: contain; }
 .inventory-pet-card strong, .inventory-pet-card small { display: block; white-space: nowrap; }
 .inventory-pet-card small { color: var(--inventory-muted); font-size: 11px; }
-.inventory-pet-card :is(progress, .inventory-empty-meter) { grid-column: 1 / -1; }
+.inventory-pet-card progress { grid-column: 1 / -1; }
 .inventory-slot {
   display: flex;
   justify-content: center;
@@ -388,11 +397,51 @@
 .inventory-item-detail { margin-top: 12px; padding: 13px; }
 .inventory-item-detail header { display: grid; grid-template-columns: 38px 1fr; align-items: center; column-gap: 10px; }
 .inventory-item-detail header svg { grid-row: span 2; color: var(--inventory-accent); }
-.inventory-item-detail p, .inventory-setting p, .inventory-scan-list p { color: var(--inventory-muted); font-size: 13px; }
+.inventory-item-detail p, .inventory-scan-list p { color: var(--inventory-muted); font-size: 13px; }
 .inventory-item-detail dl { display: grid; gap: 6px; margin-top: 12px; padding-top: 9px; border-top: 1px solid rgb(255 255 255 / .20); }
 .inventory-item-detail dl div { display: grid; grid-template-columns: 62px 1fr; gap: 6px; }
 .inventory-item-detail dt { color: var(--inventory-muted); }
 .inventory-item-detail button { margin-top: 9px; }
+.inventory-codex-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.inventory-codex-card { --codex-glow: 255 181 105; --codex-accent: #ffe0ad; overflow: hidden; }
+.inventory-codex-card[data-codex-pet='beier'] { --codex-glow: 129 211 237; --codex-accent: #bdebf6; }
+.inventory-codex-card:focus { outline: 2px solid var(--codex-accent); outline-offset: -2px; }
+.inventory-codex-thumbnail {
+  position: relative;
+  height: clamp(124px, 20vh, 180px);
+  border-bottom: 1px solid rgb(255 255 255 / .15);
+  background: radial-gradient(ellipse at 50% 54%, rgb(var(--codex-glow) / .22), transparent 72%),
+    rgb(3 12 19 / .24);
+}
+
+.inventory-codex-thumbnail :is(canvas, img) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.inventory-codex-thumbnail canvas { visibility: hidden; }
+.inventory-codex-thumbnail canvas[data-preview='ready'] { visibility: visible; }
+.inventory-codex-thumbnail canvas[data-preview='ready'] + img { visibility: hidden; }
+.inventory-codex-detail { display: grid; gap: 6px; padding: 9px 12px 12px; font-size: 13px; }
+.inventory-codex-detail header { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.inventory-codex-detail h3 { font-size: 18px; font-weight: 660; }
+.inventory-codex-detail header span, .inventory-codex-meta, .inventory-codex-detail dt {
+  color: var(--inventory-muted);
+  font-size: 12px;
+}
+.inventory-codex-meta, .inventory-codex-detail dl div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 9px; }
+.inventory-codex-meta strong { color: var(--codex-accent); }
+.inventory-codex-scans { margin-top: 14px; }
 .inventory-scan-list { display: grid; gap: 8px; margin-top: 10px; padding: 0; list-style: none; }
 .inventory-scan-list li { padding: 12px; }
 
@@ -411,16 +460,7 @@
 .inventory-empty h2 { color: var(--inventory-ink); font-size: 17px; }
 .inventory-empty p { font-size: 13px; }
 
-.inventory-setting {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-top: 10px;
-  padding: 10px;
-}
-
-.inventory-toggle, .inventory-equip {
+.inventory-equip {
   padding: 0 11px;
   border: 1px solid rgb(255 229 183 / .35);
   border-radius: var(--inventory-radius);
@@ -447,7 +487,12 @@
   .inventory-nav-button { min-height: 54px; }
   .inventory-pets { grid-template: 'preview' minmax(0, 41%) 'detail' minmax(0, 1fr) 'roster' auto / minmax(0, 1fr); }
   .inventory-detail { padding: 7px; }
-  .inventory-stage-caption { padding: 10px 12px; }
+  .inventory-stage-caption { padding: 6px 10px; }
+  .inventory-codex-list { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 360px) {
+  .inventory-stage-view { top: 64px; }
 }
 
 @media (max-width: 600px) {
