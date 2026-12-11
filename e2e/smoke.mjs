@@ -2200,10 +2200,11 @@ try {
   await page.keyboard.press('Escape');
   await verifySceneSwitch(page, process.env.SEER_SCENE_SHOTS ? path.join(ROOT, 'e2e/shots/scene-switch') : undefined);
   step('A68 Ocean Star HUD and mobile scene switch: two scene IDs, one loading screen per trip, same player, spawn reset and walking');
-  const { touchYaw, centerX, centerY, minMargin } = await verifyInventory(page,
+  const { frozenLayout, touchYaw, centerX, centerY, minMargin } = await verifyInventory(page,
     process.env.SEER_INVENTORY_SHOTS ? path.join(ROOT, 'e2e/shots/inventory') : undefined);
   step('A59/A60 two bag categories and owned pets, GLB codex thumbnails and links, still front poses, storage and input isolation');
   step(`A72/A73 live GLB nodes, projected center error ≤${(100 * centerX).toFixed(2)}%/${(100 * centerY).toFixed(2)}%, margins ≥${(100 * minMargin).toFixed(1)}%, 120px drag turned ${touchYaw.toFixed(0)}°, bounded pitch, held pose and double-click/tap reset without page scroll`);
+  step(`A74 ${frozenLayout.elements} elements match 6742aa6, max position/size delta ${frozenLayout.maxPosition.toFixed(2)}px/${frozenLayout.maxSize.toFixed(2)}px, same order and font sizes`);
   const battle = await verifyOceanStarBattle(page,
     process.env.SEER_BATTLE_SHOTS ? path.join(ROOT, 'e2e/shots/battle') : undefined);
   step(`A66/A67 touch and mouse pick, ${battle.introMs.toFixed(0)}ms intro, portrait and landscape combat HUD, PP/damage/log, capture/victory persistence, defeat return, camera return ${battle.cameraError.toFixed(3)}m, ${battle.battleFps.toFixed(1)} battle / ${battle.explorationFps.toFixed(1)} exploration FPS`);

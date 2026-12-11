@@ -16,6 +16,7 @@ interface PreviewModel {
   root: THREE.Group;
   glb: THREE.Group;
   triangles: number;
+  thumbnailOffset: THREE.Vector3;
 }
 
 function projectModel(root: THREE.Object3D, camera: THREE.Camera) {
@@ -43,10 +44,10 @@ export class PetPreview {
   private readonly platform = new THREE.Group();
   private readonly loader = new GLTFLoader();
   private readonly models = new Map<PetId, Promise<PreviewModel>>();
+  private readonly drawingSize = new THREE.Vector2();
   private readonly host: HTMLElement;
   private pet: PetId | null = null;
   private model: PreviewModel | null = null;
-  private needsResize = true;
   private needsDraw = true;
   private dpr = 0;
   private yaw = 0;
@@ -73,9 +74,6 @@ export class PetPreview {
     canvas.addEventListener('pointercancel', this.cancelDrag);
     canvas.addEventListener('lostpointercapture', this.cancelDrag);
     canvas.addEventListener('webglcontextrestored', () => { this.needsDraw = true; });
-    new ResizeObserver(() => { this.needsResize = true; }).observe(host);
-    this.camera.position.z = 4.1;
-    this.camera.updateMatrixWorld();
 
     const key = new THREE.DirectionalLight(0xffebd3, 2.75);
     key.position.set(-2.3, 4.2, 3.6);
@@ -115,8 +113,7 @@ export class PetPreview {
     this.pet = id;
     this.model = null;
     this.pivot.clear();
-    this.pause();
-    this.resetRotation();
+    this.resetPose();
     this.host.dataset.preview = 'loading';
 
     void this.modelFor(id).then((model) => {
@@ -129,24 +126,31 @@ export class PetPreview {
   }
 
   pause(): void {
-    this.needsResize = true;
+    this.needsDraw = true;
     this.stopDrag();
     this.lastTap = null;
   }
 
+  resetPose(): void {
+    this.yaw = this.pitch = 0;
+    this.pause();
+  }
+
   render(): void {
     if (!this.model) return;
-    const dpr = window.devicePixelRatio || 1;
-    const resize = this.needsResize || this.dpr !== dpr;
-    if (!resize && !this.needsDraw) return;
     const { clientWidth: width, clientHeight: height } = this.host;
     if (!width || !height) return;
+    const dpr = window.devicePixelRatio || 1;
+    const ratio = Math.min(dpr, 1.5);
+    const size = this.renderer.getSize(this.drawingSize);
+    const resize = this.dpr !== dpr || size.x !== width || size.y !== height || this.renderer.getPixelRatio() !== ratio;
+    if (!resize && !this.needsDraw) return;
     if (resize) {
-      this.renderer.setDrawingBufferSize(width, height, Math.min(dpr, 1.5));
+      this.renderer.setDrawingBufferSize(width, height, ratio);
       this.dpr = dpr;
     }
     this.draw(this.model, width, height, true);
-    this.needsResize = this.needsDraw = false;
+    this.needsDraw = false;
     if (this.host.dataset.preview !== 'ready') this.host.dataset.preview = 'ready';
   }
 
@@ -160,7 +164,7 @@ export class PetPreview {
 
       // Capture a still on the shared renderer while the stage is hidden.
       this.host.dataset.preview = 'loading';
-      this.needsResize = true;
+      this.needsDraw = true;
       this.renderer.setDrawingBufferSize(canvas.width, canvas.height, 1);
       this.draw(model, canvas.width, canvas.height, false);
       context.drawImage(this.renderer.domElement, 0, 0);
@@ -184,12 +188,6 @@ export class PetPreview {
       pitch: this.pivot.rotation.x,
       bounds: { left: (1 + min.x) / 2, right: (1 + max.x) / 2, top: (1 - max.y) / 2, bottom: (1 - min.y) / 2 },
     };
-  }
-
-  private resetRotation(): void {
-    this.yaw = this.pitch = 0;
-    this.lastTap = null;
-    this.needsDraw = true;
   }
 
   private startDrag = (event: PointerEvent): void => {
@@ -222,7 +220,7 @@ export class PetPreview {
       this.lastTap = null;
     } else if (previous?.type === event.pointerType && event.timeStamp - previous.time <= 350
       && Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= 16) {
-      this.resetRotation();
+      this.resetPose();
     } else {
       this.lastTap = { type: event.pointerType, x: event.clientX, y: event.clientY, time: event.timeStamp };
     }
@@ -247,20 +245,30 @@ export class PetPreview {
       this.pivot.clear();
       this.pivot.add(model.root);
     }
-    this.pivot.rotation.set(stage ? this.pitch : 0, stage ? this.yaw : 0, 0, 'YXZ');
-    this.pivot.updateMatrixWorld(true);
-    this.camera.aspect = width / height;
-    this.camera.clearViewOffset();
-    const { bounds, floor } = projectModel(model.root, this.camera);
-    const center = bounds.getCenter(new THREE.Vector2());
-    const size = bounds.getSize(new THREE.Vector2());
-    const span = Math.max(size.x, size.y) / (2 * (1 - 2 * frameMargin));
-    // Fit the perspective projection around the silhouette at the current angle.
-    this.camera.setViewOffset(width, height, width * (1 + center.x - span) / 2,
-      height * (1 - center.y - span) / 2, width * span, height * span);
+    const camera = this.camera;
+    camera.aspect = width / height;
+    camera.clearViewOffset();
     this.platform.visible = stage;
-    this.platform.position.y = floor;
-    this.renderer.render(this.scene, this.camera);
+    if (stage) {
+      this.pivot.position.set(0, 0, 0);
+      this.pivot.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+      this.pivot.updateMatrixWorld(true);
+      camera.position.set(0, 0, 4.1);
+      camera.updateMatrixWorld();
+      const { bounds, floor } = projectModel(model.root, camera);
+      const center = bounds.getCenter(new THREE.Vector2());
+      const size = bounds.getSize(new THREE.Vector2());
+      const span = Math.max(size.x, size.y) / (2 * (1 - 2 * frameMargin));
+      // Fit the perspective projection around the silhouette at the current angle.
+      camera.setViewOffset(width, height, width * (1 + center.x - span) / 2,
+        height * (1 - center.y - span) / 2, width * span, height * span);
+      this.platform.position.y = floor;
+    } else {
+      this.pivot.position.copy(model.thumbnailOffset);
+      this.pivot.rotation.set(0, 0, 0);
+      camera.position.set(0, 0.86, 3.85 / Math.min(1, camera.aspect / 1.02));
+    }
+    this.renderer.render(this.scene, camera);
   }
 
   private modelFor(id: PetId): Promise<PreviewModel> {
@@ -278,12 +286,15 @@ export class PetPreview {
   private async load(id: PetId): Promise<PreviewModel> {
     const { scene: glb } = await this.loader.loadAsync(modelUrls[id]);
     glb.name = `inventory-preview-${id}`;
+    const sourceBounds = new THREE.Box3().setFromObject(glb, true);
+    const size = sourceBounds.getSize(new THREE.Vector3());
+    const groundCenter = sourceBounds.getCenter(new THREE.Vector3());
+    groundCenter.y = sourceBounds.min.y;
     const root = new THREE.Group();
     root.rotation.y = frontYaw[id];
     root.add(glb);
     const bounds = new THREE.Box3().setFromObject(root, true);
     const center = bounds.getCenter(new THREE.Vector3());
-    const size = bounds.getSize(new THREE.Vector3());
     let triangles = 0;
     root.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
@@ -294,6 +305,8 @@ export class PetPreview {
     const scale = Math.min(1.70 / size.y, 1.81 / Math.hypot(size.x, size.z));
     root.position.copy(center).multiplyScalar(-scale);
     root.scale.setScalar(scale);
-    return { root, glb, triangles };
+    // The codex keeps its original floor-based framing.
+    const thumbnailOffset = center.sub(groundCenter.applyQuaternion(root.quaternion)).multiplyScalar(scale);
+    return { root, glb, triangles, thumbnailOffset };
   }
 }

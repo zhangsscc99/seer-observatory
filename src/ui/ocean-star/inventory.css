@@ -223,12 +223,13 @@
 }
 .inventory-stage-canvas:active { cursor: grabbing; }
 .inventory-stage-view[data-preview='ready'] .inventory-stage-canvas { visibility: visible; }
-.inventory-preview-status {
+.inventory-preview-error {
+  display: none;
+  position: absolute;
+  bottom: 9px;
   color: var(--inventory-muted);
   font-size: 12px;
 }
-.inventory-preview-status span { display: none; }
-.inventory-stage-view[data-preview='loading'] .inventory-preview-loading,
 .inventory-stage-view[data-preview='unavailable'] .inventory-preview-error { display: block; }
 
 .inventory-detail {

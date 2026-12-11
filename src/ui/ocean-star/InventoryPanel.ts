@@ -75,10 +75,7 @@ export class InventoryPanel {
               <button type="button" class="inventory-codex-link inventory-button inventory-glass">查看图鉴</button>
             </div>
             <div class="inventory-stage-view">
-              <div class="inventory-preview-status" role="status">
-                <span class="inventory-preview-loading">正在加载 3D 模型…</span>
-                <span class="inventory-preview-error">3D 预览暂不可用</span>
-              </div>
+              <span class="inventory-preview-error" role="status">3D 预览暂不可用</span>
             </div>
           </section>
           <section class="inventory-detail inventory-glass" aria-label="精灵详情">
@@ -208,6 +205,7 @@ export class InventoryPanel {
     this.dialog.showModal();
     this.trigger.setAttribute('aria-expanded', 'true');
     this.onOpenChange(true);
+    this.preview?.resetPose();
     this.selectPreview();
   }
 

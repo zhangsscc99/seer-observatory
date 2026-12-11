@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { verifyFrozenInventoryLayout } from './inventory-layout.mjs';
 
 const frameTimeout = { timeout: 30000 };
 
@@ -259,6 +260,7 @@ export async function verifyInventory(page, shotsDir) {
   await verifyStillPreview(page, fireFirst, 3000);
   await motionFinished(dialog);
   await verifyLayout(dialog, true);
+  const frozenLayout = await verifyFrozenInventoryLayout(dialog);
   const categories = nav.getByRole('button', { includeHidden: true });
   assert.equal(await categories.count(), 2);
   assert.deepEqual(await categories.allTextContents(), ['精灵', '图鉴']);
@@ -417,6 +419,7 @@ export async function verifyInventory(page, shotsDir) {
   await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
   assert.deepEqual(await page.evaluate(() => window.__seer.inventory.snapshot), saved);
   return {
+    frozenLayout,
     touchYaw,
     centerX: Math.max(...framing.map(({ x }) => x)),
     centerY: Math.max(...framing.map(({ y }) => y)),
