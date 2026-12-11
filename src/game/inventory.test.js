@@ -34,12 +34,8 @@ var PET_SPECIES = {
   }
 };
 var INVENTORY_ITEMS = {
-  shell: { kind: "material", name: "\u8D1D\u58F3", description: "\u88AB\u6F6E\u6C34\u78E8\u5706\u7684\u87BA\u58F3\uFF0C\u53EF\u4EE5\u4F5C\u4E3A\u5236\u4F5C\u7D20\u6750\u3002", source: "\u73CA\u745A\u6D45\u6EE9 \xB7 \u6F6E\u6C50\u5E26" },
-  coral: { kind: "material", name: "\u73CA\u745A\u788E\u7247", description: "\u4ECE\u73CA\u745A\u679D\u81EA\u7136\u8131\u843D\u7684\u788E\u7247\u3002", source: "\u73CA\u745A\u6D45\u6EE9 \xB7 \u73CA\u745A\u6797" },
-  crystal: { kind: "material", name: "\u6676\u7C07", description: "\u5728\u6697\u5904\u4ECD\u80FD\u6298\u5C04\u5FAE\u5149\u7684\u6D77\u5E95\u77FF\u7269\u3002", source: "\u73CA\u745A\u6D45\u6EE9 \xB7 \u6D77\u5E95\u6D1E\u7A74" },
-  kelp: { kind: "material", name: "\u6D77\u8349", description: "\u6CBF\u6D77\u6D41\u6F02\u6765\u7684\u67D4\u97E7\u53F6\u7247\u3002", source: "\u73CA\u745A\u6D45\u6EE9 \xB7 \u6D77\u8349\u5761" },
-  potion: { kind: "tool", name: "\u4F53\u529B\u836F\u5242", description: "\u4E3A\u7CBE\u7075\u8865\u5145\u4F53\u529B\u7684\u4FBF\u643A\u836F\u5242\u3002", source: "\u8D5B\u5C14\u53F7 \xB7 \u63A2\u7D22\u8865\u7ED9" },
-  chip: { kind: "tool", name: "\u7ECF\u9A8C\u82AF\u7247", description: "\u50A8\u5B58\u8BAD\u7EC3\u7ECF\u9A8C\u7684\u6676\u7247\uFF0C\u53EF\u7528\u4E8E\u7CBE\u7075\u57F9\u517B\u3002", source: "\u8D5B\u5C14\u53F7 \xB7 \u8BAD\u7EC3\u8865\u7ED9" }
+  potion: { name: "\u4F53\u529B\u836F\u5242", description: "\u4E3A\u7CBE\u7075\u8865\u5145\u4F53\u529B\u7684\u4FBF\u643A\u836F\u5242\u3002", source: "\u8D5B\u5C14\u53F7 \xB7 \u63A2\u7D22\u8865\u7ED9" },
+  chip: { name: "\u7ECF\u9A8C\u82AF\u7247", description: "\u50A8\u5B58\u8BAD\u7EC3\u7ECF\u9A8C\u7684\u6676\u7247\uFF0C\u53EF\u7528\u4E8E\u7CBE\u7075\u57F9\u517B\u3002", source: "\u8D5B\u5C14\u53F7 \xB7 \u8BAD\u7EC3\u8865\u7ED9" }
 };
 var SCAN_SITES = {
   "coral-forest": { name: "\u73CA\u745A\u6797", description: "\u5C42\u53E0\u7684\u73CA\u745A\u679D\u4E3A\u6D45\u6D77\u9C7C\u7FA4\u63D0\u4F9B\u85CF\u8EAB\u5904\u3002" },
@@ -56,10 +52,6 @@ function starterInventory() {
     pets: [starterPet("yanhuohou")],
     equippedPet: "yanhuohou",
     items: [
-      { id: "shell", quantity: 6, pickedUpAt },
-      { id: "coral", quantity: 3, pickedUpAt },
-      { id: "crystal", quantity: 2, pickedUpAt },
-      { id: "kelp", quantity: 8, pickedUpAt },
       { id: "potion", quantity: 3, pickedUpAt },
       { id: "chip", quantity: 2, pickedUpAt }
     ],
@@ -194,24 +186,24 @@ test("inventory creates the starter companion and persists the initial supplies"
   const inventory = new Inventory(storage);
   assert.deepEqual(inventory.snapshot.pets.map(({ id }) => id), ["yanhuohou"]);
   assert.equal(inventory.snapshot.equippedPet, "yanhuohou");
-  assert.equal(inventory.snapshot.items.length, 6);
+  assert.deepEqual(inventory.snapshot.items.map(({ id }) => id), ["potion", "chip"]);
   assert.equal(inventory.equipPet("beier"), false);
   assert.deepEqual(new Inventory(storage).snapshot, inventory.snapshot);
 });
 test("inventory drops empty stacks and only notifies subscribers of actual changes", () => {
   const inventory = new Inventory(memoryStorage());
-  inventory.removeItem("shell", 6);
+  inventory.removeItem("potion", 3);
   const quantities = [];
-  const unsubscribe = inventory.subscribe(({ items }) => quantities.push(items.find(({ id }) => id === "shell")?.quantity));
-  assert.equal(inventory.addItem("shell", -1, 120), false);
-  assert.equal(inventory.addItem("shell", 2, 120), true);
-  assert.equal(inventory.addItem("shell", 3, 90), true);
-  assert.equal(inventory.snapshot.items.find(({ id }) => id === "shell")?.pickedUpAt, 120);
-  assert.equal(inventory.removeItem("shell", 6), false);
-  assert.equal(inventory.removeItem("shell", 3), true);
-  assert.equal(inventory.removeItem("shell", 2), true);
+  const unsubscribe = inventory.subscribe(({ items }) => quantities.push(items.find(({ id }) => id === "potion")?.quantity));
+  assert.equal(inventory.addItem("potion", -1, 120), false);
+  assert.equal(inventory.addItem("potion", 2, 120), true);
+  assert.equal(inventory.addItem("potion", 3, 90), true);
+  assert.equal(inventory.snapshot.items.find(({ id }) => id === "potion")?.pickedUpAt, 120);
+  assert.equal(inventory.removeItem("potion", 6), false);
+  assert.equal(inventory.removeItem("potion", 3), true);
+  assert.equal(inventory.removeItem("potion", 2), true);
   unsubscribe();
-  inventory.addItem("shell");
+  inventory.addItem("potion");
   assert.deepEqual(quantities, [void 0, 2, 5, 2, void 0]);
 });
 test("inventory restores captures, equipment, scans and turntable preference", () => {
@@ -231,6 +223,25 @@ test("inventory restores captures, equipment, scans and turntable preference", (
   assert.equal(restored.snapshot.equippedPet, "yanhuohou");
   assert.equal(restored.removePet("yanhuohou"), true);
   assert.equal(new Inventory(storage).snapshot.equippedPet, null);
+});
+test("inventory restores pets and tools from saves with retired item stacks", () => {
+  const storage = memoryStorage();
+  const expected = {
+    pets: [
+      { id: "yanhuohou", level: 21, xp: 904, xpNext: 1200 },
+      { id: "beier", level: 11, xp: 160, xpNext: 450 }
+    ],
+    equippedPet: "beier",
+    items: [
+      { id: "potion", quantity: 9, pickedUpAt: 90 },
+      { id: "chip", quantity: 2, pickedUpAt: 90 }
+    ],
+    scans: ["coral-forest"],
+    autoRotate: false
+  };
+  const retired = ["shell", "coral", "crystal", "kelp"].map((id) => ({ id, quantity: 4, pickedUpAt: 120 }));
+  storage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify({ ...expected, items: [...retired, ...expected.items] }));
+  assert.deepEqual(new Inventory(storage).snapshot, expected);
 });
 test("inventory recovers from malformed or inaccessible storage", () => {
   const storage = memoryStorage();

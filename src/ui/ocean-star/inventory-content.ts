@@ -57,16 +57,15 @@ export function renderEmpty(panel: HTMLElement, glyph: Parameters<typeof invento
   panel.replaceChildren(empty);
 }
 
-export function renderItems(panel: HTMLElement, items: readonly InventoryStack[], selected: InventoryItemId | null, material: boolean): void {
+export function renderTools(panel: HTMLElement, items: readonly InventoryStack[], selected: InventoryItemId | null): void {
   if (!items.length) {
-    renderEmpty(panel, material ? 'materials' : 'backpack', material ? '暂无素材' : '暂无道具',
-      material ? '探索珊瑚浅滩，拾取的素材会收录在这里。' : '获得的补给和训练道具会收录在这里。');
+    renderEmpty(panel, 'backpack', '暂无道具', '获得的补给和训练道具会收录在这里。');
     return;
   }
 
   panel.innerHTML = `
-    <div class="inventory-section-heading"><h2>${material ? '素材' : '精灵道具'}</h2><span>${items.length} 种</span></div>
-    <div class="inventory-item-grid" aria-label="${material ? '素材槽位' : '道具槽位'}"></div>`;
+    <div class="inventory-section-heading"><h2>精灵道具</h2><span>${items.length} 种</span></div>
+    <div class="inventory-item-grid" aria-label="道具槽位"></div>`;
   const grid = panel.querySelector('.inventory-item-grid')!;
   for (const { id, quantity } of items) {
     const card = document.createElement('button');
@@ -92,7 +91,7 @@ export function renderItems(panel: HTMLElement, items: readonly InventoryStack[]
       <div><dt>来源</dt><dd>${definition.source}</dd></div>
       <div><dt>最近拾取</dt><dd><time datetime="${new Date(stack.pickedUpAt).toISOString()}">${formatPickup.format(stack.pickedUpAt)}</time></dd></div>
     </dl>
-    ${material ? '' : '<button type="button" class="inventory-button inventory-equip" disabled title="训练功能暂未开放">使用</button>'}`;
+    <button type="button" class="inventory-button inventory-equip" disabled title="训练功能暂未开放">使用</button>`;
   detail.querySelector('header')!.prepend(inventoryIcon(stack.id, 38));
   panel.append(detail);
 }

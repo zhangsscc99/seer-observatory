@@ -87,10 +87,16 @@ export async function verifyInventory(page, shotsDir) {
   const trigger = page.locator('#osInventoryBtn');
   const dialog = page.getByRole('dialog', { name: '精灵背包' });
   const close = dialog.getByRole('button', { name: '关闭背包' });
-  const category = (name) => dialog.getByRole('navigation').getByRole('button', { name, exact: true });
+  const nav = dialog.getByRole('navigation', { name: '背包分类' });
   const tab = (name) => dialog.getByRole('tab', { name, exact: true });
   const panel = (name) => dialog.getByRole('tabpanel', { name, exact: true });
   const roster = dialog.getByRole('group', { name: '精灵槽位' });
+  const selectCategory = async (name) => {
+    await nav.getByRole('button', { name, exact: true }).tap();
+    assert.deepEqual(await nav.getByRole('button', { pressed: true }).allTextContents(), [name]);
+    const visiblePanels = dialog.locator('[data-category-panel]:visible');
+    assert.deepEqual(await visiblePanels.evaluateAll((panels) => panels.map((panel) => panel.getAttribute('aria-label'))), [name]);
+  };
   const capture = async (name) => {
     if (!shotsDir) return;
     await page.screenshot({ path: path.join(shotsDir, `${name}.png`), scale: 'css', animations: 'disabled', timeout: 60000 });
@@ -110,7 +116,11 @@ export async function verifyInventory(page, shotsDir) {
   await page.waitForFunction(() => window.__seer.inventoryPanel.inspectPreview()?.id === 'yanhuohou', undefined, frameTimeout);
   await motionFinished(dialog);
   await verifyLayout(dialog, true);
-  assert.deepEqual(await dialog.getByRole('navigation').getByRole('button').allTextContents(), ['精灵', '素材', '图鉴', '设置']);
+  const categories = nav.getByRole('button', { includeHidden: true });
+  assert.equal(await categories.count(), 3);
+  assert.deepEqual(await categories.allTextContents(), ['精灵', '图鉴', '设置']);
+  assert.equal(await dialog.getByText('素材', { exact: true }).count(), 0);
+  assert.equal(await dialog.locator('[data-category="materials"], [data-category-panel="materials"], [aria-label="素材"]').count(), 0);
   assert.deepEqual(await dialog.getByRole('tab').allTextContents(), ['信息', '能力', '道具']);
   assert.equal(await roster.locator('.inventory-pet-card').count(), 6);
   assert.equal(await dialog.locator('.inventory-stage-canvas').isVisible(), true);
@@ -152,27 +162,20 @@ export async function verifyInventory(page, shotsDir) {
   await page.waitForFunction(() => document.querySelector('.inventory-roster-track').scrollLeft > 60, undefined, frameTimeout);
   assert.equal(await page.evaluate(() => window.scrollY), 0);
 
-  await category('素材').tap();
-  const materials = dialog.getByRole('region', { name: '素材', exact: true });
-  const materialCards = materials.locator('[data-item]');
-  assert.equal(await materialCards.count(), 4);
-  assert.equal(new Set(await materialCards.evaluateAll((cards) => cards.map((card) => card.offsetTop))).size, 1);
-  await materials.getByRole('button', { name: /贝壳/ }).tap();
-  assert.match(await materials.locator('[data-item-detail="shell"]').textContent(), /最近拾取/);
-  await capture('05-materials');
-  await category('图鉴').tap();
+  await selectCategory('图鉴');
   assert.equal(await dialog.getByText('尚未记录生态点').isVisible(), true);
   await page.evaluate(() => window.__seer.inventory.recordScan('coral-forest'));
   assert.equal(await dialog.getByText('珊瑚林', { exact: true }).isVisible(), true);
 
-  await category('设置').tap();
+  await selectCategory('设置');
   const rotation = dialog.getByRole('button', { name: '预览自动旋转' });
   await rotation.tap();
   assert.equal(await rotation.getAttribute('aria-pressed'), 'false');
-  await category('精灵').tap();
+  await selectCategory('精灵');
+  await dialog.locator('.inventory-stage-canvas').waitFor();
   await page.evaluate(() => window.__seer.inventory.addPet('beier'));
   await panel('信息').getByRole('button', { name: '设为出战' }).tap();
-  await category('设置').tap();
+  await selectCategory('设置');
   const saved = await page.evaluate(() => window.__seer.inventory.snapshot);
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('oceanstar.inventory.v1'))), saved);
 
@@ -207,7 +210,7 @@ export async function verifyInventory(page, shotsDir) {
   await dialog.waitFor();
   await page.keyboard.press('Tab');
   assert.ok(await dialog.evaluate((element) => element.contains(document.activeElement)));
-  await category('精灵').tap();
+  await selectCategory('精灵');
   await page.setViewportSize({ width: 1280, height: 720 });
   await motionFinished(dialog);
   await verifyLayout(dialog, false);

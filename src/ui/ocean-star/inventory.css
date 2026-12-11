@@ -362,7 +362,6 @@
 }
 
 .inventory-item {
-  --item-accent: #fce3c6;
   position: relative;
   display: grid;
   place-items: center;
@@ -373,12 +372,8 @@
   font-size: 12px;
 }
 
-.inventory-item[data-item='coral'] { --item-accent: #ffc1be; }
-.inventory-item[data-item='crystal'] { --item-accent: #dbcbff; }
-.inventory-item[data-item='kelp'] { --item-accent: #cef1ca; }
-.inventory-item[data-item='potion'] { --item-accent: #b5eee7; }
-.inventory-item[data-item='chip'] { --item-accent: #f5e9b0; }
-.inventory-item .os-icon { color: var(--item-accent); }
+.inventory-item[data-item='potion'] .os-icon { color: #b5eee7; }
+.inventory-item[data-item='chip'] .os-icon { color: #f5e9b0; }
 .inventory-item .inventory-quantity {
   position: absolute;
   top: 4px;

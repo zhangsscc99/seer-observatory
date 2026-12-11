@@ -2198,7 +2198,7 @@ try {
   step('A50/A51 medium default, saved tier, once-per-second FPS, 3 real rendering profiles, textured next frame and stable player/camera');
   await page.keyboard.press('Escape');
   await verifyInventory(page, process.env.SEER_INVENTORY_SHOTS ? path.join(ROOT, 'e2e/shots/inventory') : undefined);
-  step('A54/A55 inventory layout, GLB rotation, tabs, touch scrolling, storage and player input isolation');
+  step('A54/A55/A57 inventory layout, three category switches, GLB rotation, tabs, touch scrolling, storage and player input isolation');
 } finally {
   await s2.browser.close().catch(() => {});
 }

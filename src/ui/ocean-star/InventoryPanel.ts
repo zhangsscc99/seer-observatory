@@ -2,14 +2,13 @@ import './inventory.css';
 import yanhuohouThumb from '../../../assets-src/models/pets/yanhuohou-preview.png?url';
 import beierThumb from '../../../assets-src/models/pets/beier-preview.png?url';
 import {
-  INVENTORY_ITEMS, PET_SPECIES,
-  type Inventory, type InventoryItemId, type InventoryState, type OwnedPet, type PetId,
+  PET_SPECIES, type Inventory, type InventoryItemId, type InventoryState, type OwnedPet, type PetId,
 } from '../../game/inventory.ts';
 import { PetTurntable } from '../../render/pet-turntable.ts';
 import { iconSettings, inventoryIcon } from './icons.ts';
-import { experience, renderAbilities, renderCodex, renderEmpty, renderItems, renderPetInfo } from './inventory-content.ts';
+import { experience, renderAbilities, renderCodex, renderEmpty, renderPetInfo, renderTools } from './inventory-content.ts';
 
-const categories = { pets: '精灵', materials: '素材', codex: '图鉴', settings: '设置' } as const;
+const categories = { pets: '精灵', codex: '图鉴', settings: '设置' } as const;
 const tabs = { info: '信息', abilities: '能力', tools: '道具' } as const;
 const thumbnails: Record<PetId, string> = { yanhuohou: yanhuohouThumb, beier: beierThumb };
 const rosterCapacity = 6;
@@ -35,7 +34,6 @@ export class InventoryPanel {
   private category: Category = 'pets';
   private tab: Tab = 'info';
   private pet: PetId;
-  private material: InventoryItemId | null = null;
   private tool: InventoryItemId | null = null;
   private preview?: PetTurntable;
 
@@ -90,7 +88,6 @@ export class InventoryPanel {
             <div class="inventory-roster-track" role="group" aria-label="精灵槽位" tabindex="0"></div>
           </section>
         </section>
-        <section class="inventory-category inventory-scroll inventory-glass" data-category-panel="materials" aria-label="素材" tabindex="0" hidden></section>
         <section class="inventory-category inventory-scroll inventory-glass" data-category-panel="codex" aria-label="图鉴" tabindex="0" hidden></section>
         <section class="inventory-category inventory-scroll inventory-glass" data-category-panel="settings" aria-label="设置" tabindex="0" hidden>
           <div class="inventory-section-heading"><h2>设置</h2></div>
@@ -108,8 +105,9 @@ export class InventoryPanel {
     this.nav = find('.inventory-nav');
     this.tabList = find('.inventory-tabs');
     this.panels = {
-      pets: find('[data-category-panel="pets"]'), materials: find('[data-category-panel="materials"]'),
-      codex: find('[data-category-panel="codex"]'), settings: find('[data-category-panel="settings"]'),
+      pets: find('[data-category-panel="pets"]'),
+      codex: find('[data-category-panel="codex"]'),
+      settings: find('[data-category-panel="settings"]'),
     };
     this.tabPanels = {
       info: find('[data-tab-panel="info"]'), abilities: find('[data-tab-panel="abilities"]'), tools: find('[data-tab-panel="tools"]'),
@@ -175,8 +173,7 @@ export class InventoryPanel {
       const equip = (event.target as Element).closest<HTMLButtonElement>('button[data-equip]');
       if (equip && inventory.equipPet(equip.dataset.equip as PetId)) this.tabPanels.info.focus({ preventScroll: true });
     });
-    this.panels.materials.addEventListener('click', (event) => this.selectItem(event, true));
-    this.tabPanels.tools.addEventListener('click', (event) => this.selectItem(event, false));
+    this.tabPanels.tools.addEventListener('click', (event) => this.selectTool(event));
 
     document.body.append(this.dialog);
     inventory.subscribe((state) => this.renderInventory(state));
@@ -287,14 +284,13 @@ export class InventoryPanel {
     track.addEventListener('lostpointercapture', end);
   }
 
-  private selectItem(event: MouseEvent, material: boolean): void {
+  private selectTool(event: MouseEvent): void {
     const card = (event.target as Element).closest<HTMLButtonElement>('button[data-item]');
     if (!card) return;
     const id = card.dataset.item as InventoryItemId;
-    if (material) this.material = this.material === id ? null : id;
-    else this.tool = this.tool === id ? null : id;
-    this.renderItemList(this.inventory.snapshot, material);
-    const panel = material ? this.panels.materials : this.tabPanels.tools;
+    this.tool = this.tool === id ? null : id;
+    const panel = this.tabPanels.tools;
+    renderTools(panel, this.inventory.snapshot.items, this.tool);
     panel.querySelector<HTMLButtonElement>(`[data-item="${id}"]`)?.focus({ preventScroll: true });
   }
 
@@ -302,17 +298,10 @@ export class InventoryPanel {
     if (this.pet !== 'beier' && !state.pets.some(({ id }) => id === this.pet)) this.pet = state.equippedPet ?? 'beier';
     this.renderRoster(state.pets);
     this.renderPet(state);
-    this.renderItemList(state, true);
-    this.renderItemList(state, false);
+    renderTools(this.tabPanels.tools, state.items, this.tool);
     renderCodex(this.panels.codex, state.scans);
     this.rotateButton.setAttribute('aria-pressed', String(state.autoRotate));
     this.rotateButton.textContent = state.autoRotate ? '开启' : '关闭';
-  }
-
-  private renderItemList(state: InventoryState, material: boolean): void {
-    const panel = material ? this.panels.materials : this.tabPanels.tools;
-    const items = state.items.filter(({ id }) => INVENTORY_ITEMS[id].kind === (material ? 'material' : 'tool'));
-    renderItems(panel, items, material ? this.material : this.tool, material);
   }
 
   private renderPet(state: InventoryState): void {

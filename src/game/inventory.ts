@@ -49,19 +49,14 @@ export const PET_SPECIES = {
 export type PetId = keyof typeof PET_SPECIES;
 
 interface ItemDefinition {
-  readonly kind: 'material' | 'tool';
   readonly name: string;
   readonly description: string;
   readonly source: string;
 }
 
 export const INVENTORY_ITEMS = {
-  shell: { kind: 'material', name: '贝壳', description: '被潮水磨圆的螺壳，可以作为制作素材。', source: '珊瑚浅滩 · 潮汐带' },
-  coral: { kind: 'material', name: '珊瑚碎片', description: '从珊瑚枝自然脱落的碎片。', source: '珊瑚浅滩 · 珊瑚林' },
-  crystal: { kind: 'material', name: '晶簇', description: '在暗处仍能折射微光的海底矿物。', source: '珊瑚浅滩 · 海底洞穴' },
-  kelp: { kind: 'material', name: '海草', description: '沿海流漂来的柔韧叶片。', source: '珊瑚浅滩 · 海草坡' },
-  potion: { kind: 'tool', name: '体力药剂', description: '为精灵补充体力的便携药剂。', source: '赛尔号 · 探索补给' },
-  chip: { kind: 'tool', name: '经验芯片', description: '储存训练经验的晶片，可用于精灵培养。', source: '赛尔号 · 训练补给' },
+  potion: { name: '体力药剂', description: '为精灵补充体力的便携药剂。', source: '赛尔号 · 探索补给' },
+  chip: { name: '经验芯片', description: '储存训练经验的晶片，可用于精灵培养。', source: '赛尔号 · 训练补给' },
 } as const satisfies Record<string, ItemDefinition>;
 
 export type InventoryItemId = keyof typeof INVENTORY_ITEMS;
@@ -102,10 +97,6 @@ function starterInventory(): InventoryState {
     pets: [starterPet('yanhuohou')],
     equippedPet: 'yanhuohou',
     items: [
-      { id: 'shell', quantity: 6, pickedUpAt },
-      { id: 'coral', quantity: 3, pickedUpAt },
-      { id: 'crystal', quantity: 2, pickedUpAt },
-      { id: 'kelp', quantity: 8, pickedUpAt },
       { id: 'potion', quantity: 3, pickedUpAt },
       { id: 'chip', quantity: 2, pickedUpAt },
     ],
