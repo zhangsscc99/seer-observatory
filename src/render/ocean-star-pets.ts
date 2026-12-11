@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { petName, type OwnedPet, type PetId } from '../game/inventory.ts';
 import type { BattleSide } from '../game/ocean-star-battle.ts';
-import { BeierMotion, buildBeierHomes, COMPANION, CompanionMotion } from '../game/ocean-star-pets.ts';
+import { BEIER, BeierMotion, buildBeierHomes, COMPANION, CompanionMotion } from '../game/ocean-star-pets.ts';
 import {
   isOnWalkStep, OCEAN_STAR, supportHeightAt, terrainNormalAt, type CameraObstacleVolume, type OceanStarWorld, type Vec3,
 } from '../game/ocean-star.ts';
@@ -28,6 +29,7 @@ function copyPetMaterial(source: THREE.MeshToonMaterial): THREE.MeshToonMaterial
 }
 
 type PetBody = THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>;
+type CompanionForm = { geometry: PetBody['geometry']; material: PetBody['material']; battleMaterial: PetBody['material'] };
 
 export class OceanStarPets {
   readonly group = new THREE.Group();
@@ -37,8 +39,9 @@ export class OceanStarPets {
   private companion?: PetBody;
   private opponent?: PetBody;
   private wild?: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshToonMaterial>;
-  private companionMaterial?: THREE.MeshToonMaterial;
-  private companionBattleMaterial?: THREE.MeshToonMaterial;
+  private readonly companionForms = new Map<PetId, CompanionForm>();
+  private companionForm?: CompanionForm;
+  private lead?: OwnedPet;
   private wildMaterial?: THREE.MeshToonMaterial;
   private wildFade?: THREE.MeshToonMaterial;
   private readonly retired = new Set<string>();
@@ -80,8 +83,7 @@ export class OceanStarPets {
           mesh.receiveShadow = true;
           this.group.add(mesh);
           this.companion = mesh;
-          this.companionMaterial = asset.material;
-          this.companionBattleMaterial = copyPetMaterial(asset.material);
+          this.companionForms.set('yanhuohou', { ...asset, battleMaterial: copyPetMaterial(asset.material) });
           this.syncCompanion();
         }
         onProgress();
@@ -89,6 +91,7 @@ export class OceanStarPets {
       (async () => {
         if (!this.wild) {
           const asset = await loadOceanStarPet('beier', this.materials);
+          this.companionForms.set('beier', { ...asset, battleMaterial: copyPetMaterial(asset.material) });
           const mesh = new THREE.InstancedMesh(asset.geometry, asset.material, this.beier.length);
           mesh.name = asset.id;
           mesh.layers.set(INSTANCE_PASS_LAYER.main);
@@ -115,6 +118,7 @@ export class OceanStarPets {
     ]);
     for (const item of results) if (item.status === 'rejected') throw item.reason;
     this.nameplates ??= new OceanStarPetNames(this.companion!, this.wild!);
+    this.setCompanion(this.lead);
     if (!this.contact) {
       const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
       const material = new THREE.MeshBasicMaterial({
@@ -129,6 +133,28 @@ export class OceanStarPets {
       this.contact.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.group.add(this.contact);
     }
+  }
+
+  get companionHeight(): number {
+    return this.lead?.species === 'beier' ? BEIER.height : COMPANION.height;
+  }
+
+  setCompanion(lead: OwnedPet | undefined): void {
+    this.lead = lead;
+    if (!this.companion) return;
+    if (!lead) {
+      this.companion.visible = false;
+      return;
+    }
+    const form = this.companionForms.get(lead.species);
+    if (form && form !== this.companionForm) {
+      this.companionForm = form;
+      this.companion.name = lead.species === 'beier' ? 'companion-beier' : lead.species;
+      this.companion.geometry = form.geometry;
+      this.companion.material = form.material;
+      this.companion.scale.setScalar(this.companionHeight);
+    }
+    this.nameplates?.setCompanionName(petName(lead));
   }
 
   getBeierVisibility() {
@@ -178,9 +204,9 @@ export class OceanStarPets {
   }
 
   beginEncounter(index: number): boolean {
-    if (!this.opponent || !this.companion || this.selected !== undefined || !this.wildIndices.includes(index)) return false;
+    if (!this.opponent || !this.companion || !this.companionForm || this.selected !== undefined || !this.wildIndices.includes(index)) return false;
     this.selected = index;
-    this.companion.material = this.companionBattleMaterial!;
+    this.companion.material = this.companionForm.battleMaterial;
     this.companion.visible = this.opponent.visible = true;
     this.refreshWild();
     return true;
@@ -211,7 +237,7 @@ export class OceanStarPets {
     opponent.scale.set(home.height, home.height * (1 - 0.16 * tuck * (1 - staged)), home.height);
     companion.position.copy(player);
     companion.rotation.set(this.follow.pitch * (1 - staged), playerHeading, 0, 'YXZ');
-    this.flashBody(companion.material, this.companionMaterial!, hitSide === 'player' ? flash : 0);
+    this.flashBody(companion.material, this.companionForm!.material, hitSide === 'player' ? flash : 0);
     this.flashBody(opponent.material, this.wildMaterial!, hitSide === 'beier' ? flash : 0);
 
     const wild = this.wild!;
@@ -226,7 +252,7 @@ export class OceanStarPets {
     if (this.selected === undefined) return;
     this.selected = undefined;
     this.opponent!.visible = false;
-    this.companion!.material = this.companionMaterial!;
+    this.companion!.material = this.companionForm!.material;
     this.wild!.material = this.wildMaterial!;
     this.refreshWild();
     this.syncCompanion();
@@ -243,7 +269,7 @@ export class OceanStarPets {
   }
 
   showCompanion(visible: boolean): void {
-    if (this.companion) this.companion.visible = visible;
+    if (this.companion) this.companion.visible = visible && Boolean(this.lead);
   }
 
   resetCompanion(hero: Vec3, heading: number): void {
@@ -291,11 +317,11 @@ export class OceanStarPets {
   }
 
   update(hero: Vec3, heading: number, dt: number, grounded: boolean): Vec3 | undefined {
-    const constrainedHero = this.follow.update(hero, heading, dt, grounded);
+    const constrainedHero = this.lead ? this.follow.update(hero, heading, dt, grounded) : undefined;
     this.syncCompanion();
     if (this.wild) {
       for (const motion of this.roaming) {
-        motion.update(constrainedHero ?? hero, dt, this.world, this.obstacles, this.roaming, this.follow.position);
+        motion.update(constrainedHero ?? hero, dt, this.world, this.obstacles, this.roaming, this.lead ? this.follow.position : undefined);
       }
       this.syncWild();
     }

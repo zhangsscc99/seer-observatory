@@ -368,7 +368,9 @@ export async function verifyInventory(page, shotsDir) {
   await tab('能力').tap();
   assert.equal(await panel('能力').locator('meter').count(), 6);
   await tab('信息').tap();
-  await panel('信息').getByRole('button', { name: '设为出战' }).tap();
+  await panel('信息').getByRole('button', { name: '管理个体' }).tap();
+  await panel('信息').getByRole('button', { name: '设为首发' }).tap();
+  await panel('信息').getByRole('button', { name: '返回' }).tap();
   assert.equal(await panel('信息').getByText('当前出战').count(), 1);
   await swipeRoster(page, roster);
   await page.waitForFunction(() => document.querySelector('.inventory-roster-track').scrollLeft > 60, undefined, frameTimeout);
@@ -379,7 +381,7 @@ export async function verifyInventory(page, shotsDir) {
   await page.evaluate(() => window.__seer.inventory.recordScan('coral-forest'));
   assert.equal(await dialog.getByText('珊瑚林', { exact: true }).isVisible(), true);
 
-  assert.equal(await page.evaluate(() => window.__seer.inventory.snapshot.equippedPet), 'beier');
+  assert.equal(await page.evaluate(() => window.__seer.inventory.snapshot.equippedPet), 'starter-beier');
 
   const closeMotionMs = await close.evaluate((button) => {
     button.click();

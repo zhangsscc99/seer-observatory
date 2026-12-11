@@ -5,7 +5,8 @@ import {
   BATTLE_HP, captureRate,
   type BattleCommand, type BattleHit, type BattleSide, type BeierBattle,
 } from '../../game/ocean-star-battle.ts';
-import { BATTLE_POTIONS, CAPSULES, PET_SPECIES, type BattlePotionId, type CapsuleId } from '../../game/inventory.ts';
+import { BATTLE_POTIONS, CAPSULES, PARTY_CAPACITY, PET_SPECIES, petName,
+  type BattlePotionId, type CapsuleId, type OwnedPet, type PetInstanceId } from '../../game/inventory.ts';
 import { CAPSULE_IMAGES } from '../../render/capture-capsule.ts';
 import { iconCheck, iconCompass, iconExit, iconPulse, inventoryIcon } from './icons.ts';
 
@@ -59,6 +60,12 @@ export class BattleHud {
   private readonly panels: HTMLElement;
   private readonly moves: HTMLElement;
   private readonly result: HTMLElement;
+  private readonly resultMeta: HTMLElement;
+  private readonly resolveForm: HTMLFormElement;
+  private readonly releaseChoice: HTMLSelectElement;
+  private readonly resolveButton: HTMLButtonElement;
+  private readonly viewPet: HTMLButtonElement;
+  private readonly continueButton: HTMLButtonElement;
   private readonly actionUi: HTMLElement[];
   private readonly damage: HTMLElement;
   private readonly sections: Record<Panel, HTMLElement>;
@@ -75,12 +82,15 @@ export class BattleHud {
   private movesHighlight?: Animation;
   private actionFade?: { animations: Animation[]; listeners: AbortController };
   private state?: BeierBattle['snapshot'];
+  private player!: OwnedPet;
+  private resultPet?: PetInstanceId;
   private panel: Panel = 'commands';
   private trigger?: HTMLButtonElement;
   private capsule: CapsuleId = 'basic-capsule';
   private displayedLogCount = 0;
 
-  constructor(private readonly mount: HTMLElement, choose: (command: BattleCommand) => boolean, finish: () => void) {
+  constructor(private readonly mount: HTMLElement, choose: (command: BattleCommand) => boolean,
+    finish: (pet?: PetInstanceId) => void, resolveCapture: (id: PetInstanceId) => void) {
     this.root.id = 'osBattle';
     this.root.tabIndex = -1;
     this.root.setAttribute('aria-label', '贝尔对战');
@@ -103,7 +113,7 @@ export class BattleHud {
             ${SKILLS.map(({ name, power, pp }, slot) => `
               <button type="button" class="${BUTTON}" data-skill="${slot}" disabled>
                 <strong>${name}</strong>
-                <small><span>威力 ${power}</span><span data-pp>PP ${pp}/${pp}</span><span data-skill-reason hidden></span></small>
+                <small><span data-power>威力 ${power}</span><span data-pp>PP ${pp}/${pp}</span><span data-skill-reason hidden></span></small>
               </button>`).join('')}
           </div>
         </section>
@@ -159,8 +169,17 @@ export class BattleHud {
       <section class="os-battle-result os-glass" aria-labelledby="osBattleResultTitle" hidden>
         <img src="${beierPortrait}" width="82" height="82" draggable="false" alt="">
         <h2 id="osBattleResultTitle"></h2>
-        <p role="status"></p>
-        <button type="button" class="${BUTTON} os-battle-primary">继续探索</button>
+        <p class="os-battle-result-meta" hidden></p>
+        <p id="osBattleResultStatus" role="status"></p>
+        <form class="os-battle-result-form" hidden>
+          <label for="osBattleReleaseChoice">选择要放生的精灵</label>
+          <select id="osBattleReleaseChoice" required></select>
+          <button class="${BUTTON} os-battle-primary" type="submit" disabled>确认替换</button>
+        </form>
+        <div class="os-battle-result-actions">
+          <button type="button" class="${BUTTON}" data-result-continue>继续探索</button>
+          <button type="button" class="${BUTTON} os-battle-primary" data-result-view hidden>查看精灵</button>
+        </div>
       </section>`;
     const find = <T extends HTMLElement = HTMLElement>(selector: string) => this.root.querySelector<T>(selector)!;
     this.log = find('.os-battle-log');
@@ -171,6 +190,12 @@ export class BattleHud {
     this.panels = find('.os-battle-panels');
     this.moves = find('#os-battle-skills');
     this.result = find('.os-battle-result');
+    this.resultMeta = find('.os-battle-result-meta');
+    this.resolveForm = find('.os-battle-result-form');
+    this.releaseChoice = find('#osBattleReleaseChoice');
+    this.resolveButton = find('.os-battle-result-form button');
+    this.viewPet = find('[data-result-view]');
+    this.continueButton = find('[data-result-continue]');
     this.actionUi = [find('.os-battle-header'), this.panels, this.result];
     this.sections = {
       commands: find('.os-battle-commands'), items: find('#os-battle-items'),
@@ -222,7 +247,16 @@ export class BattleHud {
         this.back();
       }
     });
-    this.result.querySelector('button')!.addEventListener('click', finish);
+    this.continueButton.addEventListener('click', () => finish());
+    this.viewPet.addEventListener('click', () => finish(this.resultPet));
+    this.releaseChoice.addEventListener('change', () => {
+      this.resolveButton.disabled = !this.releaseChoice.value;
+      this.resolveButton.textContent = this.releaseChoice.value === this.resultPet ? '确认放生' : '确认替换';
+    });
+    this.resolveForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (this.releaseChoice.value) resolveCapture(this.releaseChoice.value as PetInstanceId);
+    });
   }
 
   private showPanel(panel: Panel): void {
@@ -273,7 +307,7 @@ export class BattleHud {
       const reason = turnReason || (pp[slot] === 0 ? 'PP 为 0' : '');
       const note = button.querySelector<HTMLElement>('[data-skill-reason]')!;
       button.disabled = Boolean(reason);
-      button.querySelector('[data-pp]')!.textContent = `PP ${pp[slot]}/${SKILLS[slot].pp}`;
+      button.querySelector('[data-pp]')!.textContent = `PP ${pp[slot]}/${this.player.skills[slot].pp}`;
       note.textContent = reason;
       note.hidden = !reason;
     });
@@ -283,10 +317,24 @@ export class BattleHud {
     return this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight <= 4;
   }
 
-  begin(playerLevel: number): void {
+  begin(player: OwnedPet): void {
+    this.player = player;
     this.mount.querySelector<HTMLElement>('.os-quality-panel:popover-open')?.hidePopover();
     this.mount.classList.add('os-battle-active');
-    this.root.querySelector('[data-side="player"] [data-level]')!.textContent = `LV ${playerLevel}`;
+    const card = this.root.querySelector('[data-side="player"]')!;
+    const name = petName(player);
+    card.querySelector('strong')!.textContent = name;
+    card.querySelector('[data-level]')!.textContent = `LV ${player.level}`;
+    const portrait = card.querySelector('img')!;
+    portrait.src = player.species === 'beier' ? beierPortrait : playerPortrait;
+    portrait.alt = `${name}头像`;
+    card.querySelector('[role="progressbar"]')!.setAttribute('aria-label', `${name}体力`);
+    this.skills.forEach((button, slot) => {
+      const { name, power } = player.skills[slot];
+      button.querySelector('strong')!.textContent = name;
+      button.querySelector('[data-power]')!.textContent = `威力 ${power ?? '—'}`;
+    });
+    this.resultPet = undefined;
     this.state = undefined;
     this.trigger = undefined;
     this.capsule = 'basic-capsule';
@@ -314,7 +362,7 @@ export class BattleHud {
     const [fade] = animations;
     const restore = () => {
       this.clearActionFade();
-      if (!this.result.hidden) this.result.querySelector('button')!.focus({ preventScroll: true });
+      if (!this.result.hidden) this.focusResult();
     };
     fade.addEventListener('finish', restore, { once: true, signal: listeners.signal });
     const dismissAfter = Math.max(actionDuration, ACTION_FADE_MS + ACTION_MIN_HOLD_MS);
@@ -339,8 +387,9 @@ export class BattleHud {
     for (const side of ['player', 'beier'] as const) {
       const card = this.root.querySelector(`[data-side="${side}"]`)!;
       const track = card.querySelector('.os-battle-track')!;
-      const fraction = state.hp[side] / BATTLE_HP[side];
-      card.querySelector('[data-hp]')!.textContent = `${state.hp[side]} / ${BATTLE_HP[side]}`;
+      const fraction = state.hp[side] / state.maxHp[side];
+      card.querySelector('[data-hp]')!.textContent = `${state.hp[side]} / ${state.maxHp[side]}`;
+      track.setAttribute('aria-valuemax', String(state.maxHp[side]));
       track.setAttribute('aria-valuenow', String(state.hp[side]));
       track.toggleAttribute('data-low', fraction <= 0.30);
       track.querySelector('span')!.style.transform = `scaleX(${fraction})`;
@@ -359,7 +408,7 @@ export class BattleHud {
 
     this.commands.forEach((button) => { button.disabled = !state.canChoose; });
     this.updateSkills(state);
-    const canHeal = state.canChoose && state.hp.player < BATTLE_HP.player;
+    const canHeal = state.canChoose && state.hp.player < state.maxHp.player;
     this.potions.forEach((button, index) => {
       const available = this.quantity(POTIONS[index]);
       button.disabled = !canHeal || available === 0;
@@ -368,14 +417,41 @@ export class BattleHud {
     this.renderCapture();
     this.renderAction(state);
 
-    if (state.outcome === 'victory' || state.outcome === 'captured') {
-      const captured = state.outcome === 'captured';
-      this.panels.hidden = true;
-      this.result.hidden = false;
-      this.result.querySelector('h2')!.replaceChildren(iconCheck(20), captured ? '捕捉成功' : '战斗胜利');
-      this.result.querySelector('p')!.textContent = captured ? '贝尔已收录至图鉴' : '已记录这一只贝尔的对战结果';
-      if (!this.result.inert) this.result.querySelector('button')!.focus({ preventScroll: true });
+    if (state.outcome === 'victory') this.showResult('战斗胜利', '已记录这一只贝尔的对战结果');
+  }
+
+  showCapture(pet: OwnedPet, team: readonly OwnedPet[], status: 'joined' | 'pending' | 'released'): void {
+    this.resultPet = pet.id;
+    this.resultMeta.textContent = `${petName(pet)} · Lv. ${pet.level} · ${pet.temperament}`;
+    const pending = status === 'pending';
+    if (pending) {
+      this.releaseChoice.replaceChildren(new Option('请选择', ''),
+        ...team.map((member, index) => new Option(`${index + 1}. ${petName(member)} · Lv. ${member.level} · ${member.temperament}`, member.id)),
+        new Option(`放生新捕获的${petName(pet)}`, pet.id));
+      this.resolveButton.disabled = true;
+      this.resolveButton.textContent = '确认替换';
     }
+    const message = pending ? `队伍已满（${PARTY_CAPACITY}/${PARTY_CAPACITY}），请选择替换或放生。`
+      : status === 'released' ? '已放生，图鉴保留捕获记录。' : `已加入队伍（${team.length}/${PARTY_CAPACITY}）`;
+    this.showResult('捕捉成功', message, pending, status === 'joined');
+  }
+
+  private showResult(title: string, status: string, pending = false, offerView = false): void {
+    this.panels.hidden = true;
+    this.result.hidden = false;
+    this.result.querySelector('h2')!.replaceChildren(iconCheck(20), title);
+    this.result.querySelector('#osBattleResultStatus')!.textContent = status;
+    this.resultMeta.hidden = !this.resultPet;
+    this.resolveForm.hidden = !pending;
+    this.continueButton.hidden = pending;
+    this.viewPet.hidden = !offerView;
+    this.focusResult();
+  }
+
+  private focusResult(): void {
+    if (this.result.inert) return;
+    const control = !this.resolveForm.hidden ? this.releaseChoice : this.viewPet.hidden ? this.continueButton : this.viewPet;
+    control.focus({ preventScroll: true });
   }
 
   private quantity(id: BattlePotionId | CapsuleId): number {
@@ -385,7 +461,7 @@ export class BattleHud {
   private renderCapture(): void {
     if (!this.state) return;
     const { name, description } = CAPSULES[this.capsule];
-    const rate = captureRate(this.state.hp.beier / BATTLE_HP.beier, this.capsule);
+    const rate = captureRate(this.state.hp.beier / this.state.maxHp.beier, this.capsule);
     this.capsuleName.textContent = name;
     this.capsuleDescription.textContent = description;
     this.capsuleRate.textContent = `${rate}%`;
@@ -403,7 +479,8 @@ export class BattleHud {
         : captureResult === 'success' ? '贝尔已被胶囊收服！' : `投入${action.name}`;
     } else {
       this.flash.hidden = true;
-      this.status.textContent = action ? `${SIDES[action.actor].name} · ${action.name}` : canChoose ? '我方回合' : '';
+      const name = action?.actor === 'player' ? petName(this.player) : SIDES.beier.name;
+      this.status.textContent = action ? `${name} · ${action.name}` : canChoose ? '我方回合' : '';
     }
   }
 

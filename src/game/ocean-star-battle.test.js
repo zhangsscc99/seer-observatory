@@ -44,6 +44,13 @@ var PET_SPECIES = {
     abilities: { \u4F53\u529B: 37, \u653B\u51FB: 24, \u9632\u5FA1: 32, \u7279\u653B: 29, \u7279\u9632: 32, \u901F\u5EA6: 21 }
   }
 };
+var PARTY_CAPACITY = 6;
+var PET_NAME_LIMIT = 6;
+var TEMPERAMENTS = ["\u6C89\u7740", "\u52C7\u6562", "\u5F00\u6717", "\u51B7\u9759", "\u5927\u80C6", "\u6E29\u548C"];
+var nameCharacters = new Intl.Segmenter("zh", { granularity: "grapheme" });
+function petName(pet) {
+  return pet.nickname ?? PET_SPECIES[pet.species].name;
+}
 var FIELD_SUPPLIES = "\u8D5B\u5C14\u53F7 \xB7 \u63A2\u7D22\u8865\u7ED9";
 var BATTLE_POTIONS = {
   "small-potion": { name: "\u5C0F\u578B\u4F53\u529B\u836F\u5242", heal: 20, description: "\u4E3A\u51FA\u6218\u7CBE\u7075\u6062\u590D 20 \u70B9\u4F53\u529B\u3002", source: FIELD_SUPPLIES },
@@ -85,13 +92,37 @@ var STARTER_BATTLE_SUPPLIES = [
 function itemCollection(id) {
   return STARTER_BATTLE_SUPPLIES.some((stack) => stack.id === id) ? "battleItems" : "items";
 }
-function starterPet(id) {
-  return { id, ...PET_SPECIES[id].starter };
+function createPet(id, species, progress, temperament, capture) {
+  const definition = PET_SPECIES[species];
+  const growth = progress.level - definition.starter.level;
+  const abilities = { ...definition.abilities };
+  for (const stat of Object.keys(abilities)) {
+    abilities[stat] = Math.max(1, abilities[stat] + growth * (stat === "\u4F53\u529B" ? 2 : 1));
+  }
+  const skills = definition.skills.map((skill) => ({ ...skill }));
+  return {
+    id,
+    species,
+    ...progress,
+    nickname: null,
+    temperament,
+    abilities,
+    skills,
+    hp: abilities.\u4F53\u529B,
+    pp: skills.map(({ pp }) => pp),
+    capture
+  };
+}
+function starterPet(species) {
+  const { starter, temperament } = PET_SPECIES[species];
+  return createPet(`starter-${species}`, species, starter, temperament, null);
 }
 function starterInventory() {
   return {
     pets: [starterPet("yanhuohou"), starterPet("beier")],
-    equippedPet: "yanhuohou",
+    equippedPet: "starter-yanhuohou",
+    pendingCapture: null,
+    releasedCaptures: [],
     items: [
       { id: "potion", quantity: 3, pickedUpAt: null },
       { id: "chip", quantity: 2, pickedUpAt: null }
@@ -107,14 +138,14 @@ function isCount(value) {
 function isTimestamp(value) {
   return Number.isSafeInteger(value) && Number.isFinite(new Date(value).getTime());
 }
-function isCapture(capture) {
-  return Boolean(capture && Object.hasOwn(PET_SPECIES, capture.pet) && typeof capture.encounterId === "string" && capture.encounterId.trim() && (capture.outcome === void 0 || capture.outcome === "victory" || capture.outcome === "captured"));
-}
 var Inventory = class {
   listeners = /* @__PURE__ */ new Set();
   state = starterInventory();
   get snapshot() {
     return this.state;
+  }
+  get lead() {
+    return this.state.pets.find(({ id }) => id === this.state.equippedPet);
   }
   subscribe(listener) {
     this.listeners.add(listener);
@@ -149,15 +180,23 @@ var Inventory = class {
     this.update({ [collection]: updated });
     return true;
   }
-  addPet(id) {
-    if (!Object.hasOwn(PET_SPECIES, id) || this.state.pets.some((pet) => pet.id === id)) return false;
-    this.update({ pets: [...this.state.pets, starterPet(id)], equippedPet: this.state.equippedPet ?? id });
+  renamePet(id, rawName) {
+    const pet = this.state.pets.find((entry) => entry.id === id);
+    const name = rawName.trim();
+    if (!pet || !name || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(name) || [...nameCharacters.segment(name)].length > PET_NAME_LIMIT) return false;
+    const nickname = name === PET_SPECIES[pet.species].name ? null : name;
+    if (nickname !== pet.nickname) this.replacePet({ ...pet, nickname });
     return true;
   }
-  removePet(id) {
-    const pets = this.state.pets.filter((pet) => pet.id !== id);
-    if (pets.length === this.state.pets.length) return false;
-    this.update({ pets, equippedPet: this.state.equippedPet === id ? pets[0]?.id ?? null : this.state.equippedPet });
+  releasePet(id) {
+    const pet = this.state.pets.find((entry) => entry.id === id);
+    if (!pet || this.state.pendingCapture) return false;
+    const pets = this.state.pets.filter((entry) => entry !== pet);
+    this.update({
+      pets,
+      equippedPet: this.state.equippedPet === id ? pets[0]?.id ?? null : this.state.equippedPet,
+      releasedCaptures: this.releaseRecord(pet)
+    });
     return true;
   }
   equipPet(id) {
@@ -165,21 +204,61 @@ var Inventory = class {
     if (this.state.equippedPet !== id) this.update({ equippedPet: id });
     return true;
   }
+  savePetVitals(id, hp, pp) {
+    const pet = this.state.pets.find((entry) => entry.id === id);
+    if (!pet || pet.hp === hp && pet.pp.every((value, slot) => value === pp[slot])) return;
+    this.replacePet({ ...pet, hp, pp: [...pp] });
+  }
   recordScan(id) {
     if (!Object.hasOwn(SCAN_SITES, id) || this.state.scans.includes(id)) return false;
     this.update({ scans: [...this.state.scans, id] });
     return true;
   }
-  recordPetCapture(pet, encounterId, outcome) {
-    const capture = outcome === void 0 ? { pet, encounterId } : { pet, encounterId, outcome };
-    if (!isCapture(capture) || this.state.captures.some((entry) => entry.encounterId === encounterId)) return false;
-    const owned = this.state.pets.some(({ id }) => id === pet);
+  recordVictory(pet, encounterId) {
+    if (!this.isNewEncounter(pet, encounterId)) return false;
+    this.update({ captures: [...this.state.captures, { pet, encounterId, outcome: "victory" }] });
+    return true;
+  }
+  capturePet({ species, encounterId, enemyLevel, capsule }, random = Math.random, capturedAt = Date.now()) {
+    if (this.state.pendingCapture || !this.isNewEncounter(species, encounterId) || !isCount(enemyLevel) || !Object.hasOwn(CAPSULES, capsule) || !isTimestamp(capturedAt)) return null;
+    const level = Math.max(1, enemyLevel + Math.floor(random() * 3) - 1);
+    const temperament = TEMPERAMENTS[Math.floor(random() * TEMPERAMENTS.length)];
+    const id = `capture-${this.state.captures.length + 1}`;
+    const pet = createPet(
+      id,
+      species,
+      { level, xp: 0, xpNext: PET_SPECIES[species].starter.xpNext },
+      temperament,
+      { capsule, capturedAt }
+    );
+    const full = this.state.pets.length >= PARTY_CAPACITY;
     this.update({
-      captures: [...this.state.captures, capture],
-      pets: owned ? this.state.pets : [...this.state.pets, starterPet(pet)],
-      equippedPet: this.state.equippedPet ?? pet
+      captures: [...this.state.captures, { pet: species, encounterId, outcome: "captured", individualId: id }],
+      ...full ? { pendingCapture: pet } : { pets: [...this.state.pets, pet], equippedPet: this.state.equippedPet ?? id }
+    });
+    return pet;
+  }
+  resolveCapture(id, releaseId) {
+    const { pendingCapture, pets, equippedPet } = this.state;
+    if (!pendingCapture || pendingCapture.id !== id) return false;
+    const released = releaseId === id ? pendingCapture : pets.find((pet) => pet.id === releaseId);
+    if (!released) return false;
+    this.update({
+      pets: released === pendingCapture ? pets : pets.map((pet) => pet === released ? pendingCapture : pet),
+      equippedPet: released.id === equippedPet ? pendingCapture.id : equippedPet,
+      pendingCapture: null,
+      releasedCaptures: this.releaseRecord(released)
     });
     return true;
+  }
+  releaseRecord(pet) {
+    return pet.capture ? [...this.state.releasedCaptures, pet] : this.state.releasedCaptures;
+  }
+  isNewEncounter(species, encounterId) {
+    return Object.hasOwn(PET_SPECIES, species) && Boolean(encounterId.trim()) && !this.state.captures.some((entry) => entry.encounterId === encounterId);
+  }
+  replacePet(pet) {
+    this.update({ pets: this.state.pets.map((entry) => entry.id === pet.id ? pet : entry) });
   }
   update(patch) {
     this.state = { ...this.state, ...patch };
@@ -190,7 +269,6 @@ var Inventory = class {
 // src/game/ocean-star-battle.ts
 var PLAYER = PET_SPECIES.yanhuohou;
 var ENEMY = PET_SPECIES.beier;
-var SIDES = { player: PLAYER, beier: ENEMY };
 var BATTLE_HP = { player: PLAYER.abilities.\u4F53\u529B, beier: ENEMY.abilities.\u4F53\u529B };
 var BATTLE_TURN_MS = 760;
 var BATTLE_IMPACT_MS = 245;
@@ -222,27 +300,27 @@ function captureRate(hpFraction, capsule) {
   return Math.min(100, base + CAPSULES[capsule].bonus);
 }
 var BeierBattle = class {
-  hp = { ...BATTLE_HP };
-  pp = {
-    player: PLAYER.skills.map(({ pp }) => Number(pp)),
-    beier: ENEMY.skills.map(({ pp }) => Number(pp))
-  };
+  constructor(inventory, player, encounterId, random = Math.random) {
+    this.inventory = inventory;
+    this.player = player;
+    this.encounterId = encounterId;
+    this.random = random;
+    this.maxHp = { ...BATTLE_HP, player: player.abilities.\u4F53\u529B };
+    this.hp = { ...this.maxHp, player: player.hp };
+    this.pp = { player: [...player.pp], beier: ENEMY.skills.map(({ pp }) => pp) };
+  }
+  maxHp;
+  hp;
+  pp;
   log = ["\u91CE\u751F\u8D1D\u5C14\u51FA\u73B0\u4E86\uFF01"];
   round = 1;
   action = null;
   hit = null;
   pendingLog = null;
   outcome = null;
-  guarded = false;
+  guarded = { player: false, beier: false };
   captureResult = null;
-  playerLevel;
-  inventory;
-  random;
-  constructor(inventory, random = Math.random) {
-    this.inventory = inventory;
-    this.random = random;
-    this.playerLevel = inventory.snapshot.pets.find(({ id }) => id === "yanhuohou")?.level ?? PLAYER.starter.level;
-  }
+  capturedId = null;
   get canChoose() {
     return !this.action && !this.outcome;
   }
@@ -253,12 +331,14 @@ var BeierBattle = class {
     const { items, battleItems } = this.inventory.snapshot;
     return {
       hp: { ...this.hp },
+      maxHp: this.maxHp,
       round: this.round,
       pp: [...this.pp.player],
       log: [...this.log],
       items: [...items, ...battleItems],
       canChoose: this.canChoose,
       captureResult: this.captureResult,
+      capturedId: this.capturedId,
       action: this.action,
       hit: this.hit,
       outcome: this.outcome
@@ -270,12 +350,13 @@ var BeierBattle = class {
       case "flee":
         this.log.push("\u5DF2\u64A4\u79BB\u6218\u6597\u3002");
         this.outcome = "fled";
+        this.saveVitals();
         return true;
       case "capture":
         if (this.hp.beier === 0 || !Object.hasOwn(CAPSULES, command.id)) return false;
         break;
       case "item":
-        if (this.hp.player === BATTLE_HP.player || !Object.hasOwn(BATTLE_POTIONS, command.id)) return false;
+        if (this.hp.player === this.maxHp.player || !Object.hasOwn(BATTLE_POTIONS, command.id)) return false;
         break;
       case "skill":
         if (!(this.pp.player[command.slot] > 0)) return false;
@@ -299,13 +380,26 @@ var BeierBattle = class {
       return true;
     }
     if (this.pendingLog === null || elapsed < (capture ? BATTLE_CAPTURE_TURN_MS : BATTLE_TURN_MS)) return false;
-    const captured = this.captureResult === "success";
+    if (this.captureResult === "success" && action.command.kind === "capture") {
+      const pet = this.inventory.capturePet({
+        species: "beier",
+        encounterId: this.encounterId,
+        enemyLevel: ENEMY.starter.level,
+        capsule: action.command.id
+      }, this.random);
+      this.capturedId = pet?.id ?? null;
+      if (!pet) {
+        this.inventory.addItem(action.command.id);
+        this.pendingLog = "\u6355\u6349\u7ED3\u7B97\u5931\u8D25\uFF0C\u5DF2\u8FD4\u8FD8\u80F6\u56CA\u3002";
+      }
+    }
     this.log.push(this.pendingLog);
     this.action = this.hit = this.pendingLog = this.captureResult = null;
-    if (captured) {
+    if (this.capturedId) {
       this.outcome = "captured";
     } else if (this.hp.beier === 0) {
       this.outcome = "victory";
+      this.inventory.recordVictory("beier", this.encounterId);
     } else if (this.hp.player === 0) {
       this.outcome = "defeat";
     } else if (action.actor === "player") {
@@ -315,14 +409,20 @@ var BeierBattle = class {
     } else {
       this.round++;
     }
+    if (this.outcome) this.saveVitals();
     return true;
+  }
+  saveVitals() {
+    const hp = this.outcome === "defeat" ? this.maxHp.player : this.hp.player;
+    const pp = this.outcome === "defeat" ? this.player.skills.map((skill) => skill.pp) : this.pp.player;
+    this.inventory.savePetVitals(this.player.id, hp, pp);
   }
   start(actor, command, now) {
     let name;
     switch (command.kind) {
       case "skill":
         this.pp[actor][command.slot]--;
-        name = SIDES[actor].skills[command.slot].name;
+        name = (actor === "player" ? this.player : ENEMY).skills[command.slot].name;
         break;
       case "item":
         name = BATTLE_POTIONS[command.id].name;
@@ -336,9 +436,9 @@ var BeierBattle = class {
     this.action = { actor, command, name, startedAt: now };
   }
   impact({ actor, command, name }, now) {
-    const actorName = SIDES[actor].name;
+    const actorName = actor === "player" ? petName(this.player) : ENEMY.name;
     if (command.kind === "item") {
-      const missing = BATTLE_HP.player - this.hp.player;
+      const missing = this.maxHp.player - this.hp.player;
       const { heal } = BATTLE_POTIONS[command.id];
       const restored = heal === "full" ? missing : Math.min(heal, missing);
       this.hp.player += restored;
@@ -352,15 +452,15 @@ var BeierBattle = class {
       this.pendingLog = success ? "\u6210\u529F\u6355\u6349\u8D1D\u5C14\uFF01" : "\u6355\u6349\u5931\u8D25\uFF0C\u8D1D\u5C14\u6323\u8131\u4E86\u80F6\u56CA\uFF01";
       return;
     }
-    const power = command.kind === "skill" ? SIDES[actor].skills[command.slot].power : BASIC_ATTACK_POWER;
+    const power = command.kind === "skill" ? (actor === "player" ? this.player : ENEMY).skills[command.slot].power : BASIC_ATTACK_POWER;
     if (power === null) {
-      this.guarded = true;
+      this.guarded[actor] = true;
       this.pendingLog = `${actorName}\u4F7F\u7528${name}\uFF0C\u4E0B\u6B21\u53D7\u51FB\u4F24\u5BB3\u51CF\u534A\u3002`;
       return;
     }
     const target = actor === "player" ? "beier" : "player";
-    const guard = target === "beier" && this.guarded;
-    if (actor === "player") this.guarded = false;
+    const guard = this.guarded[target];
+    this.guarded[target] = false;
     const damage = Math.min(this.hp[target], Math.max(1, Math.round(
       power * (actor === "player" ? 0.25 : 0.3) * (guard ? 0.5 : 1)
     )));
@@ -378,9 +478,12 @@ function stock(inventory, id) {
   const { items, battleItems } = inventory.snapshot;
   return [...items, ...battleItems].find((stack) => stack.id === id)?.quantity ?? 0;
 }
+function startBattle(inventory, random = Math.random, encounterId = "wild-0") {
+  return new BeierBattle(inventory, inventory.lead, encounterId, random);
+}
 function failedThrows(inventory) {
   let failureRoll = true;
-  return new BeierBattle(inventory, () => {
+  return startBattle(inventory, () => {
     const roll = failureRoll ? 0.99 : 0;
     failureRoll = !failureRoll;
     return roll;
@@ -419,7 +522,7 @@ test("the intro eases in place from the original view to a two-shot and clears t
   assert.equal(twoShot.vignette + twoShot.flash, 0);
 });
 test("PP is spent on selection, HP changes at impact and the log precedes the counterturn", () => {
-  const battle = new BeierBattle(new Inventory(), () => 0.55);
+  const battle = startBattle(new Inventory(), () => 0.55);
   assert.ok(BATTLE_TURN_MS >= 600 && BATTLE_TURN_MS <= 1e3);
   const initial = battle.snapshot;
   assert.ok(battle.choose(HEAVY, 0));
@@ -443,7 +546,7 @@ test("PP is spent on selection, HP changes at impact and the log precedes the co
   assert.equal(battle.snapshot.round, 2);
 });
 test("Tackle hits like the old basic attack and does not buff the next move", () => {
-  const battle = new BeierBattle(new Inventory(), () => 0);
+  const battle = startBattle(new Inventory(), () => 0);
   assert.equal(PET_SPECIES.yanhuohou.skills.length, 4);
   assert.deepEqual(PET_SPECIES.yanhuohou.skills.map(({ name }) => name), ["\u706B\u82B1", "\u70C8\u7130\u51B2\u649E", "\u649E\u51FB", "\u706B\u7130\u8F66"]);
   assert.ok(battle.choose(TACKLE, 0));
@@ -460,7 +563,7 @@ test("Tackle hits like the old basic attack and does not buff the next move", ()
   assert.equal(battle.snapshot.hit?.damage, 15);
 });
 test("Beier can still guard against the next strike", () => {
-  const battle = new BeierBattle(new Inventory(), () => 0.3);
+  const battle = startBattle(new Inventory(), () => 0.3);
   const now = play(battle, TACKLE, 0);
   assert.match(battle.snapshot.log.at(-1), /缩壳/);
   assert.ok(battle.choose(HEAVY, now));
@@ -477,7 +580,7 @@ test("HP and capsule rarity affect the capture rate, while the ultimate tier is 
 });
 test("a failed throw at full HP spends only the chosen capsule and gives Beier the next turn", () => {
   const inventory = new Inventory();
-  const battle = new BeierBattle(inventory, () => 0.15);
+  const battle = startBattle(inventory, () => 0.15);
   const count = stock(inventory, BASIC.id);
   assert.ok(battle.choose(BASIC, 0));
   assert.equal(stock(inventory, BASIC.id), count - 1);
@@ -495,16 +598,27 @@ test("a failed throw at full HP spends only the chosen capsule and gives Beier t
 });
 test("the ultimate capsule catches at full HP and out-of-stock capsules leave the turn available", () => {
   const inventory = new Inventory();
-  const battle = new BeierBattle(inventory, () => 0.99);
+  const battle = startBattle(inventory, () => 0.99);
   assert.ok(inventory.removeItem(BASIC.id, stock(inventory, BASIC.id)));
   assert.equal(battle.choose(BASIC, 0), false);
   assert.equal(battle.snapshot.canChoose, true);
   const ultimate = { kind: "capture", id: "ultimate-capsule" };
   const count = stock(inventory, ultimate.id);
-  play(battle, ultimate, 0);
+  assert.ok(battle.choose(ultimate, 0));
+  assert.ok(battle.advance(BATTLE_CAPTURE_IMPACT_MS));
+  assert.equal(battle.snapshot.captureResult, "success");
+  assert.equal(inventory.snapshot.pets.length, 2);
+  assert.ok(battle.advance(BATTLE_CAPTURE_TURN_MS));
   assert.equal(stock(inventory, ultimate.id), count - 1);
   assert.equal(battle.snapshot.outcome, "captured");
   assert.equal(battle.snapshot.action, null);
+  const recruited = inventory.snapshot.pets.at(-1);
+  assert.equal(inventory.snapshot.pets.length, 3);
+  assert.equal(recruited.id, battle.snapshot.capturedId);
+  assert.equal(recruited.level, PET_SPECIES.beier.starter.level + 1);
+  assert.equal(recruited.capture?.capsule, ultimate.id);
+  assert.equal(battle.advance(BATTLE_CAPTURE_TURN_MS + 1), false);
+  assert.equal(inventory.snapshot.captures.length, 1);
   assert.equal(battle.choose(HEAVY, BATTLE_CAPTURE_TURN_MS), false);
 });
 test("potions heal 20, 50 or to full on impact and decrement their shared stack", () => {
@@ -525,7 +639,7 @@ test("potions heal 20, 50 or to full on impact and decrement their shared stack"
     assert.equal(battle2.snapshot.hp.player, expectedHp);
   }
   const inventory = new Inventory();
-  const battle = new BeierBattle(inventory, () => 0);
+  const battle = startBattle(inventory, () => 0);
   const now = play(battle, TACKLE, 0);
   assert.equal(battle.snapshot.hp.player, 52);
   assert.ok(battle.choose({ kind: "item", id: "small-potion" }, now));
@@ -533,7 +647,7 @@ test("potions heal 20, 50 or to full on impact and decrement their shared stack"
   assert.equal(battle.snapshot.hp.player, BATTLE_HP.player);
 });
 test("victory, defeat and fleeing all stop subsequent commands", () => {
-  const victor = new BeierBattle(new Inventory(), () => 0);
+  const victor = startBattle(new Inventory(), () => 0);
   let now = 0;
   for (let i = 0; i < 3; i++) now = play(victor, HEAVY, now);
   assert.equal(victor.snapshot.outcome, "victory");
@@ -546,9 +660,25 @@ test("victory, defeat and fleeing all stop subsequent commands", () => {
   assert.equal(defeated.snapshot.outcome, "defeat");
   assert.equal(defeated.snapshot.hp.player, 0);
   assert.equal(defeated.choose({ kind: "flee" }, now), false);
-  const fled = new BeierBattle(new Inventory());
+  const fled = startBattle(new Inventory());
   assert.ok(fled.choose({ kind: "flee" }, 0));
   assert.equal(fled.snapshot.outcome, "fled");
   assert.deepEqual(fled.snapshot.hp, BATTLE_HP);
   assert.equal(fled.choose(HEAVY, 0), false);
+});
+test("A90 the selected individual supplies the battle skills and keeps its own HP and PP", () => {
+  const inventory = new Inventory();
+  const id = inventory.snapshot.pets[1].id;
+  assert.ok(inventory.equipPet(id));
+  assert.ok(inventory.renamePet(id, "\u6F6E\u8D1D"));
+  const battle = startBattle(inventory, () => 0);
+  assert.equal(battle.snapshot.maxHp.player, PET_SPECIES.beier.abilities.\u4F53\u529B);
+  const now = play(battle, { kind: "skill", slot: 1 }, 0);
+  assert.match(battle.snapshot.log[1], /潮贝使用缩壳/);
+  assert.equal(battle.snapshot.hp.player, 31);
+  assert.ok(battle.choose({ kind: "flee" }, now));
+  const next = startBattle(inventory, () => 0, "wild-1");
+  assert.equal(next.snapshot.hp.player, 31);
+  assert.equal(next.snapshot.pp[1], 29);
+  assert.equal(inventory.snapshot.pets[0].hp, BATTLE_HP.player);
 });

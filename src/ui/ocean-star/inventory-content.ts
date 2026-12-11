@@ -1,49 +1,93 @@
 import {
-  INVENTORY_ITEMS, PET_SPECIES, SCAN_SITES,
-  type InventoryItemId, type InventoryStack, type OwnedPet, type PetId, type ScanId,
+  CAPSULES, INVENTORY_ITEMS, PET_NAME_LIMIT, PET_SPECIES, SCAN_SITES, petName,
+  type InventoryItemId, type InventoryStack, type InventoryState, type OwnedPet, type PetId, type ScanId,
 } from '../../game/inventory.ts';
 import { inventoryIcon } from './icons.ts';
 
 const formatNumber = new Intl.NumberFormat('zh-CN');
 const formatPickup = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
 
-export function experience(pet: OwnedPet): string {
+function experience(pet: OwnedPet): string {
   return `<progress class="inventory-meter" aria-label="经验" max="${pet.xpNext}" value="${pet.xp}"></progress>`;
 }
 
 export function renderPetInfo(panel: HTMLElement, pet: OwnedPet, equipped: boolean): void {
-  const species = PET_SPECIES[pet.id];
+  const species = PET_SPECIES[pet.species];
   panel.innerHTML = `
     <div class="inventory-facts inventory-glass">
       <dl class="inventory-pet-stats">
         <div><dt>序号</dt><dd>${species.number}</dd></div>
         <div><dt>等级</dt><dd>Lv. ${pet.level}</dd></div>
-        <div><dt>性格</dt><dd>${species.temperament}</dd></div>
+        <div><dt>性格</dt><dd>${pet.temperament}</dd></div>
       </dl>
       <div class="inventory-xp-label"><span>经验</span><span>${formatNumber.format(pet.xp)} / ${formatNumber.format(pet.xpNext)}</span></div>
       ${experience(pet)}
     </div>
-    <div class="inventory-section-heading"><h2>技能</h2>
-      ${equipped ? '<span>当前出战</span>' : `<button type="button" class="inventory-button inventory-equip" data-equip="${pet.id}">设为出战</button>`}
+    <div class="inventory-section-heading inventory-pet-heading"><h2>技能</h2>
+      <button type="button" class="inventory-button inventory-manage" data-pet-action="manage"><span>管理个体</span></button>
+      ${equipped ? '<span>当前出战</span>' : ''}
     </div>
     <ul class="inventory-skills" aria-label="精灵技能">
-      ${species.skills.map(({ name, power, pp }) => `
-        <li class="inventory-skill inventory-glass"><strong>${name}</strong><small>威力 ${power ?? '—'} <span>PP ${pp}/${pp}</span></small></li>
+      ${pet.skills.map(({ name, power, pp }, slot) => `
+        <li class="inventory-skill inventory-glass"><strong>${name}</strong><small>威力 ${power ?? '—'} <span>PP ${pet.pp[slot]}/${pp}</span></small></li>
       `).join('')}
-    </ul>`;
+    </ul>
+    ${pet.capture ? `<dl class="inventory-capture-facts inventory-glass" aria-label="捕获信息">
+      <div><dt>捕获球</dt><dd>${CAPSULES[pet.capture.capsule].name}</dd></div>
+      <div><dt>捕获时间</dt><dd>${captureTime(pet.capture.capturedAt)}</dd></div>
+    </dl>` : ''}`;
 }
 
 export function renderAbilities(panel: HTMLElement, pet: OwnedPet): void {
-  const abilities = Object.entries(PET_SPECIES[pet.id].abilities);
+  const abilities = Object.entries(pet.abilities);
   panel.innerHTML = `
     <div class="inventory-section-heading"><h2>能力值</h2></div>
     <dl class="inventory-abilities">
       ${abilities.map(([name, value]) => `
         <div class="inventory-glass">
-          <dt>${name}</dt><dd><span>${value}</span><meter class="inventory-meter" aria-label="${name}" min="0" max="100" value="${value}"></meter></dd>
+          <dt>${name}</dt><dd><span>${value}</span><meter class="inventory-meter" aria-label="${name}" min="0" max="${Math.max(value, 100)}" value="${value}"></meter></dd>
         </div>
       `).join('')}
     </dl>`;
+}
+
+export function renderPetManagement(panel: HTMLElement, pet: OwnedPet, lead: boolean, last: boolean,
+  mode: 'manage' | 'release', notice: string, nameError: boolean): void {
+  panel.innerHTML = `
+    <section class="inventory-pet-manager inventory-glass" aria-label="管理个体">
+      <header><h2>${mode === 'manage' ? '管理个体' : '放生精灵'}</h2>
+        <button type="button" class="inventory-button inventory-equip" data-pet-action="back">返回</button>
+      </header>
+      ${mode === 'manage' ? `
+        <form class="inventory-rename">
+          <label for="inventory-pet-name">改名</label>
+          <div><input id="inventory-pet-name" name="nickname" type="text" required autocomplete="off" spellcheck="false"
+            aria-describedby="inventory-name-hint"><button class="inventory-button inventory-equip" type="submit">保存</button></div>
+          <p id="inventory-name-hint">最多 ${PET_NAME_LIMIT} 个字</p>
+          <p role="status" data-pet-notice hidden></p>
+        </form>
+        <div class="inventory-pet-commands">
+          <button type="button" class="inventory-button inventory-equip" data-pet-action="equip" ${lead ? 'disabled' : ''}>${lead ? '已设为首发' : '设为首发'}</button>
+          <button type="button" class="inventory-button inventory-release" data-pet-action="release">放生</button>
+        </div>` : `
+        <p>放生 <strong data-release-name></strong>？${pet.capture ? '图鉴会保留捕获记录。' : ''}</p>
+        ${last ? '<p>队伍将为空。刷新可以恢复初始队伍。</p>' : ''}
+        <button type="button" class="inventory-button inventory-release" data-pet-action="confirm-release">确认放生</button>`}
+    </section>`;
+  const input = panel.querySelector<HTMLInputElement>('input');
+  if (input) {
+    input.value = petName(pet);
+    input.setAttribute('aria-invalid', String(nameError));
+    const status = panel.querySelector<HTMLElement>('[data-pet-notice]')!;
+    status.hidden = !notice;
+    status.textContent = notice;
+  } else {
+    panel.querySelector('[data-release-name]')!.textContent = petName(pet);
+  }
+}
+
+function captureTime(timestamp: number): string {
+  return `<time datetime="${new Date(timestamp).toISOString()}">${formatPickup.format(timestamp)}</time>`;
 }
 
 export function renderEmpty(panel: HTMLElement, glyph: Parameters<typeof inventoryIcon>[0], title: string, hint: string): void {
@@ -115,12 +159,62 @@ export function renderCodex(panel: HTMLElement, thumbnails: Record<PetId, string
             <p class="inventory-codex-meta"><strong>${species.element}</strong><span>${species.role}</span></p>
             <p>${species.habits}</p>
             <dl><div><dt>栖息地</dt><dd>${species.habitat}</dd></div></dl>
-            <p data-codex-captures="${id}" hidden></p>
+            <p data-codex-victories hidden></p>
+            <details class="inventory-codex-captures">
+              <summary data-codex-captures="${id}">已捕获 0 只</summary>
+              <p data-codex-no-captures>暂无捕获个体</p>
+              <ul class="inventory-codex-individuals" aria-label="${species.name}的捕获个体"></ul>
+            </details>
           </div>
         </li>`;
       }).join('')}
     </ul>
     <section class="inventory-codex-scans" aria-label="生态图鉴" hidden></section>`;
+}
+
+export function renderCodexCaptures(panel: HTMLElement, state: InventoryState): void {
+  const team = new Set(state.pets.map(({ id }) => id));
+  const individuals = [...state.pets, ...state.releasedCaptures, ...(state.pendingCapture ? [state.pendingCapture] : [])];
+  const byId = new Map(individuals.map((pet) => [pet.id, pet]));
+  for (const entry of panel.querySelectorAll<HTMLElement>('[data-codex-pet]')) {
+    const species = entry.dataset.codexPet;
+    const encounters = state.captures.filter(({ pet }) => pet === species);
+    const rows: HTMLElement[] = [];
+    let victories = 0;
+    for (const encounter of encounters) {
+      if (encounter.outcome === 'victory') {
+        victories++;
+        continue;
+      }
+      const pet = byId.get(encounter.individualId);
+      if (!pet?.capture) continue;
+      const member = team.has(pet.id);
+      const label = member ? (state.equippedPet === pet.id ? '首发' : '在队')
+        : state.pendingCapture?.id === pet.id ? '待入队' : '已放生';
+      const item = document.createElement('li');
+      item.dataset.capturedIndividual = pet.id;
+      item.innerHTML = `<div><strong></strong><span>${label}</span></div>
+        <p>Lv. ${pet.level} · ${pet.temperament} · ${CAPSULES[pet.capture.capsule].name}</p>
+        ${captureTime(pet.capture.capturedAt)}`;
+      const name = item.querySelector('strong')!;
+      name.textContent = petName(pet);
+      if (member) {
+        const link = document.createElement('button');
+        link.type = 'button';
+        link.className = 'inventory-codex-individual-link';
+        link.dataset.viewIndividual = pet.id;
+        name.replaceWith(link);
+        link.append(name);
+      }
+      rows.push(item);
+    }
+    entry.querySelector('[data-codex-captures]')!.textContent = `已捕获 ${rows.length} 只`;
+    const record = entry.querySelector<HTMLElement>('[data-codex-victories]')!;
+    record.hidden = victories === 0;
+    record.textContent = `对战记录 · 击败 ${victories}`;
+    entry.querySelector<HTMLElement>('[data-codex-no-captures]')!.hidden = rows.length > 0;
+    entry.querySelector('.inventory-codex-individuals')!.replaceChildren(...rows);
+  }
 }
 
 export function renderScans(panel: HTMLElement, scans: readonly ScanId[]): void {

@@ -6,8 +6,7 @@ export interface PetSkill {
   readonly pp: number;
 }
 
-export interface OwnedPet {
-  readonly id: PetId;
+interface PetProgress {
   readonly level: number;
   readonly xp: number;
   readonly xpNext: number;
@@ -21,7 +20,7 @@ interface PetSpecies {
   readonly role: string;
   readonly habitat: string;
   readonly habits: string;
-  readonly starter: Omit<OwnedPet, 'id'>;
+  readonly starter: PetProgress;
   readonly skills: readonly [PetSkill, PetSkill, PetSkill, PetSkill];
   readonly abilities: Readonly<Record<string, number>>;
 }
@@ -56,6 +55,28 @@ export const PET_SPECIES = {
 } as const satisfies Record<string, PetSpecies>;
 
 export type PetId = keyof typeof PET_SPECIES;
+export type PetInstanceId = `starter-${PetId}` | `capture-${number}`;
+export const PARTY_CAPACITY = 6;
+export const PET_NAME_LIMIT = 6;
+
+const TEMPERAMENTS = ['沉着', '勇敢', '开朗', '冷静', '大胆', '温和'] as const;
+const nameCharacters = new Intl.Segmenter('zh', { granularity: 'grapheme' });
+
+export interface OwnedPet extends PetProgress {
+  readonly id: PetInstanceId;
+  readonly species: PetId;
+  readonly nickname: string | null;
+  readonly temperament: string;
+  readonly abilities: Readonly<Record<keyof typeof PET_SPECIES.yanhuohou.abilities, number>>;
+  readonly skills: readonly PetSkill[];
+  readonly hp: number;
+  readonly pp: readonly number[];
+  readonly capture: { readonly capsule: CapsuleId; readonly capturedAt: number } | null;
+}
+
+export function petName(pet: OwnedPet): string {
+  return pet.nickname ?? PET_SPECIES[pet.species].name;
+}
 
 interface ItemDefinition {
   readonly name: string;
@@ -115,19 +136,26 @@ export interface InventoryStack {
   readonly pickedUpAt: number | null;
 }
 
-export interface PetCapture {
-  readonly pet: PetId;
+type PetEncounter = { readonly pet: PetId; readonly encounterId: string } & (
+  { readonly outcome: 'victory' } | { readonly outcome: 'captured'; readonly individualId: PetInstanceId }
+);
+
+interface WildCapture {
+  readonly species: PetId;
   readonly encounterId: string;
-  readonly outcome?: 'victory' | 'captured';
+  readonly enemyLevel: number;
+  readonly capsule: CapsuleId;
 }
 
 export interface InventoryState {
   readonly pets: readonly OwnedPet[];
-  readonly equippedPet: PetId | null;
+  readonly equippedPet: PetInstanceId | null;
+  readonly pendingCapture: OwnedPet | null;
+  readonly releasedCaptures: readonly OwnedPet[];
   readonly items: readonly InventoryStack[];
   readonly battleItems: readonly InventoryStack[];
   readonly scans: readonly ScanId[];
-  readonly captures: readonly PetCapture[];
+  readonly captures: readonly PetEncounter[];
 }
 
 type InventoryListener = (state: InventoryState) => void;
@@ -145,14 +173,30 @@ function itemCollection(id: InventoryItemId): 'items' | 'battleItems' {
   return STARTER_BATTLE_SUPPLIES.some((stack) => stack.id === id) ? 'battleItems' : 'items';
 }
 
-function starterPet(id: PetId): OwnedPet {
-  return { id, ...PET_SPECIES[id].starter };
+function createPet(id: PetInstanceId, species: PetId, progress: PetProgress,
+  temperament: string, capture: OwnedPet['capture']): OwnedPet {
+  const definition = PET_SPECIES[species];
+  const growth = progress.level - definition.starter.level;
+  const abilities: Record<keyof OwnedPet['abilities'], number> = { ...definition.abilities };
+  for (const stat of Object.keys(abilities) as (keyof OwnedPet['abilities'])[]) {
+    abilities[stat] = Math.max(1, abilities[stat] + growth * (stat === '体力' ? 2 : 1));
+  }
+  const skills = definition.skills.map((skill) => ({ ...skill }));
+  return { id, species, ...progress, nickname: null, temperament, abilities, skills,
+    hp: abilities.体力, pp: skills.map(({ pp }) => pp), capture };
+}
+
+function starterPet(species: PetId): OwnedPet {
+  const { starter, temperament } = PET_SPECIES[species];
+  return createPet(`starter-${species}`, species, starter, temperament, null);
 }
 
 function starterInventory(): InventoryState {
   return {
     pets: [starterPet('yanhuohou'), starterPet('beier')],
-    equippedPet: 'yanhuohou',
+    equippedPet: 'starter-yanhuohou',
+    pendingCapture: null,
+    releasedCaptures: [],
     items: [
       { id: 'potion', quantity: 3, pickedUpAt: null },
       { id: 'chip', quantity: 2, pickedUpAt: null },
@@ -171,18 +215,16 @@ function isTimestamp(value: number): boolean {
   return Number.isSafeInteger(value) && Number.isFinite(new Date(value).getTime());
 }
 
-function isCapture(capture: PetCapture): boolean {
-  return Boolean(capture && Object.hasOwn(PET_SPECIES, capture.pet) &&
-    typeof capture.encounterId === 'string' && capture.encounterId.trim() &&
-    (capture.outcome === undefined || capture.outcome === 'victory' || capture.outcome === 'captured'));
-}
-
 export class Inventory {
   private readonly listeners = new Set<InventoryListener>();
   private state = starterInventory();
 
   get snapshot(): InventoryState {
     return this.state;
+  }
+
+  get lead(): OwnedPet | undefined {
+    return this.state.pets.find(({ id }) => id === this.state.equippedPet);
   }
 
   subscribe(listener: InventoryListener): () => void {
@@ -225,23 +267,34 @@ export class Inventory {
     return true;
   }
 
-  addPet(id: PetId): boolean {
-    if (!Object.hasOwn(PET_SPECIES, id) || this.state.pets.some((pet) => pet.id === id)) return false;
-    this.update({ pets: [...this.state.pets, starterPet(id)], equippedPet: this.state.equippedPet ?? id });
+  renamePet(id: PetInstanceId, rawName: string): boolean {
+    const pet = this.state.pets.find((entry) => entry.id === id);
+    const name = rawName.trim();
+    if (!pet || !name || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(name) || [...nameCharacters.segment(name)].length > PET_NAME_LIMIT) return false;
+    const nickname = name === PET_SPECIES[pet.species].name ? null : name;
+    if (nickname !== pet.nickname) this.replacePet({ ...pet, nickname });
     return true;
   }
 
-  removePet(id: PetId): boolean {
-    const pets = this.state.pets.filter((pet) => pet.id !== id);
-    if (pets.length === this.state.pets.length) return false;
-    this.update({ pets, equippedPet: this.state.equippedPet === id ? pets[0]?.id ?? null : this.state.equippedPet });
+  releasePet(id: PetInstanceId): boolean {
+    const pet = this.state.pets.find((entry) => entry.id === id);
+    if (!pet || this.state.pendingCapture) return false;
+    const pets = this.state.pets.filter((entry) => entry !== pet);
+    this.update({ pets, equippedPet: this.state.equippedPet === id ? pets[0]?.id ?? null : this.state.equippedPet,
+      releasedCaptures: this.releaseRecord(pet) });
     return true;
   }
 
-  equipPet(id: PetId): boolean {
+  equipPet(id: PetInstanceId): boolean {
     if (!this.state.pets.some((pet) => pet.id === id)) return false;
     if (this.state.equippedPet !== id) this.update({ equippedPet: id });
     return true;
+  }
+
+  savePetVitals(id: PetInstanceId, hp: number, pp: readonly number[]): void {
+    const pet = this.state.pets.find((entry) => entry.id === id);
+    if (!pet || (pet.hp === hp && pet.pp.every((value, slot) => value === pp[slot]))) return;
+    this.replacePet({ ...pet, hp, pp: [...pp] });
   }
 
   recordScan(id: ScanId): boolean {
@@ -250,16 +303,54 @@ export class Inventory {
     return true;
   }
 
-  recordPetCapture(pet: PetId, encounterId: string, outcome?: PetCapture['outcome']): boolean {
-    const capture = outcome === undefined ? { pet, encounterId } : { pet, encounterId, outcome };
-    if (!isCapture(capture) || this.state.captures.some((entry) => entry.encounterId === encounterId)) return false;
-    const owned = this.state.pets.some(({ id }) => id === pet);
+  recordVictory(pet: PetId, encounterId: string): boolean {
+    if (!this.isNewEncounter(pet, encounterId)) return false;
+    this.update({ captures: [...this.state.captures, { pet, encounterId, outcome: 'victory' }] });
+    return true;
+  }
+
+  capturePet({ species, encounterId, enemyLevel, capsule }: WildCapture,
+    random = Math.random, capturedAt = Date.now()): OwnedPet | null {
+    if (this.state.pendingCapture || !this.isNewEncounter(species, encounterId) || !isCount(enemyLevel) ||
+        !Object.hasOwn(CAPSULES, capsule) || !isTimestamp(capturedAt)) return null;
+    const level = Math.max(1, enemyLevel + Math.floor(random() * 3) - 1);
+    const temperament = TEMPERAMENTS[Math.floor(random() * TEMPERAMENTS.length)];
+    const id: PetInstanceId = `capture-${this.state.captures.length + 1}`;
+    const pet = createPet(id, species, { level, xp: 0, xpNext: PET_SPECIES[species].starter.xpNext },
+      temperament, { capsule, capturedAt });
+    const full = this.state.pets.length >= PARTY_CAPACITY;
     this.update({
-      captures: [...this.state.captures, capture],
-      pets: owned ? this.state.pets : [...this.state.pets, starterPet(pet)],
-      equippedPet: this.state.equippedPet ?? pet,
+      captures: [...this.state.captures, { pet: species, encounterId, outcome: 'captured', individualId: id }],
+      ...(full ? { pendingCapture: pet } : { pets: [...this.state.pets, pet], equippedPet: this.state.equippedPet ?? id }),
+    });
+    return pet;
+  }
+
+  resolveCapture(id: PetInstanceId, releaseId: PetInstanceId): boolean {
+    const { pendingCapture, pets, equippedPet } = this.state;
+    if (!pendingCapture || pendingCapture.id !== id) return false;
+    const released = releaseId === id ? pendingCapture : pets.find((pet) => pet.id === releaseId);
+    if (!released) return false;
+    this.update({
+      pets: released === pendingCapture ? pets : pets.map((pet) => pet === released ? pendingCapture : pet),
+      equippedPet: released.id === equippedPet ? pendingCapture.id : equippedPet,
+      pendingCapture: null,
+      releasedCaptures: this.releaseRecord(released),
     });
     return true;
+  }
+
+  private releaseRecord(pet: OwnedPet): readonly OwnedPet[] {
+    return pet.capture ? [...this.state.releasedCaptures, pet] : this.state.releasedCaptures;
+  }
+
+  private isNewEncounter(species: PetId, encounterId: string): boolean {
+    return Object.hasOwn(PET_SPECIES, species) && Boolean(encounterId.trim()) &&
+      !this.state.captures.some((entry) => entry.encounterId === encounterId);
+  }
+
+  private replacePet(pet: OwnedPet): void {
+    this.update({ pets: this.state.pets.map((entry) => entry.id === pet.id ? pet : entry) });
   }
 
   private update(patch: Partial<InventoryState>): void {

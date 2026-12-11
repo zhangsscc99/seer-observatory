@@ -2,16 +2,18 @@ import './inventory.css';
 import yanhuohouThumb from '../../../assets-src/models/pets/yanhuohou-preview.png?url';
 import beierThumb from '../../../assets-src/models/pets/beier-preview.png?url';
 import {
-  PET_SPECIES, type Inventory, type InventoryItemId, type InventoryState, type OwnedPet, type PetId,
+  PARTY_CAPACITY, PET_NAME_LIMIT, PET_SPECIES, petName,
+  type Inventory, type InventoryItemId, type InventoryState, type OwnedPet, type PetId, type PetInstanceId,
 } from '../../game/inventory.ts';
 import { PetPreview } from '../../render/pet-preview.ts';
 import { inventoryIcon } from './icons.ts';
-import { experience, renderAbilities, renderCodex, renderEmpty, renderPetInfo, renderScans, renderTools } from './inventory-content.ts';
+import {
+  renderAbilities, renderCodex, renderCodexCaptures, renderEmpty, renderPetInfo, renderPetManagement, renderScans, renderTools,
+} from './inventory-content.ts';
 
 const categories = { pets: '精灵', codex: '图鉴' } as const;
 const tabs = { info: '信息', abilities: '能力', tools: '道具' } as const;
 const thumbnails: Record<PetId, string> = { yanhuohou: yanhuohouThumb, beier: beierThumb };
-const rosterCapacity = 6;
 type Category = keyof typeof categories;
 type Tab = keyof typeof tabs;
 
@@ -33,7 +35,8 @@ export class InventoryPanel {
   private readonly onOpenChange: (open: boolean) => void;
   private category: Category = 'pets';
   private tab: Tab = 'info';
-  private pet: PetId | null;
+  private pet: PetInstanceId | null;
+  private management: 'manage' | 'release' | null = null;
   private tool: InventoryItemId | null = null;
   private preview?: PetPreview;
 
@@ -152,6 +155,7 @@ export class InventoryPanel {
       this.dialog.classList.remove('is-closing');
       this.trigger.setAttribute('aria-expanded', 'false');
       this.preview?.pause();
+      this.management = null;
       this.onOpenChange(false);
     });
     this.dialog.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -159,15 +163,15 @@ export class InventoryPanel {
     this.bindRosterDrag();
     this.codexLink.addEventListener('click', () => this.showPetInCodex());
     this.roster.addEventListener('click', (event) => {
-      const card = (event.target as Element).closest<HTMLButtonElement>('button[data-pet]');
-      if (!card) return;
-      this.pet = card.dataset.pet as PetId;
-      this.renderPet(inventory.snapshot);
+      const card = (event.target as Element).closest<HTMLButtonElement>('[data-pet-instance]');
+      if (card) this.selectPet(card.dataset.petInstance as PetInstanceId);
     });
-    this.tabPanels.info.addEventListener('click', (event) => {
-      const equip = (event.target as Element).closest<HTMLButtonElement>('button[data-equip]');
-      if (equip && inventory.equipPet(equip.dataset.equip as PetId)) this.tabPanels.info.focus({ preventScroll: true });
+    this.panels.codex.addEventListener('click', (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>('[data-view-individual]');
+      if (button) this.openPet(button.dataset.viewIndividual as PetInstanceId, true);
     });
+    this.tabPanels.info.addEventListener('click', (event) => this.managePet(event));
+    this.tabPanels.info.addEventListener('submit', (event) => this.renamePet(event));
     this.tabPanels.tools.addEventListener('click', (event) => this.selectTool(event));
 
     document.body.append(this.dialog);
@@ -180,6 +184,7 @@ export class InventoryPanel {
 
   handleShortcut(event: KeyboardEvent): boolean {
     if (event.altKey || event.ctrlKey || event.metaKey) return false;
+    if (event.target instanceof HTMLInputElement || event.isComposing) return false;
     const inGame = event.target === document.body || event.target instanceof HTMLCanvasElement;
     const openWithTab = event.code === 'Tab' && !event.shiftKey && inGame && !this.isOpen;
     if (event.code !== 'KeyB' && !openWithTab) return false;
@@ -199,6 +204,15 @@ export class InventoryPanel {
     return this.preview?.inspect() ?? null;
   }
 
+  openPet(id: PetInstanceId, focusCard = false): void {
+    if (!this.selectPet(id)) return;
+    this.selectCategory('pets');
+    this.open();
+    const card = this.roster.querySelector<HTMLButtonElement>(`[data-pet-instance="${id}"]`);
+    card?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (focusCard) card?.focus({ preventScroll: true });
+  }
+
   private open(): void {
     if (this.isOpen) return;
     this.dialog.classList.remove('is-closing');
@@ -206,7 +220,7 @@ export class InventoryPanel {
     this.trigger.setAttribute('aria-expanded', 'true');
     this.onOpenChange(true);
     this.preview?.resetPose();
-    this.selectPreview();
+    this.renderPet(this.inventory.snapshot);
   }
 
   private close(): void {
@@ -218,6 +232,10 @@ export class InventoryPanel {
   }
 
   private selectCategory(category: Category): void {
+    if (category !== this.category && this.management) {
+      this.management = null;
+      this.renderPet(this.inventory.snapshot);
+    }
     this.category = category;
     for (const button of this.nav.querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(button.dataset.category === category));
@@ -227,7 +245,8 @@ export class InventoryPanel {
   }
 
   private showPetInCodex(): void {
-    const entry = this.panels.codex.querySelector<HTMLElement>(`[data-codex-pet="${this.pet}"]`);
+    const species = this.inventory.snapshot.pets.find(({ id }) => id === this.pet)?.species;
+    const entry = this.panels.codex.querySelector<HTMLElement>(`[data-codex-pet="${species}"]`);
     if (!entry) return;
     this.selectCategory('codex');
     entry.focus({ preventScroll: true });
@@ -235,6 +254,10 @@ export class InventoryPanel {
   }
 
   private selectTab(tab: Tab): void {
+    if (tab !== this.tab && this.management) {
+      this.management = null;
+      this.renderPet(this.inventory.snapshot);
+    }
     this.tab = tab;
     for (const button of this.tabList.querySelectorAll('button')) {
       const selected = button.dataset.tab === tab;
@@ -298,21 +321,76 @@ export class InventoryPanel {
     panel.querySelector<HTMLButtonElement>(`[data-item="${id}"]`)?.focus({ preventScroll: true });
   }
 
-  private renderInventory(state: InventoryState): void {
-    if (!state.pets.some(({ id }) => id === this.pet)) this.pet = state.equippedPet;
-    for (const count of this.panels.codex.querySelectorAll<HTMLElement>('[data-codex-captures]')) {
-      const encounters = state.captures.filter(({ pet }) => pet === count.dataset.codexCaptures);
-      const captured = encounters.filter(({ outcome }) => outcome === 'captured').length;
-      count.textContent = `对战记录 · 击败 ${encounters.length - captured} · 捕捉 ${captured}`;
-      count.hidden = encounters.length === 0;
+  private selectPet(id: PetInstanceId): boolean {
+    const state = this.inventory.snapshot;
+    if (!state.pets.some((pet) => pet.id === id)) return false;
+    if (this.pet !== id) this.preview?.resetPose();
+    this.pet = id;
+    this.management = null;
+    this.selectTab('info');
+    this.renderPet(state);
+    this.tabPanels.info.scrollTop = 0;
+    return true;
+  }
+
+  private managePet(event: MouseEvent): void {
+    const button = (event.target as Element).closest<HTMLButtonElement>('[data-pet-action]');
+    if (!button || !this.pet) return;
+    const action = button.dataset.petAction;
+    switch (action) {
+      case 'manage':
+        this.management = 'manage';
+        break;
+      case 'back':
+        this.management = this.management === 'release' ? 'manage' : null;
+        break;
+      case 'equip':
+        this.inventory.equipPet(this.pet);
+        break;
+      case 'release':
+        this.management = 'release';
+        break;
+      case 'confirm-release':
+        this.management = null;
+        this.inventory.releasePet(this.pet);
+        break;
     }
+    this.renderPet(this.inventory.snapshot);
+    const panel = this.tabPanels.info;
+    panel.scrollTop = 0;
+    const next = panel.querySelector<HTMLButtonElement>(this.management ? '[data-pet-action="back"]' : '[data-pet-action="manage"]');
+    (next ?? panel).focus({ preventScroll: true });
+  }
+
+  private renamePet(event: SubmitEvent): void {
+    event.preventDefault();
+    const oldInput = this.tabPanels.info.querySelector<HTMLInputElement>('input');
+    if (!this.pet || !oldInput) return;
+    const value = oldInput.value;
+    const saved = this.inventory.renamePet(this.pet, value);
+    this.renderPet(this.inventory.snapshot, saved ? '已保存新名字' : `请输入 1–${PET_NAME_LIMIT} 个字`, !saved);
+    if (!saved) {
+      const input = this.tabPanels.info.querySelector<HTMLInputElement>('input')!;
+      input.value = value;
+      input.focus({ preventScroll: true });
+    } else {
+      this.tabPanels.info.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus({ preventScroll: true });
+    }
+  }
+
+  private renderInventory(state: InventoryState): void {
+    if (!state.pets.some(({ id }) => id === this.pet)) {
+      this.pet = state.equippedPet;
+      this.management = null;
+    }
+    renderCodexCaptures(this.panels.codex, state);
     this.renderRoster(state.pets);
     this.renderPet(state);
     renderTools(this.tabPanels.tools, state.items, this.tool);
     renderScans(this.scanPanel, state.scans);
   }
 
-  private renderPet(state: InventoryState): void {
+  private renderPet(state: InventoryState, notice = '', nameError = false): void {
     const pet = state.pets.find(({ id }) => id === this.pet);
     this.stage.hidden = !pet;
     if (!pet) {
@@ -322,31 +400,37 @@ export class InventoryPanel {
       return;
     }
 
-    const species = PET_SPECIES[pet.id];
-    this.stage.dataset.pet = pet.id;
-    this.stage.querySelector('h2')!.textContent = species.name;
+    const species = PET_SPECIES[pet.species];
+    this.stage.dataset.pet = pet.species;
+    this.stage.querySelector('h2')!.textContent = petName(pet);
     this.stage.querySelector('.inventory-element')!.replaceChildren(
-      inventoryIcon(pet.id === 'beier' ? 'droplet' : 'flame', 15), species.element,
+      inventoryIcon(pet.species === 'beier' ? 'droplet' : 'flame', 15), species.element,
     );
     this.codexLink.setAttribute('aria-label', `查看图鉴（${species.name}）`);
     this.selectPreview();
-    for (const card of this.roster.querySelectorAll<HTMLButtonElement>('button[data-pet]')) {
-      card.setAttribute('aria-pressed', String(card.dataset.pet === pet.id));
+    for (const card of this.roster.querySelectorAll<HTMLButtonElement>('[data-pet-instance]')) {
+      card.setAttribute('aria-pressed', String(card.dataset.petInstance === pet.id));
     }
-    renderPetInfo(this.tabPanels.info, pet, state.equippedPet === pet.id);
+    const lead = state.equippedPet === pet.id;
+    if (this.management) {
+      renderPetManagement(this.tabPanels.info, pet, lead, state.pets.length === 1, this.management, notice, nameError);
+    } else {
+      renderPetInfo(this.tabPanels.info, pet, lead);
+    }
     renderAbilities(this.tabPanels.abilities, pet);
   }
 
   private selectPreview(): void {
     if (!this.dialog.open) return;
-    if (this.category === 'pets' && !this.pet) {
+    const pet = this.inventory.snapshot.pets.find(({ id }) => id === this.pet);
+    if (this.category === 'pets' && !pet) {
       this.preview?.pause();
       return;
     }
     try {
       this.preview ??= new PetPreview(this.stageView);
-      if (this.category === 'pets' && this.pet) {
-        this.preview.select(this.pet);
+      if (this.category === 'pets' && pet) {
+        this.preview.select(pet.species);
       } else {
         this.preview.pause();
         for (const canvas of this.panels.codex.querySelectorAll<HTMLCanvasElement>('[data-codex-preview]')) {
@@ -359,33 +443,44 @@ export class InventoryPanel {
   }
 
   private renderRoster(pets: readonly OwnedPet[]): void {
-    this.rosterCount.textContent = `${pets.length} / ${rosterCapacity}`;
+    this.rosterCount.textContent = `${pets.length} / ${PARTY_CAPACITY}`;
+    this.rosterCount.toggleAttribute('data-full', pets.length === PARTY_CAPACITY);
     const scroll = this.roster.scrollLeft;
-    const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLButtonElement>('.inventory-pet-card[data-pet]')?.dataset.pet;
+    const focused = document.activeElement?.closest<HTMLButtonElement>('[data-pet-instance]')?.dataset.petInstance;
     const cards = pets.map((pet) => this.petCard(pet));
     this.roster.replaceChildren(...cards);
-    for (let i = cards.length; i < rosterCapacity; i++) {
+    for (let i = cards.length; i < PARTY_CAPACITY; i++) {
       const slot = document.createElement('div');
       slot.className = 'inventory-pet-card inventory-slot inventory-glass';
       slot.append(inventoryIcon('empty', 19), '空槽');
       this.roster.append(slot);
     }
     this.roster.scrollLeft = scroll;
-    if (focused) this.roster.querySelector<HTMLButtonElement>(`[data-pet="${focused}"]`)?.focus({ preventScroll: true });
+    if (focused) this.roster.querySelector<HTMLButtonElement>(`[data-pet-instance="${focused}"]`)?.focus({ preventScroll: true });
   }
 
   private petCard(pet: OwnedPet): HTMLButtonElement {
-    const { id } = pet;
+    const { id, species, level, temperament, hp } = pet;
+    const maxHp = pet.abilities.体力;
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'inventory-pet-card inventory-button inventory-glass';
-    card.dataset.pet = id;
+    card.dataset.pet = species;
+    card.dataset.petInstance = id;
+    const lead = id === this.inventory.snapshot.equippedPet;
+    card.toggleAttribute('data-lead', lead);
+    const name = petName(pet);
+    card.title = name;
+    card.setAttribute('aria-label', `${name}，等级 ${level}，${temperament}，气血 ${hp}/${maxHp}${lead ? '，首发' : ''}`);
     const image = document.createElement('img');
-    image.src = thumbnails[id];
+    image.src = thumbnails[species];
     image.alt = '';
     image.draggable = false;
     image.loading = 'lazy';
-    card.innerHTML = `<span><strong>${PET_SPECIES[id].name}</strong><small>Lv. ${pet.level}</small></span>${experience(pet)}`;
+    card.innerHTML = `<span><strong></strong><small>Lv. ${level} · ${temperament}</small></span>
+      <span class="inventory-card-health"><progress class="inventory-meter" aria-label="气血" max="${maxHp}" value="${hp}"></progress>
+        <small>${hp}/${maxHp}</small></span>`;
+    card.querySelector('strong')!.textContent = name;
     card.prepend(image);
     return card;
   }

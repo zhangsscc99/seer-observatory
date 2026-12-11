@@ -319,7 +319,7 @@ export class BeierMotion {
 
   update(
     hero: Vec3, dt: number, world: OceanStarWorld, obstacles: readonly CameraObstacleVolume[],
-    neighbors: readonly BeierMotion[], companion: Vec3,
+    neighbors: readonly BeierMotion[], companion?: Vec3,
   ): void {
     if (dt <= 0) return;
     const pet = this.position;
@@ -353,7 +353,8 @@ export class BeierMotion {
       const z = pet.z + Math.cos(angle + turn) * travel;
       if (Math.hypot(this.home.x - x, this.home.z - z) > BEIER.roamRadius) continue;
       if (neighbors.some((other) => other !== this && Math.hypot(x - other.position.x, z - other.position.z) < BEIER.radius * 2)) continue;
-      if (Math.abs(companion.y - pet.y) < BEIER.height && Math.hypot(x - companion.x, z - companion.z) < BEIER.radius + COMPANION.radius) continue;
+      if (companion && Math.abs(companion.y - pet.y) < BEIER.height &&
+        Math.hypot(x - companion.x, z - companion.z) < BEIER.radius + COMPANION.radius) continue;
       const y = maxSupportHeightAround(x, z, BEIER.radius, world) + 0.018;
       if (Math.abs(y - pet.y) > travel * 0.72 + 0.001 || !petVolumeIsClear(x, y, z, BEIER.radius, BEIER.height, obstacles)) continue;
       pet.x = x;

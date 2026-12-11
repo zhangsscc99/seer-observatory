@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import { measurePassVisibility } from '../scripts/instance-lod-metrics.mjs';
 import { verifyDemoSession } from './demo-session.mjs';
 import { verifyInventory } from './inventory.mjs';
+import { verifyRoster } from './roster.mjs';
 import { verifyOceanStarBattle } from './ocean-star-battle.mjs';
 import { verifyBattleOcclusion } from './ocean-star-battle-occlusion.mjs';
 import { verifyCompanionFollow, verifyOceanStarPets } from './ocean-star-pets.mjs';
@@ -2238,6 +2239,9 @@ try {
     step(`A84 wild-coordinate SHA-256 ${shallow.coordinates}`);
     step(`A84 entity SHA-256 shallow ${shallow.entities} deep ${deep.entities}`);
     step(`A84 localStorage keys ${JSON.stringify(storageKeys)}`);
+    const roster = await verifyRoster(browser, qsUrl,
+      process.env.SEER_ROSTER_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a90') : undefined);
+    step(`A90 ${roster.captured} unique captures, ${roster.team} party slots, individual detail, rename, lead, release, full-party replacement, codex and refresh`);
   } finally {
     await browser.close().catch(() => {});
   }
