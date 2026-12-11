@@ -466,6 +466,38 @@
   transform: translate(-50%, -50%);
 }
 
+/* The translucent bag and loading reveal both display the HUD beneath them. */
+body:not(:has(> #osInventory[open], #osLoadingScreen:not([hidden]))) {
+  #ocean-star-hud .os-glass:not(.os-overlay *),
+  .os-stick,
+  .os-stick-knob {
+    --os-hud-glass-alpha: 0.08;
+    --os-text-primary: #fff;
+    --os-text-secondary: rgb(255 255 255 / 0.92);
+    background: rgb(255 255 255 / var(--os-hud-glass-alpha));
+    border-color: rgb(255 255 255 / 0.35);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+    -webkit-backdrop-filter: blur(16px) saturate(1.05);
+    backdrop-filter: blur(16px) saturate(1.05);
+    -webkit-text-stroke: 2px rgb(0 0 0 / 0.72);
+    paint-order: stroke fill;
+    text-shadow: none;
+  }
+
+  #ocean-star-hud :is(.os-action-pad-btn, .os-zone-banner, .os-quality-panel, .os-quality-option[aria-pressed='true']),
+  .os-stick-knob {
+    --os-hud-glass-alpha: 0.14;
+  }
+
+  #ocean-star-hud .os-glass:not(.os-overlay *) > .os-icon {
+    filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.55));
+  }
+}
+
+#ocean-star-hud .os-btn:not(.os-overlay *) {
+  transition-property: transform;
+}
+
 @media (orientation: portrait) and (max-width: 375px) {
   #ocean-star-hud {
     --os-pad-size: var(--os-touch-min);

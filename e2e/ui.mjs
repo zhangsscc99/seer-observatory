@@ -126,10 +126,7 @@ export async function verifyLoadingReveal(page) {
   assert.deepEqual(probe.firstView, { frames: 1, revealed: true, ready: false, percent: '100', canvas: 'visible' });
 }
 
-export async function verifyTextContrast(page, selectors, overWhite = false) {
-  const backdrop = overWhite ? await page.addStyleTag({
-    content: 'body { background: white !important } #game { opacity: 0 !important }',
-  }) : null;
+export async function verifyTextContrast(page, selectors) {
   const samples = await page.evaluate((selectors) => selectors.map((selector) => {
     const el = document.querySelector(selector);
     const range = document.createRange();
@@ -189,43 +186,70 @@ export async function verifyTextContrast(page, selectors, overWhite = false) {
         else el.setAttribute('style', style);
       }
     }, samples);
-    await backdrop?.evaluate((el) => el.remove());
   }
+}
+
+async function verifyHudGlass(page, surfaces) {
+  const styles = await page.evaluate((selectors) => selectors.map((selector) => {
+    const style = getComputedStyle(document.querySelector(selector));
+    return {
+      selector, radius: style.borderRadius, backdrop: style.backdropFilter,
+      background: style.backgroundImage, tint: style.backgroundColor, border: style.borderTop, shadow: style.boxShadow,
+    };
+  }), Object.keys(surfaces));
+  for (const { selector, radius, backdrop, background, tint, border, shadow } of styles) {
+    assert.equal(radius, selector.startsWith('.os-stick') ? '50%' : '20px', selector);
+    assert.equal(backdrop, 'blur(16px) saturate(1.05)', selector);
+    assert.equal(background, 'none', selector);
+    assert.equal(tint, `rgba(255, 255, 255, ${surfaces[selector]})`, selector);
+    assert.equal(border, '1px solid rgba(255, 255, 255, 0.35)', selector);
+    assert.equal(shadow, 'rgba(0, 0, 0, 0.08) 0px 1px 3px 0px', selector);
+  }
+}
+
+async function verifyHudTextContrast(page, selectors) {
+  const styles = await page.evaluate((selectors) => selectors.map((selector) => {
+    const { color, webkitTextStrokeColor, webkitTextStrokeWidth, paintOrder } = getComputedStyle(document.querySelector(selector));
+    return { selector, color, outline: webkitTextStrokeColor, width: webkitTextStrokeWidth, paintOrder };
+  }), selectors);
+  const luminance = (gray) => gray <= 0.04045 ? gray / 12.92 : ((gray + 0.055) / 1.055) ** 2.4;
+  const ratios = styles.map(({ selector, color, outline, width, paintOrder }) => {
+    const white = /^rgba?\(255, 255, 255(?:, (0\.92))?\)$/.exec(color);
+    const black = /^rgba\(0, 0, 0, (0\.\d+)\)$/.exec(outline);
+    assert.ok(white && black, `${selector} needs white text with a dark outline`);
+    assert.equal(width, '2px', selector);
+    assert.match(paintOrder, /^stroke\b/, selector);
+    // Use the dimmest fill and the brightest outline, which is over pure white.
+    const ratio = (luminance(Number(white[1] ?? 1)) + 0.05) / (luminance(1 - Number(black[1])) + 0.05);
+    assert.ok(ratio >= 4.5, `${selector} contrast ${ratio.toFixed(2)}:1 < 4.5:1`);
+    return ratio;
+  });
+  return Math.min(...ratios);
 }
 
 export async function verifyPortraitHud(page, shotsDir) {
   const fps = page.locator('#osFps');
   await page.waitForFunction(() => /^\d+ FPS$/.test(document.getElementById('osFps').textContent));
-  const css = await page.evaluate(() => {
+  const grid = await page.evaluate(() => {
     window.__seer.hud.setGlassFallback(false);
-    const root = getComputedStyle(document.documentElement);
-    const style = getComputedStyle(document.getElementById('osZoneBanner'));
-    return {
-      grid: root.getPropertyValue('--os-grid').trim(),
-      surfaces: [
-        '--os-surface-blur', '--os-surface-blur-hover', '--os-surface-blur-active', '--os-glass-bg-subtle',
-        '--os-glass-bg-track', '--os-glass-bg-fallback', '--os-glass-bg-fallback-hover', '--os-glass-bg-fallback-active',
-      ].map((name) => root.getPropertyValue(name).trim()),
-      radius: style.borderRadius,
-      backdrop: style.backdropFilter,
-      background: style.backgroundImage,
-      tint: style.backgroundColor,
-      border: style.borderTop,
-      shadow: style.boxShadow,
-    };
+    return getComputedStyle(document.documentElement).getPropertyValue('--os-grid').trim();
   });
-  assert.equal(css.grid, '12px');
-  assert.equal(css.radius, '20px');
-  assert.match(css.backdrop, /blur\(/);
-  assert.match(css.background, /linear-gradient/);
-  assert.equal(css.tint, 'rgba(255, 255, 255, 0.14)');
-  assert.equal(css.border, '1px solid rgba(255, 255, 255, 0.35)');
-  for (const surface of css.surfaces) {
-    const alpha = /^rgba\(255, 255, 255, (0\.\d+)\)$/.exec(surface)?.[1];
-    assert.ok(Number(alpha) > 0 && Number(alpha) <= 0.30, `expected a low-opacity white surface, got ${surface}`);
-  }
-  assert.match(css.shadow, /0px 1px 0px 0px inset/);
-  assert.equal(css.shadow.split(/, (?=rgba?\()/).length, 3);
+  assert.equal(grid, '12px');
+  await verifyHudGlass(page, {
+    '#osZoneBanner': 0.14,
+    '#osResetBtn': 0.08,
+    '#osMuteBtn': 0.08,
+    '#osQualityBtn': 0.08,
+    '#osFps': 0.08,
+    '#osSprintBtn': 0.14,
+    '#osAscendBtn': 0.14,
+    '#osDescendBtn': 0.14,
+    '#osInventoryBtn': 0.14,
+    '#osMoveStatus': 0.08,
+    '#osToast': 0.08,
+    '.os-stick': 0.08,
+    '.os-stick-knob': 0.14,
+  });
   assert.equal(await fps.evaluate((el) => getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')), true);
   assert.doesNotMatch(await page.locator('body').innerHTML(), EMOJI);
   assert.equal(await page.locator('#osControlsHint, .os-hint, [aria-label="操作引导"]').count(), 0);
@@ -248,13 +272,14 @@ export async function verifyPortraitHud(page, shotsDir) {
   }
 
   if (shotsDir) {
-    await page.screenshot({ path: path.join(shotsDir, 'a58-hud-390x844.png'), scale: 'css' });
+    await page.screenshot({ path: path.join(shotsDir, 'a62-hud-390x844.png'), scale: 'css' });
   }
 
-  const minContrast = await verifyTextContrast(page, [
+  const minContrast = await verifyHudTextContrast(page, [
     '.os-zone-heading', '#osZoneText', '.os-fps-label',
     '.os-sprint-label', '.os-ascend-label', '.os-descend-label', '#osInventoryBtn > span',
-  ], true);
+    '.os-move-status-text', '#osToast',
+  ]);
   const sprint = page.locator('#osSprintBtn');
   const { x, y, width, height } = await sprint.boundingBox();
   await page.mouse.move(x + width / 2, y + height / 2);
@@ -264,6 +289,7 @@ export async function verifyPortraitHud(page, shotsDir) {
       const transform = getComputedStyle(document.getElementById('osSprintBtn')).transform;
       return Math.abs(new DOMMatrixReadOnly(transform).a - 0.96) < 0.001;
     }, undefined, { timeout: 3000 });
+    await verifyHudGlass(page, { '#osSprintBtn': 0.14 });
   } finally {
     await page.mouse.up();
   }
@@ -277,9 +303,16 @@ export async function verifySettingsUi(page, shotsDir) {
   await page.waitForFunction(() => getComputedStyle(document.getElementById('osQualityPanel')).opacity === '1');
   assert.equal(await settings.getAttribute('aria-expanded'), 'true');
   assert.equal(await panel.locator('[data-quality][aria-pressed="true"]').getAttribute('data-quality'), 'medium');
+  await verifyHudGlass(page, {
+    '#osQualityPanel': 0.14,
+    '.os-quality-close': 0.08,
+    '.os-quality-option[data-quality="low"]': 0.08,
+    '.os-quality-option[data-quality="medium"]': 0.14,
+    '.os-quality-option[data-quality="high"]': 0.08,
+    '.os-restore-fps': 0.08,
+  });
 
   const styles = await panel.evaluate((el) => {
-    const css = getComputedStyle(el);
     const root = document.documentElement;
     const insets = { '--os-st': 40, '--os-sb': 32, '--os-sl': 16, '--os-sr': 18 };
     for (const [name, value] of Object.entries(insets)) root.style.setProperty(name, value + 'px');
@@ -292,16 +325,8 @@ export async function verifySettingsUi(page, shotsDir) {
     const box = el.getBoundingClientRect().toJSON();
     const noPageScroll = root.scrollWidth === innerWidth && root.scrollHeight === innerHeight;
     for (const name of Object.keys(insets)) root.style.removeProperty(name);
-    return {
-      radius: css.borderRadius, backdrop: css.backdropFilter, background: css.backgroundImage,
-      tint: css.backgroundColor, border: css.borderTop, box, buttons, noPageScroll,
-    };
+    return { box, buttons, noPageScroll };
   });
-  assert.equal(styles.radius, '20px');
-  assert.match(styles.backdrop, /blur\(/);
-  assert.match(styles.background, /linear-gradient/);
-  assert.equal(styles.tint, 'rgba(255, 255, 255, 0.14)');
-  assert.equal(styles.border, '1px solid rgba(255, 255, 255, 0.35)');
   assert.ok(styles.box.left >= 28 && styles.box.right <= 360 && styles.box.top >= 52 && styles.box.bottom <= 800);
   assert.equal(styles.noPageScroll, true);
   assert.equal(styles.buttons.length, 4);
@@ -313,11 +338,11 @@ export async function verifySettingsUi(page, shotsDir) {
   }
 
   if (shotsDir) {
-    await page.screenshot({ path: path.join(shotsDir, 'a58-settings-390x844.png'), scale: 'css' });
+    await page.screenshot({ path: path.join(shotsDir, 'a62-settings-390x844.png'), scale: 'css' });
   }
-  const contrast = await verifyTextContrast(page, [
+  const contrast = await verifyHudTextContrast(page, [
     '#osQualityTitle', '.os-quality-detail', '#osPresetSummary-low', '#osPresetSummary-medium', '#osPresetSummary-high',
-  ], true);
+  ]);
   await panel.getByRole('button', { name: '关闭画质设置' }).click();
   await panel.waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.getElementById('osQualityBtn').getAttribute('aria-expanded') === 'false');

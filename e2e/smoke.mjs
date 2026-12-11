@@ -2183,9 +2183,9 @@ try {
   const shotsDir = process.env.SEER_PRESET_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots') : undefined;
   await verifyPerformance(page);
   const hudContrast = await verifyPortraitHud(page, uiShotsDir);
-  step(`A58 portrait HUD white glass, no controls hint, custom icons, press scale and tabular numbers verified, contrast >= ${hudContrast.toFixed(2)}:1`);
+  step(`A62 portrait HUD white glass, no controls hint, custom icons, press scale and tabular numbers verified, contrast >= ${hudContrast.toFixed(2)}:1`);
   const settingsContrast = await verifySettingsUi(page, uiShotsDir);
-  step(`A58 portrait settings white glass, controls and safe area verified, contrast >= ${settingsContrast.toFixed(2)}:1`);
+  step(`A62 portrait settings white glass, controls and safe area verified, contrast >= ${settingsContrast.toFixed(2)}:1`);
   await verifyQualityControls(page, shotsDir);
   step('A50/A51 medium default, saved tier, once-per-second FPS, 3 real rendering profiles, textured next frame and stable player/camera');
   await page.keyboard.press('Escape');
