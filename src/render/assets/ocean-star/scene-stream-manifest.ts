@@ -109,7 +109,7 @@ export function registerSceneStreaming(
     let kind: 'landmark' | 'prop' | 'backdrop' = 'prop';
     for (let parent = object.parent; parent && parent !== root; parent = parent.parent) {
       if (parent.name === 'ocean-star-proximity-landmarks' || parent.name === 'deep-water-landmarks') kind = 'landmark';
-      if (parent.name.includes('horizon')) kind = 'backdrop';
+      if (parent.name.includes('horizon') || parent.name === 'deep-ridge-backdrop') kind = 'backdrop';
     }
     register(object, kind);
   });

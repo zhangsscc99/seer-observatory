@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { ScanId } from '../game/inventory.ts';
 import { supportHeightAt, type OceanStarWorld } from '../game/ocean-star.ts';
 import { DEEP_PICKUP_REACH, DEEP_PICKUP_SITES } from '../game/space.ts';
-import { crystalGeometry } from './assets/ocean-star/deep-ecology.ts';
+import { crystalGeometry } from './assets/ocean-star/deep-accents.ts';
 
 export class DeepWaterPickups {
   readonly group = new THREE.Group();

@@ -708,13 +708,17 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   const capsule = (id) => capsules.locator(`[data-capsule="${id}"]`);
   const capsuleRate = capsules.locator('[data-capture-rate]');
   const basic = capsule('basic-capsule');
-  const throwButton = capsules.getByRole('button', { name: '投入', exact: true });
+  const throwButton = capsules.getByRole('button', { name: '使用', exact: true });
   const openCapture = async (rate) => {
     await page.locator(selector('capture')).tap();
     assert.equal(await capsuleRate.innerText(), `${rate}%`);
   };
 
   await openCapture(15);
+  assert.equal(await throwButton.innerText(), '使用');
+  assert.equal(await throwButton.getAttribute('title'), '使用普通胶囊');
+  assert.doesNotMatch(await page.locator('body').innerText(), /投入/);
+  assert.equal(await page.locator('[aria-label*="投入"], [title*="投入"]').count(), 0);
   await verifyCaptureStrip(page, capsules);
   await capsule('advanced-capsule').tap();
   assert.equal(await capsuleRate.innerText(), '25%');

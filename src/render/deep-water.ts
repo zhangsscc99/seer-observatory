@@ -12,15 +12,18 @@ export const DEEP_WATER_LOOK = {
   fogColor: 0x205f84,
   surfaceColor: 0x3ac4ed,
   moteSize: 0.19,
+  moteColor: 0xb6d8f2,
+  bubbleSizeScale: 0.83,
   bubbleRiseScale: 0.47,
+  bubbleTint: 0xc5e6ff,
   bloomThreshold: 0.14,
   bloomRadius: 0.18,
 } as const;
 
 export const DEEP_WATER_QUALITY = {
-  low: { shafts: 2, bloom: 0, samples: 4 },
-  medium: { shafts: 3, bloom: 0.18, samples: 6 },
-  high: { shafts: 5, bloom: 0.23, samples: 8 },
+  low: { shafts: 3, bloom: 0, samples: 4 },
+  medium: { shafts: 5, bloom: 0.18, samples: 6 },
+  high: { shafts: 8, bloom: 0.23, samples: 8 },
 } as const satisfies Record<QualityTier, { shafts: number; bloom: number; samples: number }>;
 
 export const DEEP_EMISSION_LAYER = 7;

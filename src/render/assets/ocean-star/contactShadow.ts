@@ -96,12 +96,12 @@ export function createUnderwaterContactTextures(): { radial: THREE.CanvasTexture
 }
 
 /** Compute local terrain surface normal at (x, z) so contact shadow decals conform to sloped seabed. */
-function sampleTerrainNormal(x: number, z: number, out: THREE.Vector3): THREE.Vector3 {
+function sampleTerrainNormal(heightAt: typeof terrainHeightAt, x: number, z: number, out: THREE.Vector3): THREE.Vector3 {
   const eps = 0.35;
-  const hL = terrainHeightAt(x - eps, z);
-  const hR = terrainHeightAt(x + eps, z);
-  const hD = terrainHeightAt(x, z - eps);
-  const hU = terrainHeightAt(x, z + eps);
+  const hL = heightAt(x - eps, z);
+  const hR = heightAt(x + eps, z);
+  const hD = heightAt(x, z - eps);
+  const hU = heightAt(x, z + eps);
   return out.set(hL - hR, 2 * eps, hD - hU).normalize();
 }
 
@@ -138,6 +138,7 @@ export function buildDefaultOceanStarLinearSeams(): LinearContactSpec[] {
 export function createOceanStarContactShadows(
   radialSpecs: RadialContactSpec[],
   linearSpecs: LinearContactSpec[],
+  heightAt = terrainHeightAt,
 ): OceanStarContactShadowResult {
   const group = new THREE.Group();
   group.name = 'OceanStarContactShadows';
@@ -185,8 +186,8 @@ export function createOceanStarContactShadows(
     radialInst.renderOrder = 1;
     for (let i = 0; i < radialSpecs.length; i++) {
       const s = radialSpecs[i];
-      const y = terrainHeightAt(s.x, s.z) + (s.yOffset ?? 0.024);
-      sampleTerrainNormal(s.x, s.z, surfN);
+      const y = heightAt(s.x, s.z) + (s.yOffset ?? 0.024);
+      sampleTerrainNormal(heightAt, s.x, s.z, surfN);
       qTilt.setFromUnitVectors(UP, surfN);
       qYaw.setFromAxisAngle(UP, s.rotY ?? 0);
       dummy.position.set(s.x, y, s.z);
@@ -206,8 +207,8 @@ export function createOceanStarContactShadows(
     linearInst.renderOrder = 1;
     for (let i = 0; i < linearSpecs.length; i++) {
       const s = linearSpecs[i];
-      const y = terrainHeightAt(s.x, s.z) + (s.yOffset ?? 0.028);
-      sampleTerrainNormal(s.x, s.z, surfN);
+      const y = heightAt(s.x, s.z) + (s.yOffset ?? 0.028);
+      sampleTerrainNormal(heightAt, s.x, s.z, surfN);
       qTilt.setFromUnitVectors(UP, surfN);
       qYaw.setFromAxisAngle(UP, s.rotY);
       dummy.position.set(s.x, y, s.z);

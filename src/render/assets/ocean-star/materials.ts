@@ -1635,7 +1635,9 @@ function createSeabedTerrainMaterial(
   });
   mat.name = deep ? 'ocean-star:deep-seabed-pbr' : 'ocean-star:seabed-pbr';
 
-  const uCausticStrength = { value: deep ? 0.26 : 0.58 };
+  const uCausticStrength = { value: deep ? 0.62 : 0.58 };
+  const uCausticDepthOffset = { value: deep ? 18.0 : 0.0 };
+  const uSeabedRefraction = { value: deep ? 0.76 : 1.0 };
   const uCausticMap = { value: causticMap };
   const uSandDiff = { value: pbr.sandDiff };
   const uSandNor = { value: pbr.sandNor };
@@ -1654,6 +1656,8 @@ function createSeabedTerrainMaterial(
   mat.userData.caustics = true;
   mat.userData.uCausticMap = causticMap;
   mat.userData.uCausticStrength = uCausticStrength;
+  mat.userData.uCausticDepthOffset = uCausticDepthOffset;
+  mat.userData.uSeabedRefraction = uSeabedRefraction;
   mat.userData.depthModulatedCaustics = true;
   mat.userData.causticSpec = {
     type: 'voronoi-filament',
@@ -1704,6 +1708,8 @@ function createSeabedTerrainMaterial(
     shader.uniforms.uRockMaxSat = { value: MATERIAL_SATURATION_CAPS.rock };
     shader.uniforms.uCausticMap = uCausticMap;
     shader.uniforms.uCausticStrength = uCausticStrength;
+    shader.uniforms.uCausticDepthOffset = uCausticDepthOffset;
+    shader.uniforms.uSeabedRefraction = uSeabedRefraction;
     shader.uniforms.uSandRoughness = { value: MATERIAL_CLASS_PRESETS.sand.roughness };
     shader.uniforms.uSandMetalness = { value: MATERIAL_CLASS_PRESETS.sand.metalness };
     shader.uniforms.uSandGrainStr = { value: MATERIAL_CLASS_PRESETS.sand.grainStrength };
@@ -1766,6 +1772,8 @@ function createSeabedTerrainMaterial(
        uniform float uRockMaxSat;
        uniform sampler2D uCausticMap;
        uniform float uCausticStrength;
+       uniform float uCausticDepthOffset;
+       uniform float uSeabedRefraction;
        uniform sampler2D uSandDiff;
        uniform sampler2D uSandNor;
        uniform sampler2D uSandArm;
@@ -1847,10 +1855,7 @@ function createSeabedTerrainMaterial(
            vec2 uvSand2  = mat2(0.8, -0.6, 0.6, 0.8) * vOsWorldPos.xz * 0.075 + vec2(0.31, 0.67);
            vec2 uvWet1   = vOsWorldPos.xz * 0.22;
            vec2 uvWet2   = mat2(0.6, 0.8, -0.8, 0.6) * vOsWorldPos.xz * 0.09 + vec2(0.52, 0.19);
-           vec3 rockPos = ${deep ? /* glsl */ `vOsWorldPos + 2.8 * vec3(
-               tFbm(vOsWorldPos.yz * 0.123),
-               tFbm(vOsWorldPos.xz * 0.109),
-               tFbm(vOsWorldPos.xy * 0.133))` : 'vOsWorldPos'};
+           vec3 rockPos = vOsWorldPos;
            vec2 uvStone1 = rockPos.xz * 0.18;
            vec2 uvRock1  = rockPos.xz * 0.16;
 
@@ -1895,10 +1900,10 @@ function createSeabedTerrainMaterial(
 
            ${deep ? /* glsl */ `
              // Keep the four texture signals and use the deep canyon's slate and sediment palette.
-             colSand = vec3(0.49, 0.53, 0.59) * (0.60 + sandVal * 0.90);
-             colWet = vec3(0.27, 0.40, 0.51) * (0.58 + wetVal * 1.10);
-             colStone = vec3(0.46, 0.56, 0.69) * (0.53 + stoneVal * 1.36);
-             colRock = vec3(0.18, 0.28, 0.41) * (0.45 + rockVal * 1.72);
+             colSand = vec3(0.64, 0.66, 0.58) * (0.60 + sandVal * 0.90);
+             colWet = vec3(0.27, 0.43, 0.46) * (0.58 + wetVal * 1.10);
+             colStone = vec3(0.50, 0.59, 0.67) * (0.53 + stoneVal * 1.36);
+             colRock = vec3(0.17, 0.30, 0.43) * (0.45 + rockVal * 1.72);
            ` : ''}
            vec3 blendedAlbedo = colSand * w.x + colWet * w.y + colStone * w.z + colRock * w.w;
 
@@ -1960,7 +1965,7 @@ function createSeabedTerrainMaterial(
            blendedAlbedo *= mix(1.0, 1.0 + 0.055 * biomeRipBoost, crestMask);
            // Steep rocky terrain bedding strata & weathering break-up (eliminates flat smeared ramp walls!)
            if (w.w + w.z > 0.05) {
-             float trStrata = ${deep ? 'tFbm(rockPos.zy * vec2(0.36, 0.87) + rockPos.x * 0.14)' : '0.5 + 0.5 * sin((vOsWorldPos.y * 1.45 + macroA * 1.8) * 3.14159)'};
+             float trStrata = 0.5 + 0.5 * sin((vOsWorldPos.y * 1.45 + macroA * 1.8) * 3.14159);
              float trRockMask = clamp(w.w + w.z * 0.45, 0.0, 1.0) * (0.35 + 0.65 * trSteep);
              blendedAlbedo *= mix(1.0, 0.86 + 0.28 * trStrata, trRockMask * 0.65);
            }
@@ -2026,9 +2031,8 @@ function createSeabedTerrainMaterial(
            // Sample blended CC0 ARM (AO = r, Roughness = g) for authentic micro-occlusion & wet roughness contrast
            vec3 armSand  = texture2D(uSandArm,  vOsWorldPos.xz * 0.22).rgb;
            vec3 armWet   = texture2D(uWetArm,   vOsWorldPos.xz * 0.24).rgb;
-           // Sharing the cliff ARM signal leaves a sampler for the deep-only irradiance volume.
-           vec3 armStone = mix(texture2D(${deep ? 'uRockArm' : 'uStoneArm'}, vOsWorldPos.xz * 0.18).rgb,
-             texture2D(${deep ? 'uRockArm' : 'uStoneArm'}, steepUv * 0.22).rgb, steepN);
+           vec3 armStone = mix(texture2D(uStoneArm, vOsWorldPos.xz * 0.18).rgb,
+             texture2D(uStoneArm, steepUv * 0.22).rgb, steepN);
            vec3 armRock  = mix(texture2D(uRockArm,  vOsWorldPos.xz * 0.16).rgb, texture2D(uRockArm,  steepUv * 0.22).rgb, steepN);
            vec3 armBlend = armSand * wN.x + armWet * wN.y + armStone * wN.z + armRock * wN.w;
 
@@ -2069,11 +2073,12 @@ function createSeabedTerrainMaterial(
 
            // Project refracted sunlight onto the receiver from the water plane.
            float waterDepth = max(0.8, uWaterSurfaceY - vOsWorldPos.y);
-           float depthFocus = clamp(1.0 - (waterDepth - 14.4) / 2.6, 0.0, 1.0);
-           float depthAtten = clamp(exp(-max(0.0, waterDepth - 14.5) * 0.22), 0.44, 1.05);
+           float causticDepth = max(0.8, waterDepth - uCausticDepthOffset);
+           float depthFocus = clamp(1.0 - (causticDepth - 14.4) / 2.6, 0.0, 1.0);
+           float depthAtten = clamp(exp(-max(0.0, causticDepth - 14.5) * 0.22), 0.44, 1.05);
 
            vec2 bedSurfHit = vOsWorldPos.xz + sunDir.xz * (waterDepth / max(sunDir.y, 0.35));
-           float cPattern = projectedCaustic(uCausticMap, bedSurfHit, waterDepth, uTime, depthFocus);
+           float cPattern = projectedCaustic(uCausticMap, bedSurfHit, causticDepth, uTime, depthFocus);
 
            float upFacing = smoothstep(0.22, 0.80, geomN.y);
            float camDist = length(cameraPosition - vOsWorldPos);
@@ -2181,7 +2186,8 @@ function createSeabedTerrainMaterial(
            if (wetReflWeight > 0.0 && uReflectionPass < 0.5 && uReflectionStrength > 0.01) {
              vec2 bedScreenUv = (vOsClipPos.xy / max(vOsClipPos.w, 0.0001)) * 0.5 + 0.5;
              vec2 bedReflUv = clamp(
-               vec2(bedScreenUv.x, 1.0 - bedScreenUv.y) + osN.xz * vec2(0.035, 0.048) + vec2(sin(vOsWorldPos.z * 1.4 + uTime * 1.2) * 0.007, 0.0),
+               vec2(bedScreenUv.x, 1.0 - bedScreenUv.y) + uSeabedRefraction *
+                 (osN.xz * vec2(0.035, 0.048) + vec2(sin(vOsWorldPos.z * 1.4 + uTime * 1.2) * 0.007, 0.0)),
                vec2(0.008),
                vec2(0.992)
              );
@@ -2231,7 +2237,7 @@ function createSeabedTerrainMaterial(
              );
              vec2 bedWp = vOsWorldPos.xz + (bedWarpV - 0.5) * 6.0;
              float bedDune = sin((bedWp.x * 0.30 + bedWp.y * 0.24) * 3.14159);
-             float bedShelf = ${deep ? '(tFbm(vOsWorldPos.xy * vec2(0.31, 0.78) + bedWarpV * 1.4) - 0.5)' : 'sin((vOsWorldPos.y * 1.05 + bedWarpV.x * 2.2) * 3.14159) * (0.45 + 0.55 * steepN)'};
+             float bedShelf = sin((vOsWorldPos.y * 1.05 + bedWarpV.x * 2.2) * 3.14159) * (0.45 + 0.55 * steepN);
              float bedGravel = (tFbm(bedWp * 0.58 + vec2(3.1, -2.4)) - 0.5) * 2.0;
              float bedMicro = (tFbm(bedWp * 1.55 - vec2(1.7, 2.8)) - 0.5) * 2.0;
              float bedRidge = (1.0 - abs((tFbm(bedWp * 0.36 + vec2(-4.2, 1.8)) - 0.5) * 2.0)) * 2.0 - 1.0;
@@ -2780,7 +2786,7 @@ function createGodRayDustMaterial(shared: GenshinSharedUniforms): THREE.ShaderMa
  * - Subtle underwater Snell-window reflection, internal refraction tint & thin-film rim dispersion
  * - Organic capillary non-spherical vertex deformation with analytical perturbed normals
  */
-function createBubbleMaterial(shared: GenshinSharedUniforms): THREE.ShaderMaterial {
+export function createBubbleMaterial(shared: GenshinSharedUniforms, tint = 0xffffff): THREE.ShaderMaterial {
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -2791,6 +2797,7 @@ function createBubbleMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
       uTime: shared.uTime,
       uSunDirWorld: shared.uSunDirWorld,
       uWaterSurfaceY: shared.uWaterSurfaceY,
+      uBubbleTint: { value: new THREE.Color(tint) },
     },
     vertexShader: `
       uniform float uTime;
@@ -2867,6 +2874,7 @@ function createBubbleMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
       uniform float uTime;
       uniform vec3 uSunDirWorld;
       uniform float uWaterSurfaceY;
+      uniform vec3 uBubbleTint;
       varying vec3 vNormalW;
       varying vec3 vViewDirW;
       varying vec3 vWorldPos;
@@ -2957,7 +2965,7 @@ function createBubbleMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
           + clamp(specCore * 0.95 + specDot * 0.65 + specBounce * 0.44, 0.0, 0.92);
         alpha = clamp(alpha, 0.0, 0.92) * edgeFeather * distFade * vLifeAlpha;
 
-        gl_FragColor = vec4(col, alpha);
+        gl_FragColor = vec4(col * uBubbleTint, alpha);
       }
     `,
   });
@@ -3316,7 +3324,11 @@ function createJellyfishMaterial(shared: GenshinSharedUniforms): THREE.ShaderMat
         vPulse = pulse * 0.5 + 0.5;
         vTintMix = aJellyParams.z;
         vColorMask = color;
-        vBattleOpacity = instanceColor.x;
+        #ifdef USE_INSTANCING_COLOR
+          vBattleOpacity = instanceColor.x;
+        #else
+          vBattleOpacity = 1.0;
+        #endif
 
         if (color.r > 0.5) {
           // Bell umbrella rhythmic radial flare & vertical compression
@@ -3435,7 +3447,11 @@ function createAlgaeRibbonMaterial(shared: GenshinSharedUniforms): THREE.ShaderM
         vUv = uv;
         vTint = aRibbonParams.z;
         vCrest = w1 * 0.5 + 0.5;
-        vBattleOpacity = instanceColor.x;
+        #ifdef USE_INSTANCING_COLOR
+          vBattleOpacity = instanceColor.x;
+        #else
+          vBattleOpacity = 1.0;
+        #endif
 
         vec4 wp = vec4(p, 1.0);
         #ifdef USE_INSTANCING

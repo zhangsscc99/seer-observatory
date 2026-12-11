@@ -1,4 +1,5 @@
-// A81/A82 visual gate and contact sheet. Use --baseline with SEER_DIST pointing to the pre-A81 build.
+// A81/A82 visual gate and contact sheet. --a91-a92 checks shared scenery and captures the delivery views.
+// Use --baseline with SEER_DIST pointing to the pre-A81 build.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -11,18 +12,25 @@ import { chromium } from 'playwright';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const shots = resolve(root, 'docs/reference/oceanstar/shots/a81-a82');
 const baseline = process.argv.includes('--baseline');
-const output = resolve(process.env.SEER_DEEP_OUT ?? (baseline ? resolve(root, 'data/a81-baseline') : shots));
+const delivery = process.argv.includes('--a91-a92');
+assert.ok(!(baseline && delivery), 'Select one deep-water capture mode');
+const output = resolve(process.env.SEER_DEEP_OUT ?? (baseline ? resolve(root, 'data/a81-baseline') :
+  delivery ? resolve(shots, '../a91-a92') : shots));
 const dist = resolve(process.env.SEER_DIST ?? resolve(root, 'dist'));
 const { outputFiles: [layout] } = await build({
   stdin: { resolveDir: root, contents: `
-    export { DEEP_WATER_CAPTURE_VIEWS, SHALLOW_SURFACE_CAPTURE_VIEW } from './src/game/space.ts';
+    export { DEEP_WATER_CAPTURE_VIEWS, DEEP_WATER_DELIVERY_VIEWS, SHALLOW_SURFACE_CAPTURE_VIEW, deepTerrainHeightAt } from './src/game/space.ts';
+    export { terrainHeightAt } from './src/game/ocean-star.ts';
   ` },
   bundle: true, format: 'esm', write: false,
 });
-const { DEEP_WATER_CAPTURE_VIEWS, SHALLOW_SURFACE_CAPTURE_VIEW } =
+const { DEEP_WATER_CAPTURE_VIEWS, DEEP_WATER_DELIVERY_VIEWS, SHALLOW_SURFACE_CAPTURE_VIEW, deepTerrainHeightAt, terrainHeightAt } =
   await import(`data:text/javascript;base64,${Buffer.from(layout.contents).toString('base64')}`);
 const portrait = { width: 390, height: 844 };
 const landscape = { width: 1280, height: 720 };
+const { from, to, fov } = DEEP_WATER_DELIVERY_VIEWS.overview;
+const terrainOffset = terrainHeightAt(from[0], from[2]) - deepTerrainHeightAt(from[0], from[2]);
+const sameShallowCamera = { from: [from[0], from[1] + terrainOffset, from[2]], to: [to[0], to[1] + terrainOffset, to[2]], fov };
 const gpuArgs = process.platform === 'darwin' && !process.env.SEER_SWIFTSHADER
   ? ['--use-gl=angle', '--use-angle=metal', '--no-sandbox']
   : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'];
@@ -160,9 +168,8 @@ async function capture(page, viewport, view, obelisk = false) {
   }, { obelisk, baseline });
 }
 
-async function compareRef8(page, current) {
-  const reference = await readFile(resolve(root, 'docs/reference/oceanstar/REF8-deepwater-bright.png'), 'base64');
-  return page.evaluate(async ({ reference, current }) => {
+async function compareViews(page, reference, current, labels) {
+  return page.evaluate(async ({ reference, current, labels }) => {
     const [ref, result] = await Promise.all([reference, current].map(async (png) => {
       const img = new Image();
       img.src = `data:image/png;base64,${png}`;
@@ -185,10 +192,47 @@ async function compareRef8(page, current) {
     ctx.drawImage(result, width + gutter, header);
     ctx.fillStyle = '#e7eff7';
     ctx.font = '600 25px "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif';
-    ctx.fillText('REF8', 28, 37);
-    ctx.fillText('A81 / A82 · 海洋星深水区', width + gutter + 28, 37);
+    ctx.fillText(labels[0], 28, 37);
+    ctx.fillText(labels[1], width + gutter + 28, 37);
     return canvas.toDataURL('image/png').split(',')[1];
-  }, { reference, current });
+  }, { reference, current, labels });
+}
+
+function verifySharedWorld(report) {
+  const { shallow, deep } = report.worlds;
+  assert.equal(shallow.areaM2, deep.areaM2);
+  assert.ok(deep.instances >= shallow.instances, `${deep.instances} deep / ${shallow.instances} shallow instances`);
+  assert.equal(shallow.terrainAreaM2, deep.terrainAreaM2);
+  assert.ok(deep.terrainInstances >= shallow.terrainInstances,
+    `${deep.terrainInstances} deep / ${shallow.terrainInstances} shallow instances across the terrain footprint`);
+  assert.ok(deep.transparentSystems.length >= shallow.transparentSystems.length * 0.8,
+    `${deep.transparentSystems.length} deep / ${shallow.transparentSystems.length} shallow transparent systems`);
+  assert.equal(deep.contactShadows.drawCalls, 2);
+  assert.ok(deep.contactShadows.radial >= 140 && deep.contactShadows.linear >= 10);
+  assert.equal(deep.terrain.layers, 4);
+  assert.deepEqual(deep.terrain.rippleScales, shallow.terrain.rippleScales);
+  assert.ok(deep.terrain.wetReflection && deep.terrain.refraction > 0 && deep.terrain.depthModulatedCaustics);
+  assert.ok(deep.terrain.causticStrength > 0 && deep.terrain.causticDepthOffset > 0);
+  assert.equal(deep.distant.ridgeLayers, shallow.distant.ridgeLayers);
+  assert.equal(deep.distant.horizonLayers, shallow.distant.horizonLayers);
+  assert.deepEqual([...deep.distant.shafts].sort(), ['far', 'mid', 'near']);
+}
+
+async function capturePanel(page, url) {
+  const { findTapPoint, startBattle } = await import('../e2e/ocean-star-battle.mjs');
+  await page.setViewportSize(portrait);
+  await open(page, url, 'ocean-star');
+  const first = await page.evaluate(() => window.__frames);
+  await page.waitForFunction((frame) => window.__frames >= frame + 5, first);
+  await startBattle(page, await findTapPoint(page));
+  await page.locator('#osBattle [data-command="capture"]').tap();
+  const use = page.locator('#os-battle-capture').getByRole('button', { name: '使用', exact: true });
+  assert.equal(await use.innerText(), '使用');
+  assert.equal(await use.getAttribute('title'), '使用普通胶囊');
+  assert.doesNotMatch(await page.locator('body').innerText(), /投入/);
+  assert.equal(await page.locator('[title*="投入"], [aria-label*="投入"]').count(), 0);
+  await page.locator('#os-battle-capture img').evaluateAll((images) => Promise.all(images.map((img) => img.decode())));
+  await page.screenshot({ path: resolve(output, '06-capture-panel.png') });
 }
 
 function verifyLook(report, previous) {
@@ -233,12 +277,15 @@ try {
     if (message.type() === 'error' && /WebGLProgram|GL_INVALID/.test(message.text())) errors.push(message.text());
   });
   await open(page, url, 'ocean-star');
+  const shallowComparison = delivery ? await capture(page, landscape, sameShallowCamera) : undefined;
+  if (delivery) report.worlds = { shallow: await page.evaluate(() => window.__seer.oceanStar.getWorldBuildReport()) };
   for (const [orientation, viewport] of Object.entries({ portrait, landscape })) {
     const { metrics } = await capture(page, viewport, null);
     report.shallow[orientation] = metrics;
   }
   report.shallow.surface = (await capture(page, portrait, SHALLOW_SURFACE_CAPTURE_VIEW)).metrics;
   await open(page, url, 'deep');
+  if (delivery) report.worlds.deep = await page.evaluate(() => window.__seer.oceanStar.getWorldBuildReport());
   Object.assign(report, await page.evaluate(() => {
     const { oceanStar, post } = window.__seer;
     const gl = post.renderer.getContext();
@@ -259,16 +306,36 @@ try {
     report.views[name] = metrics;
     images.set(name, png);
     console.log(name, JSON.stringify(metrics));
-    if (baseline || /^0[1-4]/.test(name)) await writeFile(resolve(output, `${name}.png`), Buffer.from(png, 'base64'));
+    if (!delivery && (baseline || /^0[1-4]/.test(name))) await writeFile(resolve(output, `${name}.png`), Buffer.from(png, 'base64'));
   }
   assert.deepEqual(errors, []);
   let failures = [];
   if (!baseline) {
     const referencePath = resolve(process.env.SEER_DEEP_REFERENCE ?? resolve(shots, 'baseline.json'));
     failures = verifyLook(report, JSON.parse(await readFile(referencePath, 'utf8')));
-    const comparison = await compareRef8(page, images.get('landscape'));
-    await writeFile(resolve(output, '05-ref8-comparison.png'), Buffer.from(comparison, 'base64'));
+    if (delivery) {
+      const overview = await capture(page, landscape, DEEP_WATER_DELIVERY_VIEWS.overview);
+      const seabed = await capture(page, portrait, DEEP_WATER_DELIVERY_VIEWS.seabed);
+      const deliveryViews = {
+        '01-deep-overview': overview.png, '02-seabed-detail': seabed.png,
+        '03-obelisk': images.get('02-obelisk'), '04-pickup': images.get('04-pickup'),
+      };
+      for (const [file, png] of Object.entries(deliveryViews)) {
+        await writeFile(resolve(output, `${file}.png`), Buffer.from(png, 'base64'));
+      }
+      const comparison = await compareViews(page, shallowComparison.png, overview.png, ['海洋星浅水区', '海洋星深水区']);
+      await writeFile(resolve(output, '05-same-camera.png'), Buffer.from(comparison, 'base64'));
+      report.sameCamera = { fov, from, to, shallowVerticalOffsetM: terrainOffset, shallow: shallowComparison.metrics,
+        deep: overview.metrics };
+      verifySharedWorld(report);
+      await capturePanel(page, url);
+    } else {
+      const reference = await readFile(resolve(root, 'docs/reference/oceanstar/REF8-deepwater-bright.png'), 'base64');
+      const comparison = await compareViews(page, reference, images.get('landscape'), ['REF8', 'A81 / A82 · 海洋星深水区']);
+      await writeFile(resolve(output, '05-ref8-comparison.png'), Buffer.from(comparison, 'base64'));
+    }
   }
+  assert.deepEqual(errors, []);
   await writeFile(resolve(output, baseline ? 'baseline.json' : 'measurements.json'), JSON.stringify(report, null, 2) + '\n');
   console.log(report.gpu, JSON.stringify(report.fog), `visibility=${report.visibilityM}m`, 'shallow', JSON.stringify(report.shallow));
   assert.deepEqual(failures, [], failures.join('\n'));

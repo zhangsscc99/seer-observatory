@@ -72,23 +72,32 @@ export function buildDeepSpill() {
     uDeepSpillInvSize: { value: new THREE.Vector3(1 / (width * cell), 1 / (height * cell), 1 / (depth * cell)) },
     uDeepSpillGain: { value: 1 },
   };
-  function apply(material: THREE.Material) {
+  function apply(material: THREE.Material, sampleAtVertex = false) {
     const compile = material.onBeforeCompile;
     const cacheKey = material.customProgramCacheKey;
-    material.customProgramCacheKey = () => `${cacheKey.call(material)}-deep-spill`;
+    material.customProgramCacheKey = () => `${cacheKey.call(material)}-deep-spill-${sampleAtVertex ? 'vertex' : 'fragment'}`;
     material.onBeforeCompile = (shader, renderer) => {
       compile.call(material, shader, renderer);
       Object.assign(shader.uniforms, uniforms);
-      shader.fragmentShader = /* glsl */ `
+      const sampler = /* glsl */ `
         precision highp sampler3D;
         uniform sampler3D uDeepSpill;
         uniform vec3 uDeepSpillOrigin;
         uniform vec3 uDeepSpillInvSize;
+        vec3 sampleDeepSpill(vec3 position) {
+          return texture(uDeepSpill, (position - uDeepSpillOrigin) * uDeepSpillInvSize).rgb;
+        }
+      `;
+      if (sampleAtVertex) {
+        // Keep the ground shader's four ARM maps and both shadow samplers within WebGL's fragment budget.
+        shader.vertexShader = sampler + 'varying vec3 vDeepSpill;\n' + shader.vertexShader.replace(
+          'vOsWorldPos = osWp.xyz;', 'vOsWorldPos = osWp.xyz;\n vDeepSpill = sampleDeepSpill(vOsWorldPos);',
+        );
+      }
+      shader.fragmentShader = (sampleAtVertex ? 'varying vec3 vDeepSpill;\n' : sampler) + /* glsl */ `
         uniform float uDeepSpillGain;
       ` + shader.fragmentShader.replace('#include <dithering_fragment>', /* glsl */ `
-        vec3 spillUVW = (vOsWorldPos - uDeepSpillOrigin) * uDeepSpillInvSize;
-        vec3 spill = texture(uDeepSpill, spillUVW).rgb;
-        gl_FragColor.rgb += spill * uDeepSpillGain;
+        gl_FragColor.rgb += ${sampleAtVertex ? 'vDeepSpill' : 'sampleDeepSpill(vOsWorldPos)'} * uDeepSpillGain;
         #include <dithering_fragment>
       `);
     };
