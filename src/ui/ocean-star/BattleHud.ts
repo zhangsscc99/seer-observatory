@@ -1,16 +1,30 @@
 import './battle.css';
 import playerPortrait from '../../../assets-src/models/pets/yanhuohou-preview.png?url';
 import beierPortrait from '../../../assets-src/models/pets/beier-preview.png?url';
-import { BATTLE_HP, type BattleCommand, type BattleHit, type BattleSide, type BeierBattle } from '../../game/ocean-star-battle.ts';
-import { INVENTORY_ITEMS, PET_SPECIES } from '../../game/inventory.ts';
-import { iconCheck, iconCompass, iconPulse, iconReset, inventoryIcon } from './icons.ts';
+import {
+  BATTLE_CAPTURE_FLIGHT_MS, BATTLE_CAPTURE_IMPACT_MS, BATTLE_HP, captureRate,
+  type BattleCommand, type BattleHit, type BattleSide, type BeierBattle,
+} from '../../game/ocean-star-battle.ts';
+import { BATTLE_POTIONS, CAPSULES, PET_SPECIES, type BattlePotionId, type CapsuleId } from '../../game/inventory.ts';
+import { CAPSULE_RENDER_SIZE, CaptureCapsule } from '../../render/capture-capsule.ts';
+import { iconCheck, iconCompass, iconExit, iconPulse, inventoryIcon } from './icons.ts';
 
 const SIDES = {
   player: { ...PET_SPECIES.yanhuohou, portrait: playerPortrait },
   beier: { ...PET_SPECIES.beier, portrait: beierPortrait },
 };
 const SKILLS = SIDES.player.skills;
-const ATTACK = { kind: 'attack' } as const;
+const POTIONS = Object.keys(BATTLE_POTIONS) as BattlePotionId[];
+const CAPSULE_IDS = Object.keys(CAPSULES) as CapsuleId[];
+const BUTTON = 'os-btn os-battle-choice';
+const BACK = `<button type="button" class="${BUTTON} os-battle-back" data-back>返回</button>`;
+const COMMANDS = [
+  { id: 'fight', name: '战斗', panel: 'skills', icon: () => iconPulse(24) },
+  { id: 'item', name: '道具', panel: 'items', icon: () => inventoryIcon('potion', 18) },
+  { id: 'capture', name: '捕捉', panel: 'capture', icon: () => iconCompass(18) },
+  { id: 'flee', name: '逃跑', panel: 'flee', icon: () => iconExit(17) },
+] as const;
+type Panel = 'commands' | (typeof COMMANDS)[number]['panel'];
 
 function combatant(side: BattleSide): string {
   const { name, starter, portrait } = SIDES[side];
@@ -29,87 +43,196 @@ function combatant(side: BattleSide): string {
 export class BattleHud {
   private readonly root = document.createElement('section');
   private readonly log: HTMLOListElement;
+  private readonly logPanel: HTMLElement;
   private readonly status: HTMLElement;
   private readonly round: HTMLElement;
   private readonly panels: HTMLElement;
   private readonly result: HTMLElement;
   private readonly damage: HTMLElement;
-  private readonly cards: HTMLButtonElement[];
-  private readonly commands: Record<'attack' | 'skill' | 'fight' | 'item' | 'flee' | 'capture', HTMLButtonElement>;
+  private readonly sections: Record<Panel, HTMLElement>;
+  private readonly commands: HTMLButtonElement[];
+  private readonly skills: HTMLButtonElement[];
+  private readonly potions: HTMLButtonElement[];
+  private readonly capsules: HTMLButtonElement[];
+  private readonly capsuleName: HTMLElement;
+  private readonly capsuleDescription: HTMLElement;
+  private readonly capsuleRate: HTMLElement;
+  private readonly throwButton: HTMLButtonElement;
+  private readonly captureFx: HTMLElement;
+  private readonly flight: HTMLCanvasElement;
+  private readonly flash: HTMLElement;
+  private readonly capsuleModel: CaptureCapsule;
+  private paintedCapsules = false;
   private state?: BeierBattle['snapshot'];
-  private command: BattleCommand = ATTACK;
-  private skillSlot = 0;
+  private panel: Panel = 'commands';
+  private trigger?: HTMLButtonElement;
+  private capsule: CapsuleId = 'basic-capsule';
   private displayedLogCount = 0;
 
-  constructor(private readonly mount: HTMLElement, choose: (command: BattleCommand) => void, finish: () => void) {
+  constructor(private readonly mount: HTMLElement, choose: (command: BattleCommand) => boolean, finish: () => void) {
     this.root.id = 'osBattle';
     this.root.tabIndex = -1;
     this.root.setAttribute('aria-label', '贝尔对战');
     this.root.innerHTML = `
       <header class="os-battle-header">${combatant('player')}${combatant('beier')}</header>
       <div class="os-battle-damage" aria-hidden="true" hidden></div>
+      <div class="os-battle-capture-fx" aria-hidden="true" hidden>
+        <div class="os-battle-capsule-flash"></div>
+        <canvas class="os-battle-capsule-flight"></canvas>
+      </div>
       <div class="os-battle-panels os-glass">
-        <section data-battle-panel="log" aria-labelledby="battleLogTitle">
-          <h2 id="battleLogTitle">战斗信息</h2>
-          <div class="os-battle-round" data-round></div>
+        <section class="os-battle-feed" aria-label="战斗信息">
+          <div class="os-battle-feed-heading">
+            <strong data-round></strong><span class="os-battle-status" role="status"></span>
+          </div>
           <ol class="os-battle-log" role="log" aria-label="回合记录" tabindex="0"></ol>
-          <p class="os-battle-status" role="status"></p>
         </section>
-        <section data-battle-panel="skills" aria-labelledby="battleSkillsTitle">
-          <h2 id="battleSkillsTitle">技能</h2>
-          <div class="os-battle-skills">
-            ${SKILLS.map(({ name, power, pp }, slot) => `
-              <button type="button" class="os-btn os-battle-choice" data-skill="${slot}" aria-pressed="false">
-                <strong>${name}</strong><small>威力 ${power ?? '—'}</small><small data-pp>PP ${pp}/${pp}</small>
+        <div class="os-battle-controls">
+          <section class="os-battle-commands" data-battle-panel="commands" aria-label="战斗指令">
+            ${COMMANDS.map(({ id, name, panel }) => `
+              <button type="button" class="${BUTTON}" data-command="${id}"
+                aria-controls="os-battle-${panel}" aria-expanded="false">${name}</button>`).join('')}
+          </section>
+          <section id="os-battle-skills" data-battle-panel="skills" aria-labelledby="osBattleSkillsTitle" hidden>
+            <header class="os-battle-section-heading"><h2 id="osBattleSkillsTitle">选择招式</h2>${BACK}</header>
+            <div class="os-battle-skills">
+              ${SKILLS.map(({ name, power, pp }, slot) => `
+                <button type="button" class="${BUTTON}" data-skill="${slot}">
+                  <strong>${name}</strong><small><span>威力 ${power}</span><span data-pp>PP ${pp}/${pp}</span></small>
+                </button>`).join('')}
+            </div>
+          </section>
+          <section id="os-battle-items" data-battle-panel="items" aria-labelledby="osBattleItemsTitle" hidden>
+            <header class="os-battle-section-heading"><h2 id="osBattleItemsTitle">恢复体力</h2>${BACK}</header>
+            <div class="os-battle-items">
+              ${POTIONS.map((id) => {
+                const { name, heal } = BATTLE_POTIONS[id];
+                return `<button type="button" class="${BUTTON}" data-potion="${id}">
+                  <span><strong>${name}</strong><small>${heal === 'full' ? '恢复至满' : `+${heal} HP`}</small></span>
+                  <span data-quantity></span>
+                </button>`;
+              }).join('')}
+            </div>
+          </section>
+          <section id="os-battle-capture" data-battle-panel="capture" aria-label="捕捉胶囊" hidden>
+            <div class="os-battle-capture-details">
+              <div class="os-battle-capsule-copy">
+                <h2 data-capsule-name></h2>
+                <p data-capsule-description></p>
+              </div>
+              <div class="os-battle-chance"><span>成功率</span><strong data-capture-rate></strong></div>
+            </div>
+            <div class="os-battle-capsules" role="group" aria-label="选择胶囊">
+              ${CAPSULE_IDS.map((id) => `<button type="button" class="${BUTTON}" data-capsule="${id}" aria-pressed="false">
+                <canvas class="os-battle-capsule-icon" width="${CAPSULE_RENDER_SIZE}" height="${CAPSULE_RENDER_SIZE}" aria-hidden="true"></canvas>
+                <span class="os-battle-capsule-quantity" data-quantity></span><strong>${CAPSULES[id].name}</strong>
               </button>`).join('')}
-          </div>
-        </section>
-        <section data-battle-panel="commands" aria-labelledby="battleCommandsTitle">
-          <h2 id="battleCommandsTitle">指令</h2>
-          <div class="os-battle-commands">
-            <button type="button" class="os-btn os-battle-choice" data-command="attack" aria-pressed="true">攻击</button>
-            <button type="button" class="os-btn os-battle-choice" data-command="skill" aria-pressed="false">技能</button>
-            <button type="button" class="os-btn os-battle-choice" data-command="fight">战斗</button>
-            <button type="button" class="os-btn os-battle-choice" data-command="item" aria-pressed="false">道具</button>
-            <button type="button" class="os-btn os-battle-choice" data-command="flee">逃跑</button>
-            <button type="button" class="os-btn os-battle-choice" data-command="capture" disabled>捕捉</button>
-          </div>
-        </section>
+            </div>
+            <div class="os-battle-capture-actions">
+              ${BACK}
+              <button type="button" class="${BUTTON} os-battle-primary" data-throw>投入</button>
+            </div>
+          </section>
+          <section id="os-battle-flee" class="os-battle-flee" data-battle-panel="flee"
+            role="alertdialog" aria-modal="true" aria-labelledby="osBattleFleeTitle" hidden>
+            <h2 id="osBattleFleeTitle">是否逃离这场战斗？</h2>
+            <div class="os-battle-flee-actions">
+              <button type="button" class="${BUTTON}" data-back>取消</button>
+              <button type="button" class="${BUTTON} os-battle-primary" data-confirm-flee>确认</button>
+            </div>
+          </section>
+        </div>
       </div>
       <section class="os-battle-result os-glass" aria-labelledby="osBattleResultTitle" hidden>
         <img src="${beierPortrait}" width="82" height="82" draggable="false" alt="">
         <h2 id="osBattleResultTitle"></h2>
         <p role="status"></p>
-        <button type="button" class="os-btn os-battle-choice">继续探索</button>
+        <button type="button" class="${BUTTON} os-battle-primary">继续探索</button>
       </section>`;
     const find = <T extends HTMLElement = HTMLElement>(selector: string) => this.root.querySelector<T>(selector)!;
-    const button = (command: string) => find<HTMLButtonElement>(`[data-command="${command}"]`);
     this.log = find('.os-battle-log');
+    this.logPanel = find('.os-battle-feed');
     this.round = find('[data-round]');
     this.status = find('.os-battle-status');
     this.damage = find('.os-battle-damage');
     this.panels = find('.os-battle-panels');
     this.result = find('.os-battle-result');
-    this.cards = [...this.root.querySelectorAll<HTMLButtonElement>('[data-skill]')];
-    this.commands = {
-      attack: button('attack'), skill: button('skill'), fight: button('fight'),
-      item: button('item'), flee: button('flee'), capture: button('capture'),
+    this.sections = {
+      commands: find('.os-battle-commands'), skills: find('#os-battle-skills'), items: find('#os-battle-items'),
+      capture: find('#os-battle-capture'), flee: find('#os-battle-flee'),
     };
-    this.commands.attack.addEventListener('click', () => this.select(ATTACK));
-    this.commands.skill.addEventListener('click', () => {
-      const pp = this.state?.pp ?? [];
-      const slot = pp[this.skillSlot] > 0 ? this.skillSlot : pp.findIndex((value) => value > 0);
-      if (slot >= 0) this.select({ kind: 'skill', slot });
+    this.capsuleName = find('[data-capsule-name]');
+    this.capsuleDescription = find('[data-capsule-description]');
+    this.capsuleRate = find('[data-capture-rate]');
+    this.throwButton = find('[data-throw]');
+    this.captureFx = find('.os-battle-capture-fx');
+    this.flight = find('.os-battle-capsule-flight');
+    this.flash = find('.os-battle-capsule-flash');
+    this.capsuleModel = new CaptureCapsule(this.flight);
+
+    this.commands = COMMANDS.map(({ id, icon, panel }) => {
+      const button = find<HTMLButtonElement>(`[data-command="${id}"]`);
+      button.prepend(icon());
+      button.addEventListener('click', () => this.open(panel, button));
+      return button;
     });
-    this.commands.item.addEventListener('click', () => this.select({ kind: 'item' }));
-    this.commands.fight.addEventListener('click', () => choose(this.command));
-    this.commands.flee.addEventListener('click', () => choose({ kind: 'flee' }));
-    this.commands.capture.addEventListener('click', () => choose({ kind: 'capture' }));
-    this.commands.capture.prepend(iconCompass(14));
-    this.commands.capture.title = '贝尔体力降至 30% 时可捕捉';
-    this.commands.fight.prepend(iconPulse(17));
+    this.skills = SKILLS.map((_, slot) => {
+      const button = find<HTMLButtonElement>(`[data-skill="${slot}"]`);
+      button.addEventListener('click', () => {
+        if (choose({ kind: 'skill', slot })) this.back();
+      });
+      return button;
+    });
+    this.potions = POTIONS.map((id) => {
+      const button = find<HTMLButtonElement>(`[data-potion="${id}"]`);
+      button.prepend(inventoryIcon(id, 20));
+      button.addEventListener('click', () => choose({ kind: 'item', id }));
+      return button;
+    });
+    this.capsules = CAPSULE_IDS.map((id) => {
+      const button = find<HTMLButtonElement>(`[data-capsule="${id}"]`);
+      button.addEventListener('click', () => {
+        this.capsule = id;
+        this.renderCapture();
+        button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      });
+      return button;
+    });
+
+    this.throwButton.addEventListener('click', () => choose({ kind: 'capture', id: this.capsule }));
+    find('[data-confirm-flee]').addEventListener('click', () => choose({ kind: 'flee' }));
+    this.root.querySelectorAll('[data-back]').forEach((button) => button.addEventListener('click', () => this.back()));
+    this.root.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && this.panel !== 'commands' && this.result.hidden) {
+        event.preventDefault();
+        this.back();
+      }
+    });
     this.result.querySelector('button')!.addEventListener('click', finish);
-    this.cards.forEach((card, slot) => card.addEventListener('click', () => this.select({ kind: 'skill', slot })));
+  }
+
+  private showPanel(panel: Panel): void {
+    this.panel = panel;
+    for (const id of Object.keys(this.sections) as Panel[]) this.sections[id].hidden = id !== panel;
+    this.commands.forEach((button, index) =>
+      button.setAttribute('aria-expanded', String(COMMANDS[index].panel === panel)));
+    this.logPanel.inert = panel === 'flee';
+  }
+
+  private open(panel: Panel, trigger: HTMLButtonElement): void {
+    if (!this.state?.canChoose) return;
+    this.trigger = trigger;
+    this.showPanel(panel);
+    if (panel === 'capture' && !this.paintedCapsules) {
+      this.capsules.forEach((button, index) => this.capsuleModel.paintIcon(CAPSULE_IDS[index], button.querySelector('canvas')!));
+      this.paintedCapsules = true;
+    }
+    this.sections[panel].querySelector('button')?.focus({ preventScroll: true });
+  }
+
+  private back(): void {
+    this.showPanel('commands');
+    (this.trigger && !this.trigger.disabled ? this.trigger : this.root).focus({ preventScroll: true });
   }
 
   begin(playerLevel: number): void {
@@ -117,9 +240,11 @@ export class BattleHud {
     this.mount.classList.add('os-battle-active');
     this.root.querySelector('[data-side="player"] [data-level]')!.textContent = `LV ${playerLevel}`;
     this.state = undefined;
-    this.command = ATTACK;
-    this.skillSlot = this.displayedLogCount = 0;
+    this.trigger = undefined;
+    this.capsule = 'basic-capsule';
+    this.displayedLogCount = 0;
     this.log.replaceChildren();
+    this.showPanel('commands');
     this.panels.hidden = false;
     this.result.hidden = true;
   }
@@ -135,8 +260,7 @@ export class BattleHud {
       const card = this.root.querySelector(`[data-side="${side}"]`)!;
       const track = card.querySelector('.os-battle-track')!;
       const fraction = state.hp[side] / BATTLE_HP[side];
-      const hp = card.querySelector('[data-hp]')!;
-      hp.textContent = `${state.hp[side]} / ${BATTLE_HP[side]}`;
+      card.querySelector('[data-hp]')!.textContent = `${state.hp[side]} / ${BATTLE_HP[side]}`;
       track.setAttribute('aria-valuenow', String(state.hp[side]));
       track.toggleAttribute('data-low', fraction <= 0.30);
       track.querySelector('span')!.style.transform = `scaleX(${fraction})`;
@@ -152,9 +276,21 @@ export class BattleHud {
       if (atEnd) this.log.scrollTop = this.log.scrollHeight;
       this.displayedLogCount = state.log.length;
     }
-    if (state.canChoose && ((this.command.kind === 'skill' && state.pp[this.command.slot] === 0) ||
-      (this.command.kind === 'item' && !state.canUseItem))) this.command = ATTACK;
-    this.renderChoices(state);
+
+    this.commands.forEach((button) => { button.disabled = !state.canChoose; });
+    this.skills.forEach((button, slot) => {
+      button.disabled = !state.canChoose || state.pp[slot] === 0;
+      button.querySelector('[data-pp]')!.textContent = `PP ${state.pp[slot]}/${SKILLS[slot].pp}`;
+    });
+    const canHeal = state.canChoose && state.hp.player < BATTLE_HP.player;
+    this.potions.forEach((button, index) => {
+      const available = this.quantity(POTIONS[index]);
+      button.disabled = !canHeal || available === 0;
+      button.querySelector('[data-quantity]')!.textContent = `×${available}`;
+    });
+    this.renderCapture();
+    this.renderAction(state);
+
     if (state.outcome === 'victory' || state.outcome === 'captured') {
       const captured = state.outcome === 'captured';
       this.panels.hidden = true;
@@ -165,46 +301,40 @@ export class BattleHud {
     }
   }
 
-  private select(command: BattleCommand): void {
-    if (!this.state?.canChoose) return;
-    this.command = command;
-    if (command.kind === 'skill') this.skillSlot = command.slot;
-    this.renderChoices(this.state);
+  private quantity(id: BattlePotionId | CapsuleId): number {
+    return this.state?.items.find((stack) => stack.id === id)?.quantity ?? 0;
   }
 
-  private renderChoices(state: BeierBattle['snapshot']): void {
-    const { attack, skill, item, flee, fight, capture } = this.commands;
-    attack.disabled = fight.disabled = flee.disabled = !state.canChoose;
-    skill.disabled = !state.canChoose || !state.pp.some((pp) => pp > 0);
-    item.disabled = !state.canUseItem;
-    item.title = `${INVENTORY_ITEMS.potion.name} ×${state.potions}`;
-    capture.disabled = !state.canCapture;
-    for (const kind of ['attack', 'skill', 'item'] as const) {
-      this.commands[kind].setAttribute('aria-pressed', String(this.command.kind === kind));
-    }
-    this.cards.forEach((card, slot) => {
-      card.disabled = !state.canChoose || state.pp[slot] === 0;
-      card.setAttribute('aria-pressed', String(this.command.kind === 'skill' && this.command.slot === slot));
-      card.querySelector('[data-pp]')!.textContent = `PP ${state.pp[slot]}/${SKILLS[slot].pp}`;
+  private renderCapture(): void {
+    if (!this.state) return;
+    const { name, description } = CAPSULES[this.capsule];
+    const rate = captureRate(this.state.hp.beier / BATTLE_HP.beier, this.capsule);
+    this.capsuleName.textContent = name;
+    this.capsuleDescription.textContent = description;
+    this.capsuleRate.textContent = `${rate}%`;
+    this.capsules.forEach((button, index) => {
+      const id = CAPSULE_IDS[index];
+      button.setAttribute('aria-pressed', String(this.capsule === id));
+      button.querySelector('[data-quantity]')!.textContent = `×${this.quantity(id)}`;
     });
-    const action = state.action;
-    const selected = this.command.kind === 'skill' ? SKILLS[this.command.slot].name
-      : this.command.kind === 'item' ? item.title : '普通攻击';
-    this.status.textContent = action ? `${SIDES[action.actor].name} · ${action.name}`
-      : state.canChoose ? selected : '';
+    this.throwButton.disabled = !this.state.canChoose || this.quantity(this.capsule) === 0;
+  }
+
+  private renderAction({ action, canChoose, captureResult }: BeierBattle['snapshot']): void {
+    if (action?.command.kind === 'capture') {
+      this.status.textContent = captureResult === 'failure' ? '捕捉失败，贝尔挣脱了！'
+        : captureResult === 'success' ? '贝尔已被胶囊收服！' : `投入${action.name}`;
+    } else {
+      this.captureFx.hidden = true;
+      this.status.textContent = action ? `${SIDES[action.actor].name} · ${action.name}` : canChoose ? '我方回合' : '';
+    }
   }
 
   showDamage(hit: BattleHit): void {
     this.damage.hidden = false;
     this.damage.dataset.target = hit.target;
-    this.damage.toggleAttribute('data-critical', hit.critical);
     const value = document.createElement('span');
     value.textContent = `−${hit.damage}`;
-    if (hit.critical) {
-      const marker = document.createElement('small');
-      marker.textContent = '暴击';
-      value.prepend(marker);
-    }
     this.damage.replaceChildren(value);
   }
 
@@ -213,12 +343,32 @@ export class BattleHud {
     this.damage.style.top = `${Math.min(69, Math.max(20, y))}%`;
   }
 
+  positionCapture(id: CapsuleId, elapsed: number, fromX: number, fromY: number, toX: number, toY: number): void {
+    const flight = Math.min(1, elapsed / BATTLE_CAPTURE_FLIGHT_MS);
+    const approach = 1 - (1 - flight) ** 2;
+    const arc = Math.sin(Math.PI * flight) * 10;
+    const settle = Math.min(1, Math.max(0, (elapsed - BATTLE_CAPTURE_FLIGHT_MS) /
+      (BATTLE_CAPTURE_IMPACT_MS - BATTLE_CAPTURE_FLIGHT_MS)));
+    const flicker = Math.abs(Math.sin(Math.PI * 3 * settle)) * (1 - settle);
+
+    this.captureFx.hidden = false;
+    this.flight.style.left = `${fromX + (toX - fromX) * approach}%`;
+    this.flight.style.top = `${fromY + (toY - fromY) * approach - arc}%`;
+    this.flight.style.transform = `translate(-50%, -50%) scale(${1 - 0.60 * settle})`;
+    this.flash.style.left = `${toX}%`;
+    this.flash.style.top = `${toY}%`;
+    this.flash.style.opacity = String(flicker);
+    this.flash.style.transform = `translate(-50%, -50%) scale(${1.7 - 1.25 * settle})`;
+    this.capsuleModel.animate(id, flight, flicker);
+  }
+
   clearDamage(): void {
     this.damage.hidden = true;
   }
 
   hide(): void {
     this.clearDamage();
+    this.captureFx.hidden = true;
     this.root.remove();
   }
 

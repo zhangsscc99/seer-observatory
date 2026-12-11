@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { INVENTORY_STORAGE_KEY, Inventory } from './inventory.ts';
 
 const legacyStorageKey = 'oceanstar.inventory.v1';
+const previousStorageKey = 'oceanstar.inventory.v2';
+const newSupplies = ['small-potion', 'full-potion', 'basic-capsule', 'advanced-capsule', 'super-capsule'];
 
 function memoryStorage() {
   const values = new Map<string, string>();
@@ -21,6 +23,7 @@ test('inventory creates both owned pets and persists the initial supplies', () =
   ]);
   assert.equal(inventory.snapshot.equippedPet, 'yanhuohou');
   assert.deepEqual(inventory.snapshot.items.map(({ id }) => id), ['potion', 'chip']);
+  assert.deepEqual(inventory.snapshot.battleItems.map(({ id }) => id), newSupplies);
   assert.deepEqual(new Inventory(storage).snapshot, inventory.snapshot);
 });
 
@@ -79,8 +82,11 @@ test('inventory preserves trained pets and tools when migrating a legacy save', 
   };
   const retired = ['shell', 'coral', 'crystal', 'kelp'].map((id) => ({ id, quantity: 4, pickedUpAt: 120 }));
   storage.setItem(legacyStorageKey, JSON.stringify({ ...expected, items: [...retired, ...expected.items], autoRotate: false }));
-  assert.deepEqual(new Inventory(storage).snapshot, expected);
-  assert.deepEqual(JSON.parse(storage.getItem(INVENTORY_STORAGE_KEY)!), expected);
+  const migrated = new Inventory(storage).snapshot;
+  const { battleItems, ...bag } = migrated;
+  assert.deepEqual(bag, expected);
+  assert.deepEqual(battleItems.map(({ id }) => id), newSupplies);
+  assert.deepEqual(JSON.parse(storage.getItem(INVENTORY_STORAGE_KEY)!), migrated);
 });
 
 test('inventory grants a missing Beier once when migrating a legacy save', () => {
@@ -93,11 +99,49 @@ test('inventory grants a missing Beier once when migrating a legacy save', () =>
   const migrated = new Inventory(storage);
   assert.deepEqual(migrated.snapshot, {
     pets: [savedPet, { id: 'beier', level: 8, xp: 0, xpNext: 300 }],
-    equippedPet: 'yanhuohou', items: [], scans: ['coral-forest'],
+    equippedPet: 'yanhuohou', items: [], battleItems: migrated.snapshot.battleItems, scans: ['coral-forest'],
     captures: [],
   });
+  assert.deepEqual(migrated.snapshot.battleItems.map(({ id }) => id), newSupplies);
   assert.equal(migrated.removePet('beier'), true);
   assert.deepEqual(new Inventory(storage).snapshot.pets, [savedPet]);
+});
+
+test('v2 saves receive new supplies once and preserve consumed stacks and capture records', () => {
+  const storage = memoryStorage();
+  const prior = new Inventory().snapshot;
+  const captures = [{ pet: 'beier', encounterId: 'ocean-star:beier:0', outcome: 'captured' }];
+  storage.setItem(previousStorageKey, JSON.stringify({
+    ...prior,
+    items: prior.items.filter(({ id }) => id === 'chip'),
+    battleItems: undefined,
+    captures,
+  }));
+  const migrated = new Inventory(storage);
+  assert.deepEqual(migrated.snapshot.items.map(({ id }) => id), ['chip']);
+  assert.deepEqual(migrated.snapshot.battleItems.map(({ id }) => id), newSupplies);
+  assert.deepEqual(migrated.snapshot.captures, captures);
+  assert.equal(migrated.removeItem('basic-capsule', 8), true);
+  assert.equal(migrated.removeItem('full-potion'), true);
+  const restored = new Inventory(storage);
+  assert.deepEqual(restored.snapshot, migrated.snapshot);
+  assert.equal(restored.snapshot.battleItems.find(({ id }) => id === 'full-potion')?.quantity, 1);
+});
+
+test('existing v3 saves keep their combat stocks and depleted capsules', () => {
+  const storage = memoryStorage();
+  const { items, battleItems, ...saved } = new Inventory().snapshot;
+  const remaining = battleItems.filter(({ id }) => id !== 'basic-capsule');
+  storage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify({ ...saved, items: [...items, ...remaining] }));
+
+  const restored = new Inventory(storage);
+  assert.deepEqual(restored.snapshot.items, items);
+  assert.deepEqual(restored.snapshot.battleItems, remaining);
+  assert.equal(restored.removeItem('basic-capsule'), false);
+  assert.equal(restored.addItem('basic-capsule', 2, 120), true);
+  assert.equal(restored.removeItem('basic-capsule'), true);
+  assert.deepEqual(restored.snapshot.battleItems.at(-1), { id: 'basic-capsule', quantity: 1, pickedUpAt: 120 });
+  assert.deepEqual(new Inventory(storage).snapshot, restored.snapshot);
 });
 
 test('inventory recovers from malformed or inaccessible storage', () => {

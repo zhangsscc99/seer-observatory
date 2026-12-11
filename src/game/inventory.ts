@@ -24,6 +24,8 @@ interface PetSpecies {
   readonly abilities: Readonly<Record<string, number>>;
 }
 
+export const BASIC_ATTACK_POWER = 32;
+
 export const PET_SPECIES = {
   yanhuohou: {
     name: '炎火猴', number: '008', element: '火系', temperament: '勇敢',
@@ -32,7 +34,7 @@ export const PET_SPECIES = {
     skills: [
       { name: '火花', power: 40, pp: 25 },
       { name: '烈焰冲撞', power: 60, pp: 20 },
-      { name: '聚气', power: null, pp: 20 },
+      { name: '撞击', power: BASIC_ATTACK_POWER, pp: 20 },
       { name: '火焰车', power: 55, pp: 25 },
     ],
     abilities: { 体力: 64, 攻击: 52, 防御: 36, 特攻: 48, 特防: 34, 速度: 56 },
@@ -59,8 +61,28 @@ interface ItemDefinition {
   readonly source: string;
 }
 
+const FIELD_SUPPLIES = '赛尔号 · 探索补给';
+
+export const BATTLE_POTIONS = {
+  'small-potion': { name: '小型体力药剂', heal: 20, description: '为出战精灵恢复 20 点体力。', source: FIELD_SUPPLIES },
+  potion: { name: '体力药剂', heal: 50, description: '为出战精灵恢复 50 点体力。', source: FIELD_SUPPLIES },
+  'full-potion': { name: '全恢复药剂', heal: 'full', description: '为出战精灵恢复全部体力。', source: FIELD_SUPPLIES },
+} as const satisfies Record<string, ItemDefinition & { readonly heal: number | 'full' }>;
+
+export type BattlePotionId = keyof typeof BATTLE_POTIONS;
+
+export const CAPSULES = {
+  'basic-capsule': { name: '普通胶囊', bonus: 0, description: '用于捕捉野外精灵。目标体力越低，成功率越高。', source: FIELD_SUPPLIES },
+  'advanced-capsule': { name: '高级胶囊', bonus: 10, description: '捕捉成功率提高 10 个百分点。', source: FIELD_SUPPLIES },
+  'super-capsule': { name: '超能胶囊', bonus: 15, description: '捕捉成功率提高 15 个百分点，最高可达 100%。', source: FIELD_SUPPLIES },
+} as const satisfies Record<string, ItemDefinition & { readonly bonus: number }>;
+
+export type CapsuleId = keyof typeof CAPSULES;
+
 export const INVENTORY_ITEMS = {
-  potion: { name: '体力药剂', description: '为精灵补充体力的便携药剂。', source: '赛尔号 · 探索补给' },
+  ...BATTLE_POTIONS,
+  ...CAPSULES,
+  potion: { ...BATTLE_POTIONS.potion, description: '为精灵补充体力的便携药剂。' },
   chip: { name: '经验芯片', description: '储存训练经验的晶片，可用于精灵培养。', source: '赛尔号 · 训练补给' },
 } as const satisfies Record<string, ItemDefinition>;
 
@@ -90,14 +112,28 @@ export interface InventoryState {
   readonly pets: readonly OwnedPet[];
   readonly equippedPet: PetId | null;
   readonly items: readonly InventoryStack[];
+  readonly battleItems: readonly InventoryStack[];
   readonly scans: readonly ScanId[];
   readonly captures: readonly PetCapture[];
 }
 
-export const INVENTORY_STORAGE_KEY = 'oceanstar.inventory.v2';
+export const INVENTORY_STORAGE_KEY = 'oceanstar.inventory.v3';
+const PREVIOUS_STORAGE_KEY = 'oceanstar.inventory.v2';
 const LEGACY_STORAGE_KEY = 'oceanstar.inventory.v1';
 type InventoryStorage = Pick<Storage, 'getItem' | 'setItem'>;
 type InventoryListener = (state: InventoryState) => void;
+
+const NEW_BATTLE_SUPPLIES = [
+  { id: 'small-potion', quantity: 4 },
+  { id: 'full-potion', quantity: 2 },
+  { id: 'basic-capsule', quantity: 8 },
+  { id: 'advanced-capsule', quantity: 4 },
+  { id: 'super-capsule', quantity: 2 },
+] as const;
+
+function itemCollection(id: InventoryItemId): 'items' | 'battleItems' {
+  return NEW_BATTLE_SUPPLIES.some((stack) => stack.id === id) ? 'battleItems' : 'items';
+}
 
 function starterPet(id: PetId): OwnedPet {
   return { id, ...PET_SPECIES[id].starter };
@@ -112,6 +148,7 @@ function starterInventory(): InventoryState {
       { id: 'potion', quantity: 3, pickedUpAt },
       { id: 'chip', quantity: 2, pickedUpAt },
     ],
+    battleItems: NEW_BATTLE_SUPPLIES.map((stack) => ({ ...stack, pickedUpAt })),
     scans: [],
     captures: [],
   };
@@ -148,19 +185,28 @@ function isCapture(capture: PetCapture): boolean {
     (capture.outcome === undefined || capture.outcome === 'victory' || capture.outcome === 'captured'));
 }
 
-function restoreInventory(raw: string, fromLegacySave: boolean): InventoryState | undefined {
+function restoreInventory(raw: string, version: 1 | 2 | 3): InventoryState | undefined {
   const saved = JSON.parse(raw) as Partial<InventoryState> | null;
   if (!saved || !Array.isArray(saved.pets) || !Array.isArray(saved.items) || !Array.isArray(saved.scans)) return;
 
   const pets = [...new Map(saved.pets.filter(isOwnedPet).map((pet) => [pet.id, pet])).values()];
-  if (fromLegacySave && !pets.some(({ id }) => id === 'beier')) pets.push(starterPet('beier'));
-  const items = [...new Map(saved.items.filter(isStack).map((item) => [item.id, item])).values()];
+  if (version === 1 && !pets.some(({ id }) => id === 'beier')) pets.push(starterPet('beier'));
+  const battleStacks = Array.isArray(saved.battleItems) ? saved.battleItems : [];
+  const stacks = [...new Map([...saved.items, ...battleStacks].filter(isStack).map((item) => [item.id, item])).values()];
+  const items = stacks.filter(({ id }) => itemCollection(id) === 'items');
+  const battleItems = stacks.filter(({ id }) => itemCollection(id) === 'battleItems');
+  if (version < 3) {
+    const pickedUpAt = Date.now();
+    for (const stack of NEW_BATTLE_SUPPLIES) {
+      if (!battleItems.some(({ id }) => id === stack.id)) battleItems.push({ ...stack, pickedUpAt });
+    }
+  }
   const scans = [...new Set(saved.scans.filter((id) => Object.hasOwn(SCAN_SITES, id)))];
   const captures = Array.isArray(saved.captures)
     ? [...new Map(saved.captures.filter(isCapture).map((capture) => [capture.encounterId, capture])).values()]
     : [];
   return {
-    pets, items, scans, captures,
+    pets, items, battleItems, scans, captures,
     equippedPet: pets.find(({ id }) => id === saved.equippedPet)?.id ?? pets[0]?.id ?? null,
   };
 }
@@ -176,8 +222,9 @@ export class Inventory {
     let raw: string | null | undefined;
     try {
       raw = storage?.getItem(INVENTORY_STORAGE_KEY);
-      const saved = raw || storage?.getItem(LEGACY_STORAGE_KEY);
-      if (saved) restored = restoreInventory(saved, !raw);
+      const previous = raw ? null : storage?.getItem(PREVIOUS_STORAGE_KEY);
+      const saved = raw || previous || storage?.getItem(LEGACY_STORAGE_KEY);
+      if (saved) restored = restoreInventory(saved, raw ? 3 : previous ? 2 : 1);
     } catch {
       // Storage may be disabled, full, or contain an incomplete save.
     }
@@ -197,26 +244,30 @@ export class Inventory {
 
   addItem(id: InventoryItemId, quantity = 1, pickedUpAt = Date.now()): boolean {
     if (!Object.hasOwn(INVENTORY_ITEMS, id) || !isCount(quantity) || !isTimestamp(pickedUpAt)) return false;
-    const old = this.state.items.find((item) => item.id === id);
+    const collection = itemCollection(id);
+    const stacks = this.state[collection];
+    const old = stacks.find((item) => item.id === id);
     if (!old) {
-      this.update({ items: [...this.state.items, { id, quantity, pickedUpAt }] });
+      this.update({ [collection]: [...stacks, { id, quantity, pickedUpAt }] });
       return true;
     }
     const total = old.quantity + quantity;
     if (!isCount(total)) return false;
-    this.update({ items: this.state.items.map((item) => item === old
+    this.update({ [collection]: stacks.map((item) => item === old
       ? { id, quantity: total, pickedUpAt: Math.max(pickedUpAt, old.pickedUpAt) }
       : item) });
     return true;
   }
 
   removeItem(id: InventoryItemId, quantity = 1): boolean {
-    const old = this.state.items.find((item) => item.id === id);
+    const collection = itemCollection(id);
+    const stacks = this.state[collection];
+    const old = stacks.find((item) => item.id === id);
     if (!old || !isCount(quantity) || quantity > old.quantity) return false;
-    const items = quantity === old.quantity
-      ? this.state.items.filter((item) => item !== old)
-      : this.state.items.map((item) => item === old ? { ...item, quantity: old.quantity - quantity } : item);
-    this.update({ items });
+    const updated = quantity === old.quantity
+      ? stacks.filter((item) => item !== old)
+      : stacks.map((item) => item === old ? { ...item, quantity: old.quantity - quantity } : item);
+    this.update({ [collection]: updated });
     return true;
   }
 

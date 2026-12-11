@@ -29,13 +29,36 @@ const inventoryGlyphs = {
   close: 'm6 6 12 12M18 6 6 18',
   flame: 'M13 2c1 6 7 7 7 13a8 8 0 0 1-16 0c0-4 3-6 4-8 0 3 1 4 2 5 2-2 4-5 3-10Zm-1 12c-2 2-3 3-3 5a3 3 0 0 0 6 0c0-2-1-3-3-5Z',
   droplet: 'M12 2c3 5 7 8 7 13a7 7 0 0 1-14 0c0-5 4-8 7-13Zm-4 13c0 2 1 3 2 4',
+  'small-potion': 'M9 4h6m-5 0v6l-4 6a3 3 0 0 0 2.5 4.5h7a3 3 0 0 0 2.5-4.5l-4-6V4M9 14h6',
   potion: 'M9 3h6m-5 0v6l-5 7a3 3 0 0 0 2.5 5h9a3 3 0 0 0 2.5-5l-5-7V3m-7 12h10m-5 1v3m-1.5-1.5h3',
+  'full-potion': 'M9 3h6v4l3 3v9a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-9l3-3Zm0 4h6m-3 5v6m-3-3h6',
   chip: 'M6 6h12v12H6zM9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4m-8-7-4 5h3l-1 3',
   empty: 'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4m-7-8h6m-3-3v6',
   sparkle: 'M12 2c.8 6 3 9.2 10 10-7 .8-9.2 4-10 10-.8-6-3-9.2-10-10 7-.8 9.2-4 10-10Z',
 } as const;
 
-export function inventoryIcon(name: keyof typeof inventoryGlyphs, size = 20): SVGSVGElement {
+const capsuleGlyphs = {
+  'basic-capsule': 'M15.5 12h2.25',
+  'advanced-capsule': 'M15 10.5h3m-3 3h3',
+  'super-capsule': 'M16.5 9.5v5m-2.5-2.5h5',
+} as const;
+
+export function inventoryIcon(name: keyof typeof inventoryGlyphs | keyof typeof capsuleGlyphs, size = 20): SVGSVGElement {
+  switch (name) {
+    case 'basic-capsule':
+    case 'advanced-capsule':
+    case 'super-capsule': {
+      const transform = 'rotate(-32 12 12)';
+      return createIcon(size, [
+        { tag: 'rect', attrs: { x: '2', y: '6', width: '20', height: '12', rx: '6',
+          fill: 'currentColor', 'fill-opacity': '.18', transform } },
+        { tag: 'path', attrs: { d: 'M12 6.8h4a5.2 5.2 0 0 1 0 10.4h-4Z', stroke: 'none',
+          fill: 'var(--os-capsule-accent, currentColor)', 'fill-opacity': '.5', transform } },
+        { tag: 'path', attrs: { d: 'M12 6v12m-6-7.7c.5-.8 1.3-1.2 2.6-1.2', transform } },
+        { tag: 'path', attrs: { d: capsuleGlyphs[name], 'stroke-width': '1.3', transform } },
+      ]);
+    }
+  }
   return createIcon(size, [{ tag: 'path', attrs: { d: inventoryGlyphs[name] } }]);
 }
 
@@ -55,6 +78,12 @@ export function iconSettings(size = 20): SVGSVGElement {
 export function iconClose(size = 20): SVGSVGElement {
   return createIcon(size, [
     { tag: 'path', attrs: { d: 'm6.5 6.5 11 11m0-11-11 11' } },
+  ]);
+}
+
+export function iconExit(size = 20): SVGSVGElement {
+  return createIcon(size, [
+    { tag: 'path', attrs: { d: 'M11 5H5v14h6m-2-7h12m-4-4 4 4-4 4' } },
   ]);
 }
 
