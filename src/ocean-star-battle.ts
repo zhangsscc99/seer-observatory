@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { Sfx } from './audio/sfx.ts';
 import type { Inventory } from './game/inventory.ts';
 import {
-  BATTLE_INTRO_MS, BATTLE_PUSH_MS, BATTLE_TURN_MS, BeierBattle, battleIntro, smoothstep, type BattleCommand, type BattleOutcome,
+  BATTLE_CAPTURE_IMPACT_MS, BATTLE_INTRO_MS, BATTLE_PUSH_MS, BATTLE_TURN_MS, BeierBattle, battleIntro, smoothstep,
+  type BattleCommand, type BattleOutcome,
 } from './game/ocean-star-battle.ts';
 import { COMPANION } from './game/ocean-star-pets.ts';
 import { supportHeightAt } from './game/ocean-star.ts';
@@ -119,6 +120,9 @@ export class OceanStarBattle {
     const now = performance.now();
     const session = this.session;
     if (session?.introMs === undefined || session.returnAt !== undefined || !session.rounds.choose(command, now)) return false;
+    if (command.kind === 'skill' || command.kind === 'capture' || command.kind === 'item') {
+      this.hud.fadeForAction(command.kind === 'capture' ? BATTLE_CAPTURE_IMPACT_MS : BATTLE_TURN_MS);
+    }
     this.syncRound(session, now);
     return true;
   }

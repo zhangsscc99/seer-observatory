@@ -437,6 +437,57 @@ async function waitForPlayerOrResult(page) {
   return state.jsonValue();
 }
 
+async function verifyActionHudHidden(page, kind) {
+  const sample = await page.waitForFunction((kind) => {
+    const { battle } = window.__seer;
+    const action = battle.inspect()?.rounds.action;
+    if (action?.actor !== 'player' || action.command.kind !== kind) return;
+    const root = document.getElementById('osBattle');
+    const header = root.querySelector('.os-battle-header');
+    const panels = root.querySelector('.os-battle-panels');
+    const controls = root.querySelector('.os-battle-controls');
+    const opacity = (element) => Number(getComputedStyle(element).opacity);
+    if (opacity(header) !== 0 || opacity(panels) * opacity(controls) !== 0) return;
+
+    if (kind === 'skill') {
+      const damage = root.querySelector('.os-battle-damage[data-target="beier"]:not([hidden]) span');
+      if (!damage || opacity(damage) < 0.95) return;
+      const { top, right, bottom, left } = damage.getBoundingClientRect();
+      if (left < 0 || top < 0 || right > innerWidth || bottom > innerHeight) return;
+    }
+    if (kind === 'capture' && (!battle.capsule.sprite.visible ||
+      battle.capsule.sprite.position.distanceToSquared(battle.captureTarget) <= 1e-6)) return;
+
+    const control = root.querySelector('[data-battle-panel]:not([hidden]) [data-back], [data-battle-panel]:not([hidden]) [data-command="fight"]');
+    const { x, y, width, height } = control.getBoundingClientRect();
+    const point = { x: x + width / 2, y: y + height / 2 };
+    const { effect } = header.getAnimations()[0];
+    const { duration } = effect.getComputedTiming();
+    const times = effect.getKeyframes().map(({ computedOffset }) => computedOffset * duration);
+    return {
+      point, times,
+      inert: header.inert && panels.inert,
+      pointers: [header, panels, control].map((element) => getComputedStyle(element).pointerEvents),
+      hit: document.elementFromPoint(point.x, point.y)?.id,
+    };
+  }, kind, { timeout: 4000 });
+  const { point, times, inert, pointers, hit } = await sample.jsonValue();
+  const [start, hidden, fadeIn, end] = times;
+  assert.ok(start === 0 && hidden >= 180 && hidden <= 260, `fade-out took ${hidden}ms`);
+  assert.ok(fadeIn - hidden >= 700 && fadeIn - hidden <= 1100, `full hide lasted ${fadeIn - hidden}ms`);
+  assert.ok(end - fadeIn >= 180 && end - fadeIn <= 260, `fade-in took ${end - fadeIn}ms`);
+  assert.equal(inert, true);
+  assert.deepEqual(pointers, ['none', 'none', 'none']);
+  assert.equal(hit, 'game', 'tapping an invisible command must hit the scene');
+  return point;
+}
+
+async function verifyActionHudRestored(page) {
+  const parts = await page.locator('#osBattle > :is(.os-battle-header, .os-battle-panels)').evaluateAll((elements) =>
+    elements.map((element) => [getComputedStyle(element).opacity, element.inert]));
+  assert.deepEqual(parts, [['1', false], ['1', false]]);
+}
+
 async function tapSkill(page, skill = 1) {
   await page.locator(`#osBattle [data-skill="${skill}"]`).tap();
 }
@@ -495,7 +546,7 @@ async function shootCaptureThrow(page, throwButton, shoot) {
   }
 }
 
-export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir) {
+export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, actionShotsDir) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(async () => {
     const { oceanStar, cam, setQuality } = window.__seer;
@@ -505,6 +556,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir) {
   await pauseFrames(page, 24);
   if (shotsDir) mkdirSync(shotsDir, { recursive: true });
   if (capsuleShotsDir) mkdirSync(capsuleShotsDir, { recursive: true });
+  if (actionShotsDir) mkdirSync(actionShotsDir, { recursive: true });
   const shoot = async (name, directory = shotsDir) => {
     if (!directory) return;
     const { width, height } = page.viewportSize();
@@ -581,6 +633,11 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir) {
   await damage.waitFor({ state: 'visible', timeout: 10000 });
   assert.match(await damage.innerText(), /−8/);
   assert.equal(await page.locator('#osBattle [data-side="beier"] [data-hp]').innerText(), '29 / 37');
+  const fightPoint = await verifyActionHudHidden(page, 'skill');
+  await page.touchscreen.tap(fightPoint.x, fightPoint.y);
+  const moves = page.locator('#os-battle-skills');
+  assert.equal(await moves.evaluate((section) => section.getAnimations().length), 0, 'tapping the hidden fight button must not highlight moves');
+  if (actionShotsDir) await shoot('01-skill', actionShotsDir);
   await shoot('a78-01-direct-hit');
 
   await page.waitForFunction(() => window.__seer.battle.inspect().rounds.action?.actor === 'beier');
@@ -591,13 +648,15 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir) {
   assert.ok(round.log.length >= 3 && round.round === 2);
   assert.deepEqual(round.pp, playerAction.pp);
   assert.match(await page.locator('#osBattle [role="log"]').innerText(), /撞击.*8/);
+  await verifyActionHudRestored(page);
+  if (actionShotsDir) await shoot('04-restored', actionShotsDir);
 
   const panels = page.locator('.os-battle-panels');
   const bounds = await panels.boundingBox();
   await page.locator(selector('fight')).tap();
-  const moves = page.locator('#os-battle-skills');
   assert.ok(await moves.evaluate((section) =>
     document.activeElement === section && section.getAnimations().some(({ playState }) => playState === 'running')));
+  await verifyActionHudRestored(page);
   await shoot('a78-02-fight-highlight');
   assert.deepEqual(await readRound(), round, 'the fight button must leave combat state intact');
   assert.deepEqual(await panels.boundingBox(), bounds);
@@ -616,12 +675,14 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir) {
   const exhausted = await readRound();
   await tackle.tap({ force: true });
   assert.deepEqual(await readRound(), exhausted, 'tapping an exhausted move must leave combat state intact');
+  await verifyActionHudRestored(page);
   await page.waitForFunction(() => !document.querySelector('#os-battle-skills').getAnimations().length);
   await shoot('a78-03-no-pp');
   await setTacklePp(round.pp[2]);
 
   const items = page.locator('[data-battle-panel="items"]');
   await page.locator(selector('item')).tap();
+  await verifyActionHudRestored(page);
   await verifyPanelFits(page, items);
   assert.deepEqual(await items.locator('[data-potion] strong').allTextContents(), ['小型体力药剂', '体力药剂', '全恢复药剂']);
   assert.deepEqual(await items.locator('[data-potion] small').allTextContents(), ['+20 HP', '+50 HP', '恢复至满']);
@@ -631,6 +692,13 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir) {
   await potion.tap();
   assert.equal(await potion.locator('[data-quantity]').innerText(), `×${Number(potionsBefore.slice(1)) - 1}`);
   await page.waitForFunction(() => document.querySelector('#osBattle [data-side="player"] [data-hp]').textContent === '64 / 64');
+  const backPoint = await verifyActionHudHidden(page, 'item');
+  if (actionShotsDir) await shoot('03-item', actionShotsDir);
+  await page.waitForFunction(() => document.querySelector('.os-battle-header').getAnimations()[0]?.currentTime >= 950,
+    undefined, { timeout: 4000 });
+  await page.touchscreen.tap(backPoint.x, backPoint.y);
+  await verifyActionHudRestored(page);
+  assert.ok(await items.isVisible(), 'the tap that restores the HUD must leave the current panel open');
   await waitForPlayerOrResult(page);
   assert.match(await page.locator('#osBattle [role="log"]').innerText(), /使用小型体力药剂.*恢复 12 HP/);
   await items.getByRole('button', { name: '返回' }).tap();
@@ -661,6 +729,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir) {
   await basic.tap();
   assert.equal(await basic.getAttribute('aria-pressed'), 'true');
   assert.equal(await capsuleRate.innerText(), '15%');
+  await verifyActionHudRestored(page);
 
   const ordinaryCount = Number((await basic.locator('[data-quantity]').innerText()).slice(1));
   await setRolls(page, [0.99], 0.90);
@@ -671,6 +740,8 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir) {
   };
   page.on('request', recordRequest);
   await throwButton.tap();
+  await verifyActionHudHidden(page, 'capture');
+  if (actionShotsDir) await shoot('02-capsule-flight', actionShotsDir);
   assert.equal(await basic.locator('[data-quantity]').innerText(), `×${ordinaryCount - 1}`);
   await page.locator('.os-battle-status').filter({ hasText: '捕捉失败' }).waitFor({ state: 'visible' });
   await page.waitForFunction(() => window.__seer.battle.inspect()?.rounds.action?.actor === 'beier');
@@ -733,6 +804,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir) {
   const confirm = page.getByRole('alertdialog', { name: '是否逃离这场战斗？' });
   await page.locator(selector('flee')).tap();
   await confirm.waitFor({ state: 'visible' });
+  await verifyActionHudRestored(page);
   await verifyPanelFits(page, confirm);
   await shoot('a69-a70-04-flee');
   await confirm.getByRole('button', { name: '取消', exact: true }).tap();
@@ -780,6 +852,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir) {
   await openCapture(15);
   for (let turn = 0; turn < 6; turn++) {
     await throwButton.tap();
+    if (turn === 0) await verifyActionHudHidden(page, 'capture');
     round = await waitForPlayerOrResult(page);
     if (round.outcome) break;
   }
