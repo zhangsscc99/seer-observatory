@@ -133,11 +133,13 @@ export async function verifyDemoSession(browser, url, shotsDir) {
   let shallow;
   let deep;
   let inventory;
+  let storageKeys;
   try {
     const { page } = visitor;
     const entry = await readSession(page);
     verifyStarter(entry, preferences);
     inventory = entry.inventory;
+    storageKeys = Object.keys(entry.stored).sort();
     const layout = await page.evaluate(readScene);
     shallow = fingerprint(layout);
     assert.equal(shallow.wildCount, 12);
@@ -195,5 +197,5 @@ export async function verifyDemoSession(browser, url, shotsDir) {
   } finally {
     await secondVisitor.context.close();
   }
-  return { shallow, deep };
+  return { shallow, deep, storageKeys };
 }

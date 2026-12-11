@@ -185,7 +185,12 @@ export async function verifyBattleOcclusion(page, shotsDir) {
     await shoot('01-before');
     await page.touchscreen.tap(target.x, target.y);
     await page.locator('#osBattle').waitFor({ state: 'visible', timeout: 12000 });
-    await page.waitForFunction(() => window.__seer.oceanStar.getBattleOcclusionReport().every(({ opacity }) => opacity === 0));
+    await page.waitForFunction(() => {
+      const { oceanStar } = window.__seer;
+      const fades = oceanStar.getBattleOcclusionReport();
+      return oceanStar.battleOcclusion.shot === 'two-shot' && fades.length > 0 &&
+        fades.every(({ opacity, target }) => opacity === 0 && target === 0);
+    }, undefined, { timeout: 12000 });
     const during = await snapshot(page);
     assert.deepEqual(during.faded.filter(({ pass }) => pass === 'main'), [{ id: CORAL, opacity: 0, pass: 'main' }]);
     assert.ok(during.faded.every(({ id, opacity }) => id === CORAL && opacity === 0));
@@ -212,7 +217,11 @@ export async function verifyBattleOcclusion(page, shotsDir) {
     verifyFade(frames.filter(({ returning }) => returning), CORAL, 1);
     if (shotsDir) await page.locator('#osToast[aria-hidden="true"]').waitFor({ state: 'attached' });
     await shoot('03-restored');
-    return occluded;
+    return {
+      occludedBefore: covered.map((pixels, index) => 1 - pixels / total[index]),
+      occluded,
+      matrixHash: Buffer.from(before.transforms).toString('hex'),
+    };
   } finally {
     await page.evaluate(() => {
       window.__battleOcclusionProbe.cleanup();

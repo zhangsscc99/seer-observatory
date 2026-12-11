@@ -2209,9 +2209,11 @@ try {
   step(`A74 ${frozenLayout.elements} elements match 6742aa6, max position/size delta ${frozenLayout.maxPosition.toFixed(2)}px/${frozenLayout.maxSize.toFixed(2)}px, same order and font sizes`);
   step(`A74 position/size delta variance ${frozenLayout.positionVariance.toFixed(4)}px²/${frozenLayout.sizeVariance.toFixed(4)}px²`);
   step('A75 both first frames contain only GLB model meshes and transparent pixels below the model');
-  const occluded = await verifyBattleOcclusion(page,
+  const { occludedBefore, occluded, matrixHash } = await verifyBattleOcclusion(page,
     process.env.SEER_A85_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a85') : undefined);
-  step(`A85 two camera poses, smooth fades and exact instance/collision restore, pet occlusion ${occluded.map((fraction) => (fraction * 100).toFixed(1)).join('% / ')}%`);
+  const petPixelPercent = (fractions) => fractions.map((fraction) => `${(fraction * 100).toFixed(2)}%`).join(' / ');
+  step(`A85 pet occlusion ${petPixelPercent(occludedBefore)} → ${petPixelPercent(occluded)}, two camera poses, smooth fades and exact instance/collision restore`);
+  step(`A85 instance matrix SHA-256 ${matrixHash}`);
   const battle = await verifyOceanStarBattle(page,
     process.env.SEER_BATTLE_SHOTS ? path.join(ROOT, 'e2e/shots/battle') : undefined,
     process.env.SEER_CAPSULE_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a80') : undefined);
@@ -2227,10 +2229,13 @@ try {
 {
   const browser = await launchChromium();
   try {
-    const { shallow, deep } = await verifyDemoSession(browser, qsUrl,
+    const { shallow, deep, storageKeys } = await verifyDemoSession(browser, qsUrl,
       process.env.SEER_DEMO_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a84') : undefined);
     step(`A84 ${shallow.wildCount} wild Beier and ${deep.pickupCount} pickups, same poses over two refreshes and in isolated contexts, ` +
-      `wild coordinate hash ${shallow.coordinates.slice(0, 16)}, initial stock and codex, preferences-only game storage`);
+      'initial stock and codex, preferences-only game storage');
+    step(`A84 wild-coordinate SHA-256 ${shallow.coordinates}`);
+    step(`A84 entity SHA-256 shallow ${shallow.entities} deep ${deep.entities}`);
+    step(`A84 localStorage keys ${JSON.stringify(storageKeys)}`);
   } finally {
     await browser.close().catch(() => {});
   }
