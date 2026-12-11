@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
 const selector = (command) => `#osBattle [data-command="${command}"]`;
@@ -49,11 +49,11 @@ async function findTapPoint(page, preferredIndex, touch = true) {
   return target;
 }
 
-async function observeIntro(page, capture) {
-  await page.evaluate((captureFrame) => {
+async function observeIntro(page) {
+  await page.evaluate(() => {
     const { post, battle, camera, oceanStar } = window.__seer;
     const render = post.render;
-    const trace = { peak: null, picture: null, travel: 0, clearance: Infinity, faded: false, near: Infinity };
+    const trace = { peak: null, travel: 0, clearance: Infinity, faded: false, near: Infinity };
     window.__battleTrace = trace;
     post.render = function () {
       render.call(this);
@@ -72,20 +72,9 @@ async function observeIntro(page, capture) {
       const { opacity, others } = oceanStar.pets.getBeierVisibility();
       trace.faded ||= others > 0 && opacity > 0 && opacity < 1;
       const lens = post.getBattleLens();
-      if (lens.distortion >= 1.03 && lens.vignette > 0.25 && lens.flash > 0.56) {
-        if (trace.peak) return;
-        trace.peak = lens;
-        if (captureFrame) {
-          const frame = document.createElement('canvas');
-          const scene = post.renderer.domElement;
-          frame.width = scene.clientWidth;
-          frame.height = scene.clientHeight;
-          frame.getContext('2d').drawImage(scene, 0, 0, frame.width, frame.height);
-          trace.picture = frame.toDataURL('image/png').split(',')[1];
-        }
-      }
+      if (lens.distortion >= 1.03 && lens.vignette > 0.25 && lens.flash > 0.56) trace.peak ??= lens;
     };
-  }, capture);
+  });
 }
 
 async function startBattle(page, target, input = 'touch') {
@@ -140,60 +129,139 @@ async function startBattle(page, target, input = 'touch') {
   return { ...opening, introMs: ready.introMs };
 }
 
-async function verifyHud(page) {
-  const { width, height } = page.viewportSize();
-  const data = await page.locator('#osBattle').evaluate((hud) => {
-    const items = [...hud.querySelectorAll('.os-battle-card')].map((card) => ({
-      name: card.querySelector('strong').textContent,
-      loaded: card.querySelector('img').naturalWidth > 0,
-      lv: card.querySelector('[data-level]').textContent,
-      hp: card.querySelector('[data-hp]').textContent,
-      meter: card.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'),
-      left: card.getBoundingClientRect().left,
-    }));
-    const panels = [...hud.querySelectorAll('[data-battle-panel]')].map((panel) => ({
-      role: panel.dataset.battlePanel, x: panel.offsetLeft, y: panel.offsetTop,
-    }));
-    const skills = [...hud.querySelectorAll('[data-skill]')].map((skill) => ({
-      label: skill.innerText, x: skill.getBoundingClientRect().left, y: skill.getBoundingClientRect().top,
-    }));
+async function verifyWhiteText(page) {
+  const unreadable = await page.locator('#osBattle').evaluate((hud) => {
     const texts = [];
     const walker = document.createTreeWalker(hud, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const node = walker.currentNode;
       const parent = node.parentElement;
       if (!node.textContent.trim() || !parent.getClientRects().length || parent.closest('[hidden]')) continue;
-      const color = getComputedStyle(parent).color.match(/[\d.]+/g).map(Number);
-      const [r, g, b, a = 1] = color;
-      texts.push({ text: node.textContent.trim(), luma: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255, a });
+      const color = getComputedStyle(parent).color;
+      if (color !== 'rgb(255, 255, 255)') texts.push({ text: node.textContent.trim(), color });
     }
-    return { items, panels, skills, texts, scrollW: document.documentElement.scrollWidth };
+    return texts;
   });
-  assert.deepEqual(data.items.map(({ name, loaded, lv, hp, meter }) => ({ name, loaded, lv, hp, meter })), [
+  assert.deepEqual(unreadable, []);
+}
+
+async function verifyPanelFits(page, panel) {
+  const { width, height } = page.viewportSize();
+  const box = await panel.boundingBox();
+  assert.ok(box && box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height,
+    'the panel must fit in the viewport');
+  assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth, window.scrollY]), [width, 0]);
+  await verifyWhiteText(page);
+}
+
+async function verifyHud(page) {
+  const { width, height } = page.viewportSize();
+  const cards = await page.locator('.os-battle-card').evaluateAll((items) => items.map((card) => ({
+    name: card.querySelector('strong').textContent,
+    loaded: card.querySelector('img').naturalWidth > 0,
+    lv: card.querySelector('[data-level]').textContent,
+    hp: card.querySelector('[data-hp]').textContent,
+    meter: card.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'),
+    left: card.getBoundingClientRect().left,
+  })));
+  assert.deepEqual(cards.map(({ name, loaded, lv, hp, meter }) => ({ name, loaded, lv, hp, meter })), [
     { name: '炎火猴', loaded: true, lv: 'LV 18', hp: '64 / 64', meter: '64' },
     { name: '贝尔', loaded: true, lv: 'LV 8', hp: '37 / 37', meter: '37' },
   ]);
-  assert.ok(data.items[0].left < data.items[1].left, 'player status belongs on the left');
-  assert.deepEqual(data.panels.map(({ role }) => role), ['log', 'skills', 'commands']);
-  assert.equal(new Set(data.panels.map(({ y }) => y)).size, 1);
-  assert.ok(data.panels.every((panel, i) => i === 0 || panel.x > data.panels[i - 1].x));
-  assert.equal(data.skills.length, 4);
-  assert.equal(new Set(data.skills.map(({ x }) => x)).size, 2);
-  assert.equal(new Set(data.skills.map(({ y }) => y)).size, 2);
-  assert.ok(data.skills.every(({ label }) => /威力\s+[\d—]+[\s\S]*PP\s+\d+\/\d+/.test(label)));
-  assert.ok(data.texts.length >= 20);
-  assert.deepEqual(data.texts.filter(({ luma, a }) => luma < 0.80 || a < 0.9), []);
-  assert.equal(data.scrollW, width);
-  for (const command of ['attack', 'skill', 'item', 'flee', 'fight', 'capture']) {
-    assert.ok(await page.locator(selector(command)).isVisible(), `missing ${command} command`);
+  assert.ok(cards[0].left < cards[1].left, 'player status belongs on the left');
+  const commands = page.locator('[data-battle-panel="commands"]');
+  assert.deepEqual((await commands.getByRole('button').allTextContents()).map((text) => text.trim()),
+    ['战斗', '道具', '捕捉', '逃跑']);
+  for (const label of ['攻击', '技能']) {
+    assert.equal(await page.locator('#osBattle').getByRole('button', { name: label, exact: true }).count(), 0);
   }
-  assert.ok(await page.locator(selector('capture')).isDisabled());
-  for (const command of ['attack', 'skill', 'flee']) {
-    const bounds = await page.locator(selector(command)).boundingBox();
-    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.y >= 0 && bounds.y + bounds.height <= height,
-      `${command} extends outside the viewport`);
+  assert.equal(await page.locator('#osBattle [data-skill]:visible').count(), 0);
+  const primary = await page.locator(selector('fight')).boundingBox();
+  const commandArea = await commands.boundingBox();
+  assert.ok(Math.abs(primary.x + primary.width / 2 - commandArea.x - commandArea.width / 2) < 2,
+    'primary command must be centered');
+  for (const command of ['fight', 'item', 'capture', 'flee']) {
+    const button = page.locator(selector(command));
+    assert.ok(await button.isEnabled(), command);
+    const bounds = await button.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.y >= 0 && bounds.y + bounds.height <= height);
     if (height > width) assert.ok(bounds.width >= 48 && bounds.height >= 48, `touch target too small for ${command}`);
+    if (command !== 'fight') assert.ok(primary.height > bounds.height, `primary command must be larger than ${command}`);
   }
+  await verifyPanelFits(page, page.locator('.os-battle-panels'));
+}
+
+async function verifySkills(page) {
+  const panel = page.locator('[data-battle-panel="skills"]');
+  const skills = await panel.locator('[data-skill]').evaluateAll((buttons) => buttons.map((button) => ({
+    name: button.querySelector('strong').textContent,
+    label: button.innerText,
+    x: button.offsetLeft,
+    y: button.offsetTop,
+  })));
+  assert.deepEqual(skills.map(({ name }) => name), ['火花', '烈焰冲撞', '撞击', '火焰车']);
+  assert.deepEqual(skills.map(({ x }) => x), [skills[0].x, skills[1].x, skills[0].x, skills[1].x]);
+  assert.deepEqual(skills.map(({ y }) => y), [skills[0].y, skills[0].y, skills[2].y, skills[2].y]);
+  assert.ok(skills[0].x < skills[1].x && skills[0].y < skills[2].y);
+  assert.ok(skills.every(({ label }) => /威力\s+\d+[\s\S]*PP\s+\d+\/\d+/.test(label)));
+  await verifyPanelFits(page, panel);
+}
+
+async function verifyCaptureStrip(page, panel) {
+  const track = panel.locator('.os-battle-capsules');
+  const selection = await track.locator('[data-capsule]').evaluateAll((buttons) => buttons.map((button) => ({
+    name: button.querySelector('strong').textContent,
+    quantity: button.querySelector('[data-quantity]').textContent,
+    icon: Boolean(button.querySelector('svg path')),
+  })));
+  assert.deepEqual(selection.map(({ name }) => name), ['普通胶囊', '高级胶囊', '超能胶囊']);
+  assert.ok(selection.every(({ quantity, icon }) => /^×\d+$/.test(quantity) && icon));
+  assert.ok(await track.evaluate((element) => element.scrollWidth - element.clientWidth >= 8));
+  const box = await track.boundingBox();
+  const touch = await page.context().newCDPSession(page);
+  const x = box.x + box.width - 26;
+  const y = box.y + box.height / 2;
+  try {
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let i = 1; i <= 6; i++) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 18 * i, y }] });
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForFunction(() => document.querySelector('.os-battle-capsules').scrollLeft > 6,
+      undefined, { timeout: 5000 });
+  } finally {
+    await touch.detach();
+  }
+  await verifyPanelFits(page, panel);
+}
+
+async function setRolls(page, rolls, fallback) {
+  await page.evaluate(({ rolls, fallback }) => {
+    window.__seer.battle.session.rounds.random = () => rolls.shift() ?? fallback;
+  }, { rolls, fallback });
+}
+
+async function observeThrow(page) {
+  await page.evaluate(() => {
+    const effect = document.querySelector('.os-battle-capture-fx');
+    const flight = effect.querySelector('.os-battle-capsule-flight');
+    const flash = effect.querySelector('.os-battle-capsule-flash');
+    const observations = { firstX: null, lastX: null, contraction: false, peak: 0 };
+    window.__capsuleTrace = observations;
+    function frame() {
+      if (!effect.hidden) {
+        const x = parseFloat(flight.style.left);
+        observations.firstX ??= x;
+        observations.lastX = x;
+        observations.peak = Math.max(observations.peak, Number(flash.style.opacity));
+        observations.contraction ||= flash.getBoundingClientRect().width < flash.offsetWidth;
+      } else if (observations.firstX !== null || !effect.isConnected) {
+        return;
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  });
 }
 
 async function verifyLandscapeStaging(page) {
@@ -234,8 +302,8 @@ async function waitForPlayerOrResult(page) {
 }
 
 async function fight(page, skill = 1) {
-  await page.locator(`#osBattle [data-skill="${skill}"]`).tap();
   await page.locator(selector('fight')).tap();
+  await page.locator(`#osBattle [data-skill="${skill}"]`).tap();
 }
 
 async function verifyReturn(page, start, count) {
@@ -289,17 +357,12 @@ export async function verifyOceanStarBattle(page, shotsDir) {
     const { oceanStar } = window.__seer;
     return oceanStar.pets.group.getObjectByName('beier').instanceColor.getX(index) > 1;
   }, first.index), 'mouse hover must highlight the picked individual');
-  await observeIntro(page, Boolean(shotsDir));
+  await observeIntro(page);
   const encounter = await startBattle(page, first, 'press');
   const trace = await page.evaluate(() => window.__battleTrace);
   assert.ok(trace.travel > 1 && trace.peak, 'the push must move the camera and render the lens, vignette and flash');
   assert.ok(trace.peak.distortion >= 1.03 && trace.peak.distortion <= 1.08);
   assert.ok(trace.peak.vignette > 0.25 && trace.peak.flash > 0.45);
-  if (shotsDir) {
-    assert.ok(trace.picture, 'missing rendered intro frame');
-    writeFileSync(path.join(shotsDir, '01-opening-390x844.png'), Buffer.from(trace.picture, 'base64'));
-  }
-
   assert.ok(trace.faded, 'the other Beier must fade before hiding');
   assert.ok(trace.clearance >= 0.34, `opening camera clearance ${trace.clearance.toFixed(3)}m`);
   const staging = await page.evaluate(() => {
@@ -321,7 +384,7 @@ export async function verifyOceanStarBattle(page, shotsDir) {
   assert.ok(staging.focus[0][0] < staging.focus[1][0]);
   assert.deepEqual(staging.lens, [1, 0, 0]);
   await verifyHud(page);
-  await shoot('02-battle');
+  await shoot('a69-a70-01-commands');
   await page.keyboard.down('w');
   await page.keyboard.down('Space');
   await page.keyboard.press('r');
@@ -338,41 +401,111 @@ export async function verifyOceanStarBattle(page, shotsDir) {
   assert.ok(battleFps >= explorationFps * 0.85,
     `battle ${battleFps.toFixed(1)} FPS vs exploration ${explorationFps.toFixed(1)} FPS (max drop 15%)`);
 
-  await fight(page);
+  await setRolls(page, [0], 0.90);
+  await page.locator(selector('fight')).tap();
+  await verifySkills(page);
+  await shoot('a69-a70-02-skills');
+  await page.getByRole('button', { name: /撞击.*威力 32/ }).tap();
   const damage = page.locator('#osBattle .os-battle-damage[data-target="beier"]');
   await damage.waitFor({ state: 'visible', timeout: 10000 });
-  assert.match(await damage.innerText(), /−15/);
-  if (shotsDir) {
-    await page.waitForFunction(() => {
-      const hit = window.__seer.battle.inspect()?.rounds.hit;
-      return hit?.target === 'beier' && performance.now() >= hit.at + 95;
-    });
-    await shoot('03-hit');
-  }
-  assert.match(await page.locator('#osBattle [data-side="beier"] [data-hp]').innerText(), /^22 \/ 37$/);
-  assert.equal(await page.locator('#osBattle [data-skill="1"] [data-pp]').innerText(), 'PP 19/20');
-  await damage.waitFor({ state: 'hidden', timeout: 10000 });
+  assert.match(await damage.innerText(), /−8/);
+  assert.equal(await page.locator('#osBattle [data-side="beier"] [data-hp]').innerText(), '29 / 37');
   let round = await waitForPlayerOrResult(page);
-  assert.ok(round.hp.beier > 37 * 0.3 && !round.canCapture);
-  assert.ok(await page.locator(selector('capture')).isDisabled());
-  assert.match(await page.locator('#osBattle [role="log"]').innerText(), /烈焰冲撞.*15/);
+  assert.equal(round.hp.player, 52);
   assert.ok(round.log.length >= 3 && round.round === 2);
+  assert.match(await page.locator('#osBattle [role="log"]').innerText(), /撞击.*8/);
+  await page.locator(selector('fight')).tap();
+  assert.equal(await page.locator('#osBattle [data-skill="2"] [data-pp]').innerText(), 'PP 19/20');
+  await page.getByRole('button', { name: '返回', exact: true }).tap();
 
-  for (let turn = 0; turn < 4 && !round.canCapture; turn++) {
-    await fight(page, round.hp.beier > 15 ? 1 : 0);
+  const items = page.locator('[data-battle-panel="items"]');
+  await page.locator(selector('item')).tap();
+  await verifyPanelFits(page, items);
+  assert.deepEqual(await items.locator('[data-potion] strong').allTextContents(), ['小型体力药剂', '体力药剂', '全恢复药剂']);
+  assert.deepEqual(await items.locator('[data-potion] small').allTextContents(), ['+20 HP', '+50 HP', '恢复至满']);
+  const potion = items.locator('[data-potion="small-potion"]');
+  const potionsBefore = await potion.locator('[data-quantity]').innerText();
+  await shoot('a69-a70-03-items');
+  await potion.tap();
+  assert.equal(await potion.locator('[data-quantity]').innerText(), `×${Number(potionsBefore.slice(1)) - 1}`);
+  await page.waitForFunction(() => document.querySelector('#osBattle [data-side="player"] [data-hp]').textContent === '64 / 64');
+  await waitForPlayerOrResult(page);
+  assert.match(await page.locator('#osBattle [role="log"]').innerText(), /使用小型体力药剂.*恢复 12 HP/);
+  await items.getByRole('button', { name: '返回' }).tap();
+
+  const capsules = page.locator('[data-battle-panel="capture"]');
+  const capsule = (id) => capsules.locator(`[data-capsule="${id}"]`);
+  const capsuleRate = capsules.locator('[data-capture-rate]');
+  const basic = capsule('basic-capsule');
+  const throwButton = capsules.getByRole('button', { name: '投入', exact: true });
+  const openCapture = async (rate) => {
+    await page.locator(selector('capture')).tap();
+    assert.equal(await capsuleRate.innerText(), `${rate}%`);
+  };
+
+  await openCapture(15);
+  await verifyCaptureStrip(page, capsules);
+  await capsule('advanced-capsule').tap();
+  assert.equal(await capsuleRate.innerText(), '25%');
+  assert.equal(await capsules.locator('[data-capsule-name]').innerText(), '高级胶囊');
+  assert.match(await capsules.locator('[data-capsule-description]').innerText(), /10 个百分点/);
+  await capsule('super-capsule').tap();
+  assert.equal(await capsuleRate.innerText(), '30%');
+  assert.equal(await capsules.locator('[data-capsule-name]').innerText(), '超能胶囊');
+  assert.match(await capsules.locator('[data-capsule-description]').innerText(), /最高可达 100%/);
+  await basic.tap();
+  assert.equal(await basic.getAttribute('aria-pressed'), 'true');
+  assert.equal(await capsuleRate.innerText(), '15%');
+
+  const ordinaryCount = Number((await basic.locator('[data-quantity]').innerText()).slice(1));
+  await setRolls(page, [0.99], 0.90);
+  await observeThrow(page);
+  await throwButton.tap();
+  assert.equal(await basic.locator('[data-quantity]').innerText(), `×${ordinaryCount - 1}`);
+  await page.locator('.os-battle-status').filter({ hasText: '捕捉失败' }).waitFor({ state: 'visible' });
+  await page.waitForFunction(() => window.__seer.battle.inspect()?.rounds.action?.actor === 'beier');
+  assert.equal(await page.evaluate(() => window.__seer.inventory.snapshot.captures.length), 0);
+  const animation = await page.evaluate(() => window.__capsuleTrace);
+  assert.ok(animation.lastX - animation.firstX > 20 && animation.peak > 0.25 && animation.contraction,
+    `the capsule must travel to Beier and contract with a flash: ${JSON.stringify(animation)}`);
+  round = await waitForPlayerOrResult(page);
+  assert.ok(round.log.some((entry) => entry.includes('捕捉失败')));
+  assert.equal(await throwButton.isEnabled(), true);
+  await capsules.getByRole('button', { name: '返回' }).tap();
+
+  for (const [slot, hp, rate] of [[0, 19, 35], [2, 11, 60], [2, 3, 85]]) {
+    await fight(page, slot);
     round = await waitForPlayerOrResult(page);
+    assert.equal(round.hp.beier, hp);
+    await openCapture(rate);
+    if (rate !== 85) await capsules.getByRole('button', { name: '返回' }).tap();
   }
-  assert.ok(round.hp.beier > 0 && round.hp.beier <= 37 * 0.3 && round.canCapture);
-  assert.ok(await page.locator(selector('capture')).isEnabled());
-  await shoot('04-capture-ready');
-  await page.locator(selector('capture')).tap();
+
+  await capsule('super-capsule').tap();
+  assert.equal(await capsuleRate.innerText(), '100%');
+  await verifyPanelFits(page, capsules);
+  await shoot('a69-a70-05-capture');
+  const superQuantity = capsule('super-capsule').locator('[data-quantity]');
+  const superCount = Number((await superQuantity.innerText()).slice(1));
+  await throwButton.tap();
+  assert.equal(await superQuantity.innerText(), `×${superCount - 1}`);
   await leaveResult(page, '捕捉成功');
   await verifyReturn(page, encounter, total - 1);
 
   const retry = await findTapPoint(page, 4);
   assert.notEqual(retry.index, first.index, 'the captured individual cannot be targeted again');
   const flee = await startBattle(page, retry);
+  const confirm = page.getByRole('alertdialog', { name: '是否逃离这场战斗？' });
   await page.locator(selector('flee')).tap();
+  await confirm.waitFor({ state: 'visible' });
+  await verifyPanelFits(page, confirm);
+  await shoot('a69-a70-04-flee');
+  await confirm.getByRole('button', { name: '取消', exact: true }).tap();
+  assert.ok(await confirm.isHidden());
+  assert.ok(await page.locator(selector('fight')).isEnabled());
+  assert.ok(await page.evaluate(() => window.__seer.battle.active && !window.__seer.battle.inspect().returning));
+  await page.locator(selector('flee')).tap();
+  await confirm.getByRole('button', { name: '确认', exact: true }).tap();
   await page.waitForFunction(() => !window.__seer.battle.active, undefined, { timeout: 12000 });
   const cameraError = await verifyReturn(page, flee, total - 1);
   await page.keyboard.down('w');
@@ -387,13 +520,13 @@ export async function verifyOceanStarBattle(page, shotsDir) {
 
   const winner = await findTapPoint(page, retry.index);
   const victory = await startBattle(page, winner);
+  await setRolls(page, [], 0);
   for (let turn = 0; turn < 5; turn++) {
     await fight(page);
     if ((await waitForPlayerOrResult(page)).outcome) break;
   }
   await page.locator('.os-battle-result').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#osBattle [data-side="beier"] [data-hp]').innerText(), '0 / 37');
-  await shoot('05-victory');
   await leaveResult(page, '战斗胜利');
   await verifyReturn(page, victory, total - 2);
   const captures = await page.evaluate(() => window.__seer.inventory.snapshot.captures);
@@ -408,9 +541,10 @@ export async function verifyOceanStarBattle(page, shotsDir) {
   const defeat = await startBattle(page, await findTapPoint(page, undefined, false), 'mouse');
   await verifyHud(page);
   await verifyLandscapeStaging(page);
-  await shoot('06-battle');
-  for (let turn = 0; turn < 20; turn++) {
-    await fight(page, 2);
+  await setRolls(page, [0.99, 0, 0.99, 0, 0.99, 0, 0.99, 0, 0.99, 0, 0.99, 0], 0);
+  await openCapture(15);
+  for (let turn = 0; turn < 6; turn++) {
+    await throwButton.tap();
     round = await waitForPlayerOrResult(page);
     if (round.outcome) break;
   }
@@ -430,5 +564,10 @@ export async function verifyOceanStarBattle(page, shotsDir) {
   await page.locator('#osInventoryBtn').tap();
   await page.locator('#osInventory [data-category="codex"]').tap();
   assert.equal(await page.locator('[data-codex-captures="beier"]').innerText(), '对战记录 · 击败 1 · 捕捉 1');
+  await page.locator('#osInventory [data-category="pets"]').tap();
+  await page.getByRole('tab', { name: '道具' }).tap();
+  const bag = page.getByRole('tabpanel', { name: '道具' });
+  assert.equal(await bag.locator('[data-item="super-capsule"] .inventory-quantity').innerText(), `×${superCount - 1}`);
+  assert.equal(await bag.locator('[data-item="small-potion"] .inventory-quantity').innerText(), `×${Number(potionsBefore.slice(1)) - 1}`);
   return { introMs: encounter.introMs, explorationFps, battleFps, cameraError, textVerified: true };
 }

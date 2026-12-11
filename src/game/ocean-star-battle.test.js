@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 // src/game/inventory.ts
+var BASIC_ATTACK_POWER = 32;
 var PET_SPECIES = {
   yanhuohou: {
     name: "\u708E\u706B\u7334",
@@ -16,7 +17,7 @@ var PET_SPECIES = {
     skills: [
       { name: "\u706B\u82B1", power: 40, pp: 25 },
       { name: "\u70C8\u7130\u51B2\u649E", power: 60, pp: 20 },
-      { name: "\u805A\u6C14", power: null, pp: 20 },
+      { name: "\u649E\u51FB", power: BASIC_ATTACK_POWER, pp: 20 },
       { name: "\u706B\u7130\u8F66", power: 55, pp: 25 }
     ],
     abilities: { \u4F53\u529B: 64, \u653B\u51FB: 52, \u9632\u5FA1: 36, \u7279\u653B: 48, \u7279\u9632: 34, \u901F\u5EA6: 56 }
@@ -39,8 +40,20 @@ var PET_SPECIES = {
     abilities: { \u4F53\u529B: 37, \u653B\u51FB: 24, \u9632\u5FA1: 32, \u7279\u653B: 29, \u7279\u9632: 32, \u901F\u5EA6: 21 }
   }
 };
+var FIELD_SUPPLIES = "\u8D5B\u5C14\u53F7 \xB7 \u63A2\u7D22\u8865\u7ED9";
+var BATTLE_POTIONS = {
+  "small-potion": { name: "\u5C0F\u578B\u4F53\u529B\u836F\u5242", heal: 20, description: "\u4E3A\u51FA\u6218\u7CBE\u7075\u6062\u590D 20 \u70B9\u4F53\u529B\u3002", source: FIELD_SUPPLIES },
+  potion: { name: "\u4F53\u529B\u836F\u5242", heal: 50, description: "\u4E3A\u51FA\u6218\u7CBE\u7075\u6062\u590D 50 \u70B9\u4F53\u529B\u3002", source: FIELD_SUPPLIES },
+  "full-potion": { name: "\u5168\u6062\u590D\u836F\u5242", heal: "full", description: "\u4E3A\u51FA\u6218\u7CBE\u7075\u6062\u590D\u5168\u90E8\u4F53\u529B\u3002", source: FIELD_SUPPLIES }
+};
+var CAPSULES = {
+  "basic-capsule": { name: "\u666E\u901A\u80F6\u56CA", bonus: 0, description: "\u7528\u4E8E\u6355\u6349\u91CE\u5916\u7CBE\u7075\u3002\u76EE\u6807\u4F53\u529B\u8D8A\u4F4E\uFF0C\u6210\u529F\u7387\u8D8A\u9AD8\u3002", source: FIELD_SUPPLIES },
+  "advanced-capsule": { name: "\u9AD8\u7EA7\u80F6\u56CA", bonus: 10, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 10 \u4E2A\u767E\u5206\u70B9\u3002", source: FIELD_SUPPLIES },
+  "super-capsule": { name: "\u8D85\u80FD\u80F6\u56CA", bonus: 15, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 15 \u4E2A\u767E\u5206\u70B9\uFF0C\u6700\u9AD8\u53EF\u8FBE 100%\u3002", source: FIELD_SUPPLIES }
+};
 var INVENTORY_ITEMS = {
-  potion: { name: "\u4F53\u529B\u836F\u5242", description: "\u4E3A\u7CBE\u7075\u8865\u5145\u4F53\u529B\u7684\u4FBF\u643A\u836F\u5242\u3002", source: "\u8D5B\u5C14\u53F7 \xB7 \u63A2\u7D22\u8865\u7ED9" },
+  ...BATTLE_POTIONS,
+  ...CAPSULES,
   chip: { name: "\u7ECF\u9A8C\u82AF\u7247", description: "\u50A8\u5B58\u8BAD\u7EC3\u7ECF\u9A8C\u7684\u6676\u7247\uFF0C\u53EF\u7528\u4E8E\u7CBE\u7075\u57F9\u517B\u3002", source: "\u8D5B\u5C14\u53F7 \xB7 \u8BAD\u7EC3\u8865\u7ED9" }
 };
 var SCAN_SITES = {
@@ -48,8 +61,16 @@ var SCAN_SITES = {
   "sand-flat": { name: "\u6C99\u539F", description: "\u6D0B\u6D41\u5728\u7EC6\u6C99\u4E0A\u7559\u4E0B\u7F13\u6162\u53D8\u52A8\u7684\u7EB9\u8DEF\u3002" },
   "crystal-cave": { name: "\u6D77\u5E95\u6D1E\u7A74", description: "\u5CA9\u58C1\u95F4\u7684\u6676\u7C07\u5728\u6D77\u6C34\u4E2D\u6298\u5C04\u5FAE\u5149\u3002" }
 };
-var INVENTORY_STORAGE_KEY = "oceanstar.inventory.v2";
+var INVENTORY_STORAGE_KEY = "oceanstar.inventory.v3";
+var PREVIOUS_STORAGE_KEY = "oceanstar.inventory.v2";
 var LEGACY_STORAGE_KEY = "oceanstar.inventory.v1";
+var NEW_BATTLE_SUPPLIES = [
+  { id: "small-potion", quantity: 4 },
+  { id: "full-potion", quantity: 2 },
+  { id: "basic-capsule", quantity: 8 },
+  { id: "advanced-capsule", quantity: 4 },
+  { id: "super-capsule", quantity: 2 }
+];
 function starterPet(id) {
   return { id, ...PET_SPECIES[id].starter };
 }
@@ -60,7 +81,8 @@ function starterInventory() {
     equippedPet: "yanhuohou",
     items: [
       { id: "potion", quantity: 3, pickedUpAt },
-      { id: "chip", quantity: 2, pickedUpAt }
+      { id: "chip", quantity: 2, pickedUpAt },
+      ...NEW_BATTLE_SUPPLIES.map((stack) => ({ ...stack, pickedUpAt }))
     ],
     scans: [],
     captures: []
@@ -88,12 +110,18 @@ function isStack(item) {
 function isCapture(capture) {
   return Boolean(capture && Object.hasOwn(PET_SPECIES, capture.pet) && typeof capture.encounterId === "string" && capture.encounterId.trim() && (capture.outcome === void 0 || capture.outcome === "victory" || capture.outcome === "captured"));
 }
-function restoreInventory(raw, fromLegacySave) {
+function restoreInventory(raw, version) {
   const saved = JSON.parse(raw);
   if (!saved || !Array.isArray(saved.pets) || !Array.isArray(saved.items) || !Array.isArray(saved.scans)) return;
   const pets = [...new Map(saved.pets.filter(isOwnedPet).map((pet) => [pet.id, pet])).values()];
-  if (fromLegacySave && !pets.some(({ id }) => id === "beier")) pets.push(starterPet("beier"));
+  if (version === 1 && !pets.some(({ id }) => id === "beier")) pets.push(starterPet("beier"));
   const items = [...new Map(saved.items.filter(isStack).map((item) => [item.id, item])).values()];
+  if (version < 3) {
+    const pickedUpAt = Date.now();
+    for (const stack of NEW_BATTLE_SUPPLIES) {
+      if (!items.some(({ id }) => id === stack.id)) items.push({ ...stack, pickedUpAt });
+    }
+  }
   const scans = [...new Set(saved.scans.filter((id) => Object.hasOwn(SCAN_SITES, id)))];
   const captures = Array.isArray(saved.captures) ? [...new Map(saved.captures.filter(isCapture).map((capture) => [capture.encounterId, capture])).values()] : [];
   return {
@@ -114,8 +142,9 @@ var Inventory = class {
     let raw;
     try {
       raw = storage?.getItem(INVENTORY_STORAGE_KEY);
-      const saved = raw || storage?.getItem(LEGACY_STORAGE_KEY);
-      if (saved) restored = restoreInventory(saved, !raw);
+      const previous = raw ? null : storage?.getItem(PREVIOUS_STORAGE_KEY);
+      const saved = raw || previous || storage?.getItem(LEGACY_STORAGE_KEY);
+      if (saved) restored = restoreInventory(saved, raw ? 3 : previous ? 2 : 1);
     } catch {
     }
     this.state = restored ?? starterInventory();
@@ -200,9 +229,10 @@ var SIDES = { player: PLAYER, beier: ENEMY };
 var BATTLE_HP = { player: PLAYER.abilities.\u4F53\u529B, beier: ENEMY.abilities.\u4F53\u529B };
 var BATTLE_TURN_MS = 760;
 var BATTLE_IMPACT_MS = 245;
+var BATTLE_CAPTURE_IMPACT_MS = 940;
+var BATTLE_CAPTURE_TURN_MS = 1520;
 var BATTLE_PUSH_MS = 900;
 var BATTLE_INTRO_MS = 1280;
-var BATTLE_CAPTURE_FRACTION = 0.3;
 function smoothstep(progress) {
   const t = Math.max(0, Math.min(1, progress));
   return t * t * (3 - 2 * t);
@@ -222,6 +252,10 @@ function battleIntro(elapsed) {
     shake: 9e-3 * flash * Math.sin(elapsed * 0.077)
   };
 }
+function captureRate(hpFraction, capsule) {
+  const base = hpFraction > 0.7 ? 15 : hpFraction >= 0.4 ? 35 : hpFraction >= 0.15 ? 60 : 85;
+  return Math.min(100, base + CAPSULES[capsule].bonus);
+}
 var BeierBattle = class {
   hp = { ...BATTLE_HP };
   pp = {
@@ -234,8 +268,8 @@ var BeierBattle = class {
   hit = null;
   pendingLog = null;
   outcome = null;
-  focused = false;
   guarded = false;
+  captureResult = null;
   playerLevel;
   inventory;
   random;
@@ -244,17 +278,8 @@ var BeierBattle = class {
     this.random = random;
     this.playerLevel = inventory.snapshot.pets.find(({ id }) => id === "yanhuohou")?.level ?? PLAYER.starter.level;
   }
-  get potions() {
-    return this.inventory.snapshot.items.find(({ id }) => id === "potion")?.quantity ?? 0;
-  }
   get canChoose() {
     return !this.action && !this.outcome;
-  }
-  get canCapture() {
-    return this.canChoose && this.hp.beier > 0 && this.hp.beier <= BATTLE_HP.beier * BATTLE_CAPTURE_FRACTION;
-  }
-  get canUseItem() {
-    return this.canChoose && this.hp.player < BATTLE_HP.player && this.potions > 0;
   }
   get animation() {
     return { action: this.action, hit: this.hit };
@@ -265,10 +290,9 @@ var BeierBattle = class {
       round: this.round,
       pp: [...this.pp.player],
       log: [...this.log],
-      potions: this.potions,
+      items: this.inventory.snapshot.items,
       canChoose: this.canChoose,
-      canCapture: this.canCapture,
-      canUseItem: this.canUseItem,
+      captureResult: this.captureResult,
       action: this.action,
       hit: this.hit,
       outcome: this.outcome
@@ -282,30 +306,37 @@ var BeierBattle = class {
         this.outcome = "fled";
         return true;
       case "capture":
-        if (!this.canCapture) return false;
+        if (this.hp.beier === 0 || !Object.hasOwn(CAPSULES, command.id)) return false;
         break;
       case "item":
-        if (!this.canUseItem || !this.inventory.removeItem("potion")) return false;
+        if (this.hp.player === BATTLE_HP.player || !Object.hasOwn(BATTLE_POTIONS, command.id)) return false;
         break;
       case "skill":
         if (!(this.pp.player[command.slot] > 0)) return false;
         break;
     }
     this.start("player", command, now);
+    if ((command.kind === "item" || command.kind === "capture") && !this.inventory.removeItem(command.id)) {
+      this.action = null;
+      return false;
+    }
     return true;
   }
   advance(now) {
     const action = this.action;
     if (!action) return false;
     const elapsed = now - action.startedAt;
-    if (this.pendingLog === null && elapsed >= BATTLE_IMPACT_MS) {
+    const capture = action.command.kind === "capture";
+    const impactAt = capture ? BATTLE_CAPTURE_IMPACT_MS : BATTLE_IMPACT_MS;
+    if (this.pendingLog === null && elapsed >= impactAt) {
       this.impact(action, now);
       return true;
     }
-    if (this.pendingLog === null || elapsed < BATTLE_TURN_MS) return false;
+    if (this.pendingLog === null || elapsed < (capture ? BATTLE_CAPTURE_TURN_MS : BATTLE_TURN_MS)) return false;
+    const captured = this.captureResult === "success";
     this.log.push(this.pendingLog);
-    this.action = this.hit = this.pendingLog = null;
-    if (action.command.kind === "capture") {
+    this.action = this.hit = this.pendingLog = this.captureResult = null;
+    if (captured) {
       this.outcome = "captured";
     } else if (this.hp.beier === 0) {
       this.outcome = "victory";
@@ -328,10 +359,10 @@ var BeierBattle = class {
         name = SIDES[actor].skills[command.slot].name;
         break;
       case "item":
-        name = INVENTORY_ITEMS.potion.name;
+        name = BATTLE_POTIONS[command.id].name;
         break;
       case "capture":
-        name = "\u6355\u6349";
+        name = CAPSULES[command.id].name;
         break;
       default:
         name = "\u666E\u901A\u653B\u51FB";
@@ -341,47 +372,65 @@ var BeierBattle = class {
   impact({ actor, command, name }, now) {
     const actorName = SIDES[actor].name;
     if (command.kind === "item") {
-      const restored = Math.min(20, BATTLE_HP.player - this.hp.player);
+      const missing = BATTLE_HP.player - this.hp.player;
+      const { heal } = BATTLE_POTIONS[command.id];
+      const restored = heal === "full" ? missing : Math.min(heal, missing);
       this.hp.player += restored;
       this.pendingLog = `\u4F7F\u7528${name}\uFF0C${actorName}\u6062\u590D ${restored} HP\u3002`;
       return;
     }
     if (command.kind === "capture") {
-      this.pendingLog = "\u6210\u529F\u6355\u6349\u8D1D\u5C14\uFF01";
+      const rate = captureRate(this.hp.beier / BATTLE_HP.beier, command.id);
+      const success = this.random() * 100 < rate;
+      this.captureResult = success ? "success" : "failure";
+      this.pendingLog = success ? "\u6210\u529F\u6355\u6349\u8D1D\u5C14\uFF01" : "\u6355\u6349\u5931\u8D25\uFF0C\u8D1D\u5C14\u6323\u8131\u4E86\u80F6\u56CA\uFF01";
       return;
     }
-    const power = command.kind === "skill" ? SIDES[actor].skills[command.slot].power : 32;
+    const power = command.kind === "skill" ? SIDES[actor].skills[command.slot].power : BASIC_ATTACK_POWER;
     if (power === null) {
-      if (actor === "player") this.focused = true;
-      else this.guarded = true;
-      this.pendingLog = actor === "player" ? `${actorName}\u4F7F\u7528${name}\uFF0C\u4E0B\u6B21\u653B\u51FB\u5FC5\u5B9A\u66B4\u51FB\u3002` : `${actorName}\u4F7F\u7528${name}\uFF0C\u4E0B\u6B21\u53D7\u51FB\u4F24\u5BB3\u51CF\u534A\u3002`;
+      this.guarded = true;
+      this.pendingLog = `${actorName}\u4F7F\u7528${name}\uFF0C\u4E0B\u6B21\u53D7\u51FB\u4F24\u5BB3\u51CF\u534A\u3002`;
       return;
     }
     const target = actor === "player" ? "beier" : "player";
-    const critical = actor === "player" && this.focused;
     const guard = target === "beier" && this.guarded;
-    if (actor === "player") this.focused = this.guarded = false;
+    if (actor === "player") this.guarded = false;
     const damage = Math.min(this.hp[target], Math.max(1, Math.round(
-      power * (actor === "player" ? 0.25 : 0.3) * (critical ? 1.5 : 1) * (guard ? 0.5 : 1)
+      power * (actor === "player" ? 0.25 : 0.3) * (guard ? 0.5 : 1)
     )));
     this.hp[target] -= damage;
-    this.hit = { target, damage, critical, at: now };
-    this.pendingLog = `${actorName}\u4F7F\u7528${name}\uFF0C${critical ? "\u66B4\u51FB " : ""}${damage} \u4F24\u5BB3\u3002`;
+    this.hit = { target, damage, at: now };
+    this.pendingLog = `${actorName}\u4F7F\u7528${name}\uFF0C${damage} \u4F24\u5BB3\u3002`;
   }
 };
 
 // src/game/ocean-star-battle.test.ts
 var HEAVY = { kind: "skill", slot: 1 };
-var FOCUS = { kind: "skill", slot: 2 };
+var TACKLE = { kind: "skill", slot: 2 };
+var BASIC = { kind: "capture", id: "basic-capsule" };
+function stock(inventory, id) {
+  return inventory.snapshot.items.find((stack) => stack.id === id)?.quantity ?? 0;
+}
+function failedThrows(inventory) {
+  let failureRoll = true;
+  return new BeierBattle(inventory, () => {
+    const roll = failureRoll ? 0.99 : 0;
+    failureRoll = !failureRoll;
+    return roll;
+  });
+}
 function play(battle, command, now) {
   assert.ok(battle.choose(command, now));
-  assert.ok(battle.advance(now + BATTLE_IMPACT_MS));
-  assert.ok(battle.advance(now + BATTLE_TURN_MS));
+  const capture = command.kind === "capture";
+  const strikeAt = now + (capture ? BATTLE_CAPTURE_IMPACT_MS : BATTLE_IMPACT_MS);
+  const nextTurn = now + (capture ? BATTLE_CAPTURE_TURN_MS : BATTLE_TURN_MS);
+  assert.ok(battle.advance(strikeAt));
+  assert.ok(battle.advance(nextTurn));
   if (battle.snapshot.action?.actor === "beier") {
-    assert.ok(battle.advance(now + BATTLE_TURN_MS + BATTLE_IMPACT_MS));
-    assert.ok(battle.advance(now + 2 * BATTLE_TURN_MS));
+    assert.ok(battle.advance(nextTurn + BATTLE_IMPACT_MS));
+    assert.ok(battle.advance(nextTurn + BATTLE_TURN_MS));
   }
-  return now + 2 * BATTLE_TURN_MS;
+  return nextTurn + BATTLE_TURN_MS;
 }
 test("the intro eases in place from the original view to a two-shot and clears the lens", () => {
   assert.ok(BATTLE_INTRO_MS <= 1400);
@@ -426,40 +475,94 @@ test("PP is spent on selection, HP changes at impact and the log precedes the co
   assert.ok(battle.snapshot.canChoose);
   assert.equal(battle.snapshot.round, 2);
 });
-test("capture is enabled only on the player turn at positive HP of 30 percent or lower", () => {
+test("Tackle hits like the old basic attack and does not buff the next move", () => {
   const battle = new BeierBattle(new Inventory(), () => 0);
-  assert.equal(battle.choose({ kind: "capture" }, 0), false);
-  let now = play(battle, HEAVY, 0);
-  assert.equal(battle.snapshot.canCapture, false);
-  assert.ok(battle.choose(HEAVY, now));
-  assert.ok(battle.advance(now + BATTLE_IMPACT_MS));
-  assert.ok(battle.snapshot.hp.beier <= BATTLE_HP.beier * BATTLE_CAPTURE_FRACTION);
-  assert.equal(battle.snapshot.canCapture, false);
-  assert.ok(battle.advance(now + BATTLE_TURN_MS));
-  assert.ok(battle.advance(now + BATTLE_TURN_MS + BATTLE_IMPACT_MS));
-  now += 2 * BATTLE_TURN_MS;
-  assert.ok(battle.advance(now));
-  assert.ok(battle.snapshot.canCapture);
-  play(battle, { kind: "capture" }, now);
-  assert.equal(battle.snapshot.outcome, "captured");
-  assert.equal(battle.snapshot.canCapture, false);
+  assert.equal(PET_SPECIES.yanhuohou.skills.length, 4);
+  assert.deepEqual(PET_SPECIES.yanhuohou.skills.map(({ name }) => name), ["\u706B\u82B1", "\u70C8\u7130\u51B2\u649E", "\u649E\u51FB", "\u706B\u7130\u8F66"]);
+  assert.ok(battle.choose(TACKLE, 0));
+  assert.equal(battle.snapshot.pp[2], 19);
+  assert.ok(battle.advance(BATTLE_IMPACT_MS));
+  assert.deepEqual(battle.snapshot.hit, { target: "beier", damage: 8, at: BATTLE_IMPACT_MS });
+  assert.equal(battle.snapshot.hp.beier, 29);
+  assert.ok(battle.advance(BATTLE_TURN_MS));
+  assert.match(battle.snapshot.log.at(-1), /撞击.*8 伤害/);
+  assert.ok(battle.advance(BATTLE_TURN_MS + BATTLE_IMPACT_MS));
+  assert.ok(battle.advance(2 * BATTLE_TURN_MS));
+  assert.ok(battle.choose(HEAVY, 2 * BATTLE_TURN_MS));
+  assert.ok(battle.advance(2 * BATTLE_TURN_MS + BATTLE_IMPACT_MS));
+  assert.equal(battle.snapshot.hit?.damage, 15);
 });
-test("healing consumes one potion and guard and focus affect the following strike", () => {
-  const inventory = new Inventory();
-  let random = 0;
-  const battle = new BeierBattle(inventory, () => random);
-  assert.equal(battle.choose({ kind: "item" }, 0), false);
-  let now = play(battle, FOCUS, 0);
-  assert.equal(battle.snapshot.potions, 3);
-  random = 0.3;
-  now = play(battle, { kind: "item" }, now);
-  assert.equal(battle.snapshot.potions, 2);
-  assert.equal(inventory.snapshot.items.find(({ id }) => id === "potion")?.quantity, 2);
-  assert.equal(battle.snapshot.hp.player, BATTLE_HP.player);
+test("Beier can still guard against the next strike", () => {
+  const battle = new BeierBattle(new Inventory(), () => 0.3);
+  const now = play(battle, TACKLE, 0);
+  assert.match(battle.snapshot.log.at(-1), /缩壳/);
   assert.ok(battle.choose(HEAVY, now));
   assert.ok(battle.advance(now + BATTLE_IMPACT_MS));
-  assert.ok(battle.snapshot.hit?.critical);
-  assert.equal(battle.snapshot.hit?.damage, 11);
+  assert.equal(battle.snapshot.hit?.damage, 8);
+});
+test("each capsule improves across all four HP bands and stronger capsules increase the rate", () => {
+  const fractions = [1, 0.7001, 0.7, 0.4, 0.3999, 0.15, 0.1499, 1 / BATTLE_HP.beier];
+  assert.deepEqual(Object.values(CAPSULES).map(({ name }) => name), ["\u666E\u901A\u80F6\u56CA", "\u9AD8\u7EA7\u80F6\u56CA", "\u8D85\u80FD\u80F6\u56CA"]);
+  assert.deepEqual(fractions.map((hp) => captureRate(hp, "basic-capsule")), [15, 15, 35, 35, 60, 60, 85, 85]);
+  assert.deepEqual(fractions.map((hp) => captureRate(hp, "advanced-capsule")), [25, 25, 45, 45, 70, 70, 95, 95]);
+  assert.deepEqual(fractions.map((hp) => captureRate(hp, "super-capsule")), [30, 30, 50, 50, 75, 75, 100, 100]);
+});
+test("a failed throw at full HP spends only the chosen capsule and gives Beier the next turn", () => {
+  const inventory = new Inventory();
+  const battle = new BeierBattle(inventory, () => 0.15);
+  const count = stock(inventory, BASIC.id);
+  assert.ok(battle.choose(BASIC, 0));
+  assert.equal(stock(inventory, BASIC.id), count - 1);
+  assert.equal(stock(inventory, "advanced-capsule"), 4);
+  assert.equal(battle.choose(BASIC, 0), false);
+  assert.equal(battle.advance(BATTLE_CAPTURE_IMPACT_MS - 1), false);
+  assert.ok(battle.advance(BATTLE_CAPTURE_IMPACT_MS));
+  assert.equal(battle.snapshot.captureResult, "failure");
+  assert.equal(battle.snapshot.hp.beier, BATTLE_HP.beier);
+  assert.ok(battle.advance(BATTLE_CAPTURE_TURN_MS));
+  assert.match(battle.snapshot.log.at(-1), /捕捉失败/);
+  assert.equal(battle.snapshot.action?.actor, "beier");
+  assert.equal(battle.snapshot.outcome, null);
+  assert.equal(inventory.snapshot.captures.length, 0);
+});
+test("a successful throw ends battle, while out-of-stock capsules leave the turn available", () => {
+  const inventory = new Inventory();
+  const battle = new BeierBattle(inventory, () => 0.29);
+  assert.ok(inventory.removeItem(BASIC.id, stock(inventory, BASIC.id)));
+  assert.equal(battle.choose(BASIC, 0), false);
+  assert.equal(battle.snapshot.canChoose, true);
+  const superCapsule = { kind: "capture", id: "super-capsule" };
+  const count = stock(inventory, superCapsule.id);
+  play(battle, superCapsule, 0);
+  assert.equal(stock(inventory, superCapsule.id), count - 1);
+  assert.equal(battle.snapshot.outcome, "captured");
+  assert.equal(battle.snapshot.action, null);
+  assert.equal(battle.choose(HEAVY, BATTLE_CAPTURE_TURN_MS), false);
+});
+test("potions heal 20, 50 or to full on impact and decrement their shared stack", () => {
+  for (const [id, expectedHp] of [["small-potion", 24], ["potion", 54], ["full-potion", 64]]) {
+    const inventory2 = new Inventory();
+    const battle2 = failedThrows(inventory2);
+    const potion = { kind: "item", id };
+    const quantity = stock(inventory2, id);
+    assert.equal(battle2.choose(potion, 0), false);
+    assert.equal(stock(inventory2, id), quantity);
+    let now2 = 0;
+    for (let i = 0; i < 5; i++) now2 = play(battle2, BASIC, now2);
+    assert.equal(battle2.snapshot.hp.player, 4);
+    assert.ok(battle2.choose(potion, now2));
+    assert.equal(stock(inventory2, id), quantity - 1);
+    assert.equal(battle2.snapshot.hp.player, 4);
+    assert.ok(battle2.advance(now2 + BATTLE_IMPACT_MS));
+    assert.equal(battle2.snapshot.hp.player, expectedHp);
+  }
+  const inventory = new Inventory();
+  const battle = new BeierBattle(inventory, () => 0);
+  const now = play(battle, TACKLE, 0);
+  assert.equal(battle.snapshot.hp.player, 52);
+  assert.ok(battle.choose({ kind: "item", id: "small-potion" }, now));
+  assert.ok(battle.advance(now + BATTLE_IMPACT_MS));
+  assert.equal(battle.snapshot.hp.player, BATTLE_HP.player);
 });
 test("victory, defeat and fleeing all stop subsequent commands", () => {
   const victor = new BeierBattle(new Inventory(), () => 0);
@@ -467,11 +570,11 @@ test("victory, defeat and fleeing all stop subsequent commands", () => {
   for (let i = 0; i < 3; i++) now = play(victor, HEAVY, now);
   assert.equal(victor.snapshot.outcome, "victory");
   assert.equal(victor.snapshot.hp.beier, 0);
-  assert.equal(victor.choose({ kind: "capture" }, now), false);
+  assert.equal(victor.choose(BASIC, now), false);
   assert.equal(victor.advance(now + BATTLE_TURN_MS), false);
-  const defeated = new BeierBattle(new Inventory(), () => 0);
+  const defeated = failedThrows(new Inventory());
   now = 0;
-  for (let i = 0; i < 6; i++) now = play(defeated, FOCUS, now);
+  for (let i = 0; i < 6; i++) now = play(defeated, BASIC, now);
   assert.equal(defeated.snapshot.outcome, "defeat");
   assert.equal(defeated.snapshot.hp.player, 0);
   assert.equal(defeated.choose({ kind: "flee" }, now), false);
@@ -479,4 +582,5 @@ test("victory, defeat and fleeing all stop subsequent commands", () => {
   assert.ok(fled.choose({ kind: "flee" }, 0));
   assert.equal(fled.snapshot.outcome, "fled");
   assert.deepEqual(fled.snapshot.hp, BATTLE_HP);
+  assert.equal(fled.choose(HEAVY, 0), false);
 });

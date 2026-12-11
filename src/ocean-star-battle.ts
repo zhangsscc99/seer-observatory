@@ -112,11 +112,12 @@ export class OceanStarBattle {
     sfx.play('prompt');
   }
 
-  private choose(command: BattleCommand): void {
+  private choose(command: BattleCommand): boolean {
     const now = performance.now();
     const session = this.session;
-    if (!session?.introMs || session.returnAt !== undefined || !session.rounds.choose(command, now)) return;
+    if (session?.introMs === undefined || session.returnAt !== undefined || !session.rounds.choose(command, now)) return false;
     this.syncRound(session, now);
+    return true;
   }
 
   private leave(now: number): void {
@@ -209,6 +210,16 @@ export class OceanStarBattle {
       this.projected.y += height + 0.07;
       this.projected.project(camera);
       this.hud.positionDamage(50 + 50 * this.projected.x, 50 - 50 * this.projected.y);
+    } else if (!returning && action?.command.kind === 'capture') {
+      this.projected.copy(this.playerPosition);
+      this.projected.y += COMPANION.height * 0.73;
+      this.projected.project(camera);
+      const fromX = 50 + 50 * this.projected.x;
+      const fromY = 50 - 50 * this.projected.y;
+      this.projected.copy(this.enemyPosition);
+      this.projected.y += oceanStar.pets.beier[session.index].home.height * 0.50;
+      this.projected.project(camera);
+      this.hud.positionCapture(now - action.startedAt, fromX, fromY, 50 + 50 * this.projected.x, 50 - 50 * this.projected.y);
     }
     if (session.introMs !== undefined) post.setBattleLens();
     this.returnFinished = returning && progress >= 1;

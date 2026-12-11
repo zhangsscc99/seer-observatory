@@ -229,8 +229,8 @@ export async function verifyInventory(page, shotsDir) {
   await tab('能力').focus();
   await page.keyboard.press('ArrowRight');
   assert.equal(await tab('道具').getAttribute('aria-selected'), 'true');
-  assert.equal(await panel('道具').locator('[data-item]').count(), 2);
-  await panel('道具').getByRole('button', { name: /体力药剂/ }).tap();
+  assert.equal(await panel('道具').locator('[data-item]').count(), 7);
+  await panel('道具').locator('[data-item="potion"]').tap();
   assert.equal(await panel('道具').locator('[data-item-detail="potion"]').isVisible(), true);
   await panel('道具').locator('button:disabled').scrollIntoViewIfNeeded();
   assert.ok((await panel('道具').evaluate((element) => element.scrollTop)) > 0);
@@ -260,7 +260,7 @@ export async function verifyInventory(page, shotsDir) {
 
   const saved = await page.evaluate(() => window.__seer.inventory.snapshot);
   assert.equal(saved.equippedPet, 'beier');
-  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('oceanstar.inventory.v2'))), saved);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('oceanstar.inventory.v3'))), saved);
 
   const closeMotionMs = await close.evaluate((button) => {
     button.click();

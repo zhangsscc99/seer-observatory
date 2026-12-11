@@ -2203,6 +2203,7 @@ try {
   const battle = await verifyOceanStarBattle(page,
     process.env.SEER_BATTLE_SHOTS ? path.join(ROOT, 'e2e/shots/battle') : undefined);
   step(`A66/A67 touch and mouse pick, ${battle.introMs.toFixed(0)}ms intro, portrait and landscape combat HUD, PP/damage/log, capture/victory persistence, defeat return, camera return ${battle.cameraError.toFixed(3)}m, ${battle.battleFps.toFixed(1)} battle / ${battle.explorationFps.toFixed(1)} exploration FPS`);
+  step('A69/A70 four commands, Tackle and PP, potion stock and healing, flee confirmation, swipeable capsules, all four HP rates, throw effects and shared inventory');
 } finally {
   await s2.browser.close().catch(() => {});
 }
