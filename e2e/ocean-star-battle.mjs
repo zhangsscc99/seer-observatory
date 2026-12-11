@@ -209,13 +209,19 @@ async function verifySkills(page) {
 
 async function verifyCaptureStrip(page, panel) {
   const track = panel.locator('.os-battle-capsules');
-  const selection = await track.locator('[data-capsule]').evaluateAll((buttons) => buttons.map((button) => ({
-    name: button.querySelector('strong').textContent,
-    quantity: button.querySelector('[data-quantity]').textContent,
-    icon: Boolean(button.querySelector('svg path')),
-  })));
+  const selection = await track.locator('[data-capsule]').evaluateAll((buttons) => buttons.map((button) => {
+    const canvas = button.querySelector('canvas');
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    return {
+      name: button.querySelector('strong').textContent,
+      quantity: button.querySelector('[data-quantity]').textContent,
+      painted: pixels.filter((alpha, offset) => offset % 4 === 3 && alpha > 120).length,
+      icon: canvas.toDataURL(),
+    };
+  }));
   assert.deepEqual(selection.map(({ name }) => name), ['普通胶囊', '高级胶囊', '超能胶囊']);
-  assert.ok(selection.every(({ quantity, icon }) => /^×\d+$/.test(quantity) && icon));
+  assert.ok(selection.every(({ quantity, painted }) => /^×\d+$/.test(quantity) && painted > 1500));
+  assert.equal(new Set(selection.map(({ icon }) => icon)).size, 3);
   assert.ok(await track.evaluate((element) => element.scrollWidth - element.clientWidth >= 8));
   const box = await track.boundingBox();
   const touch = await page.context().newCDPSession(page);
@@ -241,21 +247,63 @@ async function setRolls(page, rolls, fallback) {
   }, { rolls, fallback });
 }
 
+async function observeCapsuleModel(page) {
+  await page.evaluate(() => {
+    const capsule = window.__seer.battle.hud.capsuleModel;
+    const paintIcon = capsule.paintIcon;
+    const animate = capsule.animate;
+    const sources = new Map();
+    const trace = { icons: [], throws: {} };
+    window.__capsuleModel = trace;
+    capsule.paintIcon = function (id, canvas) {
+      paintIcon.call(this, id, canvas);
+      const parts = this.model.children;
+      sources.set(id, parts.map(({ geometry, material }) => ({ geometry, material })));
+      trace.icons.push({
+        id,
+        triangles: parts.reduce((sum, { geometry }) => sum + geometry.index.count / 3, 0),
+        colors: parts.map(({ material }) => material.color.getHex()),
+        physical: parts.every(({ material }) => material.isMeshPhysicalMaterial),
+        shells: parts.filter(({ material }) => material.transmission > 0).map(({ material }) => ({
+          transmission: material.transmission, roughness: material.roughness, clearcoat: material.clearcoat,
+        })),
+      });
+    };
+    capsule.animate = function (id, flight, flash) {
+      animate.call(this, id, flight, flash);
+      if (trace.throws[id]) return;
+      const source = sources.get(id);
+      trace.throws[id] = {
+        sameParts: this.model.children.length === source?.length &&
+          this.model.children.every(({ geometry, material }, i) => geometry === source[i].geometry && material === source[i].material),
+        colors: this.model.children.map(({ material }) => material.color.getHex()),
+        usesFlightCanvas: this.renderer.domElement === document.querySelector('.os-battle-capsule-flight'),
+      };
+    };
+  });
+}
+
 async function observeThrow(page) {
   await page.evaluate(() => {
     const effect = document.querySelector('.os-battle-capture-fx');
     const flight = effect.querySelector('.os-battle-capsule-flight');
     const flash = effect.querySelector('.os-battle-capsule-flash');
-    const observations = { firstX: null, lastX: null, contraction: false, peak: 0 };
+    const observations = { firstX: null, lastX: null, contraction: false, peak: 0, fps: 0, instances: 0 };
+    let startTime;
+    let startFrame;
     window.__capsuleTrace = observations;
-    function frame() {
+    function frame(now) {
       if (!effect.hidden) {
+        startTime ??= now;
+        startFrame ??= window.__frames;
         const x = parseFloat(flight.style.left);
         observations.firstX ??= x;
         observations.lastX = x;
         observations.peak = Math.max(observations.peak, Number(flash.style.opacity));
-        observations.contraction ||= flash.getBoundingClientRect().width < flash.offsetWidth;
+        observations.contraction ||= flight.getBoundingClientRect().width < flight.offsetWidth * 0.8;
+        observations.instances = Math.max(observations.instances, effect.querySelectorAll('canvas').length);
       } else if (observations.firstX !== null || !effect.isConnected) {
+        observations.fps = (window.__frames - startFrame) * 1000 / (now - startTime);
         return;
       }
       requestAnimationFrame(frame);
@@ -443,6 +491,10 @@ export async function verifyOceanStarBattle(page, shotsDir) {
     assert.equal(await capsuleRate.innerText(), `${rate}%`);
   };
 
+  await observeCapsuleModel(page);
+  const captureRequests = [];
+  const recordRequest = (request) => captureRequests.push(request.url());
+  page.on('request', recordRequest);
   await openCapture(15);
   await verifyCaptureStrip(page, capsules);
   await capsule('advanced-capsule').tap();
@@ -464,10 +516,16 @@ export async function verifyOceanStarBattle(page, shotsDir) {
   assert.equal(await basic.locator('[data-quantity]').innerText(), `×${ordinaryCount - 1}`);
   await page.locator('.os-battle-status').filter({ hasText: '捕捉失败' }).waitFor({ state: 'visible' });
   await page.waitForFunction(() => window.__seer.battle.inspect()?.rounds.action?.actor === 'beier');
+  page.off('request', recordRequest);
+  assert.deepEqual(captureRequests, [], 'capsule thumbnails and flight must issue zero asset requests');
   assert.equal(await page.evaluate(() => window.__seer.inventory.snapshot.captures.length), 0);
+  await page.waitForFunction(() => window.__capsuleTrace.fps > 0);
   const animation = await page.evaluate(() => window.__capsuleTrace);
   assert.ok(animation.lastX - animation.firstX > 20 && animation.peak > 0.25 && animation.contraction,
     `the capsule must travel to Beier and contract with a flash: ${JSON.stringify(animation)}`);
+  assert.equal(animation.instances, 1);
+  assert.ok(animation.fps >= battleFps * 0.85,
+    `capsule flight ${animation.fps.toFixed(1)} FPS vs battle ${battleFps.toFixed(1)} FPS (max drop 15%)`);
   round = await waitForPlayerOrResult(page);
   assert.ok(round.log.some((entry) => entry.includes('捕捉失败')));
   assert.equal(await throwButton.isEnabled(), true);
@@ -491,6 +549,18 @@ export async function verifyOceanStarBattle(page, shotsDir) {
   assert.equal(await superQuantity.innerText(), `×${superCount - 1}`);
   await leaveResult(page, '捕捉成功');
   await verifyReturn(page, encounter, total - 1);
+  const models = await page.evaluate(() => window.__capsuleModel);
+  assert.deepEqual(models.icons.map(({ id }) => id), ['basic-capsule', 'advanced-capsule', 'super-capsule']);
+  assert.equal(new Set(models.icons.map(({ colors }) => colors.join(','))).size, 3);
+  for (const { id, triangles, physical, shells, colors } of models.icons) {
+    assert.ok(physical && triangles > 0 && triangles <= 800, `${id} has ${triangles} triangles`);
+    assert.equal(shells.length, 2);
+    assert.ok(shells.every(({ transmission, roughness, clearcoat }) =>
+      transmission >= 0.85 && transmission <= 0.95 && roughness >= 0.15 && roughness <= 0.30 && clearcoat > 0));
+    if (id !== 'advanced-capsule') {
+      assert.deepEqual(models.throws[id], { sameParts: true, colors, usesFlightCanvas: true });
+    }
+  }
 
   const retry = await findTapPoint(page, 4);
   assert.notEqual(retry.index, first.index, 'the captured individual cannot be targeted again');
@@ -564,6 +634,7 @@ export async function verifyOceanStarBattle(page, shotsDir) {
   const stock = await page.evaluate(() => Object.fromEntries(
     window.__seer.inventory.snapshot.battleItems.map(({ id, quantity }) => [id, quantity]),
   ));
+  assert.equal(stock['basic-capsule'], ordinaryCount - 7);
   assert.equal(stock['super-capsule'], superCount - 1);
   assert.equal(stock['small-potion'], Number(potionsBefore.slice(1)) - 1);
   await page.locator('#osInventoryBtn').tap();
@@ -574,5 +645,8 @@ export async function verifyOceanStarBattle(page, shotsDir) {
   const bag = page.getByRole('tabpanel', { name: '道具' });
   assert.deepEqual(await bag.locator('[data-item]').evaluateAll((buttons) => buttons.map((button) => button.dataset.item)),
     ['potion', 'chip']);
-  return { introMs: encounter.introMs, explorationFps, battleFps, cameraError, textVerified: true };
+  return {
+    introMs: encounter.introMs, explorationFps, battleFps, cameraError, textVerified: true,
+    capsuleTriangles: models.icons[0].triangles, capsuleFps: animation.fps,
+  };
 }

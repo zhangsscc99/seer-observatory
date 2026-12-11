@@ -6,6 +6,7 @@ import {
   type BattleCommand, type BattleHit, type BattleSide, type BeierBattle,
 } from '../../game/ocean-star-battle.ts';
 import { BATTLE_POTIONS, CAPSULES, PET_SPECIES, type BattlePotionId, type CapsuleId } from '../../game/inventory.ts';
+import { CAPSULE_RENDER_SIZE, CaptureCapsule } from '../../render/capture-capsule.ts';
 import { iconCheck, iconCompass, iconExit, iconPulse, inventoryIcon } from './icons.ts';
 
 const SIDES = {
@@ -58,8 +59,10 @@ export class BattleHud {
   private readonly capsuleRate: HTMLElement;
   private readonly throwButton: HTMLButtonElement;
   private readonly captureFx: HTMLElement;
-  private readonly flight: HTMLElement;
+  private readonly flight: HTMLCanvasElement;
   private readonly flash: HTMLElement;
+  private readonly capsuleModel: CaptureCapsule;
+  private paintedCapsules = false;
   private state?: BeierBattle['snapshot'];
   private panel: Panel = 'commands';
   private trigger?: HTMLButtonElement;
@@ -75,7 +78,7 @@ export class BattleHud {
       <div class="os-battle-damage" aria-hidden="true" hidden></div>
       <div class="os-battle-capture-fx" aria-hidden="true" hidden>
         <div class="os-battle-capsule-flash"></div>
-        <div class="os-battle-capsule-flight"></div>
+        <canvas class="os-battle-capsule-flight"></canvas>
       </div>
       <div class="os-battle-panels os-glass">
         <section class="os-battle-feed" aria-label="战斗信息">
@@ -121,6 +124,7 @@ export class BattleHud {
             </div>
             <div class="os-battle-capsules" role="group" aria-label="选择胶囊">
               ${CAPSULE_IDS.map((id) => `<button type="button" class="${BUTTON}" data-capsule="${id}" aria-pressed="false">
+                <canvas class="os-battle-capsule-icon" width="${CAPSULE_RENDER_SIZE}" height="${CAPSULE_RENDER_SIZE}" aria-hidden="true"></canvas>
                 <span class="os-battle-capsule-quantity" data-quantity></span><strong>${CAPSULES[id].name}</strong>
               </button>`).join('')}
             </div>
@@ -164,6 +168,7 @@ export class BattleHud {
     this.captureFx = find('.os-battle-capture-fx');
     this.flight = find('.os-battle-capsule-flight');
     this.flash = find('.os-battle-capsule-flash');
+    this.capsuleModel = new CaptureCapsule(this.flight);
 
     this.commands = COMMANDS.map(({ id, icon, panel }) => {
       const button = find<HTMLButtonElement>(`[data-command="${id}"]`);
@@ -186,7 +191,6 @@ export class BattleHud {
     });
     this.capsules = CAPSULE_IDS.map((id) => {
       const button = find<HTMLButtonElement>(`[data-capsule="${id}"]`);
-      button.prepend(inventoryIcon(id, 34));
       button.addEventListener('click', () => {
         this.capsule = id;
         this.renderCapture();
@@ -219,6 +223,10 @@ export class BattleHud {
     if (!this.state?.canChoose) return;
     this.trigger = trigger;
     this.showPanel(panel);
+    if (panel === 'capture' && !this.paintedCapsules) {
+      this.capsules.forEach((button, index) => this.capsuleModel.paintIcon(CAPSULE_IDS[index], button.querySelector('canvas')!));
+      this.paintedCapsules = true;
+    }
     this.sections[panel].querySelector('button')?.focus({ preventScroll: true });
   }
 
@@ -314,11 +322,6 @@ export class BattleHud {
 
   private renderAction({ action, canChoose, captureResult }: BeierBattle['snapshot']): void {
     if (action?.command.kind === 'capture') {
-      const { id } = action.command;
-      if (this.captureFx.dataset.capsule !== id) {
-        this.captureFx.dataset.capsule = id;
-        this.flight.replaceChildren(inventoryIcon(id, 38));
-      }
       this.status.textContent = captureResult === 'failure' ? '捕捉失败，贝尔挣脱了！'
         : captureResult === 'success' ? '贝尔已被胶囊收服！' : `投入${action.name}`;
     } else {
@@ -340,22 +343,23 @@ export class BattleHud {
     this.damage.style.top = `${Math.min(69, Math.max(20, y))}%`;
   }
 
-  positionCapture(elapsed: number, fromX: number, fromY: number, toX: number, toY: number): void {
+  positionCapture(id: CapsuleId, elapsed: number, fromX: number, fromY: number, toX: number, toY: number): void {
     const flight = Math.min(1, elapsed / BATTLE_CAPTURE_FLIGHT_MS);
     const approach = 1 - (1 - flight) ** 2;
     const arc = Math.sin(Math.PI * flight) * 10;
     const settle = Math.min(1, Math.max(0, (elapsed - BATTLE_CAPTURE_FLIGHT_MS) /
       (BATTLE_CAPTURE_IMPACT_MS - BATTLE_CAPTURE_FLIGHT_MS)));
-    const flicker = Math.abs(Math.sin(Math.PI * 3 * settle));
+    const flicker = Math.abs(Math.sin(Math.PI * 3 * settle)) * (1 - settle);
 
     this.captureFx.hidden = false;
     this.flight.style.left = `${fromX + (toX - fromX) * approach}%`;
     this.flight.style.top = `${fromY + (toY - fromY) * approach - arc}%`;
-    this.flight.style.transform = `translate(-50%, -50%) rotate(${flight * 360}deg) scale(${1 - 0.45 * settle})`;
+    this.flight.style.transform = `translate(-50%, -50%) scale(${1 - 0.60 * settle})`;
     this.flash.style.left = `${toX}%`;
     this.flash.style.top = `${toY}%`;
-    this.flash.style.opacity = String(flicker * (1 - settle));
+    this.flash.style.opacity = String(flicker);
     this.flash.style.transform = `translate(-50%, -50%) scale(${1.7 - 1.25 * settle})`;
+    this.capsuleModel.animate(id, flight, flicker);
   }
 
   clearDamage(): void {

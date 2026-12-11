@@ -219,7 +219,8 @@ export class OceanStarBattle {
       this.projected.copy(this.enemyPosition);
       this.projected.y += oceanStar.pets.beier[session.index].home.height * 0.50;
       this.projected.project(camera);
-      this.hud.positionCapture(now - action.startedAt, fromX, fromY, 50 + 50 * this.projected.x, 50 - 50 * this.projected.y);
+      this.hud.positionCapture(action.command.id, now - action.startedAt,
+        fromX, fromY, 50 + 50 * this.projected.x, 50 - 50 * this.projected.y);
     }
     if (session.introMs !== undefined) post.setBattleLens();
     this.returnFinished = returning && progress >= 1;
