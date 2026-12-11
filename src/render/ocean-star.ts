@@ -4,6 +4,7 @@
 // macro variation, detail normals, organic flowing caustics & wet-edge specular), 150+ on-screen
 // layout-driven instanced elements, and REF1 replica + free-play camera modes (FOV 35–40°, hero 18–25%).
 import * as THREE from 'three';
+import { MeshBVH } from 'three-mesh-bvh';
 import {
   analyzeBiomeMetrics,
   analyzeGodRayLayout,
@@ -1161,6 +1162,7 @@ const CAM_FOV_SPRINT_SMOOTH = 0.075; // s (smooth sprint FOV push-in & <=0.3s re
 const CAM_FOV_SPRINT_DELTA_LANDSCAPE = -3.4; // 39° -> 35.6° slight FOV push-in while sprinting
 const CAM_FOV_SPRINT_DELTA_PORTRAIT = -4.0; // 54° -> 50.0° slight FOV push-in while sprinting
 const CAM_DIST_SPRINT_PULL = 0.055; // 5.5% slight camera follow pull-in during sprint
+const CAM_BVH_MIN_TRIANGLES = 1024;
 
 const FOOT_DUST_POOL_SIZE = 44;
 const FOOT_BUBBLE_POOL_SIZE = 56;
@@ -1703,13 +1705,17 @@ export class OceanStarController {
 
   // Damped protagonist input, visual transform, and third-person spring-arm camera state
   private readonly shallowCamObstacles: CameraObstacleVolume[];
-  private readonly camOccluderEntries: Array<{ mesh: THREE.Object3D; box: THREE.Box3 }> = [];
+  private readonly camOccluderEntries: Array<{ mesh: THREE.Mesh; box: THREE.Box3 }> = [];
   private get camObstacles(): CameraObstacleVolume[] {
     return this.activeDeep?.cameraObstacles ?? this.shallowCamObstacles;
   }
   private readonly camRaycaster = new THREE.Raycaster();
   private readonly camRayOrigin = new THREE.Vector3();
   private readonly camRayDir = new THREE.Vector3();
+  private readonly camLocalRay = new THREE.Ray();
+  private readonly camWorldToLocal = new THREE.Matrix4();
+  private readonly camWorldToLocalLinear = new THREE.Matrix3();
+  private readonly camGeometryTrees = new WeakMap<THREE.BufferGeometry, MeshBVH>();
   private smoothMoveX = 0;
   private smoothMoveY = 0;
   private smoothRun = 0;
@@ -3609,13 +3615,16 @@ export class OceanStarController {
       'cave-opening-glb',
       'blob-coral-glb',
     ]);
-    root.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh && occluderNames.has(obj.name)) {
-        const box = new THREE.Box3().setFromObject(obj);
-        if (!box.isEmpty()) {
-          this.camOccluderEntries.push({ mesh: obj, box });
-        }
-      }
+    const registerOccluder = (object: THREE.Object3D) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const box = new THREE.Box3().setFromObject(object);
+      if (box.isEmpty()) return;
+      // Build the resident indices behind the loading screen.
+      this.cameraMeshTree(object);
+      this.camOccluderEntries.push({ mesh: object, box });
+    };
+    root.traverse((object) => {
+      if (occluderNames.has(object.name)) registerOccluder(object);
     });
     for (const entry of this.proximityLodEntries) {
       if (
@@ -3624,14 +3633,7 @@ export class OceanStarController {
         entry.spec.kind === 'reef-arch' ||
         entry.spec.kind === 'ruin-gate'
       ) {
-        entry.nearGroup.traverse((child) => {
-          if ((child as THREE.Mesh).isMesh) {
-            const box = new THREE.Box3().setFromObject(child);
-            if (!box.isEmpty()) {
-              this.camOccluderEntries.push({ mesh: child, box });
-            }
-          }
-        });
+        entry.nearGroup.traverse(registerOccluder);
       }
     }
     registerSceneStreaming(
@@ -4365,8 +4367,40 @@ export class OceanStarController {
     return framed;
   }
 
-  /** Secondary visual-mesh raycast check (AABB broadphase) against major hero rock/coral/terrace GLBs.
-   * Casts both hero->camera AND camera->hero so single-sided (FrontSide) cliff overhangs facing the camera are ALWAYS caught! */
+  private cameraMeshTree(mesh: THREE.Mesh): MeshBVH | undefined {
+    const { geometry } = mesh;
+    const triangleCount = (geometry.index?.count ?? geometry.getAttribute('position').count) / 3;
+    // Small meshes and meshes with custom raycast semantics use Three's native path.
+    if (triangleCount < CAM_BVH_MIN_TRIANGLES || mesh.constructor !== THREE.Mesh ||
+        geometry.morphAttributes.position?.length || geometry.groups.length) return;
+    let tree = this.camGeometryTrees.get(geometry);
+    if (!tree) {
+      // A streamed mesh can replace its geometry. Index each geometry once without reordering its render indices.
+      tree = new MeshBVH(geometry, { indirect: true });
+      this.camGeometryTrees.set(geometry, tree);
+    }
+    return tree;
+  }
+
+  private intersectCameraOccluder(mesh: THREE.Mesh): number {
+    const raycaster = this.camRaycaster;
+    if (!mesh.layers.test(raycaster.layers)) return Infinity;
+    const tree = this.cameraMeshTree(mesh);
+    if (!tree) return raycaster.intersectObject(mesh, false)[0]?.distance ?? Infinity;
+
+    const inverse = this.camWorldToLocal.copy(mesh.matrixWorld).invert();
+    const ray = this.camLocalRay;
+    ray.origin.copy(raycaster.ray.origin).applyMatrix4(inverse);
+    ray.direction.copy(raycaster.ray.direction).applyMatrix3(this.camWorldToLocalLinear.setFromMatrix4(inverse));
+    // Transform the clipped segment as well as the ray, including non-uniform scales.
+    const localPerMeter = ray.direction.length();
+    if (localPerMeter === 0) return Infinity;
+    ray.direction.divideScalar(localPerMeter);
+    const hit = tree.raycastFirst(ray, mesh.material, raycaster.near * localPerMeter, raycaster.far * localPerMeter);
+    return hit ? hit.distance / localPerMeter : Infinity;
+  }
+
+  /** Cast both ways to catch single-sided landmark faces oriented toward either endpoint. */
   private raycastLandmarkOcclusion(
     ox: number,
     oy: number,
@@ -4391,9 +4425,9 @@ export class OceanStarController {
     let bestName = '';
     for (const entry of entries) {
       if (!this.camRaycaster.ray.intersectsBox(entry.box)) continue;
-      const hits = this.camRaycaster.intersectObject(entry.mesh, false);
-      if (hits.length > 0 && hits[0].distance < bestDist) {
-        bestDist = hits[0].distance;
+      const dist = this.intersectCameraOccluder(entry.mesh);
+      if (dist < bestDist) {
+        bestDist = dist;
         bestName = entry.mesh.name;
       }
     }
@@ -4406,13 +4440,10 @@ export class OceanStarController {
     this.camRaycaster.far = Math.max(0.06, len - nearSkip);
     for (const entry of entries) {
       if (!this.camRaycaster.ray.intersectsBox(entry.box)) continue;
-      const hits = this.camRaycaster.intersectObject(entry.mesh, false);
-      if (hits.length > 0) {
-        const distFromHero = len - hits[0].distance;
-        if (distFromHero < bestDist) {
-          bestDist = distFromHero;
-          bestName = entry.mesh.name;
-        }
+      const dist = this.intersectCameraOccluder(entry.mesh);
+      if (Number.isFinite(dist) && len - dist < bestDist) {
+        bestDist = len - dist;
+        bestName = entry.mesh.name;
       }
     }
 

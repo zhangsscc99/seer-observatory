@@ -3,7 +3,7 @@
 // Verifies repository invariants so the methodology is machine-enforced rather than relying on memory:
 //   1. `docs/OCEAN-STAR-LOOK-PROMPTS.md` defines all 6 ladders (L1..L6) and all 6 prompt templates (T1..T6).
 //   2. `docs/templates/LOOK-ROUND-DISPATCH.md` exists with mandatory L1..L6, REF5/REF6, BEFORE/AFTER & runner fields.
-//   3. `scripts/look-round.mjs` exists and invokes all 6 mandatory gates.
+//   3. `scripts/look-round.mjs` invokes the build, visual and regional performance gates.
 //   4. `docs/OCEAN-STAR.md` includes the prioritized "画质路线" section and every logged round-N-cmp.png
 //      exists on disk (>100KB) alongside numeric telemetry (calls/tris/sat/hue/ao).
 //   5. `THIRD_PARTY_NOTICES.md` registers CC0, MIT, and adapted internal `web3A` render modules.
@@ -37,12 +37,12 @@ for (const token of ['L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'REF5', 'REF6', 'BEFORE
 }
 console.log('ok  docs/templates/LOOK-ROUND-DISPATCH.md enforces L1..L6 + BEFORE/AFTER + REF5/REF6');
 
-// 3. Single-command look-round runner covers all 6 mandatory gates
+// 3. Single-command look-round runner covers the mandatory gates
 const runnerSrc = mustRead('scripts/look-round.mjs');
-for (const gate of ['tsc', 'build-tests.sh', 'src/game/', 'build', 'shoot-ocean-star.mjs', 'e2e/smoke.mjs', 'measure-look.mjs']) {
+for (const gate of ['tsc', 'build-tests.sh', 'src/game/', 'build', 'shoot-ocean-star.mjs', 'e2e/smoke.mjs', 'measure-look.mjs', 'measure-regions.mjs']) {
   assert.ok(runnerSrc.includes(gate), `scripts/look-round.mjs missing mandatory gate "${gate}"`);
 }
-console.log('ok  scripts/look-round.mjs enforces all 6 mandatory gates synchronously');
+console.log('ok  scripts/look-round.mjs enforces all mandatory gates synchronously');
 
 // 4. OCEAN-STAR.md has prioritized "画质路线" section + every documented round-N-cmp.png exists on disk
 const sceneDoc = mustRead('docs/OCEAN-STAR.md');

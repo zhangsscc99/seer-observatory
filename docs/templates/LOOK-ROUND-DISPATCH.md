@@ -58,14 +58,16 @@
 node scripts/look-round.mjs --round <N> --ladder <L1..L6> --title "<本轮摘要>"
 ```
 
-等价展开为以下 7 条强制门禁（全部退出码必须为 `0`）：
+以下 8 条命令的退出码均须为 `0`。
+
 1. `npx tsc --noEmit`
 2. `bash scripts/build-tests.sh && node --test src/game/`
 3. `npm run build`
 4. `ROUND=<N> node scripts/shoot-ocean-star.mjs`
 5. `node e2e/smoke.mjs`
 6. `node scripts/measure-look.mjs`
-7. `node scripts/check-look-workflow.mjs`
+7. `node scripts/measure-regions.mjs`
+8. `node scripts/check-look-workflow.mjs`
 
 ---
 
