@@ -65,7 +65,17 @@ try {
       const { drawingBufferWidth: width, drawingBufferHeight: height } = gl;
       const pixels = new Uint8Array(width * height * 4);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-      const { names, mesh } = oceanStar.pets.nameplates;
+      const png = post.renderer.domElement.toDataURL('image/png').split(',')[1];
+      const backdrop = new Uint8Array(pixels.length);
+      const nameplates = oceanStar.pets.nameplates;
+      try {
+        oceanStar.pets.nameplates = undefined;
+        post.render();
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, backdrop);
+      } finally {
+        oceanStar.pets.nameplates = nameplates;
+      }
+      const { names, mesh } = nameplates;
       const active = mesh.geometry.getAttribute('petOcclusion');
       const transform = camera.matrixWorld.clone();
       const corner = camera.position.clone();
@@ -77,16 +87,16 @@ try {
         const hi = corner.set(0.5, 0.5, 0).applyMatrix4(transform).project(camera);
         const sampleX = (fraction) => (lo.x + fraction * (hi.x - lo.x) + 1) * width / 2;
         const sampleY = (fraction) => (lo.y + fraction * (hi.y - lo.y) + 1) * height / 2;
-        let light = 0;
-        let dark = 0;
-        for (let y = Math.ceil(sampleY(0.27)); y < sampleY(0.75); y++) {
-          for (let x = Math.ceil(sampleX(0.22)); x < sampleX(0.78); x++) {
+        let ink = 0;
+        for (let y = Math.ceil(sampleY(0.12)); y < sampleY(0.88); y++) {
+          for (let x = Math.ceil(sampleX(0.08)); x < sampleX(0.92); x++) {
             const j = (y * width + x) * 4;
-            if (Math.min(pixels[j], pixels[j + 1], pixels[j + 2]) > 198) light++;
-            if (Math.max(pixels[j], pixels[j + 1], pixels[j + 2]) < 73) dark++;
+            const delta = 0.2126 * (pixels[j] - backdrop[j]) + 0.7152 * (pixels[j + 1] - backdrop[j + 1])
+              + 0.0722 * (pixels[j + 2] - backdrop[j + 2]);
+            if (Math.abs(delta) > 26) ink++;
           }
         }
-        if (light > 12 && dark > 32) readable.push(names[i]);
+        if (ink > 18) readable.push(names[i]);
       }
       const debug = gl.getExtension('WEBGL_debug_renderer_info');
       return {
@@ -94,7 +104,7 @@ try {
         heroTravel: startZ - walker.z,
         petTravel: startPetZ - oceanStar.pets.follow.position.z,
         gpu: gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
-        png: post.renderer.domElement.toDataURL('image/png').split(',')[1],
+        png,
       };
     }, kind);
     assert.deepEqual(errors, []);

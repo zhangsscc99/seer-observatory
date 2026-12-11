@@ -4507,6 +4507,16 @@ export class OceanStarWalker {
     }
   }
 
+  applyPlanarConstraint(x: number, z: number, speed: number, world: OceanStarWorld): void {
+    this.x = x;
+    this.z = z;
+    this.speed = Math.min(this.speed, speed);
+    this.refreshSurfaceMetrics(world);
+    this.altitude = Math.max(0, this.y - this.groundY);
+    this.zone = zoneAt(x, z);
+    this.biome = biomeAt(x, z);
+  }
+
   update(dt: number, input: WalkerInput, world: OceanStarWorld): void {
     const safeDt = Math.max(0, dt);
     const prevVisualY = this.y;

@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { measurePassVisibility } from '../scripts/instance-lod-metrics.mjs';
 import { verifyInventory } from './inventory.mjs';
-import { verifyOceanStarPets } from './ocean-star-pets.mjs';
+import { verifyCompanionFollow, verifyOceanStarPets } from './ocean-star-pets.mjs';
 import { verifyQualityControls } from './quality.mjs';
 import {
   captureLoadingCompletion, installLoadingProbe, verifyLoadingProgress, verifyLoadingReveal, verifyNoUiEmoji, verifyPortraitHud, verifySettingsUi,
@@ -217,7 +217,7 @@ try {
   assert.equal(firstSnap.revealed, true, 'scene must be revealed on ready');
   step(`direct entry / fired ocean-star:ready in ${readyMs}ms (express hero, ${firstSnap.assets.loaded} spawn GLBs, loading hidden)`);
   const pets = await verifyOceanStarPets(page);
-  step(`A53 pets ${pets.count.companion}/${pets.count.beier}, contrast ≥${Math.min(...pets.contrast.map(({ ratio }) => ratio)).toFixed(2)}:1, +${pets.added.calls} calls / +${pets.added.triangles} tris`);
+  step(`A53/A61 pets ${pets.count.companion}/${pets.count.beier}, floating text contrast ≥${Math.min(...pets.contrast.map(({ ratio }) => ratio)).toFixed(2)}:1, far alpha 0.60, +${pets.added.calls} calls / +${pets.added.triangles} tris`);
 
   const report = await E(() => window.__seer.oceanStar.verifyRuntime());
   assert.equal(report.heroSource, 'express');
@@ -2182,6 +2182,8 @@ try {
   step(`?scene=ocean-star direct entry ok (${readyMs}ms, free-play follow active)`);
   const shotsDir = process.env.SEER_PRESET_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots') : undefined;
   await verifyPerformance(page);
+  const follow = await verifyCompanionFollow(page);
+  step(`A61 10s follow: distance σ=${follow.deviation.toFixed(3)}m, peak speed=${(follow.petSpeed / follow.playerSpeed).toFixed(3)}× hero, max step=${follow.maxStep.toFixed(3)}m, clearance ≥${follow.closest.toFixed(3)}m, zero cropped portrait frames at full zoom-out`);
   const hudContrast = await verifyPortraitHud(page, uiShotsDir);
   step(`A58 portrait HUD white glass, no controls hint, custom icons, press scale and tabular numbers verified, contrast >= ${hudContrast.toFixed(2)}:1`);
   const settingsContrast = await verifySettingsUi(page, uiShotsDir);
