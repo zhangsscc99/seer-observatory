@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { buildDeepWildSpawns, registerDeepWildSpecies } from './deep-wildlife.ts';
 import {
   OCEAN_STAR, OceanStarWalker, isSlopeWalkable, overlapsCollider, resolveCollisions,
   supportHeightAt, worldTerrainSlopeAt,
 } from './ocean-star.ts';
 import { OCEAN_STAR_SCENES } from './ocean-star-scenes.ts';
-import { DEEP_WATER, DEEP_WATER_LANDMARKS, deepTerrainHeightAt, deepTerrainMaterialWeightsAt } from './space.ts';
+import {
+  buildDeepEcology, DEEP_ACCENTS, DEEP_LANDMARK_GROUPS, DEEP_PICKUP_SITES, DEEP_WATER, DEEP_WATER_LANDMARKS,
+  DEEP_WILD_SLOTS, deepTerrainHeightAt, deepTerrainMaterialWeightsAt,
+} from './space.ts';
 
 const world = OCEAN_STAR_SCENES.deep.buildWorld();
 const dt = 1 / 60;
@@ -48,7 +52,7 @@ test('A68 registers deep water with a clear, supported spawn and a 25m+ canyon',
   assert.ok(canyonDepth >= 25, `canyon relief is only ${canyonDepth.toFixed(1)}m`);
   console.log(`A68 canyon cross-section relief ${canyonDepth.toFixed(1)}m`);
   assert.ok(DEEP_WATER_LANDMARKS.runes.find(({ id }) => id === 'deep-obelisk-rune')?.emissionColor);
-  assert.ok(DEEP_WATER_LANDMARKS.reefAssets.find(({ id, asset }) => id === 'deep-yellow-crystal-cluster' && asset === 'crystal'));
+  assert.ok(DEEP_ACCENTS.some(({ id, kind }) => id === 'deep-yellow-crystal-cluster' && kind === 'gold-crystal'));
 });
 
 test('A68 continuous heightfield closes eight sightlines and contains swimmers behind real cliffs', () => {
@@ -111,4 +115,73 @@ test('A68 sediment, wet sand, stone and dark rock blend with normalized weights'
     }
   }
   assert.ok(totals.every((weight) => weight >= 0.5));
+});
+
+test('A81 each coral and crystal color has 6–10 clusters', () => {
+  for (const kind of ['pink-coral', 'purple-coral', 'blue-crystal', 'gold-crystal']) {
+    const count = DEEP_ACCENTS.filter((accent) => accent.kind === kind).length;
+    assert.ok(count >= 6 && count <= 10, `${kind}: ${count} clusters`);
+  }
+});
+
+test('A82 deep wildlife is empty until a compatible species is registered', (t) => {
+  assert.deepEqual(buildDeepWildSpawns(world), []);
+  const sample = { id: 'test-species', modelUrl: '/test-species.glb', heightM: 0.75, habitats: ['shelf', 'rift'] } as const;
+  const unregister = registerDeepWildSpecies(sample);
+  t.after(unregister);
+  assert.throws(() => registerDeepWildSpecies(sample), /duplicate/);
+  assert.deepEqual(buildDeepWildSpawns(OCEAN_STAR_SCENES['ocean-star'].buildWorld()), []);
+  const slots = DEEP_WILD_SLOTS.filter(({ habitat }) => habitat !== 'ruins');
+  assert.deepEqual(buildDeepWildSpawns(world).map(({ id }) => id), slots.map(({ id }) => `deep:${id}`));
+  for (const { position: { x, y, z }, species } of buildDeepWildSpawns(world)) {
+    assert.equal(species.id, sample.id);
+    assert.equal(y, supportHeightAt(x, z, world));
+    assert.equal(overlapsCollider(x, z, y, OCEAN_STAR.playerRadius, world), false);
+  }
+  unregister();
+  assert.deepEqual(buildDeepWildSpawns(world), []);
+});
+
+test('A82 landmark routes and sample sites are walkable', () => {
+  assert.equal(Object.keys(DEEP_LANDMARK_GROUPS).length, 4);
+  for (const [name, { route }] of Object.entries(DEEP_LANDMARK_GROUPS)) {
+    for (let i = 1; i < route.length; i++) {
+      const [x, z] = route[i - 1];
+      const [endX, endZ] = route[i];
+      const distance = Math.hypot(endX - x, endZ - z);
+      const steps = Math.ceil(distance / OCEAN_STAR.playerRadius);
+      for (let step = 0; step <= steps; step++) {
+        const px = x + (endX - x) * step / steps;
+        const pz = z + (endZ - z) * step / steps;
+        assert.ok(isSlopeWalkable(worldTerrainSlopeAt(px, pz, world)), `${name}: steep path at (${px}, ${pz})`);
+        assert.ok(!overlapsCollider(px, pz, supportHeightAt(px, pz, world), OCEAN_STAR.playerRadius, world),
+          `${name}: obstructed path at (${px}, ${pz})`);
+      }
+    }
+  }
+  assert.equal(DEEP_PICKUP_SITES.length, 3);
+  for (const { id, x, z } of DEEP_PICKUP_SITES) {
+    assert.ok(isSlopeWalkable(worldTerrainSlopeAt(x, z, world)), id);
+    assert.ok(!overlapsCollider(x, z, supportHeightAt(x, z, world), OCEAN_STAR.playerRadius, world), id);
+  }
+});
+
+test('A82 each ecology band is populated and the five counts reach 60% of shallow water', () => {
+  const shallow = OCEAN_STAR_SCENES['ocean-star'].buildWorld();
+  const bands = buildDeepEcology(world);
+  for (const band of bands) {
+    assert.ok(band.seagrass.length && band['tube-worms'].length && band.rubble.length, band.id);
+  }
+  const countFish = (scene: typeof world) => scene.ecology.smallFishShoals.reduce((sum, shoal) => sum + shoal.count, 0);
+  const counts: [string, number, number][] = [
+    ['seagrass', bands.flatMap((band) => band.seagrass).length,
+      shallow.placements.filter(({ kind }) => kind === 'seagrass-blade').length],
+    ['tube worms', bands.flatMap((band) => band['tube-worms']).length,
+      shallow.placements.filter(({ kind, variant }) => kind === 'small-coral' && variant === 3).length],
+    ['rubble', bands.flatMap((band) => band.rubble).length,
+      shallow.placements.filter(({ kind }) => kind === 'pebble').length],
+    ['plankton', world.atmosphere.moteCount, shallow.atmosphere.moteCount],
+    ['small fish', countFish(world), countFish(shallow)],
+  ];
+  for (const [kind, deepCount, shallowCount] of counts) assert.ok(deepCount >= shallowCount * 0.60, `${kind}: ${deepCount}/${shallowCount}`);
 });

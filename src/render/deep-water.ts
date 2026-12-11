@@ -7,20 +7,20 @@ import { SurfaceSwell } from './assets/ocean-star/surface-optics.ts';
 import type { QualityTier } from './quality.ts';
 
 export const DEEP_WATER_LOOK = {
-  ambientScale: 0.60,
-  visibilityScale: 0.60,
-  fogColor: 0x1a344c,
-  surfaceColor: 0x4798bd,
-  moteSize: 0.29,
+  ambientScale: 0.76,
+  visibilityScale: 0.96,
+  fogColor: 0x205f84,
+  surfaceColor: 0x3ac4ed,
+  moteSize: 0.19,
   bubbleRiseScale: 0.47,
-  bloomThreshold: 0.09,
+  bloomThreshold: 0.14,
   bloomRadius: 0.18,
 } as const;
 
 export const DEEP_WATER_QUALITY = {
   low: { shafts: 2, bloom: 0, samples: 4 },
   medium: { shafts: 3, bloom: 0.18, samples: 6 },
-  high: { shafts: 5, bloom: 0.24, samples: 8 },
+  high: { shafts: 5, bloom: 0.23, samples: 8 },
 } as const satisfies Record<QualityTier, { shafts: number; bloom: number; samples: number }>;
 
 export const DEEP_EMISSION_LAYER = 7;
@@ -78,25 +78,30 @@ export class DeepWaterPass extends Pass {
 
           // Rays without a solid hit see the same pelagic water plus the live refracting surface.
           if (depth > 0.999999) {
-            float up = smoothstep(-0.20, 0.48, direction.y);
-            float surfaceDistance = cameraDepth / max(direction.y, 0.05);
-            float surface = smoothstep(0.02, 0.46, direction.y) * exp(-surfaceDistance * 0.011);
-            vec4 swell = oceanSwell(eye.xz + direction.xz * surfaceDistance, uTime);
-            float crests = smoothstep(0.46, 0.76, swell.w) * surface;
-            vec3 openWater = mix(uFogColor * 0.58, uSurfaceColor, up * up * 0.74);
-            vec3 ceiling = radiance * vec3(0.35, 0.73, 0.93) * surface * 0.78;
-            gl_FragColor = vec4(openWater + ceiling + vec3(0.018, 0.082, 0.12) * crests, 1.0);
+            float up = smoothstep(-0.10, 0.45, direction.y);
+            float surfaceDistance = cameraDepth / max(direction.y, 0.045);
+            float surface = smoothstep(-0.015, 0.36, direction.y) * exp(-surfaceDistance * 0.0065);
+            vec2 surfaceXZ = eye.xz + direction.xz * surfaceDistance;
+            vec4 swell = oceanSwell(surfaceXZ, uTime);
+            float crest = smoothstep(0.43, 0.73, swell.w) * surface;
+            float ridge = (1.0 - smoothstep(0.016, 0.11, abs(swell.z - 0.06 + swell.x * 0.14))) * surface;
+            float aperture = smoothstep(-0.10, 0.68, dot(direction, normalize(vec3(-0.12, 0.65, -0.75))));
+            vec3 openWater = mix(uFogColor * 0.56, uSurfaceColor, up * (0.42 + aperture * 0.37));
+            vec3 ceiling = radiance * vec3(0.42, 0.90, 1.03) * surface * (0.86 + aperture * 0.91);
+            vec3 glow = vec3(0.073, 0.139, 0.155) * surface + vec3(0.058, 0.22, 0.29) * crest;
+            gl_FragColor = vec4(openWater + ceiling + glow + vec3(0.045, 0.16, 0.19) * ridge, 1.0);
             return;
           }
 
           float objectDepth = max(0.0, cameraDepth - offset.y);
-          float upperLight = exp(-objectDepth * 0.029);
-          float pathLight = exp(-max(0.0, cameraDepth - offset.y * 0.5) * 0.037);
+          float upperLight = exp(-objectDepth * 0.022);
+          float pathLight = exp(-max(0.0, cameraDepth - offset.y * 0.5) * 0.047);
           // Visibility is the distance at which an object's contrast falls to five percent.
           float opticalDepth = 2.995732 * distanceM / uVisibility;
-          vec3 transmittance = exp(-opticalDepth * vec3(1.22, 1.04, 0.91));
-          vec3 water = mix(uFogColor * (0.43 + 0.67 * pathLight), uSurfaceColor, pathLight * pathLight * 0.85);
-          vec3 filtered = radiance * (0.46 + 1.08 * upperLight) * vec3(0.80, 0.95, 1.0);
+          vec3 transmittance = exp(-opticalDepth * vec3(1.17, 1.0, 0.92));
+          float height = smoothstep(-18.0, 2.0, eye.y + offset.y);
+          vec3 water = mix(uFogColor * (0.34 + 0.70 * pathLight + 0.12 * height), uSurfaceColor, pathLight * height * 0.27);
+          vec3 filtered = radiance * (0.66 + 1.06 * upperLight) * vec3(0.94, 1.02, 1.03);
           gl_FragColor = vec4(mix(water, filtered, transmittance), 1.0);
         }
       `,

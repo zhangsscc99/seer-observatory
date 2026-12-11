@@ -2,10 +2,15 @@
 // joystick styled by Ocean Star UI, right half drag-to-look, touch sprint / ascend / descend).
 // Produces plain numbers; knows nothing about Three.js.
 
+export interface SurfaceTarget {
+  kind: 'beier' | 'pickup';
+  index: number;
+}
+
 interface SurfaceTargets {
-  pick(event: PointerEvent): number | undefined;
-  highlight(index: number | undefined, pressed: boolean): void;
-  activate(index: number): void;
+  pick(event: PointerEvent): SurfaceTarget | undefined;
+  highlight(target: SurfaceTarget | undefined, pressed: boolean): void;
+  activate(target: SurfaceTarget): void;
 }
 
 export class Controls {
@@ -43,8 +48,8 @@ export class Controls {
   private knob: HTMLDivElement;
   private inputSuspended = false;
   surfaceTargets?: SurfaceTargets;
-  private targetPress?: { index: number; pointerId: number; x: number; y: number };
-  private highlighted?: number;
+  private targetPress?: { target: SurfaceTarget; pointerId: number; x: number; y: number };
+  private highlighted?: SurfaceTarget;
   private targetPressed = false;
   private static readonly STICK_R = 56;
 
@@ -75,11 +80,11 @@ export class Controls {
       this.onAnyGesture();
       surface.setPointerCapture(e.pointerId);
       if (e.button === 0 && !this.targetPress && this.stickId < 0 && this.lookId < 0) {
-        const index = this.surfaceTargets?.pick(e);
-        if (index !== undefined) {
-          this.targetPress = { index, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+        const target = this.surfaceTargets?.pick(e);
+        if (target) {
+          this.targetPress = { target, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
         }
-        this.highlight(index, index !== undefined);
+        this.highlight(target, target !== undefined);
       }
       const leftHalf = e.clientX < window.innerWidth * 0.5;
       if (e.pointerType !== 'mouse' && leftHalf && this.stickId < 0) {
@@ -136,11 +141,11 @@ export class Controls {
       }
       if (e.pointerId === this.lookId) this.lookId = -1;
       if (this.targetPress?.pointerId === e.pointerId) {
-        const { index, x, y } = this.targetPress;
+        const { target, x, y } = this.targetPress;
         const tapped = e.type === 'pointerup' && Math.hypot(e.clientX - x, e.clientY - y) <= (e.pointerType === 'mouse' ? 6 : 10);
         this.targetPress = undefined;
         this.highlight(undefined, false);
-        if (tapped) this.surfaceTargets?.activate(index);
+        if (tapped) this.surfaceTargets?.activate(target);
       }
     };
     surface.addEventListener('pointerup', end);
@@ -177,12 +182,13 @@ export class Controls {
     this.base.style.display = 'none';
   }
 
-  private highlight(index: number | undefined, pressed: boolean): void {
-    if (index === this.highlighted && pressed === this.targetPressed) return;
-    this.highlighted = index;
+  private highlight(target: SurfaceTarget | undefined, pressed: boolean): void {
+    if (target?.kind === this.highlighted?.kind && target?.index === this.highlighted?.index &&
+        pressed === this.targetPressed) return;
+    this.highlighted = target;
     this.targetPressed = pressed;
-    this.surface.style.cursor = index === undefined ? '' : 'pointer';
-    this.surfaceTargets?.highlight(index, pressed);
+    this.surface.style.cursor = target ? 'pointer' : '';
+    this.surfaceTargets?.highlight(target, pressed);
   }
 
   private key(...codes: string[]): boolean {

@@ -1117,6 +1117,7 @@ export interface StratifiedRockOptions {
   depthCyanShift?: number;
   warmPreserve?: number;
   shadowFloorScale?: number;
+  deepFaceLift?: number;
   side?: THREE.Side;
 }
 
@@ -1180,7 +1181,7 @@ export function createStratifiedRockMaterial(
   };
 
   mat.customProgramCacheKey = () =>
-    `os-stratified-rock-v3-${hasRockInfo ? 'info' : 'ss'}-${hasCaustics ? 'c' : 'n'}-${opts.vertexColors !== false ? 'vc' : 'nc'}`;
+    `os-stratified-rock-v3-${hasRockInfo ? 'info' : 'ss'}-${hasCaustics ? 'c' : 'n'}-${opts.vertexColors !== false ? 'vc' : 'nc'}${opts.deepFaceLift ? '-deep-face' : ''}`;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
@@ -1225,6 +1226,7 @@ export function createStratifiedRockMaterial(
     shader.uniforms.uUwDepthCyan = { value: opts.depthCyanShift ?? 0.26 };
     shader.uniforms.uUwWarmPreserve = { value: opts.warmPreserve ?? 0.0 };
     shader.uniforms.uShadowFloorScale = { value: opts.shadowFloorScale ?? 1.0 };
+    if (opts.deepFaceLift) shader.uniforms.uDeepFaceLift = { value: opts.deepFaceLift };
     if (hasCaustics) {
       shader.uniforms.uCausticMap = { value: opts.causticMap };
       shader.uniforms.uCausticStrength = uCausticStrength;
@@ -1324,6 +1326,7 @@ export function createStratifiedRockMaterial(
        uniform float uUwWarmPreserve;
        uniform float uShadowFloorScale;
        ${causticDecl}
+       ${opts.deepFaceLift ? 'uniform float uDeepFaceLift;' : ''}
        varying vec3 vOsWorldPos;
        varying vec3 vOsWorldNormal;
        varying vec4 vRockInfo;
@@ -1428,11 +1431,13 @@ export function createStratifiedRockMaterial(
            float creviceDark = clamp(bakedAo * mix(1.0, texAo, 0.58) * (1.0 - strataCrease * 0.26 - vertCrease * 0.20), 0.46, 1.0);
            rockBase *= mix(1.0, creviceDark, uCreviceStr * 1.25);
 
-           // #01 Organic terrain-rock skirt blend near seabed level (eliminates hard horizontal cut at ridge/boulder feet!)
-           float skirtWarp = rkFbm(vOsWorldPos.xz * 0.55 + vec2(3.1, -2.4)) * 0.55;
-           float skirtBlend = (1.0 - smoothstep(-0.35, 0.92 + skirtWarp, vOsWorldPos.y)) * (1.0 - uSandstoneMix * 0.55);
-           vec3 skirtGravelCol = mix(vec3(0.46, 0.42, 0.34), vec3(0.32, 0.38, 0.44), smoothstep(16.0, 48.0, length(vOsWorldPos.xz)));
-           rockBase = mix(rockBase, skirtGravelCol * (0.76 + 0.34 * texVal), clamp(skirtBlend * 0.62, 0.0, 0.62));
+           ${opts.deepFaceLift ? '' : /* glsl */ `
+             // The gravel skirt is anchored to the shallow seabed's world elevation.
+             float skirtWarp = rkFbm(vOsWorldPos.xz * 0.55 + vec2(3.1, -2.4)) * 0.55;
+             float skirtBlend = (1.0 - smoothstep(-0.35, 0.92 + skirtWarp, vOsWorldPos.y)) * (1.0 - uSandstoneMix * 0.55);
+             vec3 skirtGravelCol = mix(vec3(0.46, 0.42, 0.34), vec3(0.32, 0.38, 0.44), smoothstep(16.0, 48.0, length(vOsWorldPos.xz)));
+             rockBase = mix(rockBase, skirtGravelCol * (0.76 + 0.34 * texVal), clamp(skirtBlend * 0.62, 0.0, 0.62));
+           `}
 
            diffuseColor.rgb *= rockBase;
            diffuseColor.rgb = osClampSrgbSaturation(diffuseColor.rgb, uMaxSaturation);`,
@@ -1539,6 +1544,15 @@ export function createStratifiedRockMaterial(
            gl_FragColor.rgb = max(gl_FragColor.rgb, vec3(0.014, 0.026, 0.056) * uShadowFloorScale);
 
            ${causticSnippet}
+           ${opts.deepFaceLift ? /* glsl */ `
+             // Cyan bounce leaves the underside in shadow; pale amber grazes the broken faces.
+             float exposed = smoothstep(-0.12, 0.86, osN.y) * (0.22 + 0.78 * sunLit);
+             float sideLit = smoothstep(0.05, 0.88, dot(osN, normalize(vec3(-0.78, 0.42, 0.45))));
+             float upperRock = smoothstep(-28.0, -4.0, vOsWorldPos.y);
+             gl_FragColor.rgb *= 1.0 + uDeepFaceLift * exposed;
+             gl_FragColor.rgb += upperRock * (vec3(0.035, 0.115, 0.162) * (0.35 + 0.65 * exposed)
+               + vec3(0.15, 0.106, 0.056) * sideLit * (0.37 + 0.63 * sunLit));
+           ` : ''}
 
            // Enforce rock category saturation ceiling (<= 0.30) before distance desaturation & fog (A40)
            gl_FragColor.rgb = osClampSrgbSaturation(gl_FragColor.rgb, uMaxSaturation);
@@ -1621,7 +1635,7 @@ function createSeabedTerrainMaterial(
   });
   mat.name = deep ? 'ocean-star:deep-seabed-pbr' : 'ocean-star:seabed-pbr';
 
-  const uCausticStrength = { value: deep ? 0.14 : 0.58 };
+  const uCausticStrength = { value: deep ? 0.26 : 0.58 };
   const uCausticMap = { value: causticMap };
   const uSandDiff = { value: pbr.sandDiff };
   const uSandNor = { value: pbr.sandNor };
@@ -1881,10 +1895,10 @@ function createSeabedTerrainMaterial(
 
            ${deep ? /* glsl */ `
              // Keep the four texture signals and use the deep canyon's slate and sediment palette.
-             colSand = vec3(0.37, 0.44, 0.51) * (0.55 + sandVal * 0.85);
-             colWet = vec3(0.22, 0.33, 0.41) * (0.56 + wetVal * 1.05);
-             colStone = vec3(0.33, 0.45, 0.59) * (0.48 + stoneVal * 1.35);
-             colRock = vec3(0.105, 0.19, 0.30) * (0.43 + rockVal * 1.65);
+             colSand = vec3(0.49, 0.53, 0.59) * (0.60 + sandVal * 0.90);
+             colWet = vec3(0.27, 0.40, 0.51) * (0.58 + wetVal * 1.10);
+             colStone = vec3(0.46, 0.56, 0.69) * (0.53 + stoneVal * 1.36);
+             colRock = vec3(0.18, 0.28, 0.41) * (0.45 + rockVal * 1.72);
            ` : ''}
            vec3 blendedAlbedo = colSand * w.x + colWet * w.y + colStone * w.z + colRock * w.w;
 
@@ -2012,7 +2026,9 @@ function createSeabedTerrainMaterial(
            // Sample blended CC0 ARM (AO = r, Roughness = g) for authentic micro-occlusion & wet roughness contrast
            vec3 armSand  = texture2D(uSandArm,  vOsWorldPos.xz * 0.22).rgb;
            vec3 armWet   = texture2D(uWetArm,   vOsWorldPos.xz * 0.24).rgb;
-           vec3 armStone = mix(texture2D(uStoneArm, vOsWorldPos.xz * 0.18).rgb, texture2D(uStoneArm, steepUv * 0.22).rgb, steepN);
+           // Sharing the cliff ARM signal leaves a sampler for the deep-only irradiance volume.
+           vec3 armStone = mix(texture2D(${deep ? 'uRockArm' : 'uStoneArm'}, vOsWorldPos.xz * 0.18).rgb,
+             texture2D(${deep ? 'uRockArm' : 'uStoneArm'}, steepUv * 0.22).rgb, steepN);
            vec3 armRock  = mix(texture2D(uRockArm,  vOsWorldPos.xz * 0.16).rgb, texture2D(uRockArm,  steepUv * 0.22).rgb, steepN);
            vec3 armBlend = armSand * wN.x + armWet * wN.y + armStone * wN.z + armRock * wN.w;
 
@@ -2085,6 +2101,11 @@ function createSeabedTerrainMaterial(
            float bedAtten = mix(0.80, 0.138, pow(bedDepthNorm, 1.34)) * mix(0.76, 1.00, bedShaftPool * bedWaveMod);
            bedAtten = clamp(bedAtten - fgDepthShade - sideShade, 0.122, 0.82);
            gl_FragColor.rgb *= mix(1.0, bedAtten, clamp(uDepthAtten * 0.94, 0.0, 1.0));
+           ${deep ? /* glsl */ `
+             // Bounced sky light retains the sediment grain below the canyon's shadow line.
+             float skyReach = smoothstep(-29.0, -7.0, vOsWorldPos.y);
+             gl_FragColor.rgb += diffuseColor.rgb * (0.055 + 0.13 * skyReach) * vec3(0.48, 0.83, 1.10);
+           ` : ''}
            // Warm sunlit coral-sand balance (bright golden REF6 sand, never dull grey mud!)
            float warmSandWeight = ${deep ? '0.0' : 'sandMaskN * clamp(bwN.x + bwN.w, 0.0, 1.0) * (0.52 + 0.48 * sunLit)'};
            gl_FragColor.rgb *= mix(vec3(1.0), vec3(1.26, 1.08, 0.76), warmSandWeight);

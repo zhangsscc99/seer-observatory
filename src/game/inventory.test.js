@@ -52,13 +52,20 @@ var CAPSULES = {
   "super-capsule": { name: "\u9AD8\u7EA7\u80F6\u56CA", bonus: 15, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 15 \u4E2A\u767E\u5206\u70B9\uFF0C\u6700\u9AD8\u53EF\u8FBE 100%\u3002", source: FIELD_SUPPLIES },
   "ultimate-capsule": { name: "\u65E0\u654C\u80F6\u56CA", bonus: 100, description: "\u6355\u6349\u91CE\u5916\u7CBE\u7075\u7684\u6210\u529F\u7387\u4E3A 100%\u3002", source: FIELD_SUPPLIES }
 };
+var DEEP_SAMPLES = {
+  "canyon-shard": { name: "\u6F6E\u5149\u6676\u7247", description: "\u5CE1\u8C37\u5165\u53E3\u7684\u84DD\u6676\u788E\u7247\uFF0C\u65AD\u9762\u4ECD\u900F\u51FA\u9752\u5149\u3002", source: "\u6D77\u6D0B\u661F \xB7 \u6DF1\u6C34\u533A" },
+  "luminous-spore": { name: "\u5E7D\u5149\u83CC\u5B62", description: "\u53D1\u5149\u83CC\u843D\u91CA\u653E\u7684\u5B62\u5B50\uFF0C\u5728\u6C34\u4E2D\u6563\u7740\u67D4\u548C\u7EFF\u5149\u3002", source: "\u6D77\u6D0B\u661F \xB7 \u6DF1\u6C34\u533A" },
+  "abyssal-gold": { name: "\u88C2\u9699\u91D1\u6676", description: "\u6DF1\u6E0A\u88C2\u9699\u8FB9\u7684\u91D1\u8272\u7ED3\u6676\uFF0C\u6676\u68F1\u4FDD\u7559\u7740\u7EC6\u5BC6\u7684\u6C89\u79EF\u7EB9\u3002", source: "\u6D77\u6D0B\u661F \xB7 \u6DF1\u6C34\u533A" }
+};
 var INVENTORY_ITEMS = {
+  ...DEEP_SAMPLES,
   ...BATTLE_POTIONS,
   ...CAPSULES,
   potion: { ...BATTLE_POTIONS.potion, description: "\u4E3A\u7CBE\u7075\u8865\u5145\u4F53\u529B\u7684\u4FBF\u643A\u836F\u5242\u3002" },
   chip: { name: "\u7ECF\u9A8C\u82AF\u7247", description: "\u50A8\u5B58\u8BAD\u7EC3\u7ECF\u9A8C\u7684\u6676\u7247\uFF0C\u53EF\u7528\u4E8E\u7CBE\u7075\u57F9\u517B\u3002", source: "\u8D5B\u5C14\u53F7 \xB7 \u8BAD\u7EC3\u8865\u7ED9" }
 };
 var SCAN_SITES = {
+  ...DEEP_SAMPLES,
   "coral-forest": { name: "\u73CA\u745A\u6797", description: "\u5C42\u53E0\u7684\u73CA\u745A\u679D\u4E3A\u6D45\u6D77\u9C7C\u7FA4\u63D0\u4F9B\u85CF\u8EAB\u5904\u3002" },
   "sand-flat": { name: "\u6C99\u539F", description: "\u6D0B\u6D41\u5728\u7EC6\u6C99\u4E0A\u7559\u4E0B\u7F13\u6162\u53D8\u52A8\u7684\u7EB9\u8DEF\u3002" },
   "crystal-cave": { name: "\u6D77\u5E95\u6D1E\u7A74", description: "\u5CA9\u58C1\u95F4\u7684\u6676\u7C07\u5728\u6D77\u6C34\u4E2D\u6298\u5C04\u5FAE\u5149\u3002" }
@@ -178,17 +185,22 @@ var Inventory = class {
     return () => this.listeners.delete(listener);
   }
   addItem(id, quantity = 1, pickedUpAt = Date.now()) {
+    return this.addStack(id, quantity, pickedUpAt);
+  }
+  collectSample(id, pickedUpAt = Date.now()) {
+    if (!Object.hasOwn(DEEP_SAMPLES, id) || this.state.scans.includes(id)) return false;
+    return this.addStack(id, 1, pickedUpAt, id);
+  }
+  addStack(id, quantity, pickedUpAt, scan) {
     if (!Object.hasOwn(INVENTORY_ITEMS, id) || !isCount(quantity) || !isTimestamp(pickedUpAt)) return false;
     const collection = itemCollection(id);
     const stacks = this.state[collection];
     const old = stacks.find((item) => item.id === id);
-    if (!old) {
-      this.update({ [collection]: [...stacks, { id, quantity, pickedUpAt }] });
-      return true;
-    }
-    const total = old.quantity + quantity;
+    const total = (old?.quantity ?? 0) + quantity;
     if (!isCount(total)) return false;
-    this.update({ [collection]: stacks.map((item) => item === old ? { id, quantity: total, pickedUpAt: Math.max(pickedUpAt, old.pickedUpAt) } : item) });
+    const stack = { id, quantity: total, pickedUpAt: Math.max(pickedUpAt, old?.pickedUpAt ?? pickedUpAt) };
+    const updated = old ? stacks.map((item) => item === old ? stack : item) : [...stacks, stack];
+    this.update({ [collection]: updated, ...scan ? { scans: [...this.state.scans, scan] } : {} });
     return true;
   }
   removeItem(id, quantity = 1) {
@@ -304,6 +316,24 @@ test("inventory restores pets, equipment and scans and persists pet removal", ()
   assert.equal(restored.snapshot.equippedPet, "yanhuohou");
   assert.equal(restored.removePet("yanhuohou"), true);
   assert.equal(new Inventory(storage).snapshot.equippedPet, null);
+});
+test("A82 collecting a sample adds one item and one codex entry in the same update", () => {
+  const storage = memoryStorage();
+  const inventory = new Inventory(storage);
+  const notifications = [];
+  inventory.subscribe(({ items, scans }) => notifications.push([
+    items.some(({ id }) => id === "canyon-shard"),
+    scans.includes("canyon-shard")
+  ]));
+  assert.equal(inventory.collectSample("canyon-shard", NaN), false);
+  assert.equal(inventory.collectSample("canyon-shard", 150), true);
+  assert.equal(inventory.collectSample("canyon-shard", 175), false);
+  assert.deepEqual(notifications, [[false, false], [true, true]]);
+  assert.deepEqual(new Inventory(storage).snapshot, inventory.snapshot);
+  assert.deepEqual(
+    inventory.snapshot.items.find(({ id }) => id === "canyon-shard"),
+    { id: "canyon-shard", quantity: 1, pickedUpAt: 150 }
+  );
 });
 test("inventory preserves trained pets and tools when migrating a legacy save", () => {
   const storage = memoryStorage();

@@ -50,7 +50,6 @@ export class OceanStarBattle {
   private readonly hud: BattleHud;
   private readonly capsule = new CaptureCapsule();
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  private readonly screen = new THREE.Vector2();
   private readonly flashCenter = new THREE.Vector2();
   private readonly playerPosition = new THREE.Vector3();
   private readonly enemyPosition = new THREE.Vector3();
@@ -60,15 +59,10 @@ export class OceanStarBattle {
   private returnFinished = false;
 
   constructor(private readonly options: BattleOptions) {
-    const { mount, controls, oceanStar, inventory } = options;
+    const { mount, oceanStar, inventory } = options;
     this.hud = new BattleHud(mount, (command) => this.choose(command), () => this.leave(performance.now()));
     oceanStar.pets.restoreCaptures(inventory.snapshot.captures
       .filter(({ pet }) => pet === 'beier').map(({ encounterId }) => encounterId));
-    controls.surfaceTargets = {
-      pick: (event) => this.pick(event),
-      highlight: (index, pressed) => oceanStar.pets.highlightBeier(index, pressed),
-      activate: (index) => this.start(index),
-    };
   }
 
   get active(): boolean {
@@ -88,15 +82,7 @@ export class OceanStarBattle {
     } : null;
   }
 
-  private pick(event: PointerEvent): number | undefined {
-    const { canvas, camera, canStart, oceanStar } = this.options;
-    if (this.active || !canStart()) return;
-    const rect = canvas.getBoundingClientRect();
-    this.screen.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
-    return oceanStar.pickBeier(camera, this.screen, rect.height, event.pointerType !== 'mouse');
-  }
-
-  private start(index: number): void {
+  start(index: number): void {
     const { camera, oceanStar, controls, inventory, sfx, canStart } = this.options;
     if (this.active || !canStart()) return;
     const startedAt = performance.now();

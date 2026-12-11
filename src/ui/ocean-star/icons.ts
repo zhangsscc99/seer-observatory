@@ -36,6 +36,9 @@ const inventoryGlyphs = {
   potion: 'M9 3h6m-5 0v6l-5 7a3 3 0 0 0 2.5 5h9a3 3 0 0 0 2.5-5l-5-7V3m-7 12h10m-5 1v3m-1.5-1.5h3',
   'full-potion': 'M9 3h6v4l3 3v9a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-9l3-3Zm0 4h6m-3 5v6m-3-3h6',
   chip: 'M6 6h12v12H6zM9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4m-8-7-4 5h3l-1 3',
+  'canyon-shard': 'm12 2 5 6-2 10-5 4-3-7 1-7 4-6Zm0 0 1 9-3 11m3-11 4-3M8 8l5 3',
+  'luminous-spore': 'M5 17c-2-3 0-6 2-7 0-3 2-5 5-5s5 2 5 5c2 1 4 4 2 7s-12 4-14 0Zm7-4v1m-4 1v1m8-1v1',
+  'abyssal-gold': 'm8 21-4-5 1-5 4 1m4 9-4-7 2-9 4-3 3 6-2 9-3 4Zm4-1 1-7 4-1-1 5-4 3Z',
   empty: 'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4m-7-8h6m-3-3v6',
   sparkle: 'M12 2c.8 6 3 9.2 10 10-7 .8-9.2 4-10 10-.8-6-3-9.2-10-10 7-.8 9.2-4 10-10Z',
 } as const;

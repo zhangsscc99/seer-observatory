@@ -65,6 +65,23 @@ test('inventory restores pets, equipment and scans and persists pet removal', ()
   assert.equal(new Inventory(storage).snapshot.equippedPet, null);
 });
 
+test('A82 collecting a sample adds one item and one codex entry in the same update', () => {
+  const storage = memoryStorage();
+  const inventory = new Inventory(storage);
+  const notifications: Array<[boolean, boolean]> = [];
+  inventory.subscribe(({ items, scans }) => notifications.push([
+    items.some(({ id }) => id === 'canyon-shard'), scans.includes('canyon-shard'),
+  ]));
+
+  assert.equal(inventory.collectSample('canyon-shard', NaN), false);
+  assert.equal(inventory.collectSample('canyon-shard', 150), true);
+  assert.equal(inventory.collectSample('canyon-shard', 175), false);
+  assert.deepEqual(notifications, [[false, false], [true, true]]);
+  assert.deepEqual(new Inventory(storage).snapshot, inventory.snapshot);
+  assert.deepEqual(inventory.snapshot.items.find(({ id }) => id === 'canyon-shard'),
+    { id: 'canyon-shard', quantity: 1, pickedUpAt: 150 });
+});
+
 test('inventory preserves trained pets and tools when migrating a legacy save', () => {
   const storage = memoryStorage();
   const expected = {

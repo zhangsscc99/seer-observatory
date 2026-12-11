@@ -2,6 +2,7 @@
 // Run after npm run build. SEER_URL can point at a different production build.
 // Save comparison pixels with SEER_REGIONS_CAPTURE=1, then compare a new run
 // with SEER_REGIONS_REFERENCE=<output directory from the reference run>.
+// SEER_REGIONS_REFERENCE_SCENE limits baseline pixel checks to one scene.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -19,18 +20,20 @@ const { outputFiles: [layout] } = await build({
     resolveDir: root,
     contents: `
       export { BIOME_SPECS, sandstoneTerraceCenterU, terraceLocalToWorld } from './src/game/ocean-star.ts';
-      export { DEEP_WATER, deepChannelCenter } from './src/game/space.ts';
+      export { DEEP_LANDMARK_GROUPS, DEEP_WATER, deepChannelCenter } from './src/game/space.ts';
     `,
   },
   bundle: true,
   format: 'esm',
   write: false,
 });
-const { BIOME_SPECS, sandstoneTerraceCenterU, terraceLocalToWorld, DEEP_WATER, deepChannelCenter } =
+const { BIOME_SPECS, sandstoneTerraceCenterU, terraceLocalToWorld, DEEP_LANDMARK_GROUPS, DEEP_WATER, deepChannelCenter } =
   await import(`data:text/javascript;base64,${Buffer.from(layout.contents).toString('base64')}`);
 
 const output = resolve(process.env.SEER_REGIONS_OUT ?? resolve(root, 'data/ocean-star-regions'));
 const reference = process.env.SEER_REGIONS_REFERENCE;
+const referenceScene = process.env.SEER_REGIONS_REFERENCE_SCENE;
+if (referenceScene) assert.ok(reference && ['ocean-star', 'deep'].includes(referenceScene), 'Invalid reference scene');
 const thresholds = { low: 30, medium: 24, high: 18 };
 const renderDpr = { low: 0.75, medium: 1.35, high: 2 };
 const viewport = process.env.SEER_REGIONS_LANDSCAPE ? { width: 844, height: 390 } : { width: 390, height: 844 };
@@ -40,6 +43,12 @@ const sampleMs = 1800;
 const args = platform() === 'darwin' && !process.env.SEER_SWIFTSHADER
   ? ['--use-gl=angle', '--use-angle=metal', '--no-sandbox']
   : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'];
+function deepRegion(id, title, landmark, index = 0) {
+  const { route } = DEEP_LANDMARK_GROUPS[landmark];
+  const [x, z] = route[index];
+  return { id, title, scene: 'deep', at: { x, z }, toward: route[index + 1] };
+}
+
 const regions = [
   { id: 'spawn', title: '出生点' },
   { id: 'coral-forest', title: '珊瑚林', at: BIOME_SPECS.north.waypoint, toward: [-6, -15] },
@@ -54,6 +63,10 @@ const regions = [
   { id: 'deep-entry', title: '深水区入口', scene: 'deep' },
   { id: 'deep-canyon', title: '深水区峡谷', scene: 'deep', at: { x: deepChannelCenter(-9), z: -9 }, toward: [-2.8, -29] },
   { id: 'deep-stairs', title: '深水区阶梯', scene: 'deep', at: DEEP_WATER.stairway, toward: [0, -13] },
+  deepRegion('deep-arch', '遗迹拱门', 'ruin-arch'),
+  deepRegion('deep-columns', '断柱阵', 'broken-column-field', 1),
+  deepRegion('deep-fissure', '深渊裂隙', 'abyssal-fissure', 3),
+  deepRegion('deep-fungi', '发光菌落', 'luminous-fungi', 1),
 ];
 
 async function preview() {
@@ -382,13 +395,15 @@ async function checkLook(browser, url, tier, rows, failures, errors) {
     let loadedScene;
     for (const region of regions) {
       const scene = region.scene ?? 'ocean-star';
+      const compare = reference && (!referenceScene || scene === referenceScene);
+      if (!compare && !process.env.SEER_REGIONS_CAPTURE) continue;
       if (scene !== loadedScene) {
         await open(page, url, scene, tier);
         loadedScene = scene;
       }
       const shot = await capturePixels(page, region);
       const name = `${tier}-${region.id}-pixels.json`;
-      if (reference) {
+      if (compare) {
         const row = rows.find((row) => row.tier === tier && row.region === region.id);
         const diff = comparePixels(JSON.parse(readFileSync(resolve(reference, name), 'utf8')), shot);
         row.pixels = diff;

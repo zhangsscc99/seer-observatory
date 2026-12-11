@@ -2802,7 +2802,7 @@ var DEEP_WATER = {
   skirtDepthM: 6,
   segments: [48, 24, 12],
   spawn: { x: 0, z: 16.5, heading: Math.PI },
-  seabedMinY: -28,
+  seabedMinY: -31,
   stairway: { x: 3.6, z: 16.5, width: 1.8, run: 1.15, rises: [0.24, 0.48, 0.72, 0.48, 0.24] },
   // Views of the same playable world, taken above the entrance shelf.
   captureHeroXZ: [1.05, 4],
@@ -2817,6 +2817,10 @@ function deepChannelCenter(z) {
 function smoothstep2(low, high, value) {
   const t = clamp((value - low) / (high - low), 0, 1);
   return t * t * (3 - 2 * t);
+}
+var DEEP_FISSURE = { x: 4.6, headZ: -21.8, tailZ: -34.6, halfWidth: 1.25, depth: 3.5 };
+function deepFissureCenter(z) {
+  return DEEP_FISSURE.x + 0.54 * Math.sin(z * 0.65) + 0.29 * Math.sin(z * 1.58);
 }
 function deepTerrainHeightAt(x, z) {
   const across = x - deepChannelCenter(z);
@@ -2834,7 +2838,10 @@ function deepTerrainHeightAt(x, z) {
   const scarp = smoothstep2(6.2, 14.3, inset);
   const lowerCliff = floor + toe * (2.4 + strata * 2) + ledge * (6.5 + grain * 2.8);
   const rim = 19.8 + strata * 2 + grain * 1.2;
-  return lowerCliff + (rim - lowerCliff) * scarp;
+  const { headZ, tailZ, halfWidth, depth } = DEEP_FISSURE;
+  const ends = smoothstep2(tailZ, tailZ + 2.6, z) * (1 - smoothstep2(headZ - 2.7, headZ, z));
+  const cleft = (1 - smoothstep2(0.2, halfWidth, Math.abs(x - deepFissureCenter(z)))) * ends;
+  return lowerCliff + (rim - lowerCliff) * scarp - depth * cleft;
 }
 function deepTerrainMaterialWeightsAt(x, z) {
   const height = deepTerrainHeightAt(x, z);
@@ -2867,6 +2874,9 @@ var columns = [
   column("deep-west-needle", -7.4, -6.4, 2.8, 13.2, 3.2, -0.17, "spire"),
   column("deep-west-broken", -5.8, -14.6, 2.9, 9.6, 3.1, 0.46, "broken"),
   column("deep-west-stump", -5.8, -20.6, 2, 6, 2.3, 0.07, "broken"),
+  column("deep-west-column-drum", -5.2, -24.3, 1.75, 2.15, 1.65, 0.57, "broken"),
+  column("deep-west-fallen-drum", -7.6, -23.5, 2.5, 1.18, 1.48, -0.32, "broken"),
+  column("deep-west-split-stump", -7.9, -20, 1.43, 3.25, 1.52, -0.12, "broken"),
   column("deep-west-fork", -8.7, -29.4, 4.1, 17.5, 3.8, -0.18, "spire"),
   column("deep-east-fin", 6.1, -15.9, 3.25, 18.9, 3.4, 0.3, "spire"),
   column("deep-east-stump", 4.1, -22.4, 3, 8.6, 3.3, -0.18, "broken"),
@@ -2914,16 +2924,128 @@ var reefAssets = [
   reef("deep-east-scree", "rock-pitted-b", 7.4, -6.1, 3.4, 2.2, 4, -0.38, { solid: true }),
   reef("deep-rear-left-terrace", "plateau-round", -11.5, -23, 9.5, 13.2, 7, 1.16, { solid: true }),
   reef("deep-rear-right-scree", "rock-pitted-b", 10.8, -35.2, 7, 8.9, 6.7, -1.22, { solid: true }),
-  reef("deep-left-fan-coral", "coral-pink", -9.5, 6.7, 2, 1.8, 1.7, 0.1, { y: slabTop("deep-left-rune-table") - 0.1 }),
   reef("deep-broken-column-coral", "coral-blue", -7.3, -10, 1.85, 2.2, 1.6, 0.82),
   reef("deep-far-coral", "coral-blue", 7.8, -25.8, 1.9, 2.75, 2.3, 0.21),
   reef("deep-left-kelp", "seaweed-green", -6.2, 11, 1.25, 2.15, 1.55, -0.37),
   reef("deep-west-kelp", "seaweed-green", -6.2, -2.9, 1.35, 2.7, 1.8, 0.52),
   reef("deep-west-spire-kelp", "seaweed-green", -4.45, -9.1, 1.25, 1.5, 1.65, 0.52),
   reef("deep-east-kelp", "seaweed-green", 5.65, 4.8, 1.25, 2.6, 1.6, 0.55),
-  reef("deep-east-rim-kelp", "seaweed-green", 10.85, -9, 1.4, 2, 1.45, -0.58, { y: slabTop("deep-right-rune-table") - 0.18 }),
-  reef("deep-yellow-crystal-cluster", "crystal", 6.2, 10.55, 2.9, 1.85, 2.35, 0.32, { y: slabTop("deep-crystal-ledge") - 0.03 })
+  reef("deep-east-rim-kelp", "seaweed-green", 10.85, -9, 1.4, 2, 1.45, -0.58, { y: slabTop("deep-right-rune-table") - 0.18 })
 ];
+function accent(id, kind, x, z, width, height, turn, slab) {
+  const y = slab ? slabTop(slab) - 0.035 : deepTerrainHeightAt(x, z) - 0.05;
+  return { id, kind, pos: { x, y, z }, scale: { x: width, y: height, z: width }, turn };
+}
+var DEEP_ACCENTS = [
+  accent("deep-left-fan-coral", "pink-coral", -8.48, 7.75, 1.78, 1.58, 0.5, "deep-left-rune-table"),
+  accent("deep-left-table-purple", "purple-coral", -8.96, 6.15, 1.51, 1.55, -0.3, "deep-left-rune-table"),
+  accent("deep-coral-shelf", "pink-coral", 5.36, 9.92, 1.7, 1.59, 1.5, "deep-crystal-ledge"),
+  accent("deep-right-rim-coral", "purple-coral", 8.4, -6.52, 2.28, 2.33, 0.34, "deep-right-rune-table"),
+  accent("deep-entrance-coral", "purple-coral", -4.28, 12.2, 1.37, 1.26, -0.9),
+  accent("deep-west-coral", "pink-coral", -6.2, 0.55, 1.92, 1.78, 0.45),
+  accent("deep-obelisk-coral", "pink-coral", 0.35, -12.05, 1.34, 1.55, -1),
+  accent("deep-approach-pink", "pink-coral", -4.6, 9.7, 1.58, 1.36, 0.52),
+  accent("deep-column-pink", "pink-coral", -3.85, -23.1, 1.67, 1.63, -0.15),
+  accent("deep-fissure-coral", "purple-coral", 2.3, -25.5, 1.57, 1.55, 0.56),
+  accent("deep-arch-purple", "purple-coral", 2.72, -4.5, 1.16, 1.46, -0.47),
+  accent("deep-rift-purple", "purple-coral", 6.15, -33.4, 1.41, 1.64, 0.81),
+  accent("deep-left-table-blue", "blue-crystal", -6.78, 5.95, 1.16, 1.46, 0.36, "deep-left-rune-table"),
+  accent("deep-right-shelf-blue", "blue-crystal", 6.76, 8.9, 1.32, 2.05, -0.54, "deep-crystal-ledge"),
+  accent("deep-right-rim-blue", "blue-crystal", 10.37, -8.95, 1.31, 1.91, 0.56, "deep-right-rune-table"),
+  accent("deep-arch-blue", "blue-crystal", 6.95, -1, 0.94, 1.5, 0.1),
+  accent("deep-obelisk-blue", "blue-crystal", -0.02, -11.42, 1.3, 2.08, -0.63),
+  accent("deep-west-blue", "blue-crystal", -5.18, -5.75, 0.97, 1.66, 0.7),
+  accent("deep-fissure-blue", "blue-crystal", 3.05, -22.95, 1.13, 1.39, 1.05),
+  accent("deep-rear-blue", "blue-crystal", 5.92, -35.9, 1.2, 2.3, 0.14),
+  accent("deep-yellow-crystal-cluster", "gold-crystal", 6.68, 10.87, 1.51, 1.64, 0.32, "deep-crystal-ledge"),
+  accent("deep-left-table-gold", "gold-crystal", -5.95, 7.65, 0.72, 0.76, -0.57, "deep-left-rune-table"),
+  accent("deep-right-rim-gold", "gold-crystal", 8.26, -8.7, 0.85, 1.02, 0.25, "deep-right-rune-table"),
+  accent("deep-entrance-gold", "gold-crystal", 4.65, 7.2, 0.88, 0.78, -0.86),
+  accent("deep-arch-gold", "gold-crystal", 7.74, -1.62, 1.04, 0.97, 0.6),
+  accent("deep-obelisk-gold", "gold-crystal", -3.68, -12.36, 0.94, 0.94, -0.15),
+  accent("deep-west-gold", "gold-crystal", -4.9, -22.6, 0.79, 1.17, -1.07),
+  accent("deep-fissure-gold", "gold-crystal", 6.55, -30.2, 0.85, 1.21, 0.47)
+];
+var DEEP_RUIN_ARCH = {
+  x: 5.08,
+  z: -2.55,
+  rotation: -0.16,
+  innerRadius: 1.71,
+  outerRadius: 2.46,
+  springHeight: 2.57,
+  depth: 1.32,
+  stones: 9
+};
+function deepArchPart(localX) {
+  const { x, z, rotation } = DEEP_RUIN_ARCH;
+  const wx = x + localX * Math.cos(rotation);
+  const wz = z - localX * Math.sin(rotation);
+  return { x: wx, y: deepTerrainHeightAt(wx, wz), z: wz };
+}
+var DEEP_LANDMARK_GROUPS = {
+  "broken-column-field": { route: [[-3.7, -18], [-3.5, -26.3], [-7.1, -26.45]] },
+  "ruin-arch": { route: [[5.1, 0.3], [5.1, -5], [2, -4.9], [2, 0.3], [5.1, 0.3]] },
+  "abyssal-fissure": { route: [[2.5, -23.1], [-1.1, -28], [-1.1, -33.3], [0.5, -35], [6.6, -35], [6.6, -30.5]] },
+  "luminous-fungi": { route: [[-3.4, 6], [-4.35, 4.25], [-7.5, 4.2], [-7.5, 2.45], [-3.4, 2.1], [-3.4, 6]] }
+};
+var DEEP_WILD_SLOTS = [
+  { id: "west-shelf", habitat: "shelf", x: -2.6, z: 12.45, heading: -0.6 },
+  { id: "east-shelf", habitat: "shelf", x: 2.6, z: 6.8, heading: 0.8 },
+  { id: "ruins-entry", habitat: "ruins", x: -3.2, z: 0.9, heading: 1.6 },
+  { id: "outer-columns", habitat: "ruins", x: 1.45, z: -17.2, heading: -1.2 },
+  { id: "rift-west", habitat: "rift", x: -2.62, z: -26.3, heading: -0.3 },
+  { id: "rift-end", habitat: "rift", x: 0.18, z: -36.3, heading: 0.1 }
+];
+var DEEP_PICKUP_SITES = [
+  { id: "canyon-shard", x: -1, z: 12.1, color: 6740479 },
+  { id: "luminous-spore", x: -4.57, z: 4.4, color: 10420169 },
+  { id: "abyssal-gold", x: 2.4, z: -20.55, color: 16765039 }
+];
+var DEEP_ECOLOGY_BANDS = [
+  { id: "entrance-shelf", minZ: 6, maxZ: 21, offsets: [3.4, 7.8], grass: 34, worms: 12, rubble: 39 },
+  { id: "canyon-shelves", minZ: -16, maxZ: 6, offsets: [3.7, 8], grass: 39, worms: 19, rubble: 53 },
+  { id: "abyssal-bed", minZ: -38, maxZ: -16, offsets: [2.6, 7.9], grass: 31, worms: 19, rubble: 58 }
+];
+function buildDeepEcology(world2) {
+  const rng = mulberry32(81082);
+  const generate = (band, kind, count) => {
+    const placements = [];
+    const centers = Array.from({ length: 7 }, (_, i) => {
+      const z = band.minZ + (i + 0.35 + rng() * 0.3) * (band.maxZ - band.minZ) / 7;
+      const offset = band.offsets[0] + rng() * (band.offsets[1] - band.offsets[0]);
+      return { z, x: deepChannelCenter(z) + (i % 2 ? 1 : -1) * offset };
+    });
+    for (let tries = 0; placements.length < count && tries < count * 12; tries++) {
+      const center = centers[tries % centers.length];
+      const x = center.x + (rng() - 0.5) * 4.6;
+      const z = clamp(center.z + (rng() - 0.5) * 6.4, band.minZ, band.maxZ);
+      const y = deepTerrainHeightAt(x, z);
+      if (Math.abs(deepChannelCenter(z) - x) < (kind === "rubble" ? 1.85 : 2.55)) continue;
+      if (z < DEEP_FISSURE.headZ && z > DEEP_FISSURE.tailZ && Math.abs(x - deepFissureCenter(z)) < 1.55) continue;
+      if (world2.colliders.some((object) => {
+        const ox = object.kind === "box" ? object.cx : object.x;
+        const oz = object.kind === "box" ? object.cz : object.z;
+        const radius = object.kind === "box" ? Math.max(object.halfX, object.halfZ) : object.radius;
+        return Math.hypot(x - ox, z - oz) < radius + 0.18;
+      })) continue;
+      if (DEEP_PICKUP_SITES.some((site) => Math.hypot(x - site.x, z - site.z) < 0.8)) continue;
+      if (placements.some(({ pos }) => Math.hypot(x - pos.x, z - pos.z) < 0.28)) continue;
+      const size = 0.52 + rng() * 0.82;
+      placements.push({
+        pos: { x, y: y - 0.035, z },
+        turn: rng() * Math.PI * 2,
+        scale: { x: size, y: size * (0.75 + rng() * 0.62), z: size }
+      });
+    }
+    return placements;
+  };
+  return DEEP_ECOLOGY_BANDS.map((band) => ({
+    id: band.id,
+    seagrass: generate(band, "seagrass", band.grass),
+    "tube-worms": generate(band, "tube-worms", band.worms),
+    rubble: generate(band, "rubble", band.rubble)
+  }));
+}
 var fishGlyph = [
   [[-1, 0.02], [0.73, 0.03]],
   [[-1, 0.02], [-0.69, 0.25], [-0.72, -0.21], [-1, 0.02]],
@@ -2944,8 +3066,8 @@ var DEEP_WATER_RUNES = [
     },
     plane: "stone-face",
     rotationY: 0,
-    scale: 1.35,
-    emissionColor: 5305061,
+    scale: 1.61,
+    emissionColor: 4388840,
     strokes: [
       [[0, 0.92], [0.28, 0.6], [0, 0.3], [-0.28, 0.6], [0, 0.92]],
       [[0, 0.28], [0.32, -0.1], [0, -0.48], [-0.32, -0.1], [0, 0.28]],
@@ -2971,7 +3093,7 @@ var DEEP_WATER_RUNES = [
   }
 ];
 function buildDeepWaterWorld() {
-  const colliders = columns.map(({ id, pos, width: width2, depth, height, shape, turn }) => shape === "slab" ? {
+  const colliders = columns.map(({ id, pos, width: width2, depth: depth2, height, shape, turn }) => shape === "slab" ? {
     kind: "box",
     id,
     placementId: id,
@@ -2979,7 +3101,7 @@ function buildDeepWaterWorld() {
     cz: pos.z,
     rotY: turn,
     halfX: width2 * 0.4,
-    halfZ: depth * 0.39,
+    halfZ: depth2 * 0.39,
     minY: pos.y,
     maxY: pos.y + height
   } : {
@@ -2988,7 +3110,7 @@ function buildDeepWaterWorld() {
     placementId: id,
     x: pos.x,
     z: pos.z,
-    radius: Math.min(width2, depth) * 0.43,
+    radius: Math.min(width2, depth2) * 0.43,
     minY: pos.y,
     maxY: pos.y + height
   });
@@ -3004,6 +3126,37 @@ function buildDeepWaterWorld() {
       maxY: pos.y + size.y * 0.84
     });
   }
+  const { innerRadius, outerRadius, springHeight, depth, rotation } = DEEP_RUIN_ARCH;
+  const legX = (innerRadius + outerRadius) * 0.5;
+  for (const sign of [-1, 1]) {
+    const pos = deepArchPart(sign * legX);
+    const id = `deep-arch-leg-${sign}`;
+    colliders.push({
+      kind: "box",
+      id,
+      placementId: id,
+      cx: pos.x,
+      cz: pos.z,
+      rotY: rotation,
+      halfX: (outerRadius - innerRadius) * 0.56,
+      halfZ: depth * 0.48,
+      minY: pos.y - 0.15,
+      maxY: deepArchPart(0).y + springHeight + 0.9
+    });
+  }
+  const arch = deepArchPart(0);
+  colliders.push({
+    kind: "box",
+    id: "deep-arch-crown",
+    placementId: "deep-arch-crown",
+    cx: arch.x,
+    cz: arch.z,
+    rotY: rotation,
+    halfX: innerRadius * 0.72,
+    halfZ: depth * 0.48,
+    minY: arch.y + springHeight + innerRadius * 0.74,
+    maxY: arch.y + springHeight + outerRadius
+  });
   const { x, z, width, run, rises } = DEEP_WATER.stairway;
   const steps = rises.map((rise, i) => {
     const cz = z - i * run;
@@ -3020,7 +3173,7 @@ function buildDeepWaterWorld() {
   });
   const spawn = DEEP_WATER.spawn;
   const bubbleSources = buildDeepBubbleSources();
-  return {
+  const world2 = {
     id: DEEP_WATER.id,
     terrainHeight: deepTerrainHeightAt,
     swimBounds: null,
@@ -3039,7 +3192,7 @@ function buildDeepWaterWorld() {
     },
     ecology: {
       fishSchools: DEEP_FISH_SCHOOLS,
-      smallFishShoals: [],
+      smallFishShoals: DEEP_SMALL_FISH_SHOALS,
       jellyfish: [],
       algaeRibbons: [],
       seagrassBands: [],
@@ -3049,18 +3202,41 @@ function buildDeepWaterWorld() {
       currentDir: SEABED_CURRENT_DIR
     }
   };
+  world2.ecology.seagrassBands = buildDeepEcology(world2).map((band, index) => ({
+    id: band.id,
+    biome: "core",
+    zone: "deep-reef",
+    phaseOffset: index * 1.8,
+    swayAmp: 0.23,
+    flowDir: SEABED_CURRENT_DIR,
+    points: band.seagrass.map(({ pos, scale }) => ({ x: pos.x, z: pos.z, scale: scale.x }))
+  }));
+  return world2;
 }
 var DEEP_WATER_LANDMARKS = { columns, reefAssets, runes: DEEP_WATER_RUNES };
+var DEEP_WATER_LOOK_VIEWS = {
+  landscape: { from: [0.75, -5.8, 24.4], to: [0.4, -8.6, -14], fov: 46 },
+  portrait: { from: [5.8, -6.3, 25.8], to: [0.8, -9.1, -13], fov: 62 }
+};
+var DEEP_WATER_CAPTURE_VIEWS = {
+  "01-overview": DEEP_WATER_LOOK_VIEWS.portrait,
+  "02-obelisk": { from: [1.7, -12.3, 1], to: [-1.25, -13.7, -13], fov: 55 },
+  "03-coral-crystals": { from: [3.2, -9.7, 17.2], to: [6, -12.2, 9.2], fov: 49 },
+  "04-pickup": { from: [0.5, -12.75, 17.1], to: [-1, -14.25, 12.1], fov: 52 },
+  landscape: DEEP_WATER_LOOK_VIEWS.landscape,
+  floor: { from: [1.8, -18.6, -12], to: [0.5, -23, -31], fov: 53 },
+  surface: { from: [-3.4, -9.6, 7.5], to: [0.5, 1.2, -15], fov: 54 }
+};
 var DEEP_WATER_LIFE = {
   sunPosition: [-13, 123.7, 24],
   shafts: [
-    { x: 0.4, z: -12, bottom: -24.2, radius: 0.57, tilt: 0.08, strength: 1.24 },
-    { x: 6.5, z: -13.5, bottom: -26, radius: 0.64, tilt: 0.05, strength: 1.38 },
-    { x: -7.6, z: -4.3, bottom: -24.5, radius: 0.48, tilt: 0.11, strength: 1.13 },
-    { x: 5.2, z: -28.8, bottom: -28.3, radius: 0.52, tilt: 0.09, strength: 1.53 },
-    { x: -4.9, z: -33, bottom: -28, radius: 0.49, tilt: 0.07, strength: 1.37 }
+    { x: 0.4, z: -12, bottom: -24.2, radius: 1.02, tilt: 0.13, strength: 1.48 },
+    { x: 6.5, z: -13.5, bottom: -26, radius: 1.18, tilt: 0.11, strength: 1.43 },
+    { x: -7.6, z: -4.3, bottom: -24.5, radius: 0.79, tilt: 0.105, strength: 1.24 },
+    { x: 5.2, z: -28.8, bottom: -28.3, radius: 0.98, tilt: 0.16, strength: 1.37 },
+    { x: -4.9, z: -33, bottom: -28, radius: 0.75, tilt: 0.075, strength: 1.32 }
   ],
-  motes: { count: 132, min: [-15, -25, -47], max: [15, 3, 22] },
+  motes: { count: 248, halfWidth: 11, maxLift: 19 },
   bubbleVents: [
     { x: -6, z: 8.6, spanY: 16, count: 10 },
     { x: 5.2, z: 0.1, spanY: 24, count: 11 },
@@ -3080,7 +3256,7 @@ var DEEP_FISH_SCHOOLS = [
     count: 9,
     scatterRadius: 3.2,
     scatterStrength: 1.7,
-    scaleRange: [1.09, 1.67],
+    scaleRange: [0.35, 0.78],
     bobAmp: 0.7,
     phaseOffset: 1.5
   },
@@ -3095,7 +3271,7 @@ var DEEP_FISH_SCHOOLS = [
     count: 8,
     scatterRadius: 3.2,
     scatterStrength: 1.4,
-    scaleRange: [1.19, 1.93],
+    scaleRange: [0.38, 0.72],
     bobAmp: 0.6,
     phaseOffset: 3.4
   },
@@ -3110,11 +3286,33 @@ var DEEP_FISH_SCHOOLS = [
     count: 10,
     scatterRadius: 3.5,
     scatterStrength: 1.2,
-    scaleRange: [1.12, 1.83],
+    scaleRange: [0.38, 0.71],
     bobAmp: 0.95,
     phaseOffset: 5.1
   }
 ];
+var reefFishSites = [
+  [-3.8, 8.4, 1.4],
+  [3.8, 5.1, 3.35],
+  [-4.9, -2, 3.4],
+  [4.8, -5.2, 2.9],
+  [2.5, -16.4, 4.4],
+  [-3.85, -22.5, 3.6],
+  [1.1, -31.6, 4.8]
+];
+var DEEP_SMALL_FISH_SHOALS = reefFishSites.map(([x, z, lift], index) => ({
+  id: `canyon-reef-shoal-${index + 1}`,
+  biome: "core",
+  depthLayer: "deep",
+  center: { x, y: deepTerrainHeightAt(x, z) + lift, z },
+  radiusX: 1.15 + index % 3 * 0.26,
+  radiusZ: 2.2 + index % 3 * 0.33,
+  angularSpeed: (index % 2 ? -1 : 1) * (0.32 + index * 0.023),
+  count: 14 + index % 3,
+  spreadRadius: 0.66,
+  scaleRange: [0.3, 0.51],
+  phaseOffset: index * 1.7
+}));
 function buildDeepBubbleSources() {
   return DEEP_WATER_LIFE.bubbleVents.map(({ x, z, spanY, count }, i) => ({
     id: `canyon-vent-${i + 1}`,
@@ -3129,6 +3327,36 @@ function buildDeepBubbleSources() {
     rippleRadius: 0.58,
     ripplePeriodSec: 3.4
   }));
+}
+
+// src/game/deep-wildlife.ts
+var speciesById = /* @__PURE__ */ new Map();
+var habitats = new Set(DEEP_WILD_SLOTS.map((slot) => slot.habitat));
+function registerDeepWildSpecies(species) {
+  const { id, modelUrl, heightM } = species;
+  if (!/^[a-z][a-z0-9-]*$/.test(id) || speciesById.has(id) || !modelUrl.trim() || !Number.isFinite(heightM) || heightM <= 0 || !species.habitats.length || species.habitats.some((habitat) => !habitats.has(habitat))) {
+    throw new RangeError(`Invalid or duplicate deep-water species ${id}`);
+  }
+  const entry = { ...species, habitats: [...species.habitats] };
+  speciesById.set(id, entry);
+  return () => {
+    if (speciesById.get(id) === entry) speciesById.delete(id);
+  };
+}
+function buildDeepWildSpawns(world2) {
+  if (world2.id !== DEEP_WATER.id) return [];
+  const species = [...speciesById.values()];
+  const next = { shelf: 0, ruins: 0, rift: 0 };
+  return DEEP_WILD_SLOTS.flatMap(({ id, habitat, x, z, heading }) => {
+    const available = species.filter((entry) => entry.habitats.includes(habitat));
+    if (!available.length) return [];
+    return [{
+      id: `${DEEP_WATER.id}:${id}`,
+      species: available[next[habitat]++ % available.length],
+      position: { x, y: supportHeightAt(x, z, world2), z },
+      heading
+    }];
+  });
 }
 
 // src/game/ocean-star-scenes.ts
@@ -3189,7 +3417,7 @@ test("A68 registers deep water with a clear, supported spawn and a 25m+ canyon",
   assert.ok(canyonDepth >= 25, `canyon relief is only ${canyonDepth.toFixed(1)}m`);
   console.log(`A68 canyon cross-section relief ${canyonDepth.toFixed(1)}m`);
   assert.ok(DEEP_WATER_LANDMARKS.runes.find(({ id }) => id === "deep-obelisk-rune")?.emissionColor);
-  assert.ok(DEEP_WATER_LANDMARKS.reefAssets.find(({ id, asset }) => id === "deep-yellow-crystal-cluster" && asset === "crystal"));
+  assert.ok(DEEP_ACCENTS.some(({ id, kind }) => id === "deep-yellow-crystal-cluster" && kind === "gold-crystal"));
 });
 test("A68 continuous heightfield closes eight sightlines and contains swimmers behind real cliffs", () => {
   assert.equal(world.swimBounds, null);
@@ -3248,4 +3476,80 @@ test("A68 sediment, wet sand, stone and dark rock blend with normalized weights"
     }
   }
   assert.ok(totals.every((weight) => weight >= 0.5));
+});
+test("A81 each coral and crystal color has 6\u201310 clusters", () => {
+  for (const kind of ["pink-coral", "purple-coral", "blue-crystal", "gold-crystal"]) {
+    const count = DEEP_ACCENTS.filter((accent2) => accent2.kind === kind).length;
+    assert.ok(count >= 6 && count <= 10, `${kind}: ${count} clusters`);
+  }
+});
+test("A82 deep wildlife is empty until a compatible species is registered", (t) => {
+  assert.deepEqual(buildDeepWildSpawns(world), []);
+  const sample = { id: "test-species", modelUrl: "/test-species.glb", heightM: 0.75, habitats: ["shelf", "rift"] };
+  const unregister = registerDeepWildSpecies(sample);
+  t.after(unregister);
+  assert.throws(() => registerDeepWildSpecies(sample), /duplicate/);
+  assert.deepEqual(buildDeepWildSpawns(OCEAN_STAR_SCENES["ocean-star"].buildWorld()), []);
+  const slots = DEEP_WILD_SLOTS.filter(({ habitat }) => habitat !== "ruins");
+  assert.deepEqual(buildDeepWildSpawns(world).map(({ id }) => id), slots.map(({ id }) => `deep:${id}`));
+  for (const { position: { x, y, z }, species } of buildDeepWildSpawns(world)) {
+    assert.equal(species.id, sample.id);
+    assert.equal(y, supportHeightAt(x, z, world));
+    assert.equal(overlapsCollider(x, z, y, OCEAN_STAR.playerRadius, world), false);
+  }
+  unregister();
+  assert.deepEqual(buildDeepWildSpawns(world), []);
+});
+test("A82 landmark routes and sample sites are walkable", () => {
+  assert.equal(Object.keys(DEEP_LANDMARK_GROUPS).length, 4);
+  for (const [name, { route }] of Object.entries(DEEP_LANDMARK_GROUPS)) {
+    for (let i = 1; i < route.length; i++) {
+      const [x, z] = route[i - 1];
+      const [endX, endZ] = route[i];
+      const distance = Math.hypot(endX - x, endZ - z);
+      const steps = Math.ceil(distance / OCEAN_STAR.playerRadius);
+      for (let step = 0; step <= steps; step++) {
+        const px = x + (endX - x) * step / steps;
+        const pz = z + (endZ - z) * step / steps;
+        assert.ok(isSlopeWalkable(worldTerrainSlopeAt(px, pz, world)), `${name}: steep path at (${px}, ${pz})`);
+        assert.ok(
+          !overlapsCollider(px, pz, supportHeightAt(px, pz, world), OCEAN_STAR.playerRadius, world),
+          `${name}: obstructed path at (${px}, ${pz})`
+        );
+      }
+    }
+  }
+  assert.equal(DEEP_PICKUP_SITES.length, 3);
+  for (const { id, x, z } of DEEP_PICKUP_SITES) {
+    assert.ok(isSlopeWalkable(worldTerrainSlopeAt(x, z, world)), id);
+    assert.ok(!overlapsCollider(x, z, supportHeightAt(x, z, world), OCEAN_STAR.playerRadius, world), id);
+  }
+});
+test("A82 each ecology band is populated and the five counts reach 60% of shallow water", () => {
+  const shallow = OCEAN_STAR_SCENES["ocean-star"].buildWorld();
+  const bands = buildDeepEcology(world);
+  for (const band of bands) {
+    assert.ok(band.seagrass.length && band["tube-worms"].length && band.rubble.length, band.id);
+  }
+  const countFish = (scene) => scene.ecology.smallFishShoals.reduce((sum, shoal) => sum + shoal.count, 0);
+  const counts = [
+    [
+      "seagrass",
+      bands.flatMap((band) => band.seagrass).length,
+      shallow.placements.filter(({ kind }) => kind === "seagrass-blade").length
+    ],
+    [
+      "tube worms",
+      bands.flatMap((band) => band["tube-worms"]).length,
+      shallow.placements.filter(({ kind, variant }) => kind === "small-coral" && variant === 3).length
+    ],
+    [
+      "rubble",
+      bands.flatMap((band) => band.rubble).length,
+      shallow.placements.filter(({ kind }) => kind === "pebble").length
+    ],
+    ["plankton", world.atmosphere.moteCount, shallow.atmosphere.moteCount],
+    ["small fish", countFish(world), countFish(shallow)]
+  ];
+  for (const [kind, deepCount, shallowCount] of counts) assert.ok(deepCount >= shallowCount * 0.6, `${kind}: ${deepCount}/${shallowCount}`);
 });
