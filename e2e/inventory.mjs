@@ -378,7 +378,7 @@ export async function verifyInventory(page, shotsDir) {
 
   const saved = await page.evaluate(() => window.__seer.inventory.snapshot);
   assert.equal(saved.equippedPet, 'beier');
-  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('oceanstar.inventory.v3'))), saved);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('oceanstar.inventory.v4'))), saved);
 
   const closeMotionMs = await close.evaluate((button) => {
     button.click();

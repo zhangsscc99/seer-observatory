@@ -91,9 +91,10 @@ post.setHooks({
     oceanStar.syncVolumetricUniforms(camRef, depthTex, w, h);
   },
   getFocusDistance: (camRef) => oceanStar.getFocusTargetDistance(camRef),
-  renderNameplates: (rendererRef, camRef, depth) =>
-    battle.active || oceanStar.sceneId === deepSceneId
-      ? { calls: 0, triangles: 0 } : oceanStar.pets.nameplates?.render(rendererRef, camRef, depth),
+  renderOverlay(rendererRef, camRef, depth) {
+    if (battle.active) return battle.renderCapture(rendererRef, camRef);
+    if (oceanStar.sceneId !== deepSceneId) return oceanStar.pets.nameplates?.render(rendererRef, camRef, depth);
+  },
 });
 oceanStar.applyQualityTier(initialQuality);
 

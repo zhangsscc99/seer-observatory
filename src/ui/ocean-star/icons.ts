@@ -1,3 +1,6 @@
+import type { CapsuleId } from '../../game/inventory.ts';
+import { CAPSULE_IMAGES } from '../../render/capture-capsule.ts';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function createIcon(size: number, children: Array<{ tag: string; attrs: Record<string, string> }>): SVGSVGElement {
@@ -37,27 +40,21 @@ const inventoryGlyphs = {
   sparkle: 'M12 2c.8 6 3 9.2 10 10-7 .8-9.2 4-10 10-.8-6-3-9.2-10-10 7-.8 9.2-4 10-10Z',
 } as const;
 
-const capsuleGlyphs = {
-  'basic-capsule': 'M15.5 12h2.25',
-  'advanced-capsule': 'M15 10.5h3m-3 3h3',
-  'super-capsule': 'M16.5 9.5v5m-2.5-2.5h5',
-} as const;
+type InventoryIcon = keyof typeof inventoryGlyphs | CapsuleId;
 
-export function inventoryIcon(name: keyof typeof inventoryGlyphs | keyof typeof capsuleGlyphs, size = 20): SVGSVGElement {
-  switch (name) {
-    case 'basic-capsule':
-    case 'advanced-capsule':
-    case 'super-capsule': {
-      const transform = 'rotate(-32 12 12)';
-      return createIcon(size, [
-        { tag: 'rect', attrs: { x: '2', y: '6', width: '20', height: '12', rx: '6',
-          fill: 'currentColor', 'fill-opacity': '.18', transform } },
-        { tag: 'path', attrs: { d: 'M12 6.8h4a5.2 5.2 0 0 1 0 10.4h-4Z', stroke: 'none',
-          fill: 'var(--os-capsule-accent, currentColor)', 'fill-opacity': '.5', transform } },
-        { tag: 'path', attrs: { d: 'M12 6v12m-6-7.7c.5-.8 1.3-1.2 2.6-1.2', transform } },
-        { tag: 'path', attrs: { d: capsuleGlyphs[name], 'stroke-width': '1.3', transform } },
-      ]);
-    }
+function isCapsuleIcon(name: InventoryIcon): name is CapsuleId {
+  return Object.hasOwn(CAPSULE_IMAGES, name);
+}
+
+export function inventoryIcon(name: InventoryIcon, size = 20): SVGSVGElement | HTMLImageElement {
+  if (isCapsuleIcon(name)) {
+    const icon = new Image(size, size);
+    icon.src = CAPSULE_IMAGES[name];
+    icon.alt = '';
+    icon.draggable = false;
+    icon.className = 'os-icon';
+    icon.style.objectFit = 'contain';
+    return icon;
   }
   return createIcon(size, [{ tag: 'path', attrs: { d: inventoryGlyphs[name] } }]);
 }

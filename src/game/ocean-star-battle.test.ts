@@ -111,12 +111,13 @@ test('Beier can still guard against the next strike', () => {
   assert.equal(battle.snapshot.hit?.damage, 8);
 });
 
-test('each capsule improves across all four HP bands and stronger capsules increase the rate', () => {
+test('HP and capsule rarity affect the capture rate, while the ultimate tier is guaranteed', () => {
   const fractions = [1, 0.7001, 0.70, 0.40, 0.3999, 0.15, 0.1499, 1 / BATTLE_HP.beier];
-  assert.deepEqual(Object.values(CAPSULES).map(({ name }) => name), ['普通胶囊', '高级胶囊', '超能胶囊']);
+  assert.deepEqual(Object.values(CAPSULES).map(({ name }) => name), ['普通胶囊', '中级胶囊', '高级胶囊', '无敌胶囊']);
   assert.deepEqual(fractions.map((hp) => captureRate(hp, 'basic-capsule')), [15, 15, 35, 35, 60, 60, 85, 85]);
   assert.deepEqual(fractions.map((hp) => captureRate(hp, 'advanced-capsule')), [25, 25, 45, 45, 70, 70, 95, 95]);
   assert.deepEqual(fractions.map((hp) => captureRate(hp, 'super-capsule')), [30, 30, 50, 50, 75, 75, 100, 100]);
+  assert.ok(fractions.every((hp) => captureRate(hp, 'ultimate-capsule') === 100));
 });
 
 test('a failed throw at full HP spends only the chosen capsule and gives Beier the next turn', () => {
@@ -138,17 +139,17 @@ test('a failed throw at full HP spends only the chosen capsule and gives Beier t
   assert.equal(inventory.snapshot.captures.length, 0);
 });
 
-test('a successful throw ends battle, while out-of-stock capsules leave the turn available', () => {
+test('the ultimate capsule catches at full HP and out-of-stock capsules leave the turn available', () => {
   const inventory = new Inventory();
-  const battle = new BeierBattle(inventory, () => 0.29);
+  const battle = new BeierBattle(inventory, () => 0.99);
   assert.ok(inventory.removeItem(BASIC.id, stock(inventory, BASIC.id)));
   assert.equal(battle.choose(BASIC, 0), false);
   assert.equal(battle.snapshot.canChoose, true);
 
-  const superCapsule = { kind: 'capture', id: 'super-capsule' } as const;
-  const count = stock(inventory, superCapsule.id);
-  play(battle, superCapsule, 0);
-  assert.equal(stock(inventory, superCapsule.id), count - 1);
+  const ultimate = { kind: 'capture', id: 'ultimate-capsule' } as const;
+  const count = stock(inventory, ultimate.id);
+  play(battle, ultimate, 0);
+  assert.equal(stock(inventory, ultimate.id), count - 1);
   assert.equal(battle.snapshot.outcome, 'captured');
   assert.equal(battle.snapshot.action, null);
   assert.equal(battle.choose(HEAVY, BATTLE_CAPTURE_TURN_MS), false);

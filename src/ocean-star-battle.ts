@@ -7,6 +7,7 @@ import {
 import { COMPANION } from './game/ocean-star-pets.ts';
 import { supportHeightAt } from './game/ocean-star.ts';
 import type { Controls } from './input/controls.ts';
+import { CaptureCapsule } from './render/capture-capsule.ts';
 import type { OceanStarBattleCamera } from './render/ocean-star-battle-camera.ts';
 import { beierEncounterId } from './render/ocean-star-pets.ts';
 import type { OceanStarController } from './render/ocean-star.ts';
@@ -47,11 +48,15 @@ interface BattleOptions {
 export class OceanStarBattle {
   private session?: Encounter;
   private readonly hud: BattleHud;
+  private readonly capsule = new CaptureCapsule();
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly screen = new THREE.Vector2();
   private readonly flashCenter = new THREE.Vector2();
   private readonly playerPosition = new THREE.Vector3();
   private readonly enemyPosition = new THREE.Vector3();
   private readonly projected = new THREE.Vector3();
+  private readonly captureOrigin = new THREE.Vector3();
+  private readonly captureTarget = new THREE.Vector3();
   private returnFinished = false;
 
   constructor(private readonly options: BattleOptions) {
@@ -150,7 +155,8 @@ export class OceanStarBattle {
   prepareFrame(now: number): number | undefined {
     const session = this.session;
     if (!session) return;
-    const { camera, oceanStar, post } = this.options;
+    this.capsule.hide();
+    const { camera, canvas, oceanStar, post } = this.options;
     const elapsed = Math.max(0, now - session.startedAt);
     if (session.introMs === undefined && elapsed >= BATTLE_INTRO_MS) {
       session.introMs = elapsed;
@@ -210,21 +216,23 @@ export class OceanStarBattle {
       this.projected.y += height + 0.07;
       this.projected.project(camera);
       this.hud.positionDamage(50 + 50 * this.projected.x, 50 - 50 * this.projected.y);
-    } else if (!returning && action?.command.kind === 'capture') {
-      this.projected.copy(this.playerPosition);
-      this.projected.y += COMPANION.height * 0.73;
-      this.projected.project(camera);
-      const fromX = 50 + 50 * this.projected.x;
-      const fromY = 50 - 50 * this.projected.y;
-      this.projected.copy(this.enemyPosition);
-      this.projected.y += oceanStar.pets.beier[session.index].home.height * 0.50;
-      this.projected.project(camera);
-      this.hud.positionCapture(action.command.id, now - action.startedAt,
-        fromX, fromY, 50 + 50 * this.projected.x, 50 - 50 * this.projected.y);
+    } else if (!returning && action?.command.kind === 'capture' && !this.reducedMotion.matches) {
+      this.captureOrigin.copy(this.playerPosition);
+      this.captureOrigin.y += COMPANION.height * 0.73;
+      this.captureTarget.copy(this.enemyPosition);
+      this.captureTarget.y += oceanStar.pets.beier[session.index].home.height * 0.50;
+      const flash = this.capsule.update(this.hud.captureImage(action.command.id), now - action.startedAt,
+        this.captureOrigin, this.captureTarget, camera, canvas);
+      this.projected.copy(this.captureTarget).project(camera);
+      this.hud.positionCaptureFlash(50 + 50 * this.projected.x, 50 - 50 * this.projected.y, flash);
     }
     if (session.introMs !== undefined) post.setBattleLens();
     this.returnFinished = returning && progress >= 1;
     return focusDistance;
+  }
+
+  renderCapture(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
+    return this.capsule.render(renderer, camera);
   }
 
   finishFrame(): void {

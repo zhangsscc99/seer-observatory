@@ -4,7 +4,7 @@ import { INVENTORY_STORAGE_KEY, Inventory } from './inventory.ts';
 
 const legacyStorageKey = 'oceanstar.inventory.v1';
 const previousStorageKey = 'oceanstar.inventory.v2';
-const newSupplies = ['small-potion', 'full-potion', 'basic-capsule', 'advanced-capsule', 'super-capsule'];
+const newSupplies = ['small-potion', 'full-potion', 'basic-capsule', 'advanced-capsule', 'super-capsule', 'ultimate-capsule'];
 
 function memoryStorage() {
   const values = new Map<string, string>();
@@ -128,15 +128,19 @@ test('v2 saves receive new supplies once and preserve consumed stacks and captur
   assert.equal(restored.snapshot.battleItems.find(({ id }) => id === 'full-potion')?.quantity, 1);
 });
 
-test('existing v3 saves keep their combat stocks and depleted capsules', () => {
+test('v3 saves receive one ultimate capsule and keep their existing and depleted stacks', () => {
   const storage = memoryStorage();
   const { items, battleItems, ...saved } = new Inventory().snapshot;
-  const remaining = battleItems.filter(({ id }) => id !== 'basic-capsule');
-  storage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify({ ...saved, items: [...items, ...remaining] }));
+  const remaining = battleItems.filter(({ id }) => id !== 'basic-capsule' && id !== 'ultimate-capsule');
+  storage.setItem('oceanstar.inventory.v3', JSON.stringify({ ...saved, items: [...items, ...remaining] }));
 
   const restored = new Inventory(storage);
   assert.deepEqual(restored.snapshot.items, items);
-  assert.deepEqual(restored.snapshot.battleItems, remaining);
+  assert.deepEqual(restored.snapshot.battleItems.slice(0, -1), remaining);
+  const ultimate = restored.snapshot.battleItems.at(-1);
+  assert.equal(ultimate?.id, 'ultimate-capsule');
+  assert.equal(ultimate?.quantity, 1);
+  assert.equal(restored.removeItem('ultimate-capsule'), true);
   assert.equal(restored.removeItem('basic-capsule'), false);
   assert.equal(restored.addItem('basic-capsule', 2, 120), true);
   assert.equal(restored.removeItem('basic-capsule'), true);
