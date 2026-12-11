@@ -5,6 +5,7 @@
 // layout-driven instanced elements, and REF1 replica + free-play camera modes (FOV 35–40°, hero 18–25%).
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
+import type { Inventory } from '../game/inventory.ts';
 import {
   analyzeBiomeMetrics,
   analyzeGodRayLayout,
@@ -2224,6 +2225,10 @@ export class OceanStarController {
 
   getStreamingManifest() {
     return this.streaming.getManifest();
+  }
+
+  collectNearbySupply(inventory: Inventory): boolean {
+    return this.activeDeep?.collectNearbySupply(this.walker, inventory) ?? false;
   }
 
   /** Reveal the complete first view in one flip. */

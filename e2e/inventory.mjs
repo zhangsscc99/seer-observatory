@@ -240,6 +240,7 @@ async function verifyCodexThumbnails(page, entries) {
 }
 
 export async function verifyInventory(page, shotsDir) {
+  const initialInventory = await page.evaluate(() => window.__seer.inventory.snapshot);
   const trigger = page.locator('#osInventoryBtn');
   const dialog = page.getByRole('dialog', { name: '精灵背包' });
   const close = dialog.getByRole('button', { name: '关闭背包' });
@@ -376,9 +377,7 @@ export async function verifyInventory(page, shotsDir) {
   await page.evaluate(() => window.__seer.inventory.recordScan('coral-forest'));
   assert.equal(await dialog.getByText('珊瑚林', { exact: true }).isVisible(), true);
 
-  const saved = await page.evaluate(() => window.__seer.inventory.snapshot);
-  assert.equal(saved.equippedPet, 'beier');
-  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('oceanstar.inventory.v4'))), saved);
+  assert.equal(await page.evaluate(() => window.__seer.inventory.snapshot.equippedPet), 'beier');
 
   const closeMotionMs = await close.evaluate((button) => {
     button.click();
@@ -439,7 +438,7 @@ export async function verifyInventory(page, shotsDir) {
 
   await page.reload({ waitUntil: 'commit' });
   await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
-  assert.deepEqual(await page.evaluate(() => window.__seer.inventory.snapshot), saved);
+  assert.deepEqual(await page.evaluate(() => window.__seer.inventory.snapshot), initialInventory);
   return {
     frozenLayout,
     touchYaw,

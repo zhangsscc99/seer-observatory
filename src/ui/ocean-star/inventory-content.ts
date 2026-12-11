@@ -84,12 +84,14 @@ export function renderTools(panel: HTMLElement, items: readonly InventoryStack[]
   const detail = document.createElement('section');
   detail.className = 'inventory-item-detail inventory-glass';
   detail.dataset.itemDetail = stack.id;
+  const pickup = stack.pickedUpAt === null ? '初始补给'
+    : `<time datetime="${new Date(stack.pickedUpAt).toISOString()}">${formatPickup.format(stack.pickedUpAt)}</time>`;
   detail.innerHTML = `
     <header><h3>${definition.name}</h3><p>${definition.description}</p></header>
     <dl>
       <div><dt>持有</dt><dd>${formatNumber.format(stack.quantity)}</dd></div>
       <div><dt>来源</dt><dd>${definition.source}</dd></div>
-      <div><dt>最近拾取</dt><dd><time datetime="${new Date(stack.pickedUpAt).toISOString()}">${formatPickup.format(stack.pickedUpAt)}</time></dd></div>
+      <div><dt>最近拾取</dt><dd>${pickup}</dd></div>
     </dl>
     <button type="button" class="inventory-button inventory-equip" disabled title="训练功能暂未开放">使用</button>`;
   detail.querySelector('header')!.prepend(inventoryIcon(stack.id, 38));

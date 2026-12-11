@@ -2836,6 +2836,15 @@ function deepTerrainHeightAt(x, z) {
   const rim = 19.8 + strata * 2 + grain * 1.2;
   return lowerCliff + (rim - lowerCliff) * scarp;
 }
+var DEEP_SUPPLY = { height: 0.48, radius: 0.72, reachY: 0.85 };
+function buildDeepSupplySites() {
+  const random = mulberry32(840068);
+  return [[-1.65, 12.1], [2.6, 3.2], [1.4, -8.5]].map(([centerX, centerZ]) => {
+    const x = centerX + (random() - 0.5) * 0.75;
+    const z = centerZ + (random() - 0.5) * 0.75;
+    return { x, y: deepTerrainHeightAt(x, z), z, heading: random() * Math.PI * 2 };
+  });
+}
 function deepTerrainMaterialWeightsAt(x, z) {
   const height = deepTerrainHeightAt(x, z);
   const eps = 0.35;
@@ -3151,6 +3160,17 @@ var OCEAN_STAR_SCENES = {
 var world = OCEAN_STAR_SCENES.deep.buildWorld();
 var dt = 1 / 60;
 var input = { moveX: 0, moveY: 0, camYaw: 0, run: false };
+test("A84 deep supply sites have fixed poses on clear, walkable ground away from spawn", () => {
+  const sites = buildDeepSupplySites();
+  assert.equal(sites.length, 3);
+  assert.deepEqual(sites, buildDeepSupplySites());
+  for (const { x, y, z } of sites) {
+    assert.equal(y, supportHeightAt(x, z, world));
+    assert.ok(isSlopeWalkable(worldTerrainSlopeAt(x, z, world)));
+    assert.equal(overlapsCollider(x, z, y, OCEAN_STAR.playerRadius, world), false);
+    assert.ok(Math.hypot(x - world.spawn.x, z - world.spawn.z) > DEEP_SUPPLY.radius);
+  }
+});
 function walk(x, z, dx, dz, seconds) {
   const walker = new OceanStarWalker({ x, z, y: supportHeightAt(x, z, world), heading: Math.PI });
   const speed = OCEAN_STAR.walkSpeed / Math.hypot(dx, dz);

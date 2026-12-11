@@ -60,10 +60,8 @@ export class OceanStarBattle {
   private returnFinished = false;
 
   constructor(private readonly options: BattleOptions) {
-    const { mount, controls, oceanStar, inventory } = options;
+    const { mount, controls, oceanStar } = options;
     this.hud = new BattleHud(mount, (command) => this.choose(command), () => this.leave(performance.now()));
-    oceanStar.pets.restoreCaptures(inventory.snapshot.captures
-      .filter(({ pet }) => pet === 'beier').map(({ encounterId }) => encounterId));
     controls.surfaceTargets = {
       pick: (event) => this.pick(event),
       highlight: (index, pressed) => oceanStar.pets.highlightBeier(index, pressed),

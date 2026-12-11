@@ -5,11 +5,25 @@ import {
   supportHeightAt, worldTerrainSlopeAt,
 } from './ocean-star.ts';
 import { OCEAN_STAR_SCENES } from './ocean-star-scenes.ts';
-import { DEEP_WATER, DEEP_WATER_LANDMARKS, deepTerrainHeightAt, deepTerrainMaterialWeightsAt } from './space.ts';
+import {
+  buildDeepSupplySites, DEEP_SUPPLY, DEEP_WATER, DEEP_WATER_LANDMARKS, deepTerrainHeightAt, deepTerrainMaterialWeightsAt,
+} from './space.ts';
 
 const world = OCEAN_STAR_SCENES.deep.buildWorld();
 const dt = 1 / 60;
 const input = { moveX: 0, moveY: 0, camYaw: 0, run: false };
+
+test('A84 deep supply sites have fixed poses on clear, walkable ground away from spawn', () => {
+  const sites = buildDeepSupplySites();
+  assert.equal(sites.length, 3);
+  assert.deepEqual(sites, buildDeepSupplySites());
+  for (const { x, y, z } of sites) {
+    assert.equal(y, supportHeightAt(x, z, world));
+    assert.ok(isSlopeWalkable(worldTerrainSlopeAt(x, z, world)));
+    assert.equal(overlapsCollider(x, z, y, OCEAN_STAR.playerRadius, world), false);
+    assert.ok(Math.hypot(x - world.spawn.x, z - world.spawn.z) > DEEP_SUPPLY.radius);
+  }
+});
 
 function walk(x: number, z: number, dx: number, dz: number, seconds: number) {
   const walker = new OceanStarWalker({ x, z, y: supportHeightAt(x, z, world), heading: Math.PI });
