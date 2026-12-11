@@ -453,7 +453,7 @@ export const OCEAN_STAR_CAMERAS = {
 
 export const OCEAN_STAR = {
   id: 'ocean-star',
-  title: '海洋星 · 珊瑚浅滩',
+  title: '海洋星',
   spawn: { x: 0.25, y: 0, z: 6.0, heading: Math.PI },
   playerRadius: 0.42,
   playerHeight: 1.35,
@@ -1304,7 +1304,7 @@ export function zoneAt(x: number, z: number): ZoneId {
 export function zoneLabel(z: ZoneId): string {
   if (z === 'left-cliff') return '左岩壁区 · 气孔青岩与叶纹石碑';
   if (z === 'right-terrace') return '右台地区 · 层叠砂岩与水晶洞口';
-  return '中央沙路 · 珊瑚浅滩主道';
+  return '中央沙路';
 }
 
 /**

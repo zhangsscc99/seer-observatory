@@ -1,4 +1,4 @@
-// Composition root for Ocean Star · Coral Shoal (海洋星 · 珊瑚浅滩).
+// Composition root for Ocean Star.
 // Strict §0 boot contract for Ocean Star:
 //   - Displays a full-screen Ocean Star loading screen with live percentage progress.
 //   - Loads seer-express.glb and the required spawn scene.
@@ -9,7 +9,8 @@
 import * as THREE from 'three';
 import { Sfx } from './audio/sfx.ts';
 import { Inventory } from './game/inventory.ts';
-import { OCEAN_STAR_CAMERAS, type CameraMode } from './game/ocean-star.ts';
+import { OCEAN_STAR, OCEAN_STAR_CAMERAS, type CameraMode } from './game/ocean-star.ts';
+import { OCEAN_STAR_SCENES, type OceanStarSceneId } from './game/ocean-star-scenes.ts';
 import { Controls } from './input/controls.ts';
 import { OceanStarBattle } from './ocean-star-battle.ts';
 import { OCEAN_STAR_STARTUP_ASSET_COUNT, OceanStarController, type OceanStarCameraState } from './render/ocean-star.ts';
@@ -27,7 +28,9 @@ declare global {
 }
 
 const bootStart = performance.now();
-const initialScene = new URLSearchParams(window.location.search).get('scene') === 'deep' ? 'deep' : 'ocean-star';
+const deepSceneId = OCEAN_STAR_SCENES.deep.id;
+let requestedScene: OceanStarSceneId = new URLSearchParams(window.location.search).get('scene') === deepSceneId
+  ? deepSceneId : OCEAN_STAR.id;
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const hudMount = document.getElementById('ocean-star-hud') as HTMLElement;
@@ -74,6 +77,7 @@ scene.add(camera);
 
 const post = new OceanStarPostPipeline(renderer, scene, camera, initialQuality);
 const controls = new Controls(canvas);
+controls.setSuspended(true);
 const robotView = buildRobot();
 const oceanStar = new OceanStarController();
 const cam: OceanStarCameraState = { yaw: 0.0, pitch: OCEAN_STAR_CAMERAS.freePlay.defaultPitch, zoom: 1.0 };
@@ -88,7 +92,8 @@ post.setHooks({
   },
   getFocusDistance: (camRef) => oceanStar.getFocusTargetDistance(camRef),
   renderNameplates: (rendererRef, camRef, depth) =>
-    battle.active ? { calls: 0, triangles: 0 } : oceanStar.pets.nameplates?.render(rendererRef, camRef, depth),
+    battle.active || oceanStar.sceneId === deepSceneId
+      ? { calls: 0, triangles: 0 } : oceanStar.pets.nameplates?.render(rendererRef, camRef, depth),
 });
 oceanStar.applyQualityTier(initialQuality);
 
@@ -114,6 +119,7 @@ const hud = new OceanStarHud({
     sfx.play('confirm');
     hud.showToast('已回到起点');
   },
+  onSceneSwitch: switchScene,
   onSprintHold(down) {
     controls.runBtn = down;
     if (down) sfx.unlock();
@@ -131,7 +137,7 @@ const inventory = new Inventory();
 const inventoryPanel = new InventoryPanel(inventory, hud.touchPad.bottomCluster, (open) => controls.setSuspended(open));
 const battle = new OceanStarBattle({
   mount: hudMount, canvas, camera, oceanStar, post, inventory, controls, sfx,
-  canStart: () => isReady && !inventoryPanel.isOpen,
+  canStart: () => isReady && oceanStar.sceneId === OCEAN_STAR.id && !inventoryPanel.isOpen,
   onExit(outcome) {
     if (outcome === 'fled' || outcome === 'defeat') hud.showToast(outcome === 'fled' ? '已撤离战斗' : '战斗失败 · 已返回探索');
   },
@@ -160,14 +166,14 @@ controls.onReset = () => {
   hud.showToast('已回到起点');
 };
 window.addEventListener('keydown', (e) => {
-  if (battle.active) return;
-  if ((isReady && inventoryPanel.handleShortcut(e)) || inventoryPanel.isOpen) return;
+  if (!isReady || battle.active) return;
+  if (inventoryPanel.handleShortcut(e) || inventoryPanel.isOpen) return;
   if (e.code === 'KeyM') {
     sfx.unlock();
     sfx.setMuted(!sfx.muted);
     hud.setMuted(sfx.muted);
     hud.showToast(sfx.muted ? '已静音' : '声音已开启');
-  } else if (e.code === 'KeyC' && isReady) {
+  } else if (e.code === 'KeyC') {
     sfx.unlock();
     const nextMode = oceanStar.toggleCameraMode();
     sfx.play('confirm');
@@ -221,10 +227,8 @@ const readyPromise = new Promise<void>((res) => {
   resolveReadyPromise = res;
 });
 
-const TOTAL_ASSETS = 1 + OCEAN_STAR_STARTUP_ASSET_COUNT;
-let heroWeight = 0;
-let sceneWeight = 0;
 let loadAttemptRunning = false;
+let loadStartedAt = bootStart;
 
 const loadingScreen = new LoadingScreen({
   mount: loadingRoot,
@@ -232,10 +236,6 @@ const loadingScreen = new LoadingScreen({
     void runAssetLoad();
   },
 });
-
-function updateLoadingProgress(): void {
-  loadingScreen.setProgress(heroWeight + sceneWeight, TOTAL_ASSETS);
-}
 
 // ── Render Loop (renders visible 3D scene only after full asset reveal) ─────
 let last = performance.now();
@@ -272,7 +272,8 @@ function renderOneFrame(now: number): void {
 
   controls.poll();
   const battleFocus = battle.prepareFrame(now);
-  oceanStar.update(time, dt, camera, controls, cam, sfx, (zone) => hud.setZone(zone), now, battleFocus);
+  oceanStar.update(time, dt, camera, controls, cam, sfx,
+    oceanStar.sceneId === deepSceneId ? undefined : (zone) => hud.setZone(zone), now, battleFocus);
   oceanStar.renderWaterReflection();
   hud.setMoveState({
     running: controls.run,
@@ -305,30 +306,66 @@ function loop(now: number): void {
   requestAnimationFrame(loop);
 }
 
+function switchScene(): void {
+  if (!isReady || battle.active || inventoryPanel.isOpen) return;
+  requestedScene = oceanStar.sceneId === deepSceneId ? OCEAN_STAR.id : deepSceneId;
+  loadStartedAt = performance.now();
+  isReady = false;
+  readyMs = null;
+  lastVisibleFrame = 0;
+  post.resetFrameTimes();
+  controls.setSuspended(true);
+  sfx.unlock();
+  hud.hideToast();
+  hud.quality?.panel.hidePopover();
+  canvas.classList.remove('is-ready');
+  hudMount.classList.remove('is-ready');
+  loadingScreen.show();
+  void runAssetLoad();
+}
+
+async function loadFirstScene(): Promise<void> {
+  let heroWeight = 0;
+  let sceneWeight = 0;
+  const total = 1 + OCEAN_STAR_STARTUP_ASSET_COUNT;
+  const updateProgress = () => loadingScreen.setProgress(heroWeight + sceneWeight, total);
+  updateProgress();
+
+  const results = await Promise.allSettled([
+    robotView.load((ratio) => {
+      heroWeight = ratio;
+      updateProgress();
+    }),
+    oceanStar.loadAndAssemble((loaded) => {
+      sceneWeight = loaded;
+      updateProgress();
+    }),
+  ]);
+  const failures = results.flatMap((result) => result.status === 'rejected' ? [result.reason] : []);
+  if (failures.length) throw new Error(failures.map((error) => error instanceof Error ? error.message : String(error)).join('；'));
+  oceanStar.update(0, 0, camera, controls, cam, sfx);
+  await oceanStar.prepareFirstFrame(camera);
+  oceanStar.reveal();
+}
+
 async function runAssetLoad(): Promise<void> {
   if (isReady || loadAttemptRunning) return;
   loadAttemptRunning = true;
+  hudMount.inert = true;
   lastLoadError = null;
   loadingScreen.clearError();
-  updateLoadingProgress();
-
   try {
-    const [heroRes, sceneRes] = await Promise.allSettled([
-      robotView.load((r) => {
-        heroWeight = r;
-        updateLoadingProgress();
-      }),
-      oceanStar.loadAndAssemble((loadedW) => {
-        sceneWeight = loadedW;
-        updateLoadingProgress();
-      }),
-    ]);
-    const failures = [heroRes, sceneRes].flatMap((result) => result.status === 'rejected' ? [result.reason] : []);
-    if (failures.length) throw new Error(failures.map((error) => error instanceof Error ? error.message : String(error)).join('；'));
-    oceanStar.update(0, 0, camera, controls, cam, sfx);
-    await oceanStar.prepareFirstFrame(camera);
-    oceanStar.reveal();
-    if (initialScene === 'deep') await oceanStar.switchScene(initialScene);
+    if (!oceanStar.revealed) await loadFirstScene();
+    if (oceanStar.sceneId !== requestedScene) await oceanStar.switchScene(requestedScene);
+
+    // Render the prepared first view behind the loading screen.
+    loadingScreen.setProgress(1, 1);
+    const inDeepWater = oceanStar.sceneId === deepSceneId;
+    hud.setSceneDestination(inDeepWater ? '返回海洋星' : '前往深水区');
+    if (inDeepWater) hud.banner.setSubtitle('深水区');
+    hud.hideLoading(true);
+    last = performance.now();
+    renderOneFrame(last);
   } catch (error) {
     loadAttemptRunning = false;
     lastLoadError = error instanceof Error ? error.message : String(error);
@@ -337,28 +374,32 @@ async function runAssetLoad(): Promise<void> {
     return;
   }
 
-  // Render the prepared first view behind the loading screen.
-  hud.hideLoading(true);
-  last = performance.now();
-  renderOneFrame(last);
   canvas.classList.add('is-ready');
   hudMount.classList.add('is-ready');
 
   await loadingScreen.hide();
   last = performance.now();
+  if (rafStarted) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('scene', requestedScene);
+    window.history.replaceState(window.history.state, '', url);
+  }
   isReady = true;
   loadAttemptRunning = false;
-  readyMs = Math.round(performance.now() - bootStart);
-  resolveReadyPromise();
+  controls.setSuspended(false);
+  hudMount.inert = false;
+  readyMs = Math.round(performance.now() - loadStartedAt);
 
   if (!rafStarted) {
     rafStarted = true;
+    resolveReadyPromise();
     requestAnimationFrame(loop);
   }
 
   window.dispatchEvent(
     new CustomEvent('ocean-star:ready', {
       detail: {
+        scene: oceanStar.sceneId,
         readyMs,
         heroSource: robotView.source,
         assets: oceanStar.getAssetSummary(),

@@ -27,7 +27,7 @@ var PET_SPECIES = {
     element: "\u6C34\u7CFB",
     temperament: "\u6C89\u7740",
     role: "\u91CE\u751F\u7CBE\u7075",
-    habitat: "\u73CA\u745A\u6D45\u6EE9",
+    habitat: "\u6D77\u6D0B\u661F",
     habits: "\u5E38\u5728\u73CA\u745A\u95F4\u7F13\u6E38\uFF0C\u9047\u5230\u52A8\u9759\u4F1A\u7F29\u8FDB\u58F3\u91CC\u3002",
     starter: { level: 8, xp: 0, xpNext: 300 },
     skills: [

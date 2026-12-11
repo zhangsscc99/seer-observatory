@@ -39,7 +39,7 @@ export const PET_SPECIES = {
   },
   beier: {
     name: '贝尔', number: '019', element: '水系', temperament: '沉着',
-    role: '野生精灵', habitat: '珊瑚浅滩', habits: '常在珊瑚间缓游，遇到动静会缩进壳里。',
+    role: '野生精灵', habitat: '海洋星', habits: '常在珊瑚间缓游，遇到动静会缩进壳里。',
     starter: { level: 8, xp: 0, xpNext: 300 },
     skills: [
       { name: '水枪', power: 40, pp: 25 },
