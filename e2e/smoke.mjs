@@ -2185,9 +2185,9 @@ try {
   const follow = await verifyCompanionFollow(page);
   step(`A61 10s follow: distance σ=${follow.deviation.toFixed(3)}m, peak speed=${(follow.petSpeed / follow.playerSpeed).toFixed(3)}× hero, max step=${follow.maxStep.toFixed(3)}m, clearance ≥${follow.closest.toFixed(3)}m, zero cropped portrait frames at full zoom-out`);
   const hudContrast = await verifyPortraitHud(page, uiShotsDir);
-  step(`A58 portrait HUD white glass, no controls hint, custom icons, press scale and tabular numbers verified, contrast >= ${hudContrast.toFixed(2)}:1`);
+  step(`A62 portrait HUD white glass, no controls hint, custom icons, press scale and tabular numbers verified, contrast >= ${hudContrast.toFixed(2)}:1`);
   const settingsContrast = await verifySettingsUi(page, uiShotsDir);
-  step(`A58 portrait settings white glass, controls and safe area verified, contrast >= ${settingsContrast.toFixed(2)}:1`);
+  step(`A62 portrait settings white glass, controls and safe area verified, contrast >= ${settingsContrast.toFixed(2)}:1`);
   await verifyQualityControls(page, shotsDir);
   step('A50/A51 medium default, saved tier, once-per-second FPS, 3 real rendering profiles, textured next frame and stable player/camera');
   await page.keyboard.press('Escape');
