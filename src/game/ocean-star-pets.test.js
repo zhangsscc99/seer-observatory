@@ -3165,6 +3165,7 @@ var BeierMotion = class {
   roll = 0;
   tuck = 0;
   retreating = false;
+  hasApproached = false;
   phase;
   vx = 0;
   vz = 0;
@@ -3180,6 +3181,8 @@ var BeierMotion = class {
     const awayX = pet.x - hero.x;
     const awayZ = pet.z - hero.z;
     const heroDistance = Math.hypot(awayX, awayZ, Math.max(0, Math.abs(pet.y - hero.y) - 0.55));
+    if (!this.hasApproached && heroDistance >= BEIER.approach) return;
+    this.hasApproached = true;
     this.retreating = heroDistance < (this.retreating ? BEIER.relax : BEIER.approach);
     this.tuck += ((this.retreating ? 1 : 0) - this.tuck) * damp(this.retreating ? 8 : 3.2, dt2);
     this.phase += dt2 * 0.59;

@@ -131,11 +131,6 @@ export class OceanStarPets {
     }
   }
 
-  restoreCaptures(ids: readonly string[]): void {
-    for (const id of ids) this.retired.add(id);
-    this.refreshWild();
-  }
-
   getBeierVisibility() {
     return {
       participant: this.opponent?.visible ? this.selected ?? null : null,

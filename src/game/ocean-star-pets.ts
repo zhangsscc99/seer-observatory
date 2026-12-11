@@ -305,6 +305,7 @@ export class BeierMotion {
   roll = 0;
   tuck = 0;
   retreating = false;
+  private hasApproached = false;
   private phase: number;
   private vx = 0;
   private vz = 0;
@@ -325,6 +326,9 @@ export class BeierMotion {
     const awayX = pet.x - hero.x;
     const awayZ = pet.z - hero.z;
     const heroDistance = Math.hypot(awayX, awayZ, Math.max(0, Math.abs(pet.y - hero.y) - 0.55));
+    // Keep the seeded pose until a player approaches, independent of boot time or frame rate.
+    if (!this.hasApproached && heroDistance >= BEIER.approach) return;
+    this.hasApproached = true;
     this.retreating = heroDistance < (this.retreating ? BEIER.relax : BEIER.approach);
     this.tuck += ((this.retreating ? 1 : 0) - this.tuck) * damp(this.retreating ? 8 : 3.2, dt);
 

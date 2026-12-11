@@ -1,8 +1,12 @@
 import * as THREE from 'three';
-import { buildCameraObstacles, worldTerrainHeightAt, type CompassDir } from '../game/ocean-star.ts';
+import type { Inventory } from '../game/inventory.ts';
+import { buildCameraObstacles, worldTerrainHeightAt, type CompassDir, type Vec3 } from '../game/ocean-star.ts';
 import { OCEAN_STAR_SCENES } from '../game/ocean-star-scenes.ts';
 import type { OceanStarStreamConfig } from '../game/ocean-star-streaming.ts';
-import { DEEP_WATER, DEEP_WATER_LANDMARKS, type DeepReefAsset, type DeepStoneColumn, type DeepWaterRune } from '../game/space.ts';
+import {
+  buildDeepSupplySites, DEEP_SUPPLY, DEEP_WATER, DEEP_WATER_LANDMARKS,
+  type DeepReefAsset, type DeepStoneColumn, type DeepWaterRune,
+} from '../game/space.ts';
 import { createOceanStarGlbVariant, oceanStarGlbBank, type LoadedGlbAsset, type OceanStarGlbId } from './assets/ocean-star/glb-loader.ts';
 import { buildGeometryLods } from './assets/ocean-star/geometryLod.ts';
 import { FAR_SHADOW_MIN_HEIGHT_M, INSTANCE_PASS_LAYER, StaticInstanceBatch } from './assets/ocean-star/instanceVisibility.ts';
@@ -138,6 +142,41 @@ function buildReef(root: THREE.Group, mats: OceanStarMaterials) {
   return { assets, batches };
 }
 
+function buildSupplyPickups(root: THREE.Group, crystal: LoadedGlbAsset, mats: OceanStarMaterials) {
+  const sites = buildDeepSupplySites();
+  const material = createOceanStarGlbVariant(crystal, mats, {
+    tint: 0x79eaff, brightness: 1.38, glowKind: 'cyan', glowStrength: 0.45,
+  }, 'deep-water:supply-crystal');
+  const mesh = new THREE.InstancedMesh(crystal.geometry, material, sites.length);
+  mesh.name = 'deep-supply-pickups';
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  root.add(mesh);
+
+  const transform = new THREE.Object3D();
+  transform.scale.setScalar(DEEP_SUPPLY.height);
+  const sync = () => {
+    mesh.count = sites.length;
+    mesh.visible = sites.length > 0;
+    sites.forEach(({ x, y, z, heading }, index) => {
+      transform.position.set(x, y, z);
+      transform.rotation.y = heading;
+      transform.updateMatrix();
+      mesh.setMatrixAt(index, transform.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  };
+  sync();
+
+  return (player: Vec3, inventory: Inventory): boolean => {
+    const index = sites.findIndex(({ x, y, z }) => Math.abs(player.y - y) <= DEEP_SUPPLY.reachY &&
+      (player.x - x) ** 2 + (player.z - z) ** 2 <= DEEP_SUPPLY.radius ** 2);
+    if (index < 0 || !inventory.addItem('chip')) return false;
+    sites.splice(index, 1);
+    sync();
+    return true;
+  };
+}
+
 const HORIZON_DIRECTIONS: readonly CompassDir[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
 export function buildDeepWaterScene(mats: OceanStarMaterials, streamConfig?: OceanStarStreamConfig) {
@@ -187,6 +226,7 @@ export function buildDeepWaterScene(mats: OceanStarMaterials, streamConfig?: Oce
   }
   for (const rune of DEEP_WATER_LANDMARKS.runes) landmarks.add(makeRune(rune));
   const { assets, batches } = buildReef(landmarks, mats);
+  const collectNearbySupply = buildSupplyPickups(root, assets.get('crystal')!, mats);
   root.updateMatrixWorld(true);
   const terrain = buildChunkedTerrainSystem(mats, world, createDeepTerrainMaterial(mats));
   root.add(terrain.group);
@@ -199,6 +239,7 @@ export function buildDeepWaterScene(mats: OceanStarMaterials, streamConfig?: Oce
     world,
     terrain,
     streaming,
+    collectNearbySupply,
     lodBatches: [...batches.values()],
     cameraObstacles: buildCameraObstacles(world),
     cameraMeshes: [...solidMeshes].filter((mesh) => mesh.castShadow)

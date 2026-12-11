@@ -510,6 +510,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir) {
   };
 
   const total = await page.evaluate(() => window.__seer.oceanStar.pets.getBeierVisibility().others);
+  const initialInventory = await page.evaluate(() => window.__seer.inventory.snapshot);
   const explorationFps = await sampleFps(page);
   const first = await findTapPoint(page);
   await page.mouse.move(first.x, first.y);
@@ -787,26 +788,45 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir) {
   await page.locator('#osToast[aria-hidden="false"]').filter({ hasText: '战斗失败 · 已返回探索' })
     .waitFor({ state: 'visible', timeout: 5000 });
   assert.deepEqual(await page.evaluate(() => window.__seer.inventory.snapshot.captures), captures);
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.reload({ waitUntil: 'commit' });
-  await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
-  assert.equal(await page.evaluate(() => window.__seer.oceanStar.pets.getBeierVisibility().others), total - 2);
-  assert.deepEqual(await page.evaluate(() => window.__seer.inventory.snapshot.captures), captures);
   const stock = await page.evaluate(() => Object.fromEntries(
     window.__seer.inventory.snapshot.battleItems.map(({ id, quantity }) => [id, quantity]),
   ));
   assert.equal(stock['basic-capsule'], ordinaryCount - 7);
   assert.equal(stock['ultimate-capsule'] ?? 0, ultimateCount - 1);
   assert.equal(stock['small-potion'], Number(potionsBefore.slice(1)) - 1);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#osInventoryBtn').tap();
   await page.locator('#osInventory [data-category="codex"]').tap();
   assert.equal(await page.locator('[data-codex-captures="beier"]').innerText(), '对战记录 · 击败 1 · 捕捉 1');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !window.__seer.controls.suspended);
+
+  await startBattle(page, await findTapPoint(page));
+  await setRolls(page, [], 0);
+  await tapSkill(page, 2);
+  const interrupted = await waitForPlayerOrResult(page);
+  assert.ok(interrupted.hp.player < 64 && interrupted.hp.beier < 37 && interrupted.pp[2] < 20);
+
+  await page.reload({ waitUntil: 'commit' });
+  await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
+  assert.equal(await page.evaluate(() => window.__seer.battle.inspect()), null);
+  assert.equal(await page.evaluate(() => window.__seer.oceanStar.pets.getBeierVisibility().others), total);
+  assert.deepEqual(await page.evaluate(() => window.__seer.inventory.snapshot), initialInventory);
+  await page.locator('#osInventoryBtn').tap();
+  await page.locator('#osInventory [data-category="codex"]').tap();
+  assert.ok(await page.locator('[data-codex-captures="beier"]').isHidden());
   await page.locator('#osInventory [data-category="pets"]').tap();
   await page.getByRole('tab', { name: '道具' }).tap();
   const bag = page.getByRole('tabpanel', { name: '道具' });
   assert.deepEqual(await bag.locator('[data-item]').evaluateAll((buttons) => buttons.map((button) => button.dataset.item)),
     ['potion', 'chip']);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !window.__seer.controls.suspended);
+  await startBattle(page, await findTapPoint(page));
+  const restored = await page.evaluate(() => window.__seer.battle.inspect().rounds);
+  assert.deepEqual(restored.hp, { player: 64, beier: 37 });
+  assert.deepEqual(restored.pp, [25, 20, 20, 25]);
+  assert.equal(restored.round, 1);
   return {
     introMs: encounter.introMs, explorationFps, battleFps, cameraError, textVerified: true,
     capsuleFps: animation.fps, columnWidths,

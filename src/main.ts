@@ -13,6 +13,7 @@ import { OCEAN_STAR, OCEAN_STAR_CAMERAS, type CameraMode } from './game/ocean-st
 import { OCEAN_STAR_SCENES, type OceanStarSceneId } from './game/ocean-star-scenes.ts';
 import { Controls } from './input/controls.ts';
 import { OceanStarBattle } from './ocean-star-battle.ts';
+import { migratePlayerStorage } from './player-preferences.ts';
 import { OCEAN_STAR_STARTUP_ASSET_COUNT, OceanStarController, type OceanStarCameraState } from './render/ocean-star.ts';
 import { OceanStarPostPipeline, type PostProcessStatus } from './render/postprocess.ts';
 import { OCEAN_STAR_HIGH_BASELINE, readQualityTier, saveQualityTier, type QualityTier } from './render/quality.ts';
@@ -28,6 +29,11 @@ declare global {
 }
 
 const bootStart = performance.now();
+migratePlayerStorage();
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) window.location.reload();
+});
+
 const deepSceneId = OCEAN_STAR_SCENES.deep.id;
 let requestedScene: OceanStarSceneId = new URLSearchParams(window.location.search).get('scene') === deepSceneId
   ? deepSceneId : OCEAN_STAR.id;
@@ -275,6 +281,10 @@ function renderOneFrame(now: number): void {
   const battleFocus = battle.prepareFrame(now);
   oceanStar.update(time, dt, camera, controls, cam, sfx,
     oceanStar.sceneId === deepSceneId ? undefined : (zone) => hud.setZone(zone), now, battleFocus);
+  if (!controls.suspended && oceanStar.collectNearbySupply(inventory)) {
+    sfx.play('confirm');
+    hud.showToast('已拾取经验芯片 ×1');
+  }
   oceanStar.renderWaterReflection();
   hud.setMoveState({
     running: controls.run,

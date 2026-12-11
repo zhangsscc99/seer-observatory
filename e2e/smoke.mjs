@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { measurePassVisibility } from '../scripts/instance-lod-metrics.mjs';
+import { verifyDemoSession } from './demo-session.mjs';
 import { verifyInventory } from './inventory.mjs';
 import { verifyOceanStarBattle } from './ocean-star-battle.mjs';
 import { verifyCompanionFollow, verifyOceanStarPets } from './ocean-star-pets.mjs';
@@ -2202,7 +2203,7 @@ try {
   step('A68 Ocean Star HUD and mobile scene switch: two scene IDs, one loading screen per trip, same player, spawn reset and walking');
   const { frozenLayout, touchYaw, centerX, centerY, minMargin } = await verifyInventory(page,
     process.env.SEER_INVENTORY_SHOTS ? path.join(ROOT, 'e2e/shots/inventory') : undefined);
-  step('A59/A60 two bag categories and owned pets, GLB codex thumbnails and links, still front poses, storage and input isolation');
+  step('A59/A60 two bag categories and owned pets, GLB codex thumbnails and links, still front poses and input isolation');
   step(`A72/A73 live GLB nodes, projected center error ≤${(100 * centerX).toFixed(2)}%/${(100 * centerY).toFixed(2)}%, margins ≥${(100 * minMargin).toFixed(1)}%, 120px drag turned ${touchYaw.toFixed(0)}°, bounded pitch, held pose and double-click/tap reset without page scroll`);
   step(`A74 ${frozenLayout.elements} elements match 6742aa6, max position/size delta ${frozenLayout.maxPosition.toFixed(2)}px/${frozenLayout.maxSize.toFixed(2)}px, same order and font sizes`);
   step(`A74 position/size delta variance ${frozenLayout.positionVariance.toFixed(4)}px²/${frozenLayout.sizeVariance.toFixed(4)}px²`);
@@ -2210,13 +2211,25 @@ try {
   const battle = await verifyOceanStarBattle(page,
     process.env.SEER_BATTLE_SHOTS ? path.join(ROOT, 'e2e/shots/battle') : undefined,
     process.env.SEER_CAPSULE_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a80') : undefined);
-  step(`A66/A67 touch and mouse pick, ${battle.introMs.toFixed(0)}ms intro, portrait and landscape combat HUD, PP/damage/log, capture/victory persistence, defeat return, camera return ${battle.cameraError.toFixed(3)}m, ${battle.battleFps.toFixed(1)} battle / ${battle.explorationFps.toFixed(1)} exploration FPS`);
+  step(`A66/A67 touch and mouse pick, ${battle.introMs.toFixed(0)}ms intro, portrait and landscape combat HUD, PP/damage/log, in-session capture and victory, defeat return, camera return ${battle.cameraError.toFixed(3)}m, ${battle.battleFps.toFixed(1)} battle / ${battle.explorationFps.toFixed(1)} exploration FPS`);
   step('A69/A70 four commands, Tackle and PP, potion stock and healing, flee confirmation, swipeable capsules, all four HP rates, throw effects and shared inventory');
   step('A78 direct moves, focus-only fight button, and disabled moves during animation, enemy turns and at zero PP');
   step(`A79 unchanged battle frame and feed width, no move text overflow. Portrait columns ${battle.columnWidths.map((width) => width.toFixed(2)).join(' / ')} px`);
   step(`A80 four byte-identical PNGs, shared sRGB texture with mipmaps, 2-triangle capture billboard, ${battle.capsuleFps.toFixed(1)} flight FPS`);
 } finally {
   await s2.browser.close().catch(() => {});
+}
+
+{
+  const browser = await launchChromium();
+  try {
+    const { shallow, deep } = await verifyDemoSession(browser, qsUrl,
+      process.env.SEER_DEMO_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a84') : undefined);
+    step(`A84 ${shallow.wildCount} wild Beier and ${deep.pickupCount} pickups, same poses over two refreshes and in isolated contexts, ` +
+      `wild coordinate hash ${shallow.coordinates.slice(0, 16)}, initial stock and codex, preferences-only game storage`);
+  } finally {
+    await browser.close().catch(() => {});
+  }
 }
 
 // ── 3. Strict §0 failure behavior: blocked GLBs -> stay on loading screen (0 placeholders) -> Retry -> ready ──

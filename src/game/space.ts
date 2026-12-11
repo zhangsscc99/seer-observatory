@@ -12,7 +12,7 @@ import {
   type Vec3,
   type WalkStep,
 } from './ocean-star.ts';
-import { clamp } from './rng.ts';
+import { clamp, mulberry32 } from './rng.ts';
 
 export const DEEP_WATER = {
   id: 'deep',
@@ -60,6 +60,17 @@ export function deepTerrainHeightAt(x: number, z: number): number {
   // Even the lowest saddle is above the maximum reachable swim height.
   const rim = 19.8 + strata * 2 + grain * 1.2;
   return lowerCliff + (rim - lowerCliff) * scarp;
+}
+
+export const DEEP_SUPPLY = { height: 0.48, radius: 0.72, reachY: 0.85 } as const;
+
+export function buildDeepSupplySites() {
+  const random = mulberry32(840068);
+  return [[-1.65, 12.1], [2.6, 3.2], [1.4, -8.5]].map(([centerX, centerZ]) => {
+    const x = centerX + (random() - 0.5) * 0.75;
+    const z = centerZ + (random() - 0.5) * 0.75;
+    return { x, y: deepTerrainHeightAt(x, z), z, heading: random() * Math.PI * 2 };
+  });
 }
 
 /** Sand in the channel, wet sediment at its edge, and two strata on the cliff. */

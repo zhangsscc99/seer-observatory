@@ -1,5 +1,6 @@
 import { OCEAN_STAR_COLOR_SPEC } from '../game/ocean-star.ts';
 import { OCEAN_STAR_STREAM_DEFAULTS, type OceanStarStreamConfig } from '../game/ocean-star-streaming.ts';
+import { QUALITY_STORAGE_KEY } from '../player-preferences.ts';
 
 export type QualityTier = 'low' | 'medium' | 'high';
 
@@ -85,7 +86,6 @@ export const QUALITY_PRESETS: Readonly<Record<QualityTier, QualityPreset>> = {
 };
 
 export const DEFAULT_QUALITY_TIER: QualityTier = 'medium';
-const QUALITY_KEY = 'seer.quality';
 
 function isQualityTier(value: string | null): value is QualityTier {
   return value === 'low' || value === 'medium' || value === 'high';
@@ -96,7 +96,7 @@ export function readQualityTier(): QualityTier {
   const forced = new URLSearchParams(window.location.search).get('quality');
   if (isQualityTier(forced)) return forced;
   try {
-    const saved = window.localStorage.getItem(QUALITY_KEY);
+    const saved = window.localStorage.getItem(QUALITY_STORAGE_KEY);
     if (isQualityTier(saved)) return saved;
   } catch {
     // Storage restrictions still allow an in-session selection.
@@ -106,7 +106,7 @@ export function readQualityTier(): QualityTier {
 
 export function saveQualityTier(tier: QualityTier): void {
   try {
-    window.localStorage.setItem(QUALITY_KEY, tier);
+    window.localStorage.setItem(QUALITY_STORAGE_KEY, tier);
   } catch {
     // Storage restrictions still allow an in-session selection.
   }

@@ -1,13 +1,12 @@
 // Procedural WebAudio for Ocean Star — zero audio files.
 // Gentle UI chimes and persisted mute toggle (hero walking/running footsteps intentionally silent).
+import { MUTE_STORAGE_KEY } from '../player-preferences.ts';
 
 export type SfxName = 'prompt' | 'confirm' | 'land';
 
-const MUTE_KEY = 'oceanstar.muted';
-
 function readMuted(): boolean {
   try {
-    return localStorage.getItem(MUTE_KEY) === '1';
+    return localStorage.getItem(MUTE_STORAGE_KEY) === '1';
   } catch {
     return false;
   }
@@ -52,7 +51,7 @@ export class Sfx {
   setMuted(v: boolean): void {
     this.muted = v;
     try {
-      localStorage.setItem(MUTE_KEY, v ? '1' : '0');
+      localStorage.setItem(MUTE_STORAGE_KEY, v ? '1' : '0');
     } catch {
       /* private mode */
     }
