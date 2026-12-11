@@ -83,6 +83,81 @@ async function moveForward(page) {
     position, frameTimeout);
 }
 
+async function previewSource(page, id) {
+  const filename = new RegExp(`/${id}(?:-[^/]+)?\\.glb$`);
+  const response = await page.waitForResponse((entry) => filename.test(new URL(entry.url()).pathname), frameTimeout);
+  assert.ok(response.ok(), `${id} preview GLB must load successfully`);
+  assert.equal((await response.body()).subarray(0, 4).toString(), 'glTF');
+  return new URL(response.url()).pathname;
+}
+
+async function verifyFrontPreview(page, id, source) {
+  await page.waitForFunction((id) => window.__seer.inventoryPanel.inspectPreview()?.id === id, id, frameTimeout);
+  const { preview, matrices } = await page.evaluate((id) => {
+    const preview = window.__seer.inventoryPanel.inspectPreview();
+    const matrices = [preview.matrix];
+    const started = performance.now();
+    return new Promise((resolve) => {
+      function sample(now) {
+        const current = window.__seer.inventoryPanel.inspectPreview();
+        matrices.push(current?.id === id ? current.matrix : null);
+        if (now - started < 3000) requestAnimationFrame(sample);
+        else resolve({ preview, matrices });
+      }
+      requestAnimationFrame(sample);
+    });
+  }, id);
+  assert.equal(preview.source, source);
+  assert.ok(preview.triangles > 10000);
+  assert.ok(Math.hypot(preview.cameraDirection[0], preview.cameraDirection[1]) < 1e-6 && preview.cameraDirection[2] < -0.99999);
+  assert.ok(matrices.length > 5 && matrices.every(Boolean), `${id} must stay visible throughout the 3s sample`);
+
+  const yaw = (matrix) => Math.atan2(matrix[8], matrix[10]);
+  const initialYaw = yaw(matrices[0]);
+  const yawOffsets = matrices.map((matrix) => {
+    const delta = yaw(matrix) - initialYaw;
+    return Math.atan2(Math.sin(delta), Math.cos(delta)) * 180 / Math.PI;
+  });
+  const yawRange = Math.max(...yawOffsets) - Math.min(...yawOffsets);
+  assert.ok(yawRange <= 5, `${id} yaw changed by ${yawRange.toFixed(2)}° in 3s`);
+  const positionsY = matrices.map((matrix) => matrix[13]);
+  assert.ok(Math.max(...positionsY) - Math.min(...positionsY) <= 0.02, `${id} idle motion must stay within 2 cm`);
+  return yawRange;
+}
+
+async function verifyCodexThumbnails(page, entries) {
+  await page.waitForFunction(() => document.querySelectorAll('[data-codex-preview][data-preview="ready"]').length === 2,
+    undefined, frameTimeout);
+  const thumbnails = await entries.locator('canvas').evaluateAll((canvases) => canvases.map((canvas) => {
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let opaque = 0;
+    const colors = new Set();
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] < 240) continue;
+      opaque++;
+      colors.add((pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2]);
+    }
+    return { id: canvas.dataset.codexPreview, opaque, colors: colors.size };
+  }));
+  assert.deepEqual(thumbnails.map(({ id }) => id), ['yanhuohou', 'beier']);
+  for (const { id, opaque, colors } of thumbnails) {
+    assert.ok(opaque > 10000 && colors > 500, `${id} codex canvas must contain a textured model`);
+  }
+  assert.ok(await entries.locator('canvas').evaluateAll((canvases) => {
+    const initial = canvases.map((canvas) => canvas.toDataURL());
+    const started = performance.now();
+    return new Promise((resolve) => {
+      const timer = setInterval(() => {
+        const unchanged = canvases.every((canvas, index) => canvas.toDataURL() === initial[index]);
+        if (!unchanged || performance.now() - started >= 3000) {
+          clearInterval(timer);
+          resolve(unchanged);
+        }
+      }, 250);
+    });
+  }), 'both rendered codex thumbnails must stay fixed for 3s');
+}
+
 export async function verifyInventory(page, shotsDir) {
   const trigger = page.locator('#osInventoryBtn');
   const dialog = page.getByRole('dialog', { name: '精灵背包' });
@@ -91,11 +166,20 @@ export async function verifyInventory(page, shotsDir) {
   const tab = (name) => dialog.getByRole('tab', { name, exact: true });
   const panel = (name) => dialog.getByRole('tabpanel', { name, exact: true });
   const roster = dialog.getByRole('group', { name: '精灵槽位' });
-  const selectCategory = async (name) => {
-    await nav.getByRole('button', { name, exact: true }).tap();
+  const entries = dialog.locator('[data-codex-pet]');
+  const verifyCategory = async (name) => {
     assert.deepEqual(await nav.getByRole('button', { pressed: true }).allTextContents(), [name]);
     const visiblePanels = dialog.locator('[data-category-panel]:visible');
     assert.deepEqual(await visiblePanels.evaluateAll((panels) => panels.map((panel) => panel.getAttribute('aria-label'))), [name]);
+  };
+  const selectCategory = async (name) => {
+    await nav.getByRole('button', { name, exact: true }).tap();
+    await verifyCategory(name);
+  };
+  const openPetInCodex = async (name, id) => {
+    await dialog.getByRole('button', { name: `查看图鉴（${name}）` }).tap();
+    await verifyCategory('图鉴');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.codexPet), id);
   };
   const capture = async (name) => {
     if (!shotsDir) return;
@@ -103,24 +187,22 @@ export async function verifyInventory(page, shotsDir) {
   };
 
   await trigger.waitFor();
-  if (shotsDir) await page.waitForFunction(() => /^\d+ FPS/.test(document.querySelector('#osFps').textContent), undefined, frameTimeout);
-  await capture('01-entry');
-  const download = page.waitForResponse((response) => /\/yanhuohou(?:-[^/]+)?\.glb$/.test(new URL(response.url()).pathname), frameTimeout);
+  const fireDownload = previewSource(page, 'yanhuohou');
   await trigger.tap();
   await dialog.waitFor();
   const motionMs = () => dialog.evaluate((element) => parseFloat(getComputedStyle(element).animationDuration) * 1000);
   assert.ok(await motionMs() >= 180 && await motionMs() <= 240);
-  const response = await download;
-  assert.ok(response.ok(), 'the fire pet GLB request must succeed');
-  assert.equal((await response.body()).subarray(0, 4).toString(), 'glTF');
-  await page.waitForFunction(() => window.__seer.inventoryPanel.inspectPreview()?.id === 'yanhuohou', undefined, frameTimeout);
+  const fireYaw = await verifyFrontPreview(page, 'yanhuohou', await fireDownload);
   await motionFinished(dialog);
   await verifyLayout(dialog, true);
   const categories = nav.getByRole('button', { includeHidden: true });
-  assert.equal(await categories.count(), 3);
-  assert.deepEqual(await categories.allTextContents(), ['精灵', '图鉴', '设置']);
+  assert.equal(await categories.count(), 2);
+  assert.deepEqual(await categories.allTextContents(), ['精灵', '图鉴']);
   assert.equal(await dialog.getByText('素材', { exact: true }).count(), 0);
-  assert.equal(await dialog.locator('[data-category="materials"], [data-category-panel="materials"], [aria-label="素材"]').count(), 0);
+  for (const [id, label] of [['materials', '素材'], ['settings', '设置']]) {
+    assert.equal(await dialog.locator(`[data-category="${id}"], [data-category-panel="${id}"], [aria-label="${label}"]`).count(), 0);
+  }
+  assert.doesNotMatch(await dialog.textContent(), /设置|待收服/);
   assert.deepEqual(await dialog.getByRole('tab').allTextContents(), ['信息', '能力', '道具']);
   assert.equal(await roster.locator('.inventory-pet-card').count(), 6);
   assert.equal(await dialog.locator('.inventory-stage-canvas').isVisible(), true);
@@ -130,54 +212,55 @@ export async function verifyInventory(page, shotsDir) {
   assert.ok(skillPositions[0][0] < skillPositions[1][0] && skillPositions[0][1] < skillPositions[2][1]);
   assert.deepEqual(skillPositions.map(([x]) => x), [skillPositions[0][0], skillPositions[1][0], skillPositions[0][0], skillPositions[1][0]]);
   assert.deepEqual(skillPositions.map(([, y]) => y), [skillPositions[0][1], skillPositions[0][1], skillPositions[2][1], skillPositions[2][1]]);
-  await capture('02-info');
+  await capture('a59-a60-01-yanhuohou-390x844');
 
-  const preview = await page.evaluate(() => window.__seer.inventoryPanel.inspectPreview());
-  assert.ok(preview.triangles > 10000);
-  await page.waitForFunction((matrix) => {
-    const next = window.__seer.inventoryPanel.inspectPreview()?.matrix;
-    return next && Math.hypot(next[0] - matrix[0], next[2] - matrix[2]) > 0.035 && Math.abs(next[13] - matrix[13]) > 0.002;
-  }, preview.matrix, frameTimeout);
+  const [beierSource] = await Promise.all([previewSource(page, 'beier'), openPetInCodex('炎火猴', 'yanhuohou')]);
+  assert.equal(await entries.count(), 2);
+  assert.deepEqual(await entries.locator('h3').allTextContents(), ['炎火猴', '贝尔']);
+  assert.match(await entries.nth(0).textContent(), /008.*火系.*玩家精灵.*跟随玩家.*栖息地.*随玩家探索/s);
+  assert.match(await entries.nth(1).textContent(), /019.*水系.*野生精灵.*缩进壳.*栖息地.*珊瑚浅滩/s);
+  await verifyCodexThumbnails(page, entries);
+  await selectCategory('精灵');
 
   await tab('能力').tap();
   assert.equal(await tab('能力').getAttribute('aria-selected'), 'true');
   assert.equal(await panel('能力').locator('meter').count(), 6);
   assert.equal(await panel('信息').isVisible(), false);
-  await capture('03-abilities');
   await tab('能力').focus();
   await page.keyboard.press('ArrowRight');
   assert.equal(await tab('道具').getAttribute('aria-selected'), 'true');
   assert.equal(await panel('道具').locator('[data-item]').count(), 2);
   await panel('道具').getByRole('button', { name: /体力药剂/ }).tap();
   assert.equal(await panel('道具').locator('[data-item-detail="potion"]').isVisible(), true);
-  await capture('04-items');
   await panel('道具').locator('button:disabled').scrollIntoViewIfNeeded();
   assert.ok((await panel('道具').evaluate((element) => element.scrollTop)) > 0);
 
   await tab('信息').tap();
   await roster.getByRole('button', { name: /贝尔/ }).tap();
-  await page.waitForFunction(() => window.__seer.inventoryPanel.inspectPreview()?.id === 'beier', undefined, frameTimeout);
-  assert.match(await panel('信息').textContent(), /待收服/);
+  const beierYaw = await verifyFrontPreview(page, 'beier', beierSource);
+  assert.doesNotMatch(await dialog.textContent(), /待收服/);
+  assert.match(await panel('信息').textContent(), /Lv\. 8/);
+  assert.match(await panel('信息').textContent(), /0 \/ 300/);
+  assert.deepEqual(await panel('信息').getByRole('listitem').locator('strong').allTextContents(), ['水枪', '缩壳', '冲撞', '泡沫']);
+  await tab('能力').tap();
+  assert.equal(await panel('能力').locator('meter').count(), 6);
+  await tab('信息').tap();
+  await panel('信息').getByRole('button', { name: '设为出战' }).tap();
+  assert.equal(await panel('信息').getByText('当前出战').count(), 1);
+  await capture('a59-a60-02-beier-390x844');
   await swipeRoster(page, roster);
   await page.waitForFunction(() => document.querySelector('.inventory-roster-track').scrollLeft > 60, undefined, frameTimeout);
   assert.equal(await page.evaluate(() => window.scrollY), 0);
 
-  await selectCategory('图鉴');
-  assert.equal(await dialog.getByText('尚未记录生态点').isVisible(), true);
+  await openPetInCodex('贝尔', 'beier');
+  await motionFinished(dialog);
+  await capture('a59-a60-03-codex-390x844');
   await page.evaluate(() => window.__seer.inventory.recordScan('coral-forest'));
   assert.equal(await dialog.getByText('珊瑚林', { exact: true }).isVisible(), true);
 
-  await selectCategory('设置');
-  const rotation = dialog.getByRole('button', { name: '预览自动旋转' });
-  await rotation.tap();
-  assert.equal(await rotation.getAttribute('aria-pressed'), 'false');
-  await selectCategory('精灵');
-  await dialog.locator('.inventory-stage-canvas').waitFor();
-  await page.evaluate(() => window.__seer.inventory.addPet('beier'));
-  await panel('信息').getByRole('button', { name: '设为出战' }).tap();
-  await selectCategory('设置');
   const saved = await page.evaluate(() => window.__seer.inventory.snapshot);
-  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('oceanstar.inventory.v1'))), saved);
+  assert.equal(saved.equippedPet, 'beier');
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('oceanstar.inventory.v2'))), saved);
 
   const closeMotionMs = await close.evaluate((button) => {
     button.click();
@@ -227,4 +310,5 @@ export async function verifyInventory(page, shotsDir) {
   await page.reload({ waitUntil: 'commit' });
   await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
   assert.deepEqual(await page.evaluate(() => window.__seer.inventory.snapshot), saved);
+  return { fireYaw, beierYaw };
 }

@@ -2189,8 +2189,9 @@ try {
   await verifyQualityControls(page, shotsDir);
   step('A50/A51 medium default, saved tier, once-per-second FPS, 3 real rendering profiles, textured next frame and stable player/camera');
   await page.keyboard.press('Escape');
-  await verifyInventory(page, process.env.SEER_INVENTORY_SHOTS ? path.join(ROOT, 'e2e/shots/inventory') : undefined);
-  step('A54/A55/A57 inventory layout, three category switches, GLB rotation, tabs, touch scrolling, storage and player input isolation');
+  const { fireYaw, beierYaw } = await verifyInventory(page,
+    process.env.SEER_INVENTORY_SHOTS ? path.join(ROOT, 'e2e/shots/inventory') : undefined);
+  step(`A59/A60 two bag categories and owned pets, GLB codex thumbnails and links, 3s preview yaw ${fireYaw.toFixed(2)}°/${beierYaw.toFixed(2)}°, storage and input isolation`);
 } finally {
   await s2.browser.close().catch(() => {});
 }

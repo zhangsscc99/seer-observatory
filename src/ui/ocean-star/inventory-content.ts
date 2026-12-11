@@ -1,6 +1,6 @@
 import {
   INVENTORY_ITEMS, PET_SPECIES, SCAN_SITES,
-  type InventoryItemId, type InventoryStack, type OwnedPet, type ScanId,
+  type InventoryItemId, type InventoryStack, type OwnedPet, type PetId, type ScanId,
 } from '../../game/inventory.ts';
 import { inventoryIcon } from './icons.ts';
 
@@ -96,9 +96,34 @@ export function renderTools(panel: HTMLElement, items: readonly InventoryStack[]
   panel.append(detail);
 }
 
-export function renderCodex(panel: HTMLElement, scans: readonly ScanId[]): void {
-  if (!scans.length) {
-    renderEmpty(panel, 'codex', '尚未记录生态点', '探索海洋星时，扫描到的生态点会收录在这里。');
+export function renderCodex(panel: HTMLElement, thumbnails: Record<PetId, string>): void {
+  const ids = Object.keys(PET_SPECIES) as PetId[];
+  panel.innerHTML = `
+    <div class="inventory-section-heading"><h2>精灵图鉴</h2><span>已解锁 ${ids.length} 种</span></div>
+    <ul class="inventory-codex-list" aria-label="已解锁精灵">
+      ${ids.map((id) => {
+        const species = PET_SPECIES[id];
+        return `<li class="inventory-codex-card inventory-glass" data-codex-pet="${id}" tabindex="-1">
+          <div class="inventory-codex-thumbnail">
+            <canvas width="256" height="256" data-codex-preview="${id}" aria-hidden="true"></canvas>
+            <img src="${thumbnails[id]}" alt="" draggable="false" loading="lazy">
+          </div>
+          <div class="inventory-codex-detail">
+            <header><h3>${species.name}</h3><span>No. ${species.number}</span></header>
+            <p class="inventory-codex-meta"><strong>${species.element}</strong><span>${species.role}</span></p>
+            <p>${species.habits}</p>
+            <dl><div><dt>栖息地</dt><dd>${species.habitat}</dd></div></dl>
+          </div>
+        </li>`;
+      }).join('')}
+    </ul>
+    <section class="inventory-codex-scans" aria-label="生态图鉴" hidden></section>`;
+}
+
+export function renderScans(panel: HTMLElement, scans: readonly ScanId[]): void {
+  panel.hidden = !scans.length;
+  if (panel.hidden) {
+    panel.replaceChildren();
     return;
   }
   panel.innerHTML = `<div class="inventory-section-heading"><h2>生态图鉴</h2><span>${scans.length} 处</span></div>

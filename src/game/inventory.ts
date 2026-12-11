@@ -16,6 +16,9 @@ interface PetSpecies {
   readonly number: string;
   readonly element: string;
   readonly temperament: string;
+  readonly role: string;
+  readonly habitat: string;
+  readonly habits: string;
   readonly starter: Omit<OwnedPet, 'id'>;
   readonly skills: readonly [PetSkill, PetSkill, PetSkill, PetSkill];
   readonly abilities: Readonly<Record<string, number>>;
@@ -24,6 +27,7 @@ interface PetSpecies {
 export const PET_SPECIES = {
   yanhuohou: {
     name: '炎火猴', number: '008', element: '火系', temperament: '勇敢',
+    role: '玩家精灵', habitat: '随玩家探索', habits: '勇敢好动，常蹦跳着跟随玩家。',
     starter: { level: 18, xp: 680, xpNext: 1000 },
     skills: [
       { name: '火花', power: 40, pp: 25 },
@@ -35,6 +39,7 @@ export const PET_SPECIES = {
   },
   beier: {
     name: '贝尔', number: '019', element: '水系', temperament: '沉着',
+    role: '野生精灵', habitat: '珊瑚浅滩', habits: '常在珊瑚间缓游，遇到动静会缩进壳里。',
     starter: { level: 8, xp: 0, xpNext: 300 },
     skills: [
       { name: '水枪', power: 40, pp: 25 },
@@ -80,10 +85,10 @@ export interface InventoryState {
   readonly equippedPet: PetId | null;
   readonly items: readonly InventoryStack[];
   readonly scans: readonly ScanId[];
-  readonly autoRotate: boolean;
 }
 
-export const INVENTORY_STORAGE_KEY = 'oceanstar.inventory.v1';
+export const INVENTORY_STORAGE_KEY = 'oceanstar.inventory.v2';
+const LEGACY_STORAGE_KEY = 'oceanstar.inventory.v1';
 type InventoryStorage = Pick<Storage, 'getItem' | 'setItem'>;
 type InventoryListener = (state: InventoryState) => void;
 
@@ -94,14 +99,13 @@ function starterPet(id: PetId): OwnedPet {
 function starterInventory(): InventoryState {
   const pickedUpAt = Date.now();
   return {
-    pets: [starterPet('yanhuohou')],
+    pets: [starterPet('yanhuohou'), starterPet('beier')],
     equippedPet: 'yanhuohou',
     items: [
       { id: 'potion', quantity: 3, pickedUpAt },
       { id: 'chip', quantity: 2, pickedUpAt },
     ],
     scans: [],
-    autoRotate: true,
   };
 }
 
@@ -130,17 +134,17 @@ function isStack(item: InventoryStack): boolean {
   return Boolean(item && Object.hasOwn(INVENTORY_ITEMS, item.id) && isCount(item.quantity) && isTimestamp(item.pickedUpAt));
 }
 
-function restoreInventory(raw: string): InventoryState | undefined {
+function restoreInventory(raw: string, fromLegacySave: boolean): InventoryState | undefined {
   const saved = JSON.parse(raw) as Partial<InventoryState> | null;
   if (!saved || !Array.isArray(saved.pets) || !Array.isArray(saved.items) || !Array.isArray(saved.scans)) return;
 
   const pets = [...new Map(saved.pets.filter(isOwnedPet).map((pet) => [pet.id, pet])).values()];
+  if (fromLegacySave && !pets.some(({ id }) => id === 'beier')) pets.push(starterPet('beier'));
   const items = [...new Map(saved.items.filter(isStack).map((item) => [item.id, item])).values()];
   const scans = [...new Set(saved.scans.filter((id) => Object.hasOwn(SCAN_SITES, id)))];
   return {
     pets, items, scans,
     equippedPet: pets.find(({ id }) => id === saved.equippedPet)?.id ?? pets[0]?.id ?? null,
-    autoRotate: saved.autoRotate !== false,
   };
 }
 
@@ -152,14 +156,16 @@ export class Inventory {
   constructor(storage = browserStorage()) {
     this.storage = storage;
     let restored: InventoryState | undefined;
+    let raw: string | null | undefined;
     try {
-      const raw = storage?.getItem(INVENTORY_STORAGE_KEY);
-      if (raw) restored = restoreInventory(raw);
+      raw = storage?.getItem(INVENTORY_STORAGE_KEY);
+      const saved = raw || storage?.getItem(LEGACY_STORAGE_KEY);
+      if (saved) restored = restoreInventory(saved, !raw);
     } catch {
       // Storage may be disabled, full, or contain an incomplete save.
     }
     this.state = restored ?? starterInventory();
-    if (!restored) this.persist();
+    if (!raw || !restored) this.persist();
   }
 
   get snapshot(): InventoryState {
@@ -220,10 +226,6 @@ export class Inventory {
     if (!Object.hasOwn(SCAN_SITES, id) || this.state.scans.includes(id)) return false;
     this.update({ scans: [...this.state.scans, id] });
     return true;
-  }
-
-  setAutoRotate(autoRotate: boolean): void {
-    if (this.state.autoRotate !== autoRotate) this.update({ autoRotate });
   }
 
   private update(patch: Partial<InventoryState>): void {
