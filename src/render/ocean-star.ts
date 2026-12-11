@@ -1629,6 +1629,8 @@ export class OceanStarController {
   private readonly tmpLook = new THREE.Vector3();
   private readonly tmpFoot = new THREE.Vector3();
   private readonly tmpHead = new THREE.Vector3();
+  private readonly preCompanionCamera = new THREE.Vector3();
+  private readonly companionCameraBack = new THREE.Vector3();
   private readonly mainInstanceView = new InstanceView();
   private readonly reflectionInstanceView = new InstanceView();
   private reflectionCameraRevision = -1;
@@ -3887,6 +3889,7 @@ export class OceanStarController {
     this.walker.reset({ x, y, z }, heading);
     this.heroPos.set(x, y, z);
     this.heroHeading = heading;
+    this.pets.resetCompanion(this.heroPos, heading);
     this.heroInitialized = true;
     this.camInitialized = false;
     if (this.robotView) {
@@ -4116,6 +4119,27 @@ export class OceanStarController {
     this.camSidestepVelX.v = 0;
     this.camSidestepVelY.v = 0;
     this.camSidestepVelZ.v = 0;
+  }
+
+  private frameZoomedCompanion(camera: THREE.PerspectiveCamera, fov: number, near: number, blend: number) {
+    const framed = this.pets.frameCompanion(camera, this.heroPos, fov, near);
+    if (framed.fits || blend < 1) return framed;
+    this.preCompanionCamera.copy(camera.position);
+    camera.getWorldDirection(this.companionCameraBack).negate();
+    // A wall can fold the spring arm in front of the companion. Try a clear, higher eye position.
+    for (const move of [0.6, 1.2, 1.8, 2.4, 3.0, 3.6]) {
+      for (const retreat of [0, 0.8]) {
+        const eye = camera.position.copy(this.preCompanionCamera).addScaledVector(this.companionCameraBack, move * retreat);
+        eye.y = Math.min(CAMERA_COLLISION.maxCameraY, eye.y + move * (1 - retreat * 0.5));
+        if (evaluateCameraClearance(eye.x, eye.y, eye.z, this.world, this.camObstacles).minClearance < CAMERA_COLLISION.safeClearance) continue;
+        camera.lookAt(this.tmpLook);
+        const adjusted = this.pets.frameCompanion(camera, this.heroPos, fov, near);
+        if (adjusted.fits) return adjusted;
+      }
+    }
+    camera.position.copy(this.preCompanionCamera);
+    camera.lookAt(this.tmpLook);
+    return framed;
   }
 
   /** Secondary visual-mesh raycast check (AABB broadphase) against major hero rock/coral/terrace GLBs.
@@ -4377,6 +4401,15 @@ export class OceanStarController {
     const safeDt = Math.min(0.05, Math.max(0, Number.isFinite(dt) ? dt : 0));
     const playerDt = controls.suspended ? 0 : safeDt;
 
+    // A repositioned walker starts a new follow path. Never sweep from the old pose across the world.
+    const { x, y, z, heading } = this.walker;
+    if (this.heroInitialized && Math.hypot(x - this.heroPos.x, y - this.heroPos.y, z - this.heroPos.z) > 0.65) {
+      this.heroPos.set(x, y, z);
+      this.heroHeading = heading;
+      this.pets.resetCompanion(this.heroPos, heading);
+      this.camInitialized = false;
+    }
+
     if (controls.suspended) {
       this.smoothMoveX = this.smoothMoveY = this.smoothRun = 0;
       this.sprintParticleAccum = this.swimBubbleAccum = 0;
@@ -4547,9 +4580,14 @@ export class OceanStarController {
     const maxHeadStep = Math.min(HERO_MAX_TURN_RAD_PER_FRAME, HERO_MAX_TURN_RAD_PER_SEC * safeDt);
     this.heroHeading = wrapAngleRad(this.heroHeading + clamp(rawHeadStep, -maxHeadStep, maxHeadStep));
 
-    const visualSpeed = safeDt > 1e-4 ? Math.hypot(this.heroPos.x - prevHeroX, this.heroPos.z - prevHeroZ) / safeDt : 0;
     this.pets.showCompanion(!this.camOverride || this.camOverride.showHero);
-    this.pets.update(this.heroPos, this.heroHeading, safeDt);
+    const constrainedHero = this.pets.update(this.heroPos, this.heroHeading, safeDt, this.walker.grounded);
+    if (constrainedHero) {
+      this.heroPos.x = constrainedHero.x;
+      this.heroPos.z = constrainedHero.z;
+    }
+    const visualSpeed = safeDt > 1e-4 ? Math.hypot(this.heroPos.x - prevHeroX, this.heroPos.z - prevHeroZ) / safeDt : 0;
+    if (constrainedHero) this.walker.applyPlanarConstraint(this.heroPos.x, this.heroPos.z, visualSpeed, this.world);
 
     if (this.robotView) {
       this.robotView.group.visible = this.revealed && (!this.camOverride || this.camOverride.showHero);
@@ -4571,6 +4609,7 @@ export class OceanStarController {
 
     const wantNear = 0.12;
     const wantFar = 480;
+    let filmOffset = 0;
     let wantFov: number;
     if (this.camOverride) {
       camera.position.copy(this.camOverride.pos);
@@ -5137,11 +5176,17 @@ export class OceanStarController {
 
       camera.position.copy(this.camCurPos);
       camera.lookAt(this.tmpLook);
+      const companionFraming = clamp((camState.zoom - 1) / 0.20, 0, 1);
+      if (portrait && companionFraming > 0) {
+        const framed = this.frameZoomedCompanion(camera, wantFov, wantNear, companionFraming);
+        wantFov += (framed.fov - wantFov) * companionFraming;
+        filmOffset = framed.filmOffset * companionFraming;
+      }
 
       const finalCl = evaluateCameraClearance(
-        this.camCurPos.x,
-        this.camCurPos.y,
-        this.camCurPos.z,
+        camera.position.x,
+        camera.position.y,
+        camera.position.z,
         this.world,
         this.camObstacles,
       );
@@ -5156,10 +5201,11 @@ export class OceanStarController {
       };
     }
 
-    if (camera.near !== wantNear || camera.far !== wantFar || Math.abs(camera.fov - wantFov) > 0.005) {
+    if (camera.near !== wantNear || camera.far !== wantFar || Math.abs(camera.fov - wantFov) > 0.005 || camera.filmOffset !== filmOffset) {
       camera.near = wantNear;
       camera.far = wantFar;
       camera.fov = wantFov;
+      camera.filmOffset = filmOffset;
       camera.updateProjectionMatrix();
     }
 

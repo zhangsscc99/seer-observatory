@@ -438,6 +438,11 @@ function terrainHeightAt(x, z) {
   const n4 = rawTerrainHeightAt(x, z - e);
   return Math.max(0.01, c * 0.44 + (n1 + n2 + n3 + n4) * 0.14);
 }
+function zoneAt(x, z) {
+  if (x <= -2.6) return "left-cliff";
+  if (x >= 4 || x >= 2.8 && z <= -3.5) return "right-terrace";
+  return "center-path";
+}
 function biomeWeightsAt(x, z) {
   const wobble = fbm2D(x * 0.16 + 2.7, z * 0.16 - 3.4, 2) * 0.7;
   const wNorthRaw = (1 - smoothstep(-8.2, -5.2, z + wobble * 0.65)) * (1 - smoothstep(4, 6.6, x + wobble * 0.55));
@@ -635,6 +640,20 @@ function worldToTerraceLocal(wx, wz) {
 function worldTerrainHeightAt(x, z, world2) {
   return world2?.terrainHeight ? world2.terrainHeight(x, z) : terrainHeightAt(x, z);
 }
+function terrainNormalAt(x, z, world2) {
+  const d = world2?.terrainHeight ? 0.08 : 0.25;
+  const dhdx = (worldTerrainHeightAt(x + d, z, world2) - worldTerrainHeightAt(x - d, z, world2)) / (2 * d);
+  const dhdz = (worldTerrainHeightAt(x, z + d, world2) - worldTerrainHeightAt(x, z - d, world2)) / (2 * d);
+  const invLen = 1 / Math.hypot(dhdx, 1, dhdz);
+  return { x: -dhdx * invLen, y: invLen, z: -dhdz * invLen };
+}
+function worldTerrainSlopeAt(x, z, world2) {
+  const n = terrainNormalAt(x, z, world2);
+  return Math.acos(clamp(n.y, -1, 1)) * 180 / Math.PI;
+}
+function isSlopeWalkable(slopeDeg) {
+  return slopeDeg <= OCEAN_STAR.maxWalkableSlopeDeg + 1e-3;
+}
 function pointInOrientedBox(x, z, cx, cz, halfX, halfZ, rotY, pad = 0) {
   const { lx, lz } = worldToLocalXZ(x - cx, z - cz, rotY);
   return Math.abs(lx) <= halfX + pad && Math.abs(lz) <= halfZ + pad;
@@ -647,6 +666,105 @@ function supportHeightAt(x, z, world2) {
     }
   }
   return y;
+}
+function isOnWalkStep(x, z, world2) {
+  for (const st of world2.steps) {
+    if (pointInOrientedBox(x, z, st.cx, st.cz, st.halfX, st.halfZ, st.rotY, 0.04)) {
+      return true;
+    }
+  }
+  return false;
+}
+function capsuleEffectiveRadius(y, r, minY, maxY) {
+  const yBot = y + r;
+  const yTop = y + Math.max(r, OCEAN_STAR.playerHeight - r);
+  let dv = 0;
+  if (yTop < minY) dv = minY - yTop;
+  else if (yBot > maxY) dv = yBot - maxY;
+  if (dv >= r - 1e-4) return 0;
+  return Math.sqrt(Math.max(0, r * r - dv * dv));
+}
+function resolveCollisions(x, z, y, r, world2) {
+  let px = x;
+  let pz = z;
+  let collided = false;
+  let sumNx = 0;
+  let sumNz = 0;
+  let smallRockHit = false;
+  for (let pass = 0; pass < 4; pass++) {
+    let passMoved = false;
+    for (const col of world2.colliders) {
+      const effR = capsuleEffectiveRadius(y, r, col.minY, col.maxY);
+      if (effR <= 1e-4) continue;
+      if (col.kind === "cylinder") {
+        const dx = px - col.x;
+        const dz = pz - col.z;
+        const dist = Math.hypot(dx, dz);
+        const minDist = col.radius + effR;
+        if (dist < minDist) {
+          collided = true;
+          passMoved = true;
+          const nx = dist > 1e-5 ? dx / dist : 1;
+          const nz = dist > 1e-5 ? dz / dist : 0;
+          px = col.x + nx * minDist;
+          pz = col.z + nz * minDist;
+          sumNx += nx;
+          sumNz += nz;
+          if (col.radius <= 1.35) smallRockHit = true;
+        }
+      } else {
+        const { lx, lz } = worldToLocalXZ(px - col.cx, pz - col.cz, col.rotY);
+        const clx = clamp(lx, -col.halfX, col.halfX);
+        const clz = clamp(lz, -col.halfZ, col.halfZ);
+        let ex = lx - clx;
+        let ez = lz - clz;
+        const dist = Math.hypot(ex, ez);
+        if (dist < effR) {
+          collided = true;
+          passMoved = true;
+          let nlx;
+          let nlz;
+          if (dist > 1e-5) {
+            nlx = ex / dist;
+            nlz = ez / dist;
+            const push = effR - dist;
+            ex = nlx * push;
+            ez = nlz * push;
+          } else {
+            const ox = col.halfX - Math.abs(lx) + effR;
+            const oz = col.halfZ - Math.abs(lz) + effR;
+            if (ox < oz) {
+              nlx = lx >= 0 ? 1 : -1;
+              nlz = 0;
+              ex = nlx * ox;
+              ez = 0;
+            } else {
+              nlx = 0;
+              nlz = lz >= 0 ? 1 : -1;
+              ex = 0;
+              ez = nlz * oz;
+            }
+          }
+          const pushW = localToWorldXZ(ex, ez, col.rotY);
+          const normW = localToWorldXZ(nlx, nlz, col.rotY);
+          px += pushW.x;
+          pz += pushW.z;
+          sumNx += normW.x;
+          sumNz += normW.z;
+        }
+      }
+    }
+    if (!passMoved) break;
+  }
+  const nLen = Math.hypot(sumNx, sumNz);
+  return {
+    x: px,
+    z: pz,
+    collided,
+    normalX: nLen > 1e-5 ? sumNx / nLen : 0,
+    normalZ: nLen > 1e-5 ? sumNz / nLen : 0,
+    smallRockHit
+  };
 }
 function buildOceanStarWorld() {
   const placements = [];
@@ -2407,6 +2525,379 @@ function maxSupportHeightAround(px, pz, radius, world2) {
   }
   return maxY;
 }
+var OceanStarWalker = class {
+  x;
+  y;
+  z;
+  heading;
+  speed = 0;
+  /** Smoothly damped vertical swim velocity (m/s); decays cleanly to 0 within <=0.4s on release. */
+  vy = 0;
+  grounded = true;
+  /** Exact physical support height beneath the walker (m). */
+  groundY;
+  /** Unit surface normal of the ground under the walker ({0,1,0} on flat treads). */
+  surfaceNormal = { x: 0, y: 1, z: 0 };
+  /** Current ground slope angle in degrees (0° on flat treads, <= 50° on walkable slopes). */
+  slopeDeg = 0;
+  /** Vertical visual elevation change during the latest update tick (m). */
+  lastStepDeltaY = 0;
+  /** True whenever hero is off the seabed in 3D underwater swim/hover mode. */
+  swimming = false;
+  /** Current vertical locomotion state for HUD, posture tilt & trails. */
+  swimState = "ground";
+  /** Smooth 0..1 sprint blend (rises on hold, decays smoothly <= 0.3s on release). */
+  sprintBlend = 0;
+  /** Smooth 0..1 buoyancy hover blend (rises when suspended with ~0 vertical velocity). */
+  hoverWeight = 0;
+  /** Continuous phase (rad) for gentle sinusoidal buoyancy bobbing while hovering. */
+  hoverPhase = 0;
+  /** Gentle visual buoyancy offset (m) around y while hovering (does not jitter vy). */
+  hoverBobY = 0;
+  /** Height above seabed support surface at current (x, z). */
+  altitude = 0;
+  /** Fired on the single frame hero smoothly settles back onto seabed from swimming. */
+  justLanded = false;
+  /** 1..0 soft touchdown cushion envelope triggered on seabed settle. */
+  landCrouch = 0;
+  walkPhase = 0;
+  steps = 0;
+  zone = "center-path";
+  biome = "core";
+  stepAccum = 0;
+  constructor(spawn) {
+    this.x = spawn.x;
+    this.y = spawn.y;
+    this.z = spawn.z;
+    this.groundY = spawn.y;
+    this.heading = spawn.heading;
+    this.zone = zoneAt(this.x, this.z);
+    this.biome = biomeAt(this.x, this.z);
+  }
+  reset(pos, heading = Math.PI) {
+    this.x = pos.x;
+    this.y = pos.y;
+    this.z = pos.z;
+    this.groundY = pos.y;
+    this.surfaceNormal = { x: 0, y: 1, z: 0 };
+    this.slopeDeg = 0;
+    this.lastStepDeltaY = 0;
+    this.heading = heading;
+    this.speed = 0;
+    this.vy = 0;
+    this.grounded = true;
+    this.swimming = false;
+    this.swimState = "ground";
+    this.sprintBlend = 0;
+    this.hoverWeight = 0;
+    this.hoverPhase = 0;
+    this.hoverBobY = 0;
+    this.altitude = 0;
+    this.justLanded = false;
+    this.landCrouch = 0;
+    this.walkPhase = 0;
+    this.stepAccum = 0;
+    this.zone = zoneAt(this.x, this.z);
+    this.biome = biomeAt(this.x, this.z);
+  }
+  /**
+   * Evaluate whether a horizontal substep from (px, pz) to (rx, rz) is traversable
+   * considering auto-step limit (<= 0.35m), walkable slope limit (<= 50°), and mid-air clearance.
+   */
+  canEnterPoint(px, pz, rx, rz, curSupY, world2) {
+    const candSupY = supportHeightAt(rx, rz, world2);
+    const candOnStep = isOnWalkStep(rx, rz, world2);
+    if (!this.grounded) {
+      if (candSupY <= this.y + 0.12) {
+        return { ok: true, candSupY, candOnStep, blockNormX: 0, blockNormZ: 0 };
+      }
+      const g2 = this.supportGradNormal(rx, rz, world2);
+      return { ok: false, candSupY, candOnStep, blockNormX: -g2.x, blockNormZ: -g2.z };
+    }
+    const refY = Math.max(this.y, curSupY);
+    const rise = candSupY - refY;
+    if (candOnStep) {
+      if (rise <= OCEAN_STAR.maxStepHeight + 1e-4) {
+        return { ok: true, candSupY, candOnStep, blockNormX: 0, blockNormZ: 0 };
+      }
+      const g2 = this.supportGradNormal(rx, rz, world2);
+      return { ok: false, candSupY, candOnStep, blockNormX: -g2.x, blockNormZ: -g2.z };
+    }
+    const goingUphill = candSupY > curSupY + 1e-4;
+    if (!goingUphill) {
+      return { ok: true, candSupY, candOnStep, blockNormX: 0, blockNormZ: 0 };
+    }
+    const segDist = Math.hypot(rx - px, rz - pz);
+    const dirX = segDist > 1e-5 ? (rx - px) / segDist : 0;
+    const dirZ = segDist > 1e-5 ? (rz - pz) / segDist : 0;
+    const slopeHere = worldTerrainSlopeAt(rx, rz, world2);
+    const slopeAhead = worldTerrainSlopeAt(rx + dirX * 0.08, rz + dirZ * 0.08, world2);
+    const segSlopeDeg = segDist > 1e-4 ? Math.atan((candSupY - curSupY) / segDist) * 180 / Math.PI : 0;
+    const effSlopeDeg = Math.max(slopeHere, slopeAhead, segSlopeDeg);
+    if (isSlopeWalkable(effSlopeDeg) && rise <= OCEAN_STAR.maxStepHeight + 1e-4) {
+      return { ok: true, candSupY, candOnStep, blockNormX: 0, blockNormZ: 0 };
+    }
+    const n = terrainNormalAt(rx + dirX * 0.08, rz + dirZ * 0.08, world2);
+    const hLen = Math.hypot(n.x, n.z);
+    if (hLen > 1e-5) {
+      return { ok: false, candSupY, candOnStep, blockNormX: n.x / hLen, blockNormZ: n.z / hLen };
+    }
+    const g = this.supportGradNormal(rx, rz, world2);
+    return { ok: false, candSupY, candOnStep, blockNormX: -g.x, blockNormZ: -g.z };
+  }
+  supportGradNormal(x, z, world2) {
+    const e = 0.14;
+    const gx = supportHeightAt(x + e, z, world2) - supportHeightAt(x - e, z, world2);
+    const gz = supportHeightAt(x, z + e, world2) - supportHeightAt(x, z - e, world2);
+    const len = Math.hypot(gx, gz);
+    return len > 1e-5 ? { x: gx / len, z: gz / len } : { x: 0, z: 0 };
+  }
+  refreshSurfaceMetrics(world2) {
+    this.groundY = supportHeightAt(this.x, this.z, world2);
+    if (isOnWalkStep(this.x, this.z, world2)) {
+      this.surfaceNormal = { x: 0, y: 1, z: 0 };
+      this.slopeDeg = 0;
+    } else {
+      const n = terrainNormalAt(this.x, this.z, world2);
+      this.surfaceNormal = n;
+      this.slopeDeg = Math.acos(clamp(n.y, -1, 1)) * 180 / Math.PI;
+    }
+  }
+  applyPlanarConstraint(x, z, speed, world2) {
+    this.x = x;
+    this.z = z;
+    this.speed = Math.min(this.speed, speed);
+    this.refreshSurfaceMetrics(world2);
+    this.altitude = Math.max(0, this.y - this.groundY);
+    this.zone = zoneAt(x, z);
+    this.biome = biomeAt(x, z);
+  }
+  update(dt2, input, world2) {
+    const safeDt = Math.max(0, dt2);
+    const prevVisualY = this.y;
+    this.justLanded = false;
+    const ascendHeld = Boolean(input.ascend);
+    const descendHeld = Boolean(input.descend);
+    const vertDir = (ascendHeld ? 1 : 0) - (descendHeld ? 1 : 0);
+    const mag = Math.hypot(input.moveX, input.moveY);
+    const wantsRun = Boolean(input.run) && mag > 0.05;
+    const sprintTau = wantsRun ? OCEAN_STAR.sprintRiseTau : OCEAN_STAR.sprintFallTau;
+    const sprintAlpha = safeDt > 0 ? 1 - Math.exp(-safeDt / Math.max(1e-4, sprintTau)) : 0;
+    this.sprintBlend += ((wantsRun ? 1 : 0) - this.sprintBlend) * sprintAlpha;
+    if (!wantsRun && this.sprintBlend < 2e-3) this.sprintBlend = 0;
+    if (wantsRun && this.sprintBlend > 0.998) this.sprintBlend = 1;
+    const baseWalk = input.baseWalkSpeed ?? OCEAN_STAR.walkSpeed;
+    const maxSpeed = baseWalk * (1 + (OCEAN_STAR.sprintMultiplier - 1) * this.sprintBlend);
+    const groundBefore = supportHeightAt(this.x, this.z, world2);
+    if (this.grounded && vertDir > 0) {
+      const takeoffY = Math.max(this.y, groundBefore);
+      this.y = takeoffY;
+      this.groundY = takeoffY;
+      this.grounded = false;
+      this.swimming = true;
+      this.landCrouch = 0;
+    }
+    if (!this.grounded) {
+      let targetVy = 0;
+      if (vertDir > 0) {
+        const distToCeiling = Math.max(0, OCEAN_STAR.maxSwimY - this.y);
+        const ceilingFactor = clamp(distToCeiling / Math.max(0.1, OCEAN_STAR.swimCeilingCushion), 0, 1);
+        targetVy = OCEAN_STAR.swimAscendSpeed * ceilingFactor;
+      } else if (vertDir < 0) {
+        targetVy = -OCEAN_STAR.swimDescendSpeed;
+      }
+      const vertTau = targetVy === 0 ? OCEAN_STAR.swimStopTau : OCEAN_STAR.swimAccelTau;
+      const vertAlpha = safeDt > 0 ? 1 - Math.exp(-safeDt / Math.max(1e-4, vertTau)) : 0;
+      const prevVy = this.vy;
+      this.vy += (targetVy - this.vy) * vertAlpha;
+      if (targetVy === 0 && Math.abs(this.vy) < 0.018) {
+        this.vy = 0;
+      }
+      const activeSwimCeil = this.y > OCEAN_STAR.maxSwimY + 0.05 ? Math.min(OCEAN_STAR.waterSurfaceY - 0.65, Math.max(this.y, groundBefore)) : OCEAN_STAR.maxSwimY;
+      if (vertDir > 0 && this.y >= activeSwimCeil - 1e-4 && this.vy > 0) {
+        this.vy = 0;
+      }
+      this.y += 0.5 * (prevVy + this.vy) * safeDt;
+      if (this.y > activeSwimCeil) {
+        this.y = activeSwimCeil;
+        if (this.vy > 0) this.vy = 0;
+      }
+    } else {
+      this.vy = 0;
+      this.swimming = false;
+      if (this.y < groundBefore - OCEAN_STAR.maxStepHeight - 0.05) this.y = groundBefore;
+    }
+    if (mag > 0.05) {
+      const ix = input.moveX / mag;
+      const iy = input.moveY / mag;
+      const sy = Math.sin(input.camYaw);
+      const cy = Math.cos(input.camYaw);
+      const wx = ix * cy - iy * sy;
+      const wz = -ix * sy - iy * cy;
+      const moveSpeed = maxSpeed * Math.min(1, mag);
+      let slopeSpeedScale = 1;
+      if (this.grounded && !isOnWalkStep(this.x, this.z, world2)) {
+        const n = terrainNormalAt(this.x, this.z, world2);
+        const dirTan = -(n.x * wx + n.z * wz) / Math.max(0.2, n.y);
+        slopeSpeedScale = 1 / Math.sqrt(1 + dirTan * dirTan);
+      }
+      const totalDist = moveSpeed * slopeSpeedScale * safeDt;
+      const subSteps = Math.max(1, Math.ceil(totalDist / 0.14));
+      const subDx = wx * totalDist / subSteps;
+      const subDz = wz * totalDist / subSteps;
+      const startX = this.x;
+      const startZ = this.z;
+      let px = this.x;
+      let pz = this.z;
+      for (let s = 0; s < subSteps; s++) {
+        const curSupY = supportHeightAt(px, pz, world2);
+        const colY = this.grounded ? Math.max(this.y, curSupY) : this.y;
+        const targetX = this.grounded ? px + subDx : clamp(px + subDx, OCEAN_STAR.swimBounds.minX, OCEAN_STAR.swimBounds.maxX);
+        const targetZ = this.grounded ? pz + subDz : clamp(pz + subDz, OCEAN_STAR.swimBounds.minZ, OCEAN_STAR.swimBounds.maxZ);
+        let res = resolveCollisions(targetX, targetZ, colY, OCEAN_STAR.playerRadius, world2);
+        if (res.collided && res.smallRockHit) {
+          const movedSub = Math.hypot(res.x - px, res.z - pz);
+          const wantedSub = Math.hypot(subDx, subDz);
+          if (wantedSub > 1e-5 && movedSub < wantedSub * 0.28) {
+            const dotN = (subDx * res.normalX + subDz * res.normalZ) / wantedSub;
+            if (dotN < -0.92) {
+              const t1x = -res.normalZ;
+              const t1z = res.normalX;
+              const dotT = wx * t1x + wz * t1z;
+              const sign = dotT >= 0 ? 1 : -1;
+              const slideX = px + t1x * sign * wantedSub * 0.85;
+              const slideZ = pz + t1z * sign * wantedSub * 0.85;
+              res = resolveCollisions(slideX, slideZ, colY, OCEAN_STAR.playerRadius, world2);
+            }
+          }
+        }
+        const check = this.canEnterPoint(px, pz, res.x, res.z, curSupY, world2);
+        if (check.ok) {
+          px = res.x;
+          pz = res.z;
+        } else {
+          const bnx = check.blockNormX;
+          const bnz = check.blockNormZ;
+          const bLen = Math.hypot(bnx, bnz);
+          if (bLen > 1e-4) {
+            const unx = bnx / bLen;
+            const unz = bnz / bLen;
+            const dot = subDx * unx + subDz * unz;
+            if (dot < 0) {
+              const sdx = subDx - dot * unx;
+              const sdz = subDz - dot * unz;
+              if (Math.hypot(sdx, sdz) > 1e-5) {
+                const slideRes = resolveCollisions(px + sdx, pz + sdz, colY, OCEAN_STAR.playerRadius, world2);
+                const slideCheck = this.canEnterPoint(px, pz, slideRes.x, slideRes.z, curSupY, world2);
+                if (slideCheck.ok) {
+                  px = slideRes.x;
+                  pz = slideRes.z;
+                }
+              }
+            }
+          }
+        }
+      }
+      const moved = Math.hypot(px - startX, pz - startZ);
+      this.x = px;
+      this.z = pz;
+      this.speed = moved / Math.max(safeDt, 1e-4);
+      if (this.grounded) {
+        const prevGround = this.groundY;
+        this.refreshSurfaceMetrics(world2);
+        const onStep = isOnWalkStep(this.x, this.z, world2);
+        const drop = prevGround - this.groundY;
+        if (drop > 0.55) {
+          this.grounded = false;
+          this.swimming = true;
+          this.vy = 0;
+        } else if (!onStep && Math.abs(this.groundY - this.y) <= 0.25) {
+          this.y = this.groundY;
+        } else {
+          const alpha = 1 - Math.exp(-safeDt / 0.048);
+          const desiredDelta = (this.groundY - this.y) * alpha;
+          const maxStepRate = Math.max(0.065, moveSpeed * safeDt * 1.45);
+          this.y += clamp(desiredDelta, -maxStepRate, maxStepRate);
+          if (Math.abs(this.groundY - this.y) < 2e-3) this.y = this.groundY;
+        }
+        this.stepAccum += moved;
+        const strideLen = 1.35 * (1 - 0.14 * this.sprintBlend);
+        if (this.stepAccum >= strideLen) {
+          this.stepAccum -= strideLen;
+          this.steps++;
+        }
+        this.walkPhase += moved * 2.6;
+      } else {
+        this.walkPhase += moved * 2.2;
+      }
+      const targetHeading = Math.atan2(wx, wz);
+      let diff = targetHeading - this.heading;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.heading += diff * Math.min(1, safeDt * 12);
+    } else {
+      this.speed = Math.max(0, this.speed - safeDt * 18);
+      if (this.grounded) {
+        this.refreshSurfaceMetrics(world2);
+        const alpha = 1 - Math.exp(-safeDt / 0.048);
+        this.y += (this.groundY - this.y) * alpha;
+        if (Math.abs(this.groundY - this.y) < 1e-3) this.y = this.groundY;
+      } else {
+        const res = resolveCollisions(this.x, this.z, this.y, OCEAN_STAR.playerRadius, world2);
+        this.x = res.x;
+        this.z = res.z;
+      }
+    }
+    const groundY = supportHeightAt(this.x, this.z, world2);
+    this.groundY = groundY;
+    if (!this.grounded) {
+      if (this.y <= groundY + 1e-4 && vertDir <= 0) {
+        const impactSpeed = Math.abs(this.vy);
+        this.y = groundY;
+        this.vy = 0;
+        this.grounded = true;
+        this.swimming = false;
+        this.justLanded = true;
+        this.landCrouch = clamp(impactSpeed / 3.4, 0.28, 0.72);
+        this.refreshSurfaceMetrics(world2);
+      } else if (this.y < groundY) {
+        this.y = groundY;
+      }
+    } else if (this.landCrouch > 0) {
+      this.landCrouch = Math.max(0, this.landCrouch - safeDt / OCEAN_STAR.landCrouchDuration);
+    }
+    this.lastStepDeltaY = this.y - prevVisualY;
+    this.altitude = Math.max(0, this.y - groundY);
+    if (this.grounded) {
+      this.swimming = false;
+      this.swimState = "ground";
+    } else {
+      this.swimming = true;
+      if (vertDir > 0 || this.vy > 0.14) {
+        this.swimState = "ascending";
+      } else if (vertDir < 0 || this.vy < -0.14) {
+        this.swimState = "descending";
+      } else {
+        this.swimState = "hovering";
+      }
+    }
+    const wantHover = !this.grounded && vertDir === 0 && Math.abs(this.vy) < 0.25 ? 1 : 0;
+    const hoverAlpha = safeDt > 0 ? 1 - Math.exp(-safeDt / 0.16) : 0;
+    this.hoverWeight += (wantHover - this.hoverWeight) * hoverAlpha;
+    if (wantHover === 0 && this.hoverWeight < 4e-3) this.hoverWeight = 0;
+    if (this.hoverWeight > 1e-3) {
+      this.hoverPhase += safeDt * OCEAN_STAR.hoverBobFreq;
+      const rawBob = Math.sin(this.hoverPhase) * OCEAN_STAR.hoverBobAmp * this.hoverWeight;
+      const maxUp = Math.max(0, OCEAN_STAR.maxSwimY - this.y);
+      const maxDown = Math.max(0, this.y - groundY);
+      this.hoverBobY = clamp(rawBob, -maxDown, maxUp);
+    } else {
+      this.hoverBobY = 0;
+    }
+    this.zone = zoneAt(this.x, this.z);
+    this.biome = biomeAt(this.x, this.z);
+  }
+};
 
 // src/game/ocean-star-pets.ts
 var COMPANION = {
@@ -2414,14 +2905,16 @@ var COMPANION = {
   radius: 0.49,
   // Horizontal envelope with the model's animated pitch.
   heroClearance: 0.35,
-  slotDistance: 1.4,
+  slotDistance: 1.48,
   maxDistance: 2.65,
-  maxSpeed: 12.4
+  speedRatio: 1.35
 };
 var COMPANION_MIN_DISTANCE = OCEAN_STAR.playerRadius + COMPANION.radius + COMPANION.heroClearance;
-var SLOT_BEARING = -0.86;
-var SLOT_TURNS = [0, Math.PI / 3, -Math.PI / 3, Math.PI * 2 / 3, -Math.PI * 2 / 3, Math.PI];
-var STEER_TURNS = [0, 0.68, -0.68, 1.24, -1.24, 1.72, -1.72];
+var COMPANION_CEILING = OCEAN_STAR.waterSurfaceY - COMPANION.height - 0.04;
+var HOVER_HEIGHT = 0.22;
+var SLOT_BEARING = -0.6;
+var SLOT_TURNS = [0, ...Array.from({ length: 11 }, (_, i) => (i + 1) * Math.PI / 12).flatMap((turn) => [turn, -turn]), Math.PI];
+var STEER_TURNS = [0, 0.36, -0.36, 0.76, -0.76, 1.18, -1.18, 1.57, -1.57, 2.05, -2.05];
 function petVolumeIsClear(x, y, z, radius, height, obstacles) {
   for (const volume of obstacles) {
     if (y >= volume.maxY || y + height <= volume.minY) continue;
@@ -2438,10 +2931,14 @@ var CompanionMotion = class {
   world;
   obstacles;
   lastHero = { x: 0, y: 0, z: 0 };
+  heroVelocity = { x: 0, y: 0, z: 0 };
+  velocity = { x: 0, y: 0, z: 0 };
   bearing = 0;
-  vx = 0;
-  vz = 0;
+  yawSpeed = 0;
+  recentHeroSpeed = 0;
   phase = 0;
+  wasGrounded = true;
+  takeoffAge = Infinity;
   constructor(world2, obstacles) {
     this.world = world2;
     this.obstacles = obstacles;
@@ -2449,13 +2946,23 @@ var CompanionMotion = class {
   }
   reset(hero, heading) {
     this.bearing = heading + SLOT_BEARING;
-    Object.assign(this.position, this.slot(hero));
+    const slot = this.findSlot(hero, this.bearing) ?? this.findSlot(hero, this.bearing, COMPANION.maxDistance, 1.65);
+    if (slot) {
+      this.bearing = slot.bearing;
+      this.position.x = slot.x;
+      this.position.y = slot.y;
+      this.position.z = slot.z;
+    }
     Object.assign(this.lastHero, hero);
+    Object.assign(this.heroVelocity, { x: 0, y: 0, z: 0 });
+    Object.assign(this.velocity, { x: 0, y: 0, z: 0 });
     this.heading = Math.atan2(hero.x - this.position.x, hero.z - this.position.z);
     this.pitch = 0;
-    this.vx = 0;
-    this.vz = 0;
+    this.yawSpeed = 0;
+    this.recentHeroSpeed = 0;
     this.phase = 0;
+    this.wasGrounded = true;
+    this.takeoffAge = Infinity;
   }
   floor(x, z) {
     return maxSupportHeightAround(x, z, COMPANION.radius, this.world) + 0.045;
@@ -2463,75 +2970,143 @@ var CompanionMotion = class {
   clear(x, y, z) {
     return petVolumeIsClear(x, y, z, COMPANION.radius, COMPANION.height, this.obstacles) && y >= this.floor(x, z);
   }
-  slot(hero) {
-    const ceiling = OCEAN_STAR.waterSurfaceY - COMPANION.height - 0.04;
-    for (const turn of SLOT_TURNS) {
-      const bearing = this.bearing + turn;
-      const x = hero.x + Math.sin(bearing) * COMPANION.slotDistance;
-      const z = hero.z + Math.cos(bearing) * COMPANION.slotDistance;
-      const y = Math.min(ceiling, Math.max(hero.y, this.floor(x, z)) + 0.25);
-      if (y - hero.y < 1.1 && petVolumeIsClear(x, y, z, COMPANION.radius, COMPANION.height, this.obstacles)) {
-        return { x, y, z };
-      }
+  overLowObstacles(x, y, z, limit) {
+    for (const volume of this.obstacles) {
+      const top = volume.maxY + 0.045;
+      if (top <= y || top > limit || volume.minY >= y + COMPANION.height) continue;
+      const reach = volume.radius + COMPANION.radius;
+      if (Math.abs(volume.x - x) >= reach || Math.abs(volume.z - z) >= reach) continue;
+      if (cameraVolumeSignedDist(x, (volume.minY + volume.maxY) * 0.5, z, volume) < COMPANION.radius) y = top;
     }
-    return { ...this.position };
+    return y;
   }
-  update(hero, heroHeading, dt2) {
-    if (dt2 <= 0) return;
-    const heroVx = (hero.x - this.lastHero.x) / dt2;
-    const heroVz = (hero.z - this.lastHero.z) / dt2;
-    Object.assign(this.lastHero, hero);
-    const heroSpeed = Math.hypot(heroVx, heroVz);
-    const pace = clamp(heroSpeed / OCEAN_STAR.walkSpeed, 0, 1);
-    const pet = this.position;
-    this.bearing += angleDelta(this.bearing, heroHeading + SLOT_BEARING) * damp(6, dt2);
-    const goal = this.slot(hero);
-    const goalDist = Math.hypot(goal.x - pet.x, goal.z - pet.z);
-    const pull = goalDist > 0.04 ? 5.2 * (goalDist - 0.04) / goalDist : 0;
-    this.vx += (heroVx + (goal.x - pet.x) * pull - this.vx) * damp(14, dt2);
-    this.vz += (heroVz + (goal.z - pet.z) * pull - this.vz) * damp(14, dt2);
-    const gap = Math.hypot(pet.x - hero.x, pet.z - hero.z);
-    const separating = gap < COMPANION_MIN_DISTANCE;
-    const clearanceStep = separating ? COMPANION_MIN_DISTANCE - gap + 0.012 : 0;
-    const travel = Math.min(Math.max(Math.hypot(this.vx, this.vz) * dt2, clearanceStep), COMPANION.maxSpeed * dt2);
-    const direction = Math.atan2(this.vx, this.vz);
-    this.phase += dt2 * (2.5 + pace * 5.4);
-    const float = 0.19 + (1 - Math.cos(this.phase)) * (0.032 + pace * 0.055);
-    const lookahead = Math.min(goalDist, travel + 0.24);
-    const aheadFloor = this.floor(pet.x + Math.sin(direction) * lookahead, pet.z + Math.cos(direction) * lookahead);
-    const floor = this.floor(pet.x, pet.z);
-    const ceiling = OCEAN_STAR.waterSurfaceY - COMPANION.height - 0.04;
-    const targetY = Math.min(ceiling, Math.max(hero.y, floor, Math.min(aheadFloor, hero.y + 0.68)) + float);
-    const rise = clamp((targetY - pet.y) * damp(13, dt2), -3 * dt2, 3.6 * dt2);
-    const nextY = this.clear(pet.x, pet.y + rise, pet.z) ? pet.y + rise : pet.y;
-    let stepX = 0;
-    let stepZ = 0;
-    if (travel > 1e-5) {
-      const away = Math.atan2(pet.x - hero.x, pet.z - hero.z);
-      const turns = separating ? [away, away + 0.65, away - 0.65, direction] : [...STEER_TURNS.map((turn) => direction + turn), away];
-      for (const turn of turns) {
-        const dx = Math.sin(turn) * travel;
-        const dz = Math.cos(turn) * travel;
-        const x = pet.x + dx;
-        const z = pet.z + dz;
-        const nextGap = Math.hypot(x - hero.x, z - hero.z);
-        if (nextGap < COMPANION_MIN_DISTANCE && (!separating || nextGap <= gap)) continue;
-        if (!this.clear(x, nextY, z)) continue;
-        if (travel > 0.12 && !this.clear(pet.x + dx * 0.5, (pet.y + nextY) * 0.5, pet.z + dz * 0.5)) continue;
-        stepX = dx;
-        stepZ = dz;
-        break;
-      }
+  findSlot(hero, preferred, distance = COMPANION.slotDistance, maxRise = 1.05) {
+    let best;
+    let bestScore = Infinity;
+    for (const turn of SLOT_TURNS) {
+      if (Math.abs(turn) >= bestScore) break;
+      const bearing = preferred + turn;
+      const score = Math.abs(turn) + 0.56 * Math.abs(angleDelta(this.bearing, bearing));
+      if (score >= bestScore) continue;
+      const x = hero.x + Math.sin(bearing) * distance;
+      const z = hero.z + Math.cos(bearing) * distance;
+      const floor = this.floor(x, z);
+      const y = Math.min(COMPANION_CEILING, this.overLowObstacles(x, Math.max(hero.y, floor) + HOVER_HEIGHT, z, hero.y + 0.72));
+      if (y < floor || y - hero.y > maxRise || !petVolumeIsClear(x, y, z, COMPANION.radius, COMPANION.height, this.obstacles)) continue;
+      best = { x, y, z, bearing };
+      bestScore = score;
     }
+    return best;
+  }
+  update(hero, heroHeading, dt2, grounded = true) {
+    if (dt2 <= 0) return;
+    const vx = (hero.x - this.lastHero.x) / dt2;
+    const vy = (hero.y - this.lastHero.y) / dt2;
+    const vz = (hero.z - this.lastHero.z) / dt2;
+    const lead = this.heroVelocity;
+    const velocityBlend = damp(18, dt2);
+    lead.x += (vx - lead.x) * velocityBlend;
+    lead.y += (vy - lead.y) * velocityBlend;
+    lead.z += (vz - lead.z) * velocityBlend;
+    this.recentHeroSpeed = Math.max(Math.hypot(vx, vy, vz), this.recentHeroSpeed * (1 - damp(4, dt2)));
+    const budget = Math.min(0.5, Math.max(0.46, this.recentHeroSpeed * COMPANION.speedRatio) * dt2);
+    const pet = this.position;
+    const velocity = this.velocity;
+    const slot = this.findSlot(hero, heroHeading + SLOT_BEARING);
+    if (slot) this.bearing += clamp(angleDelta(this.bearing, slot.bearing) * damp(6, dt2), -2.8 * dt2, 2.8 * dt2);
+    const aimX = hero.x + Math.sin(this.bearing) * COMPANION.slotDistance + lead.x * 0.055 - pet.x;
+    const aimZ = hero.z + Math.cos(this.bearing) * COMPANION.slotDistance + lead.z * 0.055 - pet.z;
+    velocity.x += (0.78 * vx + 5 * aimX - velocity.x) * damp(15, dt2);
+    velocity.z += (0.78 * vz + 5 * aimZ - velocity.z) * damp(15, dt2);
+    const gap = Math.hypot(pet.x - hero.x, pet.z - hero.z);
+    const away = gap > 1e-5 ? Math.atan2(pet.x - hero.x, pet.z - hero.z) : heroHeading + SLOT_BEARING;
+    const awayX = Math.sin(away);
+    const awayZ = Math.cos(away);
+    const closingSpeed = (vx - velocity.x) * awayX + (vz - velocity.z) * awayZ;
+    const repel = Math.max(0, closingSpeed + (COMPANION_MIN_DISTANCE + 0.12 - gap) * 7);
+    velocity.x += awayX * repel;
+    velocity.z += awayZ * repel;
+    const speed = Math.hypot(velocity.x, velocity.z);
+    const direction = speed > 0.01 ? Math.atan2(velocity.x, velocity.z) : this.heading;
+    if (!grounded && this.wasGrounded) this.takeoffAge = 0;
+    this.wasGrounded = grounded;
+    this.takeoffAge += dt2;
+    const airPhase = clamp((this.takeoffAge - 0.07) / 0.68, 0, 1);
+    const lift = 0.22 * Math.sin(Math.PI * airPhase) ** 2;
+    const pace = clamp(Math.hypot(lead.x, lead.z) / 3, 0, 1);
+    this.phase += dt2 * (2.7 + pace * 2);
+    const hover = HOVER_HEIGHT + (0.027 + 0.012 * pace) * Math.sin(this.phase);
+    const lookahead = Math.min(0.56, speed * 0.2);
+    const aheadX = pet.x + Math.sin(direction) * lookahead;
+    const aheadZ = pet.z + Math.cos(direction) * lookahead;
+    const aheadFloor = this.floor(aheadX, aheadZ);
+    const floor = this.floor(pet.x, pet.z);
+    const hoverY = Math.max(hero.y, floor, Math.min(aheadFloor, hero.y + 0.72)) + hover;
+    const targetY = Math.min(COMPANION_CEILING, this.overLowObstacles(aheadX, hoverY, aheadZ, hero.y + 0.72) + lift);
+    const targetVy = (targetY - pet.y) * (grounded ? 8 : 5.5) + lead.y * 0.64;
+    velocity.y += (targetVy - velocity.y) * damp(15, dt2);
+    const clearanceStep = Math.min(budget, Math.max(0, COMPANION_MIN_DISTANCE + 0.012 - gap));
+    const verticalBudget = Math.sqrt(Math.max(0, budget ** 2 - clearanceStep ** 2));
+    const rise = clamp(velocity.y * dt2, -verticalBudget, verticalBudget);
+    const proposedY = Math.min(COMPANION_CEILING, pet.y + rise);
+    const nextY = proposedY >= floor && petVolumeIsClear(pet.x, proposedY, pet.z, COMPANION.radius, COMPANION.height, this.obstacles) ? proposedY : pet.y;
+    const horizontalBudget = Math.sqrt(Math.max(0, budget ** 2 - (nextY - pet.y) ** 2));
+    const travel = Math.min(horizontalBudget, Math.max(speed * dt2, clearanceStep));
+    const side = angleDelta(direction, Math.atan2(aimX, aimZ)) < 0 ? -1 : 1;
+    const step = this.steer(hero, nextY, travel, direction, side) ?? this.steer(hero, nextY, travel * 0.5, direction, side) ?? (clearanceStep > 0 ? this.steer(hero, nextY, horizontalBudget, away, side) : void 0);
+    const stepX = step?.x ?? 0;
+    const stepZ = step?.z ?? 0;
+    const advance = step ? 1 : this.heroAdvance(hero, 0, 0);
+    const constrained = advance < 1 ? {
+      x: this.lastHero.x + (hero.x - this.lastHero.x) * advance,
+      y: hero.y,
+      z: this.lastHero.z + (hero.z - this.lastHero.z) * advance
+    } : void 0;
+    Object.assign(this.lastHero, constrained ?? hero);
+    velocity.x = stepX / dt2;
+    velocity.y = (nextY - pet.y) / dt2;
+    velocity.z = stepZ / dt2;
     pet.x += stepX;
     pet.z += stepZ;
     pet.y = nextY;
-    const moving = clamp(Math.hypot(stepX, stepZ) / dt2 / 1.8, 0, 1);
-    const idleHeading = Math.atan2(hero.x - pet.x, hero.z - pet.z);
+    const moving = clamp(Math.hypot(velocity.x, velocity.z) / 1.25, 0, 1);
+    const idleHeading = Math.atan2(this.lastHero.x - pet.x, this.lastHero.z - pet.z);
     const travelHeading = Math.atan2(stepX, stepZ);
     const desiredHeading = idleHeading + angleDelta(idleHeading, travelHeading) * moving;
-    this.heading += clamp(angleDelta(this.heading, desiredHeading) * damp(9, dt2), -5.6 * dt2, 5.6 * dt2);
-    this.pitch += (Math.sin(this.phase) * 0.024 + pace * 0.044 - this.pitch) * damp(8, dt2);
+    const turnSpeed = clamp(angleDelta(this.heading, desiredHeading) * 7, -4.8, 4.8);
+    this.yawSpeed += (turnSpeed - this.yawSpeed) * damp(16, dt2);
+    this.heading += this.yawSpeed * dt2;
+    const pitch = clamp(0.035 * pace - 0.12 * velocity.y, -0.25, 0.23);
+    this.pitch += (pitch - this.pitch) * damp(10, dt2);
+    return constrained;
+  }
+  steer(hero, y, travel, direction, side) {
+    if (travel < 1e-5) return;
+    const pet = this.position;
+    for (const turn of STEER_TURNS) {
+      const angle = direction + turn * side;
+      const dx = Math.sin(angle) * travel;
+      const dz = Math.cos(angle) * travel;
+      const x = pet.x + dx;
+      const z = pet.z + dz;
+      if (this.heroAdvance(hero, dx, dz) < 1) continue;
+      if (!this.clear(x, y, z)) continue;
+      if (travel > 0.1 && !this.clear(pet.x + dx * 0.5, (pet.y + y) * 0.5, pet.z + dz * 0.5)) continue;
+      return { x: dx, z: dz };
+    }
+  }
+  heroAdvance(hero, stepX, stepZ) {
+    const x = this.lastHero.x - this.position.x;
+    const z = this.lastHero.z - this.position.z;
+    const dx = hero.x - this.lastHero.x - stepX;
+    const dz = hero.z - this.lastHero.z - stepZ;
+    const approach = x * dx + z * dz;
+    if (approach >= 0) return 1;
+    const lengthSq = dx * dx + dz * dz;
+    const separationSq = x * x + z * z - (COMPANION_MIN_DISTANCE + 1e-6) ** 2;
+    const discriminant = approach * approach - lengthSq * separationSq;
+    if (discriminant <= 0) return 1;
+    return clamp((-approach - Math.sqrt(discriminant)) / lengthSq, 0, 1);
   }
 };
 var BEIER_HABITATS = [
@@ -2643,63 +3218,144 @@ var BeierMotion = class {
 
 // src/game/ocean-star-pets.test.ts
 var world = buildOceanStarWorld();
+var flatWorld = {
+  ...world,
+  terrainHeight: () => 0,
+  colliders: [],
+  steps: [],
+  spawn: { x: 0, y: 0, z: 0, heading: Math.PI }
+};
 var dt = 1 / 60;
-test("the companion keeps a gap when starting, sprinting, doubling back and ascending", () => {
-  const flatWorld = { ...world, terrainHeight: () => 0, colliders: [], steps: [] };
+test("A61 companion bounds 3D follow distance and speed over ten continuous seconds", () => {
+  const hero = new OceanStarWalker(flatWorld.spawn);
   const follow = new CompanionMotion(flatWorld, []);
-  const hero = { ...flatWorld.spawn };
-  let lowIdleY = Infinity;
-  let highIdleY = -Infinity;
-  for (let frame = 0; frame < 430; frame++) {
-    let heading = Math.PI;
-    let speed = 0;
-    if (frame >= 100 && frame < 145) speed = OCEAN_STAR.walkSpeed;
-    if (frame >= 145 && frame < 205) speed = OCEAN_STAR.runSpeed;
-    if (frame >= 205 && frame < 250) {
-      heading = Math.PI / 2;
-      speed = OCEAN_STAR.runSpeed;
-    }
-    if (frame >= 250 && frame < 305) {
-      heading = Math.PI * 1.5;
-      speed = OCEAN_STAR.walkSpeed;
-    }
-    hero.x += Math.sin(heading) * speed * dt;
-    hero.z += Math.cos(heading) * speed * dt;
-    if (frame >= 330) hero.y += OCEAN_STAR.swimAscendSpeed * dt;
-    const previous = { ...follow.position };
+  const distances = [];
+  let peakHeroSpeed = 0;
+  let maxStep = 0;
+  let overlapFrames = 0;
+  for (let frame = 0; frame < 600; frame++) {
+    const prevHero = { x: hero.x, y: hero.y, z: hero.z };
+    const prevPet = { ...follow.position };
     const yaw = follow.heading;
-    follow.update(hero, heading, dt);
+    const turning = frame >= 205 && frame < 245;
+    const doublingBack = frame >= 245 && frame < 283;
+    const moving = frame >= 24 && frame < 500;
+    const moveY = doublingBack ? -0.88 : turning ? 0.2 : frame < 283 ? 0.9 : frame < 390 ? 0.7 : 0.27;
+    hero.update(dt, {
+      moveX: turning ? 0.98 : 0,
+      moveY: moving ? moveY : 0,
+      camYaw: 0,
+      run: frame >= 118 && frame < 224,
+      ascend: frame >= 305 && frame < 328 || frame >= 393 && frame < 448,
+      descend: frame >= 341 && frame < 369 || frame >= 453 && frame < 520
+    }, flatWorld);
+    follow.update(hero, hero.heading, dt, hero.grounded);
     const { x, y, z } = follow.position;
     const gap = Math.hypot(x - hero.x, z - hero.z);
-    const clearance = gap - OCEAN_STAR.playerRadius - COMPANION.radius;
-    assert.ok(clearance >= COMPANION.heroClearance - 1e-8, `frame ${frame}: ${clearance}m gap`);
-    assert.ok(gap <= COMPANION.maxDistance, `frame ${frame}: ${gap}m follow distance`);
-    assert.ok(Math.hypot(x - previous.x, z - previous.z) <= COMPANION.maxSpeed * dt + 1e-8);
-    assert.ok(Math.abs(y - previous.y) <= 3.6 * dt + 1e-8);
-    assert.ok(Math.abs(angleDelta(yaw, follow.heading)) <= 5.6 * dt + 1e-8);
-    if (frame < 100) {
-      lowIdleY = Math.min(lowIdleY, y);
-      highIdleY = Math.max(highIdleY, y);
-      assert.ok(Math.hypot(x - flatWorld.spawn.x, z - flatWorld.spawn.z) < 1.41);
+    distances.push(Math.hypot(gap, y - hero.y));
+    if (gap - OCEAN_STAR.playerRadius - COMPANION.radius < 0.35) overlapFrames++;
+    peakHeroSpeed = Math.max(peakHeroSpeed, Math.hypot(hero.x - prevHero.x, hero.y - prevHero.y, hero.z - prevHero.z) / dt);
+    maxStep = Math.max(maxStep, Math.hypot(x - prevPet.x, y - prevPet.y, z - prevPet.z));
+    assert.ok(Math.abs(angleDelta(yaw, follow.heading)) <= 4.8 * dt + 1e-8, `frame ${frame}: yaw stepped too far`);
+  }
+  const mean = distances.reduce((sum, distance) => sum + distance, 0) / distances.length;
+  const deviation = Math.sqrt(distances.reduce((sum, distance) => sum + (distance - mean) ** 2, 0) / distances.length);
+  const peakPetSpeed = maxStep / dt;
+  assert.ok(deviation <= 0.25, `ten-second distance deviation: ${deviation}m`);
+  assert.ok(peakPetSpeed <= peakHeroSpeed * 1.35 + 1e-8, `speed peaks: pet ${peakPetSpeed}m/s, hero ${peakHeroSpeed}m/s`);
+  assert.ok(maxStep <= 0.5, `largest single-frame step: ${maxStep}m`);
+  assert.equal(overlapFrames, 0, "frames with less than 0.35m clearance between the models");
+});
+test("short takeoff gives the companion its own delayed apex, followed by a steady idle hover", () => {
+  const hero = new OceanStarWalker(flatWorld.spawn);
+  const follow = new CompanionMotion(flatWorld, []);
+  let heroPeak = { frame: 0, y: hero.y };
+  let petPeak = { frame: 0, y: follow.position.y };
+  const idleHeights = [];
+  for (let frame = 0; frame < 280; frame++) {
+    const before = { ...follow.position };
+    hero.update(dt, {
+      moveX: 0,
+      moveY: frame < 72 ? 0.65 : 0,
+      run: false,
+      camYaw: 0,
+      baseWalkSpeed: 2.15,
+      ascend: frame >= 10 && frame < 34,
+      descend: frame >= 45 && frame < 73
+    }, flatWorld);
+    follow.update(hero, hero.heading, dt, hero.grounded);
+    const { x, y, z } = follow.position;
+    if (hero.y > heroPeak.y) heroPeak = { frame, y: hero.y };
+    if (y > petPeak.y) petPeak = { frame, y };
+    if (frame === 72) assert.ok(Math.hypot(x - before.x, z - before.z) > 0.01, "coasts on releasing movement");
+    if (frame > 140) {
+      assert.ok(Math.hypot(x - before.x, z - before.z) < 2e-3, "settles horizontally");
+      idleHeights.push(y);
     }
   }
-  assert.ok(highIdleY - lowIdleY > 0.04 && highIdleY - lowIdleY < 0.14);
-  assert.ok(Math.abs(follow.position.y - hero.y) < 0.32);
+  assert.ok(hero.grounded && heroPeak.y > 0.55);
+  assert.ok(petPeak.frame > heroPeak.frame && petPeak.y - heroPeak.y > 0.32);
+  const bob = Math.max(...idleHeights) - Math.min(...idleHeights);
+  assert.ok(bob > 0.04 && bob < 0.08, `idle bob: ${bob}m`);
 });
-test("the companion stays clear of the seabed, steps and reef obstacles along the spawn route", () => {
+test("the companion keeps clearance along the sandstone stairs and the coral wall", () => {
   const obstacles = buildCameraObstacles(world);
-  const follow = new CompanionMotion(world, obstacles);
-  const hero = { ...world.spawn };
-  for (let frame = 0; frame < 200; frame++) {
-    hero.z -= 1.8 * dt;
-    const heading = frame < 100 ? Math.PI : Math.PI * 0.7;
-    follow.update(hero, heading, dt);
-    const { x, y, z } = follow.position;
-    assert.ok(petVolumeIsClear(x, y, z, COMPANION.radius, COMPANION.height, obstacles));
-    assert.ok(y >= maxSupportHeightAround(x, z, COMPANION.radius, world));
-    const distance = Math.hypot(x - hero.x, z - hero.z);
-    assert.ok(distance <= COMPANION.maxDistance && distance >= OCEAN_STAR.playerRadius + COMPANION.radius + COMPANION.heroClearance - 1e-8);
+  const stairPoint = (s) => terraceLocalToWorld(sandstoneTerraceCenterU(s), s);
+  const stairTarget = stairPoint(9);
+  const stairYaw = (hero) => Math.atan2(hero.x - stairTarget.x, hero.z - stairTarget.z);
+  for (const route of [
+    { start: stairPoint(-0.38), yaw: stairYaw, climb: 2 },
+    { start: { x: 3.6, z: 7.4 }, yaw: () => -0.55, climb: 0 }
+  ]) {
+    const { x, z } = route.start;
+    const start = { x, z, y: supportHeightAt(x, z, world), heading: Math.PI - route.yaw(route.start) };
+    const hero = new OceanStarWalker(start);
+    const follow = new CompanionMotion(world, obstacles);
+    follow.reset(start, start.heading);
+    for (let frame = 0; frame < 250; frame++) {
+      hero.update(dt, { moveX: 0, moveY: 0.97, camYaw: route.yaw(hero), run: false, baseWalkSpeed: 2.15 }, world);
+      follow.update(hero, hero.heading, dt, hero.grounded);
+      const pet = follow.position;
+      assert.ok(petVolumeIsClear(pet.x, pet.y, pet.z, COMPANION.radius, COMPANION.height, obstacles));
+      assert.ok(pet.y >= maxSupportHeightAround(pet.x, pet.z, COMPANION.radius, world));
+      const gap = Math.hypot(pet.x - hero.x, pet.z - hero.z);
+      assert.ok(gap <= COMPANION.maxDistance && gap - OCEAN_STAR.playerRadius - COMPANION.radius >= 0.35);
+    }
+    if (route.climb) assert.ok(hero.y - start.y >= route.climb && follow.position.y - start.y >= route.climb);
   }
+});
+test("a boxed-in companion reserves clearance without jumping away from the player", () => {
+  const wall = (x, z, halfX, halfZ) => ({
+    kind: "box",
+    id: "corridor-wall",
+    isCollider: true,
+    x,
+    z,
+    halfX,
+    halfZ,
+    radius: Math.hypot(halfX, halfZ),
+    rotY: 0,
+    minY: -1,
+    maxY: 3
+  });
+  const obstacles = [wall(-1.32, -1, 0.68, 4), wall(1.32, -1, 0.68, 4), wall(0, -2.45, 0.64, 0.18)];
+  const hero = { ...flatWorld.spawn };
+  const follow = new CompanionMotion(flatWorld, obstacles);
+  let constrainedFrames = 0;
+  for (let i = 0; i < 100; i++) {
+    const previous = { ...follow.position };
+    hero.z -= 2.15 * dt;
+    const allowed = follow.update(hero, hero.heading, dt);
+    if (allowed) {
+      Object.assign(hero, allowed);
+      constrainedFrames++;
+    }
+    const { x, y, z } = follow.position;
+    assert.ok(Math.hypot(x - hero.x, z - hero.z) - OCEAN_STAR.playerRadius - COMPANION.radius >= 0.35);
+    assert.ok(Math.hypot(x - previous.x, y - previous.y, z - previous.z) <= 0.5);
+    assert.ok(petVolumeIsClear(x, y, z, COMPANION.radius, COMPANION.height, obstacles));
+  }
+  assert.ok(constrainedFrames > 0 && hero.z < -0.4);
 });
 test("Beier populate three unequal habitat clusters on clear seabed", () => {
   const obstacles = buildCameraObstacles(world);
@@ -2719,7 +3375,6 @@ test("Beier populate three unequal habitat clusters on clear seabed", () => {
   assert.deepEqual(Object.values(habitats).map(({ count }) => count), [5, 3, 4]);
 });
 test("nearby players trigger a slow Beier retreat and the shell relaxes once they leave", () => {
-  const flatWorld = { ...world, terrainHeight: () => 0, colliders: [], steps: [] };
   const pet = new BeierMotion({ x: 0, y: 0.018, z: 0, phase: 1, heading: 0, height: 0.54, habitat: "reef" });
   const hero = { x: 0, y: 2.7, z: -1.15 };
   const companion = { x: 20, y: 0, z: 20 };

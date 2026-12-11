@@ -9,15 +9,18 @@ export const COMPANION = {
   height: 0.78,
   radius: 0.49, // Horizontal envelope with the model's animated pitch.
   heroClearance: 0.35,
-  slotDistance: 1.40,
+  slotDistance: 1.48,
   maxDistance: 2.65,
-  maxSpeed: 12.4,
+  speedRatio: 1.35,
 } as const;
 
 const COMPANION_MIN_DISTANCE = OCEAN_STAR.playerRadius + COMPANION.radius + COMPANION.heroClearance;
-const SLOT_BEARING = -0.86; // Forward flank keeps the companion in the narrow portrait view.
-const SLOT_TURNS = [0, Math.PI / 3, -Math.PI / 3, Math.PI * 2 / 3, -Math.PI * 2 / 3, Math.PI];
-const STEER_TURNS = [0, 0.68, -0.68, 1.24, -1.24, 1.72, -1.72];
+const COMPANION_CEILING = OCEAN_STAR.waterSurfaceY - COMPANION.height - 0.04;
+const HOVER_HEIGHT = 0.22;
+const SLOT_BEARING = -0.60;
+const SLOT_TURNS = [0, ...Array.from({ length: 11 }, (_, i) => (i + 1) * Math.PI / 12)
+  .flatMap((turn) => [turn, -turn]), Math.PI];
+const STEER_TURNS = [0, 0.36, -0.36, 0.76, -0.76, 1.18, -1.18, 1.57, -1.57, 2.05, -2.05];
 
 export function petVolumeIsClear(
   x: number, y: number, z: number, radius: number, height: number, obstacles: readonly CameraObstacleVolume[],
@@ -38,10 +41,14 @@ export class CompanionMotion {
   private readonly world: OceanStarWorld;
   private readonly obstacles: readonly CameraObstacleVolume[];
   private readonly lastHero: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly heroVelocity: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly velocity: Vec3 = { x: 0, y: 0, z: 0 };
   private bearing = 0;
-  private vx = 0;
-  private vz = 0;
+  private yawSpeed = 0;
+  private recentHeroSpeed = 0;
   private phase = 0;
+  private wasGrounded = true;
+  private takeoffAge = Infinity;
 
   constructor(world: OceanStarWorld, obstacles: readonly CameraObstacleVolume[]) {
     this.world = world;
@@ -51,13 +58,24 @@ export class CompanionMotion {
 
   reset(hero: Vec3, heading: number): void {
     this.bearing = heading + SLOT_BEARING;
-    Object.assign(this.position, this.slot(hero));
+    const slot = this.findSlot(hero, this.bearing)
+      ?? this.findSlot(hero, this.bearing, COMPANION.maxDistance, 1.65);
+    if (slot) {
+      this.bearing = slot.bearing;
+      this.position.x = slot.x;
+      this.position.y = slot.y;
+      this.position.z = slot.z;
+    }
     Object.assign(this.lastHero, hero);
+    Object.assign(this.heroVelocity, { x: 0, y: 0, z: 0 });
+    Object.assign(this.velocity, { x: 0, y: 0, z: 0 });
     this.heading = Math.atan2(hero.x - this.position.x, hero.z - this.position.z);
     this.pitch = 0;
-    this.vx = 0;
-    this.vz = 0;
+    this.yawSpeed = 0;
+    this.recentHeroSpeed = 0;
     this.phase = 0;
+    this.wasGrounded = true;
+    this.takeoffAge = Infinity;
   }
 
   private floor(x: number, z: number): number {
@@ -68,81 +86,159 @@ export class CompanionMotion {
     return petVolumeIsClear(x, y, z, COMPANION.radius, COMPANION.height, this.obstacles) && y >= this.floor(x, z);
   }
 
-  private slot(hero: Vec3): Vec3 {
-    const ceiling = OCEAN_STAR.waterSurfaceY - COMPANION.height - 0.04;
-    for (const turn of SLOT_TURNS) {
-      const bearing = this.bearing + turn;
-      const x = hero.x + Math.sin(bearing) * COMPANION.slotDistance;
-      const z = hero.z + Math.cos(bearing) * COMPANION.slotDistance;
-      const y = Math.min(ceiling, Math.max(hero.y, this.floor(x, z)) + 0.25);
-      if (y - hero.y < 1.1 && petVolumeIsClear(x, y, z, COMPANION.radius, COMPANION.height, this.obstacles)) {
-        return { x, y, z };
-      }
+  private overLowObstacles(x: number, y: number, z: number, limit: number): number {
+    for (const volume of this.obstacles) {
+      const top = volume.maxY + 0.045;
+      if (top <= y || top > limit || volume.minY >= y + COMPANION.height) continue;
+      const reach = volume.radius + COMPANION.radius;
+      if (Math.abs(volume.x - x) >= reach || Math.abs(volume.z - z) >= reach) continue;
+      if (cameraVolumeSignedDist(x, (volume.minY + volume.maxY) * 0.5, z, volume) < COMPANION.radius) y = top;
     }
-    return { ...this.position };
+    return y;
   }
 
-  update(hero: Vec3, heroHeading: number, dt: number): void {
-    if (dt <= 0) return;
-    const heroVx = (hero.x - this.lastHero.x) / dt;
-    const heroVz = (hero.z - this.lastHero.z) / dt;
-    Object.assign(this.lastHero, hero);
-    const heroSpeed = Math.hypot(heroVx, heroVz);
-    const pace = clamp(heroSpeed / OCEAN_STAR.walkSpeed, 0, 1);
-    const pet = this.position;
-    this.bearing += angleDelta(this.bearing, heroHeading + SLOT_BEARING) * damp(6, dt);
-    const goal = this.slot(hero);
-    const goalDist = Math.hypot(goal.x - pet.x, goal.z - pet.z);
-    const pull = goalDist > 0.04 ? 5.2 * (goalDist - 0.04) / goalDist : 0;
-    this.vx += (heroVx + (goal.x - pet.x) * pull - this.vx) * damp(14, dt);
-    this.vz += (heroVz + (goal.z - pet.z) * pull - this.vz) * damp(14, dt);
-    const gap = Math.hypot(pet.x - hero.x, pet.z - hero.z);
-    const separating = gap < COMPANION_MIN_DISTANCE;
-    const clearanceStep = separating ? COMPANION_MIN_DISTANCE - gap + 0.012 : 0;
-    const travel = Math.min(Math.max(Math.hypot(this.vx, this.vz) * dt, clearanceStep), COMPANION.maxSpeed * dt);
-    const direction = Math.atan2(this.vx, this.vz);
-
-    this.phase += dt * (2.5 + pace * 5.4);
-    const float = 0.19 + (1 - Math.cos(this.phase)) * (0.032 + pace * 0.055);
-    const lookahead = Math.min(goalDist, travel + 0.24);
-    const aheadFloor = this.floor(pet.x + Math.sin(direction) * lookahead, pet.z + Math.cos(direction) * lookahead);
-    const floor = this.floor(pet.x, pet.z);
-    const ceiling = OCEAN_STAR.waterSurfaceY - COMPANION.height - 0.04;
-    const targetY = Math.min(ceiling, Math.max(hero.y, floor, Math.min(aheadFloor, hero.y + 0.68)) + float);
-    const rise = clamp((targetY - pet.y) * damp(13, dt), -3.0 * dt, 3.6 * dt);
-    const nextY = this.clear(pet.x, pet.y + rise, pet.z) ? pet.y + rise : pet.y;
-
-    let stepX = 0;
-    let stepZ = 0;
-    if (travel > 1e-5) {
-      const away = Math.atan2(pet.x - hero.x, pet.z - hero.z);
-      const turns = separating
-        ? [away, away + 0.65, away - 0.65, direction]
-        : [...STEER_TURNS.map((turn) => direction + turn), away];
-      for (const turn of turns) {
-        const dx = Math.sin(turn) * travel;
-        const dz = Math.cos(turn) * travel;
-        const x = pet.x + dx;
-        const z = pet.z + dz;
-        const nextGap = Math.hypot(x - hero.x, z - hero.z);
-        if (nextGap < COMPANION_MIN_DISTANCE && (!separating || nextGap <= gap)) continue;
-        if (!this.clear(x, nextY, z)) continue;
-        if (travel > 0.12 && !this.clear(pet.x + dx * 0.5, (pet.y + nextY) * 0.5, pet.z + dz * 0.5)) continue;
-        stepX = dx;
-        stepZ = dz;
-        break;
-      }
+  private findSlot(hero: Vec3, preferred: number, distance: number = COMPANION.slotDistance, maxRise = 1.05) {
+    let best: (Vec3 & { bearing: number }) | undefined;
+    let bestScore = Infinity;
+    for (const turn of SLOT_TURNS) {
+      if (Math.abs(turn) >= bestScore) break;
+      const bearing = preferred + turn;
+      const score = Math.abs(turn) + 0.56 * Math.abs(angleDelta(this.bearing, bearing));
+      if (score >= bestScore) continue;
+      const x = hero.x + Math.sin(bearing) * distance;
+      const z = hero.z + Math.cos(bearing) * distance;
+      const floor = this.floor(x, z);
+      const y = Math.min(COMPANION_CEILING, this.overLowObstacles(x, Math.max(hero.y, floor) + HOVER_HEIGHT, z, hero.y + 0.72));
+      if (y < floor || y - hero.y > maxRise || !petVolumeIsClear(x, y, z, COMPANION.radius, COMPANION.height, this.obstacles)) continue;
+      best = { x, y, z, bearing };
+      bestScore = score;
     }
+    return best;
+  }
 
+  update(hero: Vec3, heroHeading: number, dt: number, grounded = true): Vec3 | undefined {
+    if (dt <= 0) return;
+    const vx = (hero.x - this.lastHero.x) / dt;
+    const vy = (hero.y - this.lastHero.y) / dt;
+    const vz = (hero.z - this.lastHero.z) / dt;
+    const lead = this.heroVelocity;
+    const velocityBlend = damp(18, dt);
+    lead.x += (vx - lead.x) * velocityBlend;
+    lead.y += (vy - lead.y) * velocityBlend;
+    lead.z += (vz - lead.z) * velocityBlend;
+    // Retain a little of the last pace on braking for a smooth stop. The idle allowance also covers the hover.
+    this.recentHeroSpeed = Math.max(Math.hypot(vx, vy, vz), this.recentHeroSpeed * (1 - damp(4, dt)));
+    const budget = Math.min(0.5, Math.max(0.46, this.recentHeroSpeed * COMPANION.speedRatio) * dt);
+    const pet = this.position;
+    const velocity = this.velocity;
+
+    const slot = this.findSlot(hero, heroHeading + SLOT_BEARING);
+    if (slot) this.bearing += clamp(angleDelta(this.bearing, slot.bearing) * damp(6, dt), -2.8 * dt, 2.8 * dt);
+    const aimX = hero.x + Math.sin(this.bearing) * COMPANION.slotDistance + lead.x * 0.055 - pet.x;
+    const aimZ = hero.z + Math.cos(this.bearing) * COMPANION.slotDistance + lead.z * 0.055 - pet.z;
+    velocity.x += (0.78 * vx + 5.0 * aimX - velocity.x) * damp(15, dt);
+    velocity.z += (0.78 * vz + 5.0 * aimZ - velocity.z) * damp(15, dt);
+
+    const gap = Math.hypot(pet.x - hero.x, pet.z - hero.z);
+    const away = gap > 1e-5 ? Math.atan2(pet.x - hero.x, pet.z - hero.z) : heroHeading + SLOT_BEARING;
+    const awayX = Math.sin(away);
+    const awayZ = Math.cos(away);
+    const closingSpeed = (vx - velocity.x) * awayX + (vz - velocity.z) * awayZ;
+    // Reserve room to turn aside before the moving hero reaches the companion.
+    const repel = Math.max(0, closingSpeed + (COMPANION_MIN_DISTANCE + 0.12 - gap) * 7);
+    velocity.x += awayX * repel;
+    velocity.z += awayZ * repel;
+    const speed = Math.hypot(velocity.x, velocity.z);
+    const direction = speed > 0.01 ? Math.atan2(velocity.x, velocity.z) : this.heading;
+
+    if (!grounded && this.wasGrounded) this.takeoffAge = 0;
+    this.wasGrounded = grounded;
+    this.takeoffAge += dt;
+    const airPhase = clamp((this.takeoffAge - 0.07) / 0.68, 0, 1);
+    const lift = 0.22 * Math.sin(Math.PI * airPhase) ** 2;
+    const pace = clamp(Math.hypot(lead.x, lead.z) / 3, 0, 1);
+    this.phase += dt * (2.7 + pace * 2.0);
+    const hover = HOVER_HEIGHT + (0.027 + 0.012 * pace) * Math.sin(this.phase);
+    const lookahead = Math.min(0.56, speed * 0.20);
+    const aheadX = pet.x + Math.sin(direction) * lookahead;
+    const aheadZ = pet.z + Math.cos(direction) * lookahead;
+    const aheadFloor = this.floor(aheadX, aheadZ);
+    const floor = this.floor(pet.x, pet.z);
+    const hoverY = Math.max(hero.y, floor, Math.min(aheadFloor, hero.y + 0.72)) + hover;
+    const targetY = Math.min(COMPANION_CEILING, this.overLowObstacles(aheadX, hoverY, aheadZ, hero.y + 0.72) + lift);
+    const targetVy = (targetY - pet.y) * (grounded ? 8 : 5.5) + lead.y * 0.64;
+    velocity.y += (targetVy - velocity.y) * damp(15, dt);
+
+    const clearanceStep = Math.min(budget, Math.max(0, COMPANION_MIN_DISTANCE + 0.012 - gap));
+    const verticalBudget = Math.sqrt(Math.max(0, budget ** 2 - clearanceStep ** 2));
+    const rise = clamp(velocity.y * dt, -verticalBudget, verticalBudget);
+    const proposedY = Math.min(COMPANION_CEILING, pet.y + rise);
+    const nextY = proposedY >= floor && petVolumeIsClear(pet.x, proposedY, pet.z, COMPANION.radius, COMPANION.height, this.obstacles)
+      ? proposedY : pet.y;
+    const horizontalBudget = Math.sqrt(Math.max(0, budget ** 2 - (nextY - pet.y) ** 2));
+    const travel = Math.min(horizontalBudget, Math.max(speed * dt, clearanceStep));
+    const side = angleDelta(direction, Math.atan2(aimX, aimZ)) < 0 ? -1 : 1;
+    const step = this.steer(hero, nextY, travel, direction, side)
+      ?? this.steer(hero, nextY, travel * 0.5, direction, side)
+      ?? (clearanceStep > 0 ? this.steer(hero, nextY, horizontalBudget, away, side) : undefined);
+    const stepX = step?.x ?? 0;
+    const stepZ = step?.z ?? 0;
+    const advance = step ? 1 : this.heroAdvance(hero, 0, 0);
+    const constrained = advance < 1 ? {
+      x: this.lastHero.x + (hero.x - this.lastHero.x) * advance,
+      y: hero.y,
+      z: this.lastHero.z + (hero.z - this.lastHero.z) * advance,
+    } : undefined;
+    Object.assign(this.lastHero, constrained ?? hero);
+
+    velocity.x = stepX / dt;
+    velocity.y = (nextY - pet.y) / dt;
+    velocity.z = stepZ / dt;
     pet.x += stepX;
     pet.z += stepZ;
     pet.y = nextY;
-    const moving = clamp(Math.hypot(stepX, stepZ) / dt / 1.8, 0, 1);
-    const idleHeading = Math.atan2(hero.x - pet.x, hero.z - pet.z);
+
+    const moving = clamp(Math.hypot(velocity.x, velocity.z) / 1.25, 0, 1);
+    const idleHeading = Math.atan2(this.lastHero.x - pet.x, this.lastHero.z - pet.z);
     const travelHeading = Math.atan2(stepX, stepZ);
     const desiredHeading = idleHeading + angleDelta(idleHeading, travelHeading) * moving;
-    this.heading += clamp(angleDelta(this.heading, desiredHeading) * damp(9, dt), -5.6 * dt, 5.6 * dt);
-    this.pitch += ((Math.sin(this.phase) * 0.024 + pace * 0.044) - this.pitch) * damp(8, dt);
+    const turnSpeed = clamp(angleDelta(this.heading, desiredHeading) * 7, -4.8, 4.8);
+    this.yawSpeed += (turnSpeed - this.yawSpeed) * damp(16, dt);
+    this.heading += this.yawSpeed * dt;
+    const pitch = clamp(0.035 * pace - 0.12 * velocity.y, -0.25, 0.23);
+    this.pitch += (pitch - this.pitch) * damp(10, dt);
+    return constrained;
+  }
+
+  private steer(hero: Vec3, y: number, travel: number, direction: number, side: number) {
+    if (travel < 1e-5) return;
+    const pet = this.position;
+    for (const turn of STEER_TURNS) {
+      const angle = direction + turn * side;
+      const dx = Math.sin(angle) * travel;
+      const dz = Math.cos(angle) * travel;
+      const x = pet.x + dx;
+      const z = pet.z + dz;
+      if (this.heroAdvance(hero, dx, dz) < 1) continue;
+      if (!this.clear(x, y, z)) continue;
+      if (travel > 0.10 && !this.clear(pet.x + dx * 0.5, (pet.y + y) * 0.5, pet.z + dz * 0.5)) continue;
+      return { x: dx, z: dz };
+    }
+  }
+
+  private heroAdvance(hero: Vec3, stepX: number, stepZ: number): number {
+    // Sweep the two horizontal envelopes in relative space so a turn cannot cut through either body.
+    const x = this.lastHero.x - this.position.x;
+    const z = this.lastHero.z - this.position.z;
+    const dx = hero.x - this.lastHero.x - stepX;
+    const dz = hero.z - this.lastHero.z - stepZ;
+    const approach = x * dx + z * dz;
+    if (approach >= 0) return 1;
+    const lengthSq = dx * dx + dz * dz;
+    const separationSq = x * x + z * z - (COMPANION_MIN_DISTANCE + 1e-6) ** 2;
+    const discriminant = approach * approach - lengthSq * separationSq;
+    if (discriminant <= 0) return 1;
+    return clamp((-approach - Math.sqrt(discriminant)) / lengthSq, 0, 1);
   }
 }
 

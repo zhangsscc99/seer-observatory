@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BeierMotion, buildBeierHomes, COMPANION, CompanionMotion } from '../game/ocean-star-pets.ts';
 import {
-  isOnWalkStep, supportHeightAt, terrainNormalAt, type CameraObstacleVolume, type OceanStarWorld, type Vec3,
+  isOnWalkStep, OCEAN_STAR, supportHeightAt, terrainNormalAt, type CameraObstacleVolume, type OceanStarWorld, type Vec3,
 } from '../game/ocean-star.ts';
 import { createUnderwaterContactTextures } from './assets/ocean-star/contactShadow.ts';
 import { loadOceanStarPet } from './assets/ocean-star/glb-loader.ts';
@@ -22,6 +22,8 @@ export class OceanStarPets {
   private readonly transform = new THREE.Object3D();
   private readonly surfaceNormal = new THREE.Vector3();
   private readonly up = new THREE.Vector3(0, 1, 0);
+  private readonly companionView = new THREE.Matrix4();
+  private readonly viewCorner = new THREE.Vector3();
 
   constructor(
     private readonly world: OceanStarWorld,
@@ -92,11 +94,50 @@ export class OceanStarPets {
     this.syncCompanion();
   }
 
-  update(hero: Vec3, heading: number, dt: number): void {
-    this.follow.update(hero, heading, dt);
+  frameCompanion(camera: THREE.PerspectiveCamera, hero: Vec3, fov: number, near: number) {
+    const pet = this.companion;
+    const box = pet?.geometry.boundingBox;
+    if (!pet?.visible || !box) return { fov, filmOffset: 0, fits: true };
+    camera.updateMatrixWorld();
+    pet.updateWorldMatrix(true, false);
+    this.companionView.multiplyMatrices(camera.matrixWorldInverse, pet.matrixWorld);
+    let left = Infinity;
+    let right = -Infinity;
+    let vertical = 0;
+    for (let i = 0; i < 8; i++) {
+      const p = this.viewCorner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
+      p.applyMatrix4(this.companionView);
+      if (-p.z <= near) return { fov, filmOffset: 0, fits: false };
+      left = Math.min(left, p.x / -p.z);
+      right = Math.max(right, p.x / -p.z);
+      vertical = Math.max(vertical, Math.abs(p.y / p.z));
+    }
+    const heroCenter = this.viewCorner.copy(hero).addScaledVector(this.up, OCEAN_STAR.heroVisualHeight * 0.5);
+    heroCenter.applyMatrix4(camera.matrixWorldInverse);
+    const heroDepth = Math.max(near, -heroCenter.z - OCEAN_STAR.playerRadius);
+    left = Math.min(left, (heroCenter.x - OCEAN_STAR.playerRadius) / heroDepth);
+    right = Math.max(right, (heroCenter.x + OCEAN_STAR.playerRadius) / heroDepth);
+
+    // Fit both silhouettes after the spring arm has shortened or moved sideways around a wall.
+    // Shift the projection only as far as needed so the solved camera pose stays continuous.
+    const margin = 0.94;
+    const aspect = camera.aspect;
+    const halfHeight = Math.min(Math.tan(44 * Math.PI / 180), Math.max(
+      Math.tan(fov * Math.PI / 360), vertical / margin, (right - left) / (2 * aspect * margin),
+    ));
+    const halfWidth = halfHeight * aspect * margin;
+    const shift = right - left > 2 * halfWidth + 1e-6
+      ? (left + right) * 0.5
+      : THREE.MathUtils.clamp(0, right - halfWidth, left + halfWidth);
+    const fits = vertical <= halfHeight && Math.max(right - shift, shift - left) <= halfHeight * aspect;
+    return { fov: Math.atan(halfHeight) * 360 / Math.PI, filmOffset: shift * camera.getFilmWidth(), fits };
+  }
+
+  update(hero: Vec3, heading: number, dt: number, grounded: boolean): Vec3 | undefined {
+    const constrainedHero = this.follow.update(hero, heading, dt, grounded);
     this.syncCompanion();
     if (this.wild) {
-      for (const motion of this.beier) motion.update(hero, dt, this.world, this.obstacles, this.beier, this.follow.position);
+      for (const motion of this.beier) motion.update(constrainedHero ?? hero, dt, this.world, this.obstacles, this.beier, this.follow.position);
       this.syncWild();
     }
     if (this.contact) {
@@ -104,6 +145,7 @@ export class OceanStarPets {
       this.setContactShadow(this.beier.length, this.follow.position, this.companion?.visible ? 0.98 : 0);
       this.contact.instanceMatrix.needsUpdate = true;
     }
+    return constrainedHero;
   }
 
   private syncCompanion(): void {

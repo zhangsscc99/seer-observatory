@@ -1,38 +1,31 @@
 import * as THREE from 'three';
 
 const NAMES = ['炎火猴', '贝尔'] as const;
-const TILE_HEIGHT = 96;
+const TILE_HEIGHT = 84;
 const ATLAS_WIDTH = 256;
-const TILE_WIDTHS = [232, 176] as const;
+const TILE_WIDTHS = [202, 144] as const;
 const ATLAS_HEIGHT = TILE_HEIGHT * NAMES.length;
-const FONT = '700 49px "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+const FONT = '700 58px "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+const FADE_NEAR = 4.5;
+const FADE_FAR = 11;
 
 function makeAtlas(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = ATLAS_WIDTH;
   canvas.height = ATLAS_HEIGHT;
   const ctx = canvas.getContext('2d')!;
+  ctx.font = FONT;
+  ctx.textAlign = 'center';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 9;
+  ctx.strokeStyle = '#091522';
+  ctx.fillStyle = '#fcfbf3';
   NAMES.forEach((name, index) => {
-    const y = index * TILE_HEIGHT;
-    const width = TILE_WIDTHS[index];
-    const accent = index === 0 ? '#f2c692' : '#afe8d9';
-    ctx.beginPath();
-    ctx.roundRect(5, y + 6, width - 10, TILE_HEIGHT - 12, 24);
-    ctx.fillStyle = 'rgba(15, 27, 46, 0.94)';
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = accent;
-    ctx.stroke();
-
-    ctx.font = FONT;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = '#081421';
-    ctx.strokeText(name, width * 0.5, y + 50);
-    ctx.fillStyle = index === 0 ? '#fff7e5' : '#eefff9';
-    ctx.fillText(name, width * 0.5, y + 50);
+    const { actualBoundingBoxAscent, actualBoundingBoxDescent } = ctx.measureText(name);
+    const x = TILE_WIDTHS[index] * 0.5;
+    const y = index * TILE_HEIGHT + (TILE_HEIGHT + actualBoundingBoxAscent - actualBoundingBoxDescent) * 0.5;
+    ctx.strokeText(name, x, y);
+    ctx.fillText(name, x, y);
   });
   const atlas = new THREE.CanvasTexture(canvas);
   atlas.colorSpace = THREE.SRGBColorSpace;
@@ -41,12 +34,13 @@ function makeAtlas(): THREE.CanvasTexture {
 
 type PetBody = THREE.Mesh<THREE.BufferGeometry>;
 
-/** One draw of camera-plane sprites, composited over the finished frame with scene depth. */
+/** Camera-facing text composited in one draw and masked by scene depth. */
 export class OceanStarPetNames {
   readonly mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   readonly names: ReadonlyArray<typeof NAMES[number]>;
   private readonly scene = new THREE.Scene();
   private readonly occlusion: THREE.InstancedBufferAttribute;
+  private readonly opacity: THREE.InstancedBufferAttribute;
   private readonly transform = new THREE.Matrix4();
   private readonly instance = new THREE.Matrix4();
   private readonly center = new THREE.Vector3();
@@ -64,6 +58,9 @@ export class OceanStarPetNames {
     this.occlusion = new THREE.InstancedBufferAttribute(new Float32Array(this.names.length * 4), 4);
     this.occlusion.setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('petOcclusion', this.occlusion);
+    this.opacity = new THREE.InstancedBufferAttribute(new Float32Array(this.names.length), 1);
+    this.opacity.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('petOpacity', this.opacity);
     const material = new THREE.ShaderMaterial({
       uniforms: {
         uAtlas: { value: makeAtlas() },
@@ -75,11 +72,14 @@ export class OceanStarPetNames {
       vertexShader: /* glsl */ `
         attribute vec2 atlasTile;
         attribute vec4 petOcclusion;
+        attribute float petOpacity;
         varying vec2 vAtlasUv;
         varying vec3 vPetDepth;
+        varying float vOpacity;
         void main() {
           vAtlasUv = vec2(uv.x * atlasTile.x, uv.y * 0.5 + atlasTile.y);
           vPetDepth = petOcclusion.xyz;
+          vOpacity = petOpacity;
           gl_Position = petOcclusion.w > 0.5
             ? projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0)
             : vec4(2.0, 2.0, 2.0, 1.0);
@@ -94,6 +94,7 @@ export class OceanStarPetNames {
         uniform vec2 uCameraRange;
         varying vec2 vAtlasUv;
         varying vec3 vPetDepth;
+        varying float vOpacity;
         float distanceAt(float depth) {
           return -perspectiveDepthToViewZ(depth, uCameraRange.x, uCameraRange.y);
         }
@@ -104,6 +105,7 @@ export class OceanStarPetNames {
             if (distanceAt(gl_FragCoord.z) > sceneDistance + 0.045 || distanceAt(vPetDepth.z) > bodyOccluder + 0.085) discard;
           }
           gl_FragColor = texture2D(uAtlas, vAtlasUv);
+          gl_FragColor.a *= vOpacity;
           #include <colorspace_fragment>
         }
       `,
@@ -150,7 +152,7 @@ export class OceanStarPetNames {
       if (distance <= camera.near || distance > 26) continue;
       this.head.applyMatrix4(camera.projectionMatrix);
 
-      // Use the transformed silhouette envelope to keep the bottom of the plate above the model during camera pitch.
+      // Use the transformed silhouette envelope to keep the text above the model as the camera tilts.
       let top = -Infinity;
       let nearest = 1;
       for (let i = 0; i < 8; i++) {
@@ -160,7 +162,7 @@ export class OceanStarPetNames {
         nearest = Math.min(nearest, this.corner.z);
       }
 
-      const pixels = THREE.MathUtils.clamp(31 - 0.9 * distance, 19, 29);
+      const pixels = THREE.MathUtils.clamp(26 - 0.65 * distance, 17, 25);
       const heightNdc = 2 * pixels / viewportHeight;
       const ratio = TILE_WIDTHS[isCompanion ? 0 : 1] / TILE_HEIGHT;
       const halfWidthNdc = heightNdc * ratio / camera.aspect * 0.5;
@@ -175,11 +177,13 @@ export class OceanStarPetNames {
       this.instance.compose(this.head, this.rotation, this.scale);
       this.mesh.setMatrixAt(index, this.instance);
       this.occlusion.setXYZW(index, this.center.x * 0.5 + 0.5, this.center.y * 0.5 + 0.5, nearest * 0.5 + 0.5, 1);
+      this.opacity.setX(index, THREE.MathUtils.lerp(1, 0.60, THREE.MathUtils.smoothstep(distance, FADE_NEAR, FADE_FAR)));
       visible++;
     }
     if (!visible) return empty;
 
     this.occlusion.needsUpdate = true;
+    this.opacity.needsUpdate = true;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.material.uniforms.uDepth.value = depth;
     this.mesh.material.uniforms.uHasDepth.value = depth !== null;

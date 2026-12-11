@@ -3460,6 +3460,15 @@ var OceanStarWalker = class {
       this.slopeDeg = Math.acos(clamp(n.y, -1, 1)) * 180 / Math.PI;
     }
   }
+  applyPlanarConstraint(x, z, speed, world2) {
+    this.x = x;
+    this.z = z;
+    this.speed = Math.min(this.speed, speed);
+    this.refreshSurfaceMetrics(world2);
+    this.altitude = Math.max(0, this.y - this.groundY);
+    this.zone = zoneAt(x, z);
+    this.biome = biomeAt(x, z);
+  }
   update(dt, input, world2) {
     const safeDt = Math.max(0, dt);
     const prevVisualY = this.y;
