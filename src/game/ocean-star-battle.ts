@@ -28,12 +28,13 @@ export const BATTLE_CAPTURE_TURN_MS = 1520;
 export const BATTLE_PUSH_MS = 900;
 export const BATTLE_INTRO_MS = 1280;
 
-const CHARGE_IMPACT_MS = 470;
+const FIRE_DASH_TIMING = { windupMs: 224, impactMs: 426 } as const;
 export const FIRE_SKILL_TIMING = {
-  spark: { impactMs: 510, afterImpactMs: 960, hitStopMs: 36, burns: false },
-  'flame-wheel': { impactMs: CHARGE_IMPACT_MS, afterImpactMs: 1420, hitStopMs: 64, burns: true },
-  'blazing-charge': { impactMs: CHARGE_IMPACT_MS, afterImpactMs: 1520, hitStopMs: 108, burns: true },
+  spark: { windupMs: 216, impactMs: 480, afterImpactMs: 730, hitStopMs: 38 },
+  'flame-wheel': { ...FIRE_DASH_TIMING, afterImpactMs: 1320, hitStopMs: 74 },
+  'blazing-charge': { ...FIRE_DASH_TIMING, afterImpactMs: 1450, hitStopMs: 120 },
 } as const;
+export const FIRE_DEPARTURE_MS = 430;
 export const BURN_TICKS_MS = [490, 990] as const;
 const BURN_DAMAGE = 2;
 
@@ -105,7 +106,12 @@ export class BeierBattle {
   }
 
   get animation() {
-    return { action: this.action, hit: this.hit, impactAt: this.impactAt };
+    return {
+      action: this.action,
+      hit: this.hit,
+      impactAt: this.impactAt,
+      knockoutAt: this.hp.beier === 0 && this.hit?.target === 'beier' ? this.hit.at : null,
+    };
   }
 
   get snapshot() {
@@ -162,8 +168,12 @@ export class BeierBattle {
       return true;
     }
     const impactAge = now - this.impactAt;
-    if (fire?.burns && this.tickBurn(now, impactAge)) return true;
-    if (fire ? impactAge < fire.afterImpactMs : elapsed < (capture ? BATTLE_CAPTURE_TURN_MS : BATTLE_TURN_MS)) return false;
+    if ((action.effect === 'flame-wheel' || action.effect === 'blazing-charge') && this.tickBurn(now, impactAge)) return true;
+    if (fire) {
+      if (impactAge < fire.afterImpactMs) return false;
+      const { knockoutAt } = this.animation;
+      if (knockoutAt !== null && now - knockoutAt < FIRE_DEPARTURE_MS) return false;
+    } else if (elapsed < (capture ? BATTLE_CAPTURE_TURN_MS : BATTLE_TURN_MS)) return false;
 
     const captured = this.captureResult === 'success';
     this.flushActionLog();
@@ -205,7 +215,7 @@ export class BeierBattle {
       default:
         name = '普通攻击';
     }
-    this.action = { actor, command, name, startedAt: now, effect };
+    this.action = { actor, command, name, startedAt: now, ...(effect && { effect }) };
   }
 
   private flushActionLog(): void {
@@ -214,10 +224,12 @@ export class BeierBattle {
   }
 
   private tickBurn(now: number, impactAge: number): boolean {
-    const tickAt = BURN_TICKS_MS[this.burnTicks];
-    if (tickAt === undefined || impactAge < tickAt || this.hp.beier === 0) return false;
-    this.burnTicks++;
-    const damage = Math.min(BURN_DAMAGE, this.hp.beier);
+    if (this.hp.beier === 0) return false;
+    let due = this.burnTicks;
+    while (due < BURN_TICKS_MS.length && impactAge >= BURN_TICKS_MS[due]) due++;
+    if (due === this.burnTicks) return false;
+    const damage = Math.min((due - this.burnTicks) * BURN_DAMAGE, this.hp.beier);
+    this.burnTicks = due;
     this.hp.beier -= damage;
     this.hit = { target: 'beier', damage, at: now, kind: 'burn' };
     this.flushActionLog();

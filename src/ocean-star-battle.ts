@@ -1,18 +1,18 @@
 import * as THREE from 'three';
 import type { Sfx } from './audio/sfx.ts';
-import type { Inventory } from './game/inventory.ts';
+import { PET_SPECIES, type Inventory } from './game/inventory.ts';
 import {
-  BATTLE_CAPTURE_IMPACT_MS, BATTLE_INTRO_MS, BATTLE_PUSH_MS, BATTLE_TURN_MS, FIRE_SKILL_TIMING,
-  BeierBattle, battleIntro, smoothstep,
-  type BattleCommand, type BattleOutcome,
+  BATTLE_CAPTURE_IMPACT_MS, BATTLE_INTRO_MS, BATTLE_PUSH_MS, BATTLE_TURN_MS, FIRE_SKILL_TIMING, BeierBattle, battleIntro, smoothstep,
+  type BattleAction, type BattleCommand, type BattleOutcome,
 } from './game/ocean-star-battle.ts';
-import { COMPANION } from './game/ocean-star-pets.ts';
+import { BEIER, COMPANION } from './game/ocean-star-pets.ts';
 import { supportHeightAt } from './game/ocean-star.ts';
 import type { Controls } from './input/controls.ts';
+import type { BattlePetFrame } from './render/battle-pet-material.ts';
+import { sampleFireMotion } from './render/battle-skill-motion.ts';
 import { CaptureCapsule } from './render/capture-capsule.ts';
 import type { OceanStarBattleCamera, OceanStarBattleFrame } from './render/ocean-star-battle-camera.ts';
-import { CHARGE_CONTACT_GAP, fireSkillPose, type FireSkillPose } from './render/ocean-star-battle-motion.ts';
-import { OceanStarBattleVfx } from './render/ocean-star-battle-vfx.ts';
+import { battleBurnMs, battleHeat, OceanStarBattleEffects } from './render/ocean-star-battle-effects.ts';
 import { beierEncounterId } from './render/ocean-star-pets.ts';
 import type { OceanStarController } from './render/ocean-star.ts';
 import type { OceanStarPostPipeline } from './render/postprocess.ts';
@@ -32,6 +32,7 @@ interface Encounter {
   readonly enemyHeading: number;
   readonly axis: THREE.Vector3;
   readonly sideways: THREE.Vector3;
+  readonly gap: number;
   introMs?: number;
   returnAt?: number;
 }
@@ -61,8 +62,17 @@ export class OceanStarBattle {
   private readonly projected = new THREE.Vector3();
   private readonly captureOrigin = new THREE.Vector3();
   private readonly captureTarget = new THREE.Vector3();
-  private effects?: OceanStarBattleVfx;
   private returnFinished = false;
+  private effects?: OceanStarBattleEffects;
+  private effectAction?: BattleAction;
+  private skillPhase?: {
+    phase: ReturnType<typeof sampleFireMotion>['phase'] | 'legacy';
+    hitstop: boolean;
+    shake: number;
+    travel: number;
+    visualImpactAt: number | null;
+  };
+  private readonly floor = (x: number, z: number) => supportHeightAt(x, z, this.options.oceanStar.world);
 
   constructor(private readonly options: BattleOptions) {
     const { mount, controls, oceanStar } = options;
@@ -91,8 +101,18 @@ export class OceanStarBattle {
     } : null;
   }
 
-  inspectSkillEffects() {
-    return this.effects?.inspect() ?? null;
+  inspectEffects() {
+    return {
+      ...this.effects?.inspect(),
+      motion: this.skillPhase ?? null,
+      heat: this.options.post.getBattleHeat(),
+    };
+  }
+
+  private clearEffects(): void {
+    if (this.effectAction) this.effects?.clear();
+    this.effectAction = this.skillPhase = undefined;
+    this.options.post.setBattleHeat(0);
   }
 
   private pick(event: PointerEvent): number | undefined {
@@ -112,9 +132,11 @@ export class OceanStarBattle {
     const shot = oceanStar.createBattleCamera(camera, index);
     const enemy = oceanStar.pets.beier[index];
     const enemyStart = new THREE.Vector3().copy(enemy.position);
-    const axis = shot.player.clone().sub(enemyStart).setY(0).normalize();
+    const axis = shot.player.clone().sub(enemyStart).setY(0);
+    const gap = axis.length();
+    axis.normalize();
     this.session = {
-      index, shot, startedAt, rounds: new BeierBattle(inventory), axis,
+      index, shot, startedAt, rounds: new BeierBattle(inventory), axis, gap,
       sideways: new THREE.Vector3(axis.z, 0, -axis.x),
       playerStart: new THREE.Vector3().copy(oceanStar.pets.follow.position),
       playerHeading: oceanStar.pets.follow.heading,
@@ -128,16 +150,11 @@ export class OceanStarBattle {
     const now = performance.now();
     const session = this.session;
     if (session?.introMs === undefined || session.returnAt !== undefined || !session.rounds.choose(command, now)) return false;
-    const { effect } = session.rounds.animation.action ?? {};
-    if (effect) {
-      const { oceanStar, post } = this.options;
-      const timing = FIRE_SKILL_TIMING[effect];
-      this.effects ??= new OceanStarBattleVfx(oceanStar.world);
-      this.effects.begin(oceanStar.group, effect, post.getTier(), now, 8700 + session.index * 31 + session.rounds.snapshot.round);
-      this.hud.fadeForAction(timing.impactMs + timing.afterImpactMs);
-    } else
     if (command.kind === 'skill' || command.kind === 'capture' || command.kind === 'item') {
-      this.hud.fadeForAction(command.kind === 'capture' ? BATTLE_CAPTURE_IMPACT_MS : BATTLE_TURN_MS);
+      const effect = session.rounds.animation.action?.effect;
+      const timing = effect && FIRE_SKILL_TIMING[effect];
+      this.hud.fadeForAction(timing ? timing.impactMs + timing.afterImpactMs
+        : command.kind === 'capture' ? BATTLE_CAPTURE_IMPACT_MS : BATTLE_TURN_MS);
     }
     this.syncRound(session, now);
     return true;
@@ -146,8 +163,7 @@ export class OceanStarBattle {
   private leave(now: number): void {
     if (!this.session || this.session.returnAt !== undefined) return;
     this.session.returnAt = now;
-    this.effects?.clear();
-    this.options.post.setBattleHeat(0);
+    this.clearEffects();
     this.hud.hide();
   }
 
@@ -165,7 +181,7 @@ export class OceanStarBattle {
     }
     if (state.hit?.at === now) {
       this.hud.showDamage(state.hit);
-      if (state.hit.kind !== 'burn') sfx.play('land');
+      if (!state.hit.kind) sfx.play('land');
     } else if (!state.hit) {
       this.hud.clearDamage();
     }
@@ -194,6 +210,7 @@ export class OceanStarBattle {
     const pair = returning ? 1 - smoothstep(progress / 0.39) : opening.pair;
     const opacity = returning ? smoothstep((progress - 0.35) / 0.65) : opening.otherOpacity;
     const staged = returning ? 1 - smoothstep((progress - 0.34) / 0.66) : smoothstep((elapsed - 390) / 690);
+
     this.playerPosition.copy(session.playerStart).lerp(session.shot.player, staged);
     if (staged > 0 && staged < 1) {
       const { x, z } = this.playerPosition;
@@ -201,32 +218,16 @@ export class OceanStarBattle {
     }
     this.enemyPosition.copy(session.enemyStart);
 
-    const { hit, action, impactAt } = session.rounds.animation;
-    const effect = returning ? undefined : action?.effect;
-    const actionAge = action ? now - action.startedAt : 0;
-    const impactAge = impactAt === null ? -1 : Math.max(0, now - impactAt);
-    const hitAge = !returning && hit ? (effect ? impactAge : Math.max(0, now - hit.at)) : Infinity;
-    const flash = (effect === 'spark' ? 0.53 : effect ? 0.82 : 1) * (1 - smoothstep(hitAge / HIT_FLASH_MS));
-    const scorch = effect ? this.effects!.burnStrength(impactAge) : 0;
-    let pose: FireSkillPose | undefined;
-    if (effect) {
-      const gap = Math.hypot(session.shot.player.x - session.enemyStart.x, session.shot.player.z - session.enemyStart.z);
-      pose = fireSkillPose(effect, actionAge, impactAge, Math.max(0, gap - CHARGE_CONTACT_GAP), scorch);
-      this.playerPosition.addScaledVector(session.axis, -pose.playerTravel);
-      if (effect !== 'spark' && pose.playerTravel > 0) {
-        const travel = Math.min(1, pose.playerTravel / Math.max(gap, 0.01));
-        const height = THREE.MathUtils.lerp(session.shot.player.y, session.enemyStart.y + 0.05, travel);
-        const floor = supportHeightAt(this.playerPosition.x, this.playerPosition.z, oceanStar.world);
-        this.playerPosition.y = Math.max(height, floor + 0.08) + 0.105 * Math.sin(Math.PI * travel);
-      }
-      this.enemyPosition.addScaledVector(session.axis, -pose.enemyPush).addScaledVector(session.sideways, pose.enemyJitter);
-    } else if (!returning && action && (action.command.kind === 'attack' || action.command.kind === 'skill')) {
+    const { hit, action, impactAt, knockoutAt } = session.rounds.animation;
+    const hitAge = !returning && hit ? Math.max(0, now - hit.at) : Infinity;
+    const flash = 1 - smoothstep(hitAge / HIT_FLASH_MS);
+    if (!returning && !action?.effect && action && (action.command.kind === 'attack' || action.command.kind === 'skill')) {
       const step = Math.max(0, Math.min(1, (now - action.startedAt) / (BATTLE_TURN_MS * 0.68)));
       const lunge = 0.23 * Math.sin(Math.PI * step);
       if (action.actor === 'player') this.playerPosition.addScaledVector(session.axis, -lunge);
       else this.enemyPosition.addScaledVector(session.axis, lunge);
     }
-    if (!effect && hit && hitAge < HIT_FLASH_MS) {
+    if (!action?.effect && hit && hitAge < HIT_FLASH_MS) {
       const shake = flash * Math.sin(hitAge * 0.091) * 0.10;
       if (hit.target === 'player') this.playerPosition.addScaledVector(session.sideways, shake);
       else this.enemyPosition.addScaledVector(session.sideways, shake);
@@ -235,20 +236,60 @@ export class OceanStarBattle {
     const facing = Math.atan2(-session.axis.x, -session.axis.z);
     const playerHeading = this.turnToward(session.playerHeading, facing, staged);
     const enemyHeading = this.turnToward(session.enemyHeading, facing + Math.PI, staged);
-    oceanStar.pets.showBattleFrame(opacity, this.playerPosition, playerHeading, this.enemyPosition, enemyHeading, staged,
-      hit?.target, flash, pose, scorch, Math.max(0, impactAge) / 1000);
+    let meshFrame: BattlePetFrame | undefined;
+    let cameraShake = 0;
+    const move = !returning && action?.actor === 'player' && action.command.kind === 'skill'
+      ? action.effect ?? 'tackle' : undefined;
+    if (move && action?.command.kind === 'skill') {
+      if (this.effectAction !== action) {
+        this.clearEffects();
+        this.effectAction = action;
+        this.effects ??= new OceanStarBattleEffects(oceanStar.pets.group);
+      }
+      const moveAge = now - action.startedAt;
+      const impactAge = impactAt === null ? -1 : now - impactAt;
+      const height = oceanStar.pets.beier[session.index].home.height;
+      const tier = post.getTier();
+      const { gap } = session;
+      const travel = Math.max(0, gap - (COMPANION.radius * 0.54 + BEIER.radius * 0.63));
+      if (move === 'tackle') {
+        this.skillPhase = { phase: 'legacy', hitstop: false, shake: 0, travel: 0, visualImpactAt: impactAt };
+      } else {
+        const motion = sampleFireMotion(move, moveAge, impactAge, knockoutAt === null ? -1 : now - knockoutAt,
+          travel, PET_SPECIES.yanhuohou.skills[action.command.slot].power, battleBurnMs(move, tier));
+        const { caster, target } = motion;
+        this.playerPosition.addScaledVector(session.axis, -caster.travel);
+        const approach = Math.max(0, caster.travel) / Math.max(0.01, gap);
+        if (caster.travel !== 0 || caster.lift !== 0) {
+          const ground = this.floor(this.playerPosition.x, this.playerPosition.z);
+          this.playerPosition.y = Math.max(ground + 0.036,
+            THREE.MathUtils.lerp(session.shot.player.y, session.enemyStart.y, approach) + caster.lift);
+        }
+        this.enemyPosition.addScaledVector(session.axis, -target.travel);
+        this.enemyPosition.addScaledVector(session.sideways, target.roll * 0.16);
+        this.enemyPosition.y += target.lift;
+        if (hit?.kind === 'burn') target.flash = Math.max(target.flash, flash * 0.42);
+        cameraShake = this.reducedMotion.matches ? 0 : motion.shake;
+        meshFrame = { caster, target, time: moveAge / 1000, contactAge: Infinity };
+        this.skillPhase = {
+          phase: motion.phase, hitstop: motion.stopped, shake: cameraShake, travel: caster.travel, visualImpactAt: impactAt,
+        };
+      }
+      this.effects!.update({
+        effect: move, tier, elapsed: moveAge, impactAge,
+        player: this.playerPosition, playerStart: session.shot.player, enemy: this.enemyPosition, enemyStart: session.enemyStart,
+        axis: session.axis, sideways: session.sideways, travel, height, heading: facing, floor: this.floor,
+      });
+      if (move === 'tackle' && hitAge < HIT_FLASH_MS) {
+        meshFrame = { time: moveAge / 1000, contactAge: hitAge, contactLights: this.effects!.tackleLights };
+      }
+      post.setBattleHeat(move === 'blazing-charge' ? battleHeat(impactAge) : 0);
+    } else if (this.effectAction) this.clearEffects();
+    const focusDistance = session.shot.apply(push, pair, returning ? 0 : opening.shake + cameraShake);
 
-    const shake = this.reducedMotion.matches ? 0 : pose?.shake ?? 0;
-    const focusDistance = session.shot.apply(push, pair, returning ? 0 : opening.shake + shake);
-    const enemyHeight = oceanStar.pets.beier[session.index].home.height;
-    if (pose) {
-      const heat = this.effects!.update(now, actionAge, impactAge, pose.flight, this.playerPosition, this.enemyPosition,
-        enemyHeight, session.axis, camera.position);
-      post.setBattleHeat(heat);
-    } else if (this.effects) {
-      this.effects.clear();
-      post.setBattleHeat(0);
-    }
+    oceanStar.pets.showBattleFrame(opacity, this.playerPosition, playerHeading, this.enemyPosition, enemyHeading, staged,
+      hit?.target, flash, meshFrame);
+
     camera.updateMatrixWorld();
     if (session.introMs === undefined) {
       this.projected.copy(session.shot.target).project(camera);
@@ -256,7 +297,7 @@ export class OceanStarBattle {
       post.setBattleLens(opening, this.flashCenter);
     } else if (hit && !returning) {
       const playerHit = hit.target === 'player';
-      const height = playerHit ? COMPANION.height : enemyHeight;
+      const height = playerHit ? COMPANION.height : oceanStar.pets.beier[session.index].home.height;
       this.projected.copy(playerHit ? this.playerPosition : this.enemyPosition);
       this.projected.y += height + 0.07;
       this.projected.project(camera);
@@ -265,7 +306,7 @@ export class OceanStarBattle {
       this.captureOrigin.copy(this.playerPosition);
       this.captureOrigin.y += COMPANION.height * 0.73;
       this.captureTarget.copy(this.enemyPosition);
-      this.captureTarget.y += enemyHeight * 0.50;
+      this.captureTarget.y += oceanStar.pets.beier[session.index].home.height * 0.50;
       const flash = this.capsule.update(this.hud.captureImage(action.command.id), now - action.startedAt,
         this.captureOrigin, this.captureTarget, camera, canvas);
       this.projected.copy(this.captureTarget).project(camera);
@@ -286,6 +327,8 @@ export class OceanStarBattle {
     const outcome = this.session.rounds.snapshot.outcome;
     this.returnFinished = false;
     this.session = undefined;
+    this.effects?.dispose();
+    this.effects = undefined;
     this.options.oceanStar.pets.endEncounter();
     this.options.controls.setSuspended(false);
     this.hud.end();

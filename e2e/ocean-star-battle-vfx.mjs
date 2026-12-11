@@ -1,208 +1,279 @@
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { findTapPoint, pauseFrames, waitForPlayerOrResult } from './ocean-star-battle.mjs';
+import path from 'node:path';
+import { findTapPoint, leaveResult, startBattle, waitForPlayerOrResult } from './ocean-star-battle.mjs';
 
-const SHOTS = {
-  wheelDash: '01-flame-wheel-dash',
-  wheelBurn: '02-flame-wheel-burn',
-  heavy: '03-blazing-charge',
-  shell: '04-spark-shockwave',
-  sparks: '05-spark-scatter',
-};
+const STEP = 1000 / 60;
+const DISTANCE = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 
-async function installClock(page) {
-  await page.evaluate(() => {
-    const { battle, camera, oceanStar } = window.__seer;
-    const [attacker, defender] = oceanStar.pets.battleBodies();
-    const atRest = attacker.position.clone();
-    const facing = defender.position.clone().sub(atRest).setY(0).normalize();
-    const originalCamera = camera.quaternion.clone();
-    const originalEmission = defender.material.emissiveIntensity;
-    const delta = atRest.clone();
-    const prepare = battle.prepareFrame;
-    const clock = window.__skillClock = { prepare, age: 0, target: 0, trace: [] };
-    battle.prepareFrame = function (now) {
-      const { action } = this.session?.rounds.animation ?? {};
-      if (action?.actor !== 'player' || action.command.kind !== 'skill') return prepare.call(this, now);
-      const age = Math.min(clock.age + 1000 / 60, clock.target);
-      const frame = prepare.call(this, action.startedAt + age);
-      const { hit, impactAt } = this.session.rounds.animation;
-      const impactAge = impactAt === null ? -1 : action.startedAt + age - impactAt;
-      // Freeze the actual A83 and damage animations on the same clock as the scene.
-      const ui = [...document.querySelectorAll('#osBattle :is(.os-battle-header, .os-battle-panels, .os-battle-result)')];
-      for (const panel of ui) {
-        for (const animation of panel.getAnimations()) {
-          animation.pause();
-          animation.currentTime = age;
-        }
-      }
-      const damage = document.querySelector('#osBattle .os-battle-damage span');
-      for (const animation of damage?.getAnimations() ?? []) {
-        animation.pause();
-        animation.currentTime = hit ? action.startedAt + age - hit.at : 492;
-      }
-      if (clock.age !== age || clock.trace.length === 0) {
-        const effects = battle.inspectSkillEffects();
-        const mesh = oceanStar.group.getObjectByName('ocean-star-battle-skill-vfx');
-        const shell = mesh?.getObjectByName('battle-wave-shell');
-        clock.trace.push({
-          age, impactAge, effects, hit,
-          travel: delta.subVectors(attacker.position, atRest).dot(facing),
-          gap: Math.hypot(attacker.position.x - defender.position.x, attacker.position.z - defender.position.z),
-          player: attacker.position.toArray(), playerScale: attacker.scale.toArray(),
-          enemy: defender.position.toArray(), enemyRotation: defender.rotation.toArray(),
-          camera: camera.quaternion.angleTo(originalCamera),
-          flash: defender.material.emissiveIntensity - originalEmission,
-          burnUniform: oceanStar.pets.opponentScorch.x,
-          opacity: ui.map((panel) => Number(getComputedStyle(panel).opacity)),
-          inert: ui.every((panel) => panel.inert),
-          damageVisible: damage && !damage.parentElement.hidden && Number(getComputedStyle(damage).opacity) > 0.8,
-          meshes: mesh?.children.filter(({ visible }) => visible).map(({ name, material, geometry }) => ({
-            name, shader: material.isShaderMaterial, depth: material.depthTest, geometry: geometry.type,
-          })) ?? [],
-          shellOffset: shell?.visible ? Math.hypot(shell.position.x - defender.position.x, shell.position.z - defender.position.z) : null,
-        });
-      }
-      clock.age = age;
-      return frame;
-    };
-  });
-}
-
-async function seek(page, age) {
-  await page.evaluate((value) => { window.__skillClock.target = value; }, age);
-  await page.waitForFunction((value) => window.__skillClock.age === value, age, { timeout: 15000 });
-  return page.evaluate(() => window.__skillClock.trace.at(-1));
-}
-
-async function releaseClock(page) {
+async function withClock(page, slot, check) {
   await page.evaluate(() => {
     const { battle } = window.__seer;
-    battle.prepareFrame = window.__skillClock.prepare;
-    delete window.__skillClock;
-    document.querySelector('#osBattle').getAnimations({ subtree: true }).forEach((animation) => animation.play());
-  });
-}
-
-async function assertClean(page) {
-  const state = await page.evaluate(() => {
-    const { battle, oceanStar, post } = window.__seer;
-    const vfx = battle.inspectSkillEffects();
-    return {
-      visible: Boolean(oceanStar.group.getObjectByName('ocean-star-battle-skill-vfx')),
-      particles: (vfx?.flames ?? 0) + (vfx?.smoke ?? 0) + (vfx?.sparks ?? 0) + (vfx?.embers ?? 0),
-      trail: vfx?.trailSegments ?? 0, glow: post.outputPass.uniforms.uBattleHeat.value,
-      scorch: oceanStar.pets.opponentScorch.x,
+    const prepare = battle.prepareFrame;
+    const clock = window.__vfxClock = { elapsed: 0, prepare, action: undefined };
+    battle.prepareFrame = function (now) {
+      const action = this.session?.rounds.animation.action;
+      if (this.session?.returnAt === undefined && action?.actor === 'player' && action.command.kind === 'skill') {
+        clock.action ??= action;
+        now = action.startedAt + clock.elapsed;
+      }
+      return prepare.call(this, now);
     };
   });
-  assert.deepEqual(state, { visible: false, particles: 0, trail: 0, glow: 0, scorch: 0 });
+  try {
+    await page.locator(`#osBattle [data-skill="${slot}"]`).tap();
+    await check();
+  } finally {
+    await page.evaluate(() => {
+      window.__seer.battle.prepareFrame = window.__vfxClock.prepare;
+      delete window.__vfxClock;
+      for (const element of document.querySelectorAll('#osBattle > [inert]')) {
+        element.getAnimations().forEach((animation) => animation.finish());
+      }
+    });
+  }
 }
 
-export async function verifyBattleSkillEffects(page, shotsDir) {
-  await page.setViewportSize({ width: 390, height: 844 });
-  if (shotsDir) mkdirSync(shotsDir, { recursive: true });
-  async function cast(slot, tier, marks, doneAt, interrupt = false) {
-    await page.evaluate(async (tier) => {
-      const { setQuality, oceanStar, cam } = window.__seer;
-      await setQuality(tier);
-      oceanStar.resetToSpawn(cam);
-    }, tier);
-    await pauseFrames(page, 14);
-    const target = await findTapPoint(page);
-    await page.touchscreen.tap(target.x, target.y);
-    const move = page.locator(`#osBattle [data-skill="${slot}"]`);
-    await move.waitFor({ state: 'visible', timeout: 12000 });
-    const rest = await page.evaluate(() => {
-      const [player, enemy] = window.__seer.oceanStar.pets.battleBodies();
-      return { scale: player.scale.toArray(), gap: Math.hypot(player.position.x - enemy.position.x, player.position.z - enemy.position.z) };
+function at(page, elapsed) {
+  return page.evaluate(async ({ elapsed, step }) => {
+    const { battle, oceanStar, post } = window.__seer;
+    const clock = window.__vfxClock;
+    const { startedAt } = clock.action ?? battle.inspect().rounds.action;
+    for (let t = clock.elapsed + step; t < elapsed; t += step) clock.prepare.call(battle, startedAt + t);
+    clock.elapsed = elapsed;
+    for (const element of document.querySelectorAll('#osBattle > [inert]')) {
+      for (const animation of element.getAnimations()) {
+        animation.pause();
+        animation.currentTime = elapsed;
+      }
+    }
+    const start = window.__frames;
+    await new Promise((resolve) => {
+      const check = () => window.__frames > start ? resolve() : requestAnimationFrame(check);
+      requestAnimationFrame(check);
     });
-    await installClock(page);
-    const frames = {};
-    try {
-      await move.tap();
-      for (const [label, age] of Object.entries(marks).sort((a, b) => a[1] - b[1])) {
-        frames[label] = await seek(page, age);
-        if (shotsDir && tier === 'high' && SHOTS[label] && !(slot === 1 && label === 'wheelDash')) {
-          await page.screenshot({ path: join(shotsDir, `${SHOTS[label]}-390x844.png`), scale: 'css', timeout: 60000 });
-        }
+    const [player, enemy] = oceanStar.pets.battleBodies();
+    const pose = (body, material) => ({
+      position: body.position.toArray(), rotation: body.rotation.toArray().slice(0, 3), scale: body.scale.toArray(),
+      bend: material.pose.value.x, twist: material.pose.value.y, scorch: material.surface.value.x, dissolve: material.surface.value.y,
+    });
+    const root = post.scene.getObjectByName('battle-skill-effects');
+    const meshes = root?.children.filter(({ visible }) => visible) ?? [];
+    const allHud = [...document.querySelectorAll('#osBattle > :is(.os-battle-header, .os-battle-panels, .os-battle-result)')];
+    const { rounds } = battle.inspect();
+    return {
+      fx: battle.inspectEffects(),
+      hit: rounds.hit, hp: rounds.hp.beier,
+      player: pose(player, oceanStar.pets.companionBattleMaterial),
+      enemy: pose(enemy, oceanStar.pets.opponentBattleMaterial),
+      meshes: meshes.length, depthTested: meshes.every(({ material }) => material.depthTest && !material.depthWrite),
+      hud: allHud.map((element) => Number(getComputedStyle(element).opacity)),
+      inert: allHud.every((element) => element.inert),
+    };
+  }, { elapsed, step: STEP });
+}
+
+async function clearState(page) {
+  assert.deepEqual(await page.evaluate(() => {
+    const { battle, post } = window.__seer;
+    const fx = battle.inspectEffects();
+    return [post.scene.getObjectByName('battle-skill-effects') !== undefined, fx.particles ?? 0, fx.ribbonSegments ?? 0, fx.heat];
+  }), [false, 0, 0, 0]);
+}
+
+export async function verifyBattleEffects(page, shotsDir) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(async () => {
+    const { oceanStar, cam, setQuality } = window.__seer;
+    oceanStar.resetToSpawn(cam);
+    await setQuality('high');
+  });
+  if (shotsDir) mkdirSync(shotsDir, { recursive: true });
+  const shoot = async (name) => {
+    if (shotsDir) await page.screenshot({ path: path.join(shotsDir, `${name}-390x844.png`), scale: 'css', timeout: 60000 });
+  };
+
+  const target = await findTapPoint(page);
+  await startBattle(page, target);
+  await page.evaluate(() => { window.__seer.battle.session.rounds.random = () => 0; });
+  await clearState(page);
+  const charges = [];
+  let tacklePixels;
+  for (const slot of [3, 1]) {
+    await withClock(page, slot, async () => {
+      const rest = await at(page, 0);
+      const windup = await at(page, 208);
+      assert.equal(windup.fx.motion.phase, 'windup');
+      assert.ok(windup.player.scale[1] < rest.player.scale[1] * 0.8 && Math.abs(windup.player.bend) > 0.15);
+      const dash = [];
+      for (const time of [264, 321, 378]) dash.push(await at(page, time));
+      const moves = dash.map(({ player }) => DISTANCE(rest.player.position, player.position));
+      assert.ok(moves[2] - moves[1] > (moves[1] - moves[0]) * 1.3, `dash should accelerate: ${moves}`);
+      assert.ok(dash.every(({ fx, depthTested, hud, inert }) =>
+        fx.motion.phase === 'dash' && fx.ribbonSegments > 12 && depthTested && hud.every((opacity) => opacity <= 0.05) && inert));
+      assert.ok(dash.at(-1).player.scale[2] > rest.player.scale[2] * 1.35);
+      if (slot === 3) await shoot('01-flame-wheel-dash');
+
+      const contact = await at(page, 426);
+      assert.equal(contact.hit.damage, slot === 3 ? 24 : 9);
+      assert.equal(contact.fx.motion.phase, 'impact');
+      assert.ok(DISTANCE(contact.player.position, rest.player.position) > 0.6);
+      assert.ok(DISTANCE(contact.player.position, contact.enemy.position) < 0.76);
+      assert.ok(contact.fx.ringRadius > 0 && contact.fx.particles > 0);
+      assert.ok(Math.abs(contact.fx.motion.visualImpactAt - contact.hit.at) <= 50);
+      const frozen = await at(page, 455);
+      if (slot === 3) {
+        assert.deepEqual(frozen.player, contact.player);
+        assert.deepEqual(frozen.enemy.position, contact.enemy.position);
+      } else {
+        assert.deepEqual(frozen.player, contact.player);
       }
-      if (!interrupt) {
-        await page.evaluate((value) => { window.__skillClock.target = value; }, doneAt);
-        await page.waitForFunction(() => window.__seer.battle.inspect()?.rounds.action?.actor !== 'player');
+      assert.equal(frozen.fx.motion.hitstop, true);
+      const release = await at(page, 523);
+      assert.equal(release.fx.motion.hitstop, slot === 1);
+      const burn = await at(page, slot === 3 ? 770 : 688);
+      assert.ok(burn.fx.flames > 0 && burn.fx.particles > 0 && burn.meshes <= 4);
+      assert.ok(burn.enemy.scorch > 0.48 && burn.depthTested);
+      assert.equal(burn.fx.heat > 0.1, slot === 1);
+      await shoot(slot === 3 ? '02-flame-wheel-burn' : '03-blazing-charge');
+      charges.push({ route: [...dash.map(({ player }) => player.position), contact.player.position],
+        fire: burn.fx, shake: Math.abs(frozen.fx.motion.shake), reaction: Math.abs(contact.enemy.rotation[0]) });
+      if (slot === 3) {
+        const before = await at(page, 801);
+        assert.notEqual(before.enemy.twist, burn.enemy.twist, 'burn animates the target mesh continuously');
+        await at(page, 1420);
+        const idle = await at(page, 1720);
+        assert.deepEqual(idle.player.position, rest.player.position);
+        assert.deepEqual(idle.player.rotation, rest.player.rotation);
+        assert.deepEqual(idle.player.scale, rest.player.scale);
+        assert.ok(Math.abs(idle.player.bend) < 1e-7 && Math.abs(idle.player.twist) < 1e-7);
+        assert.equal(idle.enemy.bend, 0);
+        assert.equal(idle.fx.particles, 0);
+      } else {
+        await page.evaluate(() => {
+          const root = window.__seer.post.scene.getObjectByName('battle-skill-effects');
+          const disposed = window.__vfxDisposals = { instance: 0, geometries: 0, materials: 0 };
+          for (const mesh of root.children) {
+            if (mesh.isInstancedMesh) mesh.addEventListener('dispose', () => { disposed.instance++; });
+            mesh.geometry.addEventListener('dispose', () => { disposed.geometries++; });
+            mesh.material.addEventListener('dispose', () => { disposed.materials++; });
+          }
+        });
+        const fallen = await at(page, 943);
+        assert.equal(fallen.fx.motion.phase, 'departure');
+        assert.ok(fallen.enemy.dissolve > 0.8 && Math.abs(fallen.enemy.rotation[2]) > 0.95);
       }
-    } finally {
-      await releaseClock(page);
-    }
-    if (interrupt) {
-      await page.evaluate(() => window.__seer.battle.leave(performance.now()));
-    } else {
+    });
+    const round = await waitForPlayerOrResult(page);
+    assert.equal(round.hp.beier, slot === 3 ? 9 : 0);
+    await clearState(page);
+  }
+  const [wheel, blaze] = charges;
+  assert.deepEqual(blaze.route, wheel.route);
+  assert.ok(blaze.shake > wheel.shake * 1.5 && blaze.reaction > wheel.reaction * 1.25);
+  const scale = blaze.fire.flameRadius / wheel.fire.flameRadius;
+  assert.ok(scale >= 2.5 && blaze.fire.flameHeight / wheel.fire.flameHeight >= 2.5 && blaze.fire.flames / wheel.fire.flames >= 2.5);
+  await leaveResult(page, '战斗胜利');
+  await clearState(page);
+  const disposed = await page.evaluate(() => {
+    const result = window.__vfxDisposals;
+    delete window.__vfxDisposals;
+    return result;
+  });
+  assert.deepEqual(disposed, { instance: 1, geometries: 5, materials: 5 });
+
+  await page.reload({ waitUntil: 'commit' });
+  await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
+  await page.evaluate(() => window.__seer.setQuality('high'));
+  await startBattle(page, await findTapPoint(page, target.index));
+  await page.evaluate(() => { window.__seer.battle.session.rounds.random = () => 0; });
+  await withClock(page, 2, async () => {
+    const rest = await at(page, 0);
+    const contact = await at(page, 245);
+    const peak = await at(page, 258.4);
+    assert.equal(peak.hit.damage, 8);
+    assert.ok(Math.abs(DISTANCE(rest.player.position, peak.player.position) - 0.23) < 0.00001);
+    assert.deepEqual(peak.player.scale, rest.player.scale);
+    assert.deepEqual(peak.player.rotation, rest.player.rotation);
+    assert.equal(peak.meshes, 0);
+    assert.equal(peak.fx.heat, 0);
+    assert.ok(contact.fx.particles > 0, 'the contact shader samples the simulated dust inside the old flash');
+    tacklePixels = await page.evaluate(() => {
+      const { post, oceanStar } = window.__seer;
+      const trace = oceanStar.pets.opponentBattleMaterial.surface.value;
+      const opacity = trace.w;
+      const source = post.renderer.domElement;
+      const copy = document.createElement('canvas');
+      copy.width = 390;
+      copy.height = 844;
+      const context = copy.getContext('2d', { willReadFrequently: true });
+      const read = () => {
+        post.render();
+        context.drawImage(source, 0, 0, copy.width, copy.height);
+        return context.getImageData(0, 0, copy.width, copy.height).data;
+      };
+      const current = read();
+      trace.w = 0;
+      const legacy = read();
+      trace.w = opacity;
+      let peak = 0;
+      let changed = 0;
+      let error = 0;
+      for (let i = 0; i < current.length; i += 4) {
+        const delta = Math.max(Math.abs(current[i] - legacy[i]), Math.abs(current[i + 1] - legacy[i + 1]),
+          Math.abs(current[i + 2] - legacy[i + 2]));
+        peak = Math.max(peak, delta);
+        changed += Number(delta > 0);
+        error += delta;
+      }
+      const size = copy.width * copy.height;
+      return { peak, fraction: changed / size, mean: error / size };
+    });
+    assert.ok(tacklePixels.mean < 0.02 && tacklePixels.fraction < 0.003,
+      `Tackle's original flash must be visually stable: ${JSON.stringify(tacklePixels)}`);
+  });
+  await waitForPlayerOrResult(page);
+  let highParticles;
+  await withClock(page, 0, async () => {
+    const launch = await at(page, 270);
+    const approach = await at(page, 411);
+    assert.equal(launch.fx.motion.phase, 'cast');
+    assert.ok(approach.fx.shockRadius > launch.fx.shockRadius && approach.fx.ribbonSegments > 0);
+    await at(page, 480);
+    const envelope = await at(page, 587);
+    assert.ok(envelope.fx.shockRadius >= 0.50 && envelope.depthTested && envelope.fx.particles === 0);
+    await shoot('04-spark-shockwave');
+    const sparks = await at(page, 772);
+    assert.equal(sparks.fx.shockRadius, 0);
+    assert.ok(sparks.fx.particles > 90 && sparks.depthTested);
+    highParticles = sparks.fx.particles;
+    await shoot('05-spark-scatter');
+    const bounce = await at(page, 1090);
+    assert.ok(bounce.fx.bounces > 0 && bounce.fx.particles < sparks.fx.particles);
+  });
+  await waitForPlayerOrResult(page);
+  await clearState(page);
+  for (const tier of ['medium', 'low']) {
+    await page.evaluate((tier) => window.__seer.setQuality(tier), tier);
+    await withClock(page, 0, async () => {
+      const cast = await at(page, 378);
+      assert.equal(cast.fx.ribbonSegments, tier === 'medium' ? 32 : 18);
+      await at(page, 480);
+      const sparks = await at(page, 710);
+      assert.ok(sparks.fx.particles >= 38 && sparks.fx.particles < highParticles);
+      highParticles = sparks.fx.particles;
+      if (tier === 'low') {
+        await page.evaluate(() => window.__seer.battle.leave(performance.now()));
+        await clearState(page);
+      }
+    });
+    if (tier === 'medium') {
       await waitForPlayerOrResult(page);
-      await assertClean(page);
-      await page.locator('#osBattle [data-command="flee"]').tap();
-      await page.locator('#osBattle [data-confirm-flee]').tap();
+      await clearState(page);
     }
-    await page.waitForFunction(() => !window.__seer.battle.active, undefined, { timeout: 15000 });
-    await assertClean(page);
-    return { ...frames, rest };
   }
-
-  const charge = { ready: 85, approach: 340, wheelDash: 416, impact: 470, wheelStop: 528 };
-  const wheel = await cast(3, 'high', { ...charge, wheelBurn: 748, twitch: 778, lastFlame: 1380 }, 1910);
-  const heavy = await cast(1, 'high', { ...charge, heavyStop: 570, heavy: 748, twitch: 778 }, 2010);
-  const spark = await cast(0, 'high', { wave: 385, impact: 510, shell: 579, sparks: 816, bounce: 1018 }, 1500);
-  const tackle = await cast(2, 'high', { tap: 245, flash: 260, peak: 258.4 }, 780);
-  const medium = await cast(3, 'medium', { wheelDash: 416, impact: 470, wheelBurn: 748 }, 1910);
-  const low = await cast(3, 'low', { wheelDash: 416, impact: 470, wheelBurn: 748 }, 1910, true);
+  await page.waitForFunction(() => !window.__seer.battle.active, undefined, { timeout: 12000 });
+  await clearState(page);
   await page.evaluate(() => window.__seer.setQuality('medium'));
-
-  for (const move of [wheel, heavy]) {
-    assert.ok(move.ready.travel < -0.10 && move.ready.playerScale[1] < move.rest.scale[1] * 0.81);
-    assert.ok(move.wheelDash.travel > move.approach.travel * 1.9 && move.wheelDash.travel > 0.6);
-    assert.ok(move.wheelDash.playerScale[2] > move.rest.scale[2] * 1.28);
-    assert.ok(move.impact.gap >= 0.48 && move.impact.gap < 0.67, JSON.stringify(move.impact));
-    assert.deepEqual(move.impact.player, move.wheelStop.player);
-    assert.ok(move.wheelDash.effects.trailSegments >= 13, JSON.stringify(move.wheelDash.effects));
-    assert.ok(move.wheelDash.meshes.some(({ name, shader, depth }) => name === 'battle-speed-ribbon' && shader && depth));
-  }
-  const normalizedTravel = (move) => move.wheelDash.travel / move.impact.travel;
-  assert.ok(Math.abs(normalizedTravel(heavy) - normalizedTravel(wheel)) < 1e-5);
-  assert.deepEqual(heavy.impact.player, heavy.heavyStop.player);
-  assert.ok(heavy.heavyStop.camera > wheel.wheelStop.camera);
-  assert.equal(wheel.impact.hit?.damage, 24);
-  assert.equal(heavy.impact.hit?.damage, 31);
-  assert.equal(tackle.tap.hit?.damage, 8);
-  assert.ok(Math.abs(tackle.peak.travel - 0.23) < 1e-6 && tackle.flash.flash > 1);
-  assert.deepEqual(tackle.flash.playerScale, tackle.rest.scale);
-  assert.equal(tackle.flash.effects?.attached, false);
-  assert.ok(tackle.flash.camera < 1e-6);
-  assert.deepEqual(tackle.flash.meshes, []);
-
-  const small = wheel.wheelBurn.effects;
-  const big = heavy.heavy.effects;
-  const ratio = big.flameRadius / small.flameRadius;
-  assert.ok(ratio >= 2.5 && big.flameHeight / small.flameHeight >= 2.5 && big.ringRadius / small.ringRadius >= 2.5);
-  assert.ok(big.heat > 0.4 && small.heat === 0);
-  assert.ok(small.flames >= 6 && small.embers > 0 && small.smoke > 0);
-  assert.ok(big.flames > small.flames * 2 && big.sparks > small.sparks * 2);
-  assert.ok(wheel.lastFlame.effects.scorch > 0 && wheel.lastFlame.effects.flames > 0);
-  assert.ok(wheel.wheelBurn.burnUniform > 0.8);
-  assert.notDeepEqual(wheel.wheelBurn.enemyRotation, wheel.twitch.enemyRotation);
-  assert.ok(small.burnMs >= 1000 && small.burnMs <= 1500);
-  for (const shot of [wheel.wheelDash, wheel.wheelBurn, heavy.heavy, spark.shell, spark.sparks]) {
-    assert.deepEqual(shot.opacity, [0, 0, 0]);
-    assert.ok(shot.inert);
-    assert.ok(shot.meshes.every(({ shader, depth }) => shader && depth));
-  }
-  assert.ok(wheel.wheelBurn.damageVisible && spark.shell.damageVisible);
-  assert.ok(spark.wave.shellOffset > 0.5 && spark.shell.shellOffset < 0.01);
-  assert.ok(spark.shell.effects.waveRadius > 0.53 && spark.shell.effects.sparks === 0);
-  assert.ok(spark.sparks.effects.sparks >= 85 && spark.bounce.effects.bounces > 0);
-  assert.equal(spark.impact.hit?.damage, 10);
-  assert.ok(small.burnMs > medium.wheelBurn.effects.burnMs && medium.wheelBurn.effects.burnMs > low.wheelBurn.effects.burnMs);
-  assert.ok(wheel.wheelDash.effects.trailSegments > medium.wheelDash.effects.trailSegments &&
-    medium.wheelDash.effects.trailSegments > low.wheelDash.effects.trailSegments);
-  assert.ok(small.flames > medium.wheelBurn.effects.flames && medium.wheelBurn.effects.flames > low.wheelBurn.effects.flames);
-  return { dash: wheel.impact.travel, ratio, burnMs: small.burnMs, sparks: spark.sparks.effects.sparks,
-    bounces: spark.bounce.effects.bounces, waveRadius: spark.shell.effects.waveRadius };
+  return { scale, tacklePixels };
 }

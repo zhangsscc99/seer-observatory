@@ -783,8 +783,8 @@ class OceanStarOutputPass extends OutputPass {
     this.uniforms.uStrength = { value: 0 };
     this.uniforms.uDeepWaterGrade = { value: false };
     this.uniforms.uBattleLens = { value: new THREE.Vector4(1, 0, 0, 0) };
-    this.uniforms.uBattleCenter = { value: new THREE.Vector2(0.5, 0.5) };
     this.uniforms.uBattleHeat = { value: 0 };
+    this.uniforms.uBattleCenter = { value: new THREE.Vector2(0.5, 0.5) };
     this.material.fragmentShader = this.material.fragmentShader
       .replace('void main() {', /* glsl */ `
     uniform vec2 uTexel;
@@ -827,15 +827,15 @@ class OceanStarOutputPass extends OutputPass {
           float light = uBattleLens.z * (0.16 + 0.51 * core + 0.30 * ring);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), light);
         }
-        if (uBattleHeat > 0.0) {
-          float border = 2.0 * max(abs(centered.x), abs(centered.y));
-          float heat = uBattleHeat * smoothstep(0.57, 1.0, border);
-          vec3 warm = mix(gl_FragColor.rgb * vec3(1.26, 0.74, 0.47), vec3(1.0, 0.19, 0.027), 0.48);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, warm, heat);
-        }
       `)
       .replace('gl_FragColor = sRGBTransferOETF( gl_FragColor );', /* glsl */ `
         gl_FragColor = sRGBTransferOETF(gl_FragColor);
+        if (uBattleHeat > 0.0) {
+          float edge = max(abs(centered.x) * 1.92, abs(centered.y) * 1.85);
+          float warmth = uBattleHeat * smoothstep(0.51, 1.0, edge);
+          vec3 red = min(vec3(1.0), gl_FragColor.rgb * vec3(1.05, 0.57, 0.37) + vec3(0.55, 0.09, 0.02));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, red, warmth);
+        }
         if (uDeepWaterGrade) {
           // Preserve a little red in dark blue after the ACES toe, with a cooler waterline above.
           float luma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
@@ -983,13 +983,17 @@ export class OceanStarPostPipeline {
     if (center) uniforms.uBattleCenter.value.copy(center);
   }
 
+  setBattleHeat(strength: number): void {
+    this.outputPass.uniforms.uBattleHeat.value = strength;
+  }
+
+  getBattleHeat(): number {
+    return this.outputPass.uniforms.uBattleHeat.value;
+  }
+
   getBattleLens() {
     const { x, y, z, w } = this.outputPass.uniforms.uBattleLens.value as THREE.Vector4;
     return { distortion: x, vignette: y, flash: z, shockRadius: w };
-  }
-
-  setBattleHeat(strength: number): void {
-    this.outputPass.uniforms.uBattleHeat.value = strength;
   }
 
   getTier(): QualityTier {
