@@ -9,6 +9,7 @@
 //   - On WebGLRenderer init failure or context loss, shows the glassmorphism OceanStarHud error alert.
 import * as THREE from 'three';
 import { Sfx } from './audio/sfx.ts';
+import { Inventory } from './game/inventory.ts';
 import { OCEAN_STAR_CAMERAS, type CameraMode } from './game/ocean-star.ts';
 import { Controls } from './input/controls.ts';
 import { OCEAN_STAR_STARTUP_ASSET_COUNT, OceanStarController, type OceanStarCameraState } from './render/ocean-star.ts';
@@ -16,6 +17,7 @@ import { OceanStarPostPipeline, type PostProcessStatus } from './render/postproc
 import { OCEAN_STAR_HIGH_BASELINE, readQualityTier, saveQualityTier, type QualityTier } from './render/quality.ts';
 import { buildRobot } from './render/robot.ts';
 import { LoadingScreen, OceanStarHud } from './ui/ocean-star/index.ts';
+import { InventoryPanel } from './ui/ocean-star/InventoryPanel.ts';
 
 declare global {
   interface Window {
@@ -123,6 +125,8 @@ const hud = new OceanStarHud({
     if (down) sfx.unlock();
   },
 });
+const inventory = new Inventory();
+const inventoryPanel = new InventoryPanel(inventory, hud.touchPad.bottomCluster, (open) => controls.setSuspended(open));
 
 // ── WebGL context loss/restore wiring (unified glassmorphism overlays) ─────
 canvas.addEventListener('webglcontextlost', (e) => {
@@ -147,6 +151,7 @@ controls.onReset = () => {
   hud.showToast('已回到起点');
 };
 window.addEventListener('keydown', (e) => {
+  if ((isReady && inventoryPanel.handleShortcut(e)) || inventoryPanel.isOpen) return;
   if (e.code === 'KeyM') {
     sfx.unlock();
     sfx.setMuted(!sfx.muted);
@@ -158,7 +163,7 @@ window.addEventListener('keydown', (e) => {
     sfx.play('confirm');
     hud.showToast(nextMode === 'ref1-replica' ? '已切换：REF1 复刻机位' : '已切换：自由游玩机位');
   }
-});
+}, { capture: true });
 
 // ── Responsive resize (uses actual canvas CSS box + DPR cap <= 2 + visualViewport/ResizeObserver) ──
 let lastViewportW = 0;
@@ -268,6 +273,7 @@ function renderOneFrame(now: number): void {
   });
 
   post.render();
+  inventoryPanel.renderPreview(now);
   window.__frames++;
   hud.quality?.recordFrame(now);
   if (qualityChange) {
@@ -371,6 +377,8 @@ window.__seer = {
   controls,
   sfx,
   hud,
+  inventory,
+  inventoryPanel,
   loadingScreen,
   post,
   cam,
