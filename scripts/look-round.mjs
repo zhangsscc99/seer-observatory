@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Enforced 6-ladder per-round visual iteration runner for Ocean Star (Gap #9).
-// Runs all 6 mandatory gates synchronously in order, captures REF5 | REF6 | ROUND N side-by-side
+// Runs the mandatory gates synchronously in order, captures REF5 | REF6 | ROUND N side-by-side
 // comparison screenshot, writes structured round-<N>-metrics.json, and prints before/after deltas.
 //
 // Usage:
@@ -52,15 +52,16 @@ function runStep(label, cmd, cmdArgs, extraEnv = {}) {
   return res.stdout || '';
 }
 
-runStep('1/6 tsc', 'npx', ['tsc', '--noEmit']);
-runStep('2/6 build-tests', 'bash', ['scripts/build-tests.sh']);
-runStep('2b/6 unit-tests', process.execPath, ['--test', 'src/game/']);
-runStep('3/6 build', 'npm', ['run', 'build']);
-const shootOut = runStep('4/6 shoot-ocean-star', process.execPath, ['scripts/shoot-ocean-star.mjs'], {
+runStep('1/7 tsc', 'npx', ['tsc', '--noEmit']);
+runStep('2/7 build-tests', 'bash', ['scripts/build-tests.sh']);
+runStep('2b/7 unit-tests', process.execPath, ['--test', 'src/game/']);
+runStep('3/7 build', 'npm', ['run', 'build']);
+const shootOut = runStep('4/7 shoot-ocean-star', process.execPath, ['scripts/shoot-ocean-star.mjs'], {
   ROUND: String(roundNum),
 });
-runStep('5/6 e2e/smoke', process.execPath, ['e2e/smoke.mjs']);
-runStep('6/6 measure-look', process.execPath, ['scripts/measure-look.mjs']);
+runStep('5/7 e2e/smoke', process.execPath, ['e2e/smoke.mjs']);
+runStep('6/7 measure-look', process.execPath, ['scripts/measure-look.mjs']);
+runStep('7/7 measure-regions', process.execPath, ['scripts/measure-regions.mjs']);
 
 // Parse JSON payload emitted by scripts/shoot-ocean-star.mjs
 const jsonStart = shootOut.indexOf('{');
