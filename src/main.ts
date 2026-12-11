@@ -286,7 +286,7 @@ function renderOneFrame(now: number): void {
 
   post.render();
   battle.finishFrame();
-  inventoryPanel.renderPreview(now);
+  inventoryPanel.renderPreview();
   window.__frames++;
   if (isReady) hud.quality?.recordFrame(now);
   if (qualityChange) {

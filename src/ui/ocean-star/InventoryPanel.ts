@@ -28,7 +28,6 @@ export class InventoryPanel {
   private readonly rosterCount: HTMLElement;
   private readonly stage: HTMLElement;
   private readonly stageView: HTMLElement;
-  private readonly portrait: HTMLImageElement;
   private readonly codexLink: HTMLButtonElement;
   private readonly inventory: Inventory;
   private readonly onOpenChange: (open: boolean) => void;
@@ -76,8 +75,10 @@ export class InventoryPanel {
               <button type="button" class="inventory-codex-link inventory-button inventory-glass">查看图鉴</button>
             </div>
             <div class="inventory-stage-view">
-              <img alt="" draggable="false" loading="lazy">
-              <span class="inventory-preview-error" role="status">3D 预览暂不可用</span>
+              <div class="inventory-preview-status" role="status">
+                <span class="inventory-preview-loading">正在加载 3D 模型…</span>
+                <span class="inventory-preview-error">3D 预览暂不可用</span>
+              </div>
             </div>
           </section>
           <section class="inventory-detail inventory-glass" aria-label="精灵详情">
@@ -114,7 +115,6 @@ export class InventoryPanel {
     this.rosterCount = find('.inventory-roster-count');
     this.stage = find('.inventory-stage');
     this.stageView = find('.inventory-stage-view');
-    this.portrait = find('.inventory-stage-view img');
     this.codexLink = find('.inventory-codex-link');
 
     for (const category of Object.keys(categories) as Category[]) {
@@ -194,8 +194,8 @@ export class InventoryPanel {
     return true;
   }
 
-  renderPreview(now: number): void {
-    if (this.dialog.open && this.category === 'pets' && this.pet) this.preview?.render(now);
+  renderPreview(): void {
+    if (this.dialog.open && this.category === 'pets' && this.pet) this.preview?.render();
   }
 
   inspectPreview() {
@@ -330,7 +330,6 @@ export class InventoryPanel {
     this.stage.querySelector('.inventory-element')!.replaceChildren(
       inventoryIcon(pet.id === 'beier' ? 'droplet' : 'flame', 15), species.element,
     );
-    this.portrait.src = thumbnails[pet.id];
     this.codexLink.setAttribute('aria-label', `查看图鉴（${species.name}）`);
     this.selectPreview();
     for (const card of this.roster.querySelectorAll<HTMLButtonElement>('button[data-pet]')) {
