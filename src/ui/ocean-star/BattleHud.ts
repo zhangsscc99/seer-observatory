@@ -18,6 +18,16 @@ const POTIONS = Object.keys(BATTLE_POTIONS) as BattlePotionId[];
 const CAPSULE_IDS = Object.keys(CAPSULES) as CapsuleId[];
 const BUTTON = 'os-btn os-battle-choice';
 const BACK = `<button type="button" class="${BUTTON} os-battle-back" data-back>返回</button>`;
+const ACTION_FADE_MS = 220;
+const ACTION_HOLD_MS = 900;
+const ACTION_MIN_HOLD_MS = 700;
+const ACTION_FADE_TOTAL_MS = 2 * ACTION_FADE_MS + ACTION_HOLD_MS;
+const ACTION_FADE_KEYFRAMES: Keyframe[] = [
+  { opacity: 1, offset: 0, easing: 'ease-out' },
+  { opacity: 0, offset: ACTION_FADE_MS / ACTION_FADE_TOTAL_MS },
+  { opacity: 0, offset: (ACTION_FADE_MS + ACTION_HOLD_MS) / ACTION_FADE_TOTAL_MS, easing: 'ease-in' },
+  { opacity: 1, offset: 1 },
+];
 const COMMANDS = [
   { id: 'item', name: '道具', panel: 'items', icon: () => inventoryIcon('potion', 18) },
   { id: 'capture', name: '捕捉', panel: 'capture', icon: () => iconCompass(18) },
@@ -49,6 +59,7 @@ export class BattleHud {
   private readonly panels: HTMLElement;
   private readonly moves: HTMLElement;
   private readonly result: HTMLElement;
+  private readonly actionUi: HTMLElement[];
   private readonly damage: HTMLElement;
   private readonly sections: Record<Panel, HTMLElement>;
   private readonly commands: HTMLButtonElement[];
@@ -62,6 +73,7 @@ export class BattleHud {
   private readonly throwButton: HTMLButtonElement;
   private readonly flash: HTMLElement;
   private movesHighlight?: Animation;
+  private actionFade?: { animations: Animation[]; listeners: AbortController };
   private state?: BeierBattle['snapshot'];
   private panel: Panel = 'commands';
   private trigger?: HTMLButtonElement;
@@ -159,6 +171,7 @@ export class BattleHud {
     this.panels = find('.os-battle-panels');
     this.moves = find('#os-battle-skills');
     this.result = find('.os-battle-result');
+    this.actionUi = [find('.os-battle-header'), this.panels, this.result];
     this.sections = {
       commands: find('.os-battle-commands'), items: find('#os-battle-items'),
       capture: find('#os-battle-capture'), flee: find('#os-battle-flee'),
@@ -204,7 +217,7 @@ export class BattleHud {
     find('[data-confirm-flee]').addEventListener('click', () => choose({ kind: 'flee' }));
     this.root.querySelectorAll('[data-back]').forEach((button) => button.addEventListener('click', () => this.back()));
     this.root.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && this.panel !== 'commands' && this.result.hidden) {
+      if (event.key === 'Escape' && !this.actionFade && this.panel !== 'commands' && this.result.hidden) {
         event.preventDefault();
         this.back();
       }
@@ -289,6 +302,38 @@ export class BattleHud {
     this.root.focus({ preventScroll: true });
   }
 
+  fadeForAction(actionDuration: number): void {
+    this.clearActionFade();
+    this.root.focus({ preventScroll: true });
+    const animations = this.actionUi.map((element) => {
+      element.inert = true;
+      return element.animate(ACTION_FADE_KEYFRAMES, { duration: ACTION_FADE_TOTAL_MS, fill: 'both' });
+    });
+    const listeners = new AbortController();
+    this.actionFade = { animations, listeners };
+    const [fade] = animations;
+    const restore = () => {
+      this.clearActionFade();
+      if (!this.result.hidden) this.result.querySelector('button')!.focus({ preventScroll: true });
+    };
+    fade.addEventListener('finish', restore, { once: true, signal: listeners.signal });
+    const dismissAfter = Math.max(actionDuration, ACTION_FADE_MS + ACTION_MIN_HOLD_MS);
+    window.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (typeof fade.currentTime === 'number' && fade.currentTime >= dismissAfter) restore();
+    }, { capture: true, signal: listeners.signal });
+  }
+
+  private clearActionFade(): void {
+    if (!this.actionFade) return;
+    const { animations, listeners } = this.actionFade;
+    this.actionFade = undefined;
+    listeners.abort();
+    animations.forEach((animation) => animation.cancel());
+    this.actionUi.forEach((element) => { element.inert = false; });
+  }
+
   update(state: BeierBattle['snapshot']): void {
     this.state = state;
     for (const side of ['player', 'beier'] as const) {
@@ -329,7 +374,7 @@ export class BattleHud {
       this.result.hidden = false;
       this.result.querySelector('h2')!.replaceChildren(iconCheck(20), captured ? '捕捉成功' : '战斗胜利');
       this.result.querySelector('p')!.textContent = captured ? '贝尔已收录至图鉴' : '已记录这一只贝尔的对战结果';
-      this.result.querySelector('button')!.focus({ preventScroll: true });
+      if (!this.result.inert) this.result.querySelector('button')!.focus({ preventScroll: true });
     }
   }
 
@@ -393,6 +438,7 @@ export class BattleHud {
   }
 
   hide(): void {
+    this.clearActionFade();
     this.movesHighlight?.cancel();
     this.clearDamage();
     this.flash.hidden = true;
