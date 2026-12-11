@@ -524,19 +524,22 @@
   transform: translate(-50%, -50%);
 }
 
-/* Limit backdrop brightness so that white labels stay legible over sunlit water. */
+/* Use a compact halo for white text over the brighter gameplay glass. */
 body:not(:has(> #osInventory[open], #osLoadingScreen:not([hidden]))) {
   #ocean-star-hud > :not(#osLoadingOverlay) {
     --os-text-primary: #fff;
     --os-text-secondary: #fff;
     --os-indicator: #fff;
+    --os-hud-halo: 0 0 1px rgb(8 18 32 / 0.78);
+    --os-text-shadow: 0 1px 2px rgb(8 18 32 / 0.42), var(--os-hud-halo), var(--os-hud-halo),
+      0 0 6px rgb(0 0 0 / 0.25);
     color: var(--os-text-primary);
     text-shadow: var(--os-text-shadow);
   }
 
   #ocean-star-hud .os-glass:not(:where(#osLoadingOverlay *)) {
     --os-hud-glass-alpha: 0.08;
-    --os-hud-backdrop: var(--os-hud-filter, blur(16px) saturate(1.15) contrast(0.65) brightness(var(--os-hud-brightness, 0.44)));
+    --os-hud-backdrop: var(--os-hud-filter, blur(16px) saturate(1.05) brightness(0.82));
     background-color: rgb(255 255 255 / var(--os-hud-glass-alpha));
     background-image: var(--os-hud-shade, none);
     border-color: var(--os-border);
@@ -549,17 +552,13 @@ body:not(:has(> #osInventory[open], #osLoadingScreen:not([hidden]))) {
     --os-hud-glass-alpha: 0.14;
   }
 
-  #osQualityPanel {
-    --os-hud-brightness: 0.31;
-  }
-
   #osQualityPanel .os-glass {
     --os-hud-filter: none;
     --os-hud-shade: none;
   }
 
   #ocean-star-hud .os-icon:not(#osLoadingOverlay *) {
-    filter: drop-shadow(var(--os-text-shadow));
+    filter: drop-shadow(0 1px 1px rgb(8 18 32 / 0.42));
   }
 
   #ocean-star-hud .os-btn:not(#osLoadingOverlay *) {

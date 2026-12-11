@@ -152,18 +152,24 @@ export async function verifyTextContrast(page, selectors) {
   }
 }
 
-async function measureTextContrast(page, samples) {
-  const png = await page.screenshot({ scale: 'css' });
-  return page.evaluate(async ({ png, samples }) => {
-    const image = new Image();
-    image.src = 'data:image/png;base64,' + png;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = image.width;
-    canvas.height = image.height;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(image, 0, 0);
+async function measureTextContrast(page, samples, { style, glyphMask } = {}) {
+  const png = await page.screenshot({ scale: glyphMask ? 'device' : 'css', style });
+  return page.evaluate(async ({ png, glyphMask, samples }) => {
+    async function pixels(png) {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + png;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      return ctx.getImageData(0, 0, canvas.width, canvas.height);
+    }
 
+    const { data, width, height } = await pixels(png);
+    const mask = glyphMask ? (await pixels(glyphMask)).data : null;
+    const scale = width / innerWidth;
     const luminance = (rgb) => rgb.reduce((sum, byte, i) => {
       const v = byte / 255;
       return sum + [0.2126, 0.7152, 0.0722][i] * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
@@ -171,30 +177,34 @@ async function measureTextContrast(page, samples) {
 
     return samples.map(({ label, rects, color }) => {
       const [r, g, b, alpha = 1] = color.match(/\d+(?:\.\d+)?/g).map(Number);
+      const rgb = [r, g, b];
       let min = Infinity;
-      for (const { x, y, width, height } of rects) {
-        const left = Math.max(0, Math.ceil(x));
-        const top = Math.max(0, Math.ceil(y));
-        const w = Math.min(canvas.width, Math.floor(x + width)) - left;
-        const h = Math.min(canvas.height, Math.floor(y + height)) - top;
-        if (w <= 0 || h <= 0) continue;
-        const { data } = ctx.getImageData(left, top, w, h);
-        for (let i = 0; i < data.length; i += 4) {
-          const bg = [data[i], data[i + 1], data[i + 2]];
-          const fg = [r, g, b].map((channel, j) => alpha * channel + (1 - alpha) * bg[j]);
-          const l1 = luminance(fg);
-          const l2 = luminance(bg);
-          min = Math.min(min, (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05));
+      for (const rect of rects) {
+        const left = Math.max(0, Math.ceil(rect.left * scale));
+        const right = Math.min(width, Math.floor(rect.right * scale));
+        const top = Math.max(0, Math.ceil(rect.top * scale));
+        const bottom = Math.min(height, Math.floor(rect.bottom * scale));
+        for (let y = top; y < bottom; y++) {
+          for (let x = left; x < right; x++) {
+            const i = (y * width + x) * 4;
+            // Keep the solid part of the glyph and discard the anti-aliased edge.
+            if (mask && mask[i] < 204) continue;
+            const bg = [data[i], data[i + 1], data[i + 2]];
+            const fg = rgb.map((channel, index) => alpha * channel + (1 - alpha) * bg[index]);
+            const l1 = luminance(fg);
+            const l2 = luminance(bg);
+            min = Math.min(min, (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05));
+          }
         }
       }
-      return { label, luminance: luminance([r, g, b]), alpha, min };
+      return { label, min, alpha, luminance: luminance(rgb) };
     });
-  }, { png: png.toString('base64'), samples });
+  }, { png: png.toString('base64'), glyphMask: glyphMask?.toString('base64'), samples });
 }
 
-function assertTextContrast(samples) {
+function assertTextContrast(samples, background = '') {
   for (const { label, min } of samples) {
-    assert.ok(Number.isFinite(min) && min >= 4.5, `${label} contrast ${min.toFixed(2)}:1 must be at least 4.5:1`);
+    assert.ok(Number.isFinite(min) && min >= 4.5, `${label}${background} contrast ${min.toFixed(2)}:1 < 4.5:1 or missing glyphs`);
   }
   return Math.min(...samples.map(({ min }) => min));
 }
@@ -391,7 +401,32 @@ export async function verifySettingsUi(page, shotsDir) {
   await page.waitForFunction(() => document.getElementById('osQualityBtn').getAttribute('aria-expanded') === 'false');
 }
 
-async function assertVisibleHudForeground(page, expectedText) {
+const WHITE_HUD_PAINT = /^rgba?\(255, 255, 255(?:, (?:0\.9[2-9]\d*|1))?\)$/;
+const HUD_HIDE_MARKS = '#ocean-star-hud :is(svg, .os-zone-dot, .os-move-status-dot) { visibility: hidden !important; }';
+const HUD_GLYPH_MASK = `
+  ${HUD_HIDE_MARKS}
+  html, body { background: #000 !important; }
+  #game { visibility: hidden !important; }
+  #ocean-star-hud, #ocean-star-hud * {
+    background: none !important;
+    box-shadow: none !important;
+    border-color: transparent !important;
+    outline-color: transparent !important;
+    backdrop-filter: none !important;
+    text-shadow: none !important;
+    -webkit-text-fill-color: #fff !important;
+  }
+`;
+const HUD_BACKDROP = `
+  ${HUD_HIDE_MARKS}
+  #ocean-star-hud, #ocean-star-hud * { -webkit-text-fill-color: transparent !important; }
+`;
+const WHITE_SCENE = `
+  html, body { background: #fff !important; }
+  #game { visibility: hidden !important; }
+`;
+
+async function sampleVisibleHudForeground(page, expectedText) {
   const { samples, icons } = await page.locator('#ocean-star-hud').evaluate((hud) => {
     const visible = (el) => !el.closest('#osLoadingOverlay') &&
       el.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true });
@@ -436,37 +471,42 @@ async function assertVisibleHudForeground(page, expectedText) {
     assert.ok(paints.some(({ authored }) => authored === 'currentColor'), `${label} must use currentColor`);
     for (const { authored, color, opacity } of paints) {
       assert.ok(authored === null || authored === 'none' || authored === 'currentColor', `${label} hardcodes ${authored}`);
-      assert.ok(color === 'none' || (/^rgba?\(255, 255, 255(?:, (?:0\.9[2-9]\d*|1))?\)$/.test(color) && opacity >= 0.92),
+      assert.ok(color === 'none' || (WHITE_HUD_PAINT.test(color) && opacity >= 0.92),
         `${label} paints ${color} at opacity ${opacity}`);
     }
   }
 
-  // Sample the composited background across each text run with the glyphs and shadows hidden.
-  const mask = await page.addStyleTag({ content: `
-    #ocean-star-hud, #ocean-star-hud * {
-      -webkit-text-fill-color: transparent !important;
-      text-shadow: none !important;
-    }
-  ` });
+  // Read the backing pixels at the glyph positions with the white fill hidden and the halo intact.
+  const glyphMask = await page.screenshot({ scale: 'device', style: HUD_GLYPH_MASK });
+  const scene = await measureTextContrast(page, samples, { style: HUD_BACKDROP, glyphMask });
+  assert.deepEqual(scene.filter(({ luminance }) => luminance < 0.35), [], 'dark HUD text');
+  const whiteCount = scene.filter(({ luminance, alpha }) => luminance >= 0.8 && alpha >= 0.9).length;
+  assert.equal(whiteCount / samples.length, 1, `HUD text must be 100% white: ${JSON.stringify(scene)}`);
+  for (const { label, color } of samples) assert.match(color, WHITE_HUD_PAINT, label);
+  const sceneContrast = assertTextContrast(scene, ' over the game scene');
+  const bright = await measureTextContrast(page, samples, { style: HUD_BACKDROP + WHITE_SCENE, glyphMask });
+  const whiteContrast = assertTextContrast(bright, ' over a white scene');
+  return { count: samples.length, sceneContrast, whiteContrast };
+}
+
+async function assertVisibleHudForeground(page, expectedText) {
+  // Keep the FPS and altitude text stable while matching each glyph mask to the backing screenshots.
+  const resume = await page.evaluateHandle(() => {
+    const { hud } = window.__seer;
+    const recordFrame = hud.quality.recordFrame;
+    const setMoveState = hud.setMoveState;
+    hud.quality.recordFrame = () => {};
+    hud.setMoveState = () => {};
+    return () => {
+      hud.quality.recordFrame = recordFrame;
+      hud.setMoveState = setMoveState;
+    };
+  });
   try {
-    const scene = await measureTextContrast(page, samples);
-    const dark = scene.filter(({ luminance }) => luminance < 0.35);
-    assert.deepEqual(dark, [], 'HUD text must have no color with luminance below 0.35');
-    const white = scene.filter(({ luminance, alpha }) => luminance >= 0.80 && alpha >= 0.9);
-    assert.equal(white.length / scene.length, 1, `HUD text must be 100% white: ${JSON.stringify(scene)}`);
-    const sceneContrast = assertTextContrast(scene);
-    const brightScene = await page.addStyleTag({ content: `
-      html, body { background: #fff !important; }
-      #game { visibility: hidden !important; }
-    ` });
-    try {
-      const whiteContrast = assertTextContrast(await measureTextContrast(page, samples));
-      return { count: samples.length, sceneContrast, whiteContrast };
-    } finally {
-      await brightScene.evaluate((el) => el.remove());
-    }
+    return await sampleVisibleHudForeground(page, expectedText);
   } finally {
-    await mask.evaluate((el) => el.remove());
+    await resume.evaluate((restore) => restore());
+    await resume.dispose();
   }
 }
 
