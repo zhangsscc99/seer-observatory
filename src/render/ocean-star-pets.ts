@@ -7,6 +7,8 @@ import {
 import { createUnderwaterContactTextures } from './assets/ocean-star/contactShadow.ts';
 import { loadOceanStarPet } from './assets/ocean-star/glb-loader.ts';
 import { INSTANCE_PASS_LAYER } from './assets/ocean-star/instanceVisibility.ts';
+import { addBattleScorch } from './battle-vfx-materials.ts';
+import type { FireSkillPose } from './ocean-star-battle-motion.ts';
 import type { OceanStarMaterials } from './assets/ocean-star/materials.ts';
 import { OceanStarPetNames } from './ocean-star-pet-names.ts';
 
@@ -36,6 +38,7 @@ export class OceanStarPets {
   nameplates?: OceanStarPetNames;
   private companion?: PetBody;
   private opponent?: PetBody;
+  private opponentScorch?: THREE.Vector2;
   private wild?: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshToonMaterial>;
   private companionMaterial?: THREE.MeshToonMaterial;
   private companionBattleMaterial?: THREE.MeshToonMaterial;
@@ -103,6 +106,7 @@ export class OceanStarPets {
           this.wildFade.depthWrite = false;
           this.wildFade.forceSinglePass = true;
           this.opponent = new THREE.Mesh(asset.geometry, copyPetMaterial(asset.material));
+          this.opponentScorch = addBattleScorch(this.opponent.material);
           this.opponent.name = 'battle-beier';
           this.opponent.layers.set(INSTANCE_PASS_LAYER.main);
           this.opponent.receiveShadow = true;
@@ -201,17 +205,24 @@ export class OceanStarPets {
     staged: number,
     hitSide: BattleSide | undefined,
     flash: number,
-    playerLean = 0,
+    pose?: FireSkillPose,
+    scorch = 0,
+    skillTime = 0,
   ): void {
     if (this.selected === undefined) return;
     const { home, pitch, roll, tuck } = this.beier[this.selected];
     const opponent = this.opponent!;
     const companion = this.companion!;
     opponent.position.copy(enemy);
-    opponent.rotation.set(pitch * (1 - staged), enemyHeading, roll * (1 - staged), 'YXZ');
-    opponent.scale.set(home.height, home.height * (1 - 0.16 * tuck * (1 - staged)), home.height);
+    opponent.rotation.set(pitch * (1 - staged) + (pose?.enemyPitch ?? 0), enemyHeading,
+      roll * (1 - staged) + (pose?.enemyRoll ?? 0), 'YXZ');
+    opponent.scale.set(home.height, home.height * (1 - 0.16 * tuck * (1 - staged)) * (pose?.enemyHeight ?? 1), home.height);
     companion.position.copy(player);
-    companion.rotation.set(this.follow.pitch * (1 - staged) + playerLean, playerHeading, 0, 'YXZ');
+    companion.rotation.set(this.follow.pitch * (1 - staged) + (pose?.playerPitch ?? 0), playerHeading, 0, 'YXZ');
+    const width = pose ? 1 / Math.sqrt(pose.playerHeight * pose.playerLength) : 1;
+    companion.scale.set(COMPANION.height * width, COMPANION.height * (pose?.playerHeight ?? 1),
+      COMPANION.height * (pose?.playerLength ?? 1));
+    this.opponentScorch!.set(scorch, skillTime);
     this.flashBody(companion.material, this.companionMaterial!, hitSide === 'player' ? flash : 0);
     this.flashBody(opponent.material, this.wildMaterial!, hitSide === 'beier' ? flash : 0);
 
@@ -227,6 +238,8 @@ export class OceanStarPets {
     if (this.selected === undefined) return;
     this.selected = undefined;
     this.opponent!.visible = false;
+    this.opponentScorch!.set(0, 0);
+    this.companion!.scale.setScalar(COMPANION.height);
     this.companion!.material = this.companionMaterial!;
     this.wild!.material = this.wildMaterial!;
     this.refreshWild();

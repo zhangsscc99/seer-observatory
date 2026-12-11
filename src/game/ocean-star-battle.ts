@@ -28,10 +28,11 @@ export const BATTLE_CAPTURE_TURN_MS = 1520;
 export const BATTLE_PUSH_MS = 900;
 export const BATTLE_INTRO_MS = 1280;
 
+const CHARGE_IMPACT_MS = 470;
 export const FIRE_SKILL_TIMING = {
-  spark: { impactMs: 480, afterImpactMs: 730, hitStopMs: 0 },
-  'flame-wheel': { impactMs: 426, afterImpactMs: 1420, hitStopMs: 64 },
-  'blazing-charge': { impactMs: 426, afterImpactMs: 1500, hitStopMs: 108 },
+  spark: { impactMs: 510, afterImpactMs: 960, hitStopMs: 36, burns: false },
+  'flame-wheel': { impactMs: CHARGE_IMPACT_MS, afterImpactMs: 1420, hitStopMs: 64, burns: true },
+  'blazing-charge': { impactMs: CHARGE_IMPACT_MS, afterImpactMs: 1520, hitStopMs: 108, burns: true },
 } as const;
 export const BURN_TICKS_MS = [490, 990] as const;
 const BURN_DAMAGE = 2;
@@ -161,7 +162,7 @@ export class BeierBattle {
       return true;
     }
     const impactAge = now - this.impactAt;
-    if (action.effect && action.effect !== 'spark' && this.tickBurn(now, impactAge)) return true;
+    if (fire?.burns && this.tickBurn(now, impactAge)) return true;
     if (fire ? impactAge < fire.afterImpactMs : elapsed < (capture ? BATTLE_CAPTURE_TURN_MS : BATTLE_TURN_MS)) return false;
 
     const captured = this.captureResult === 'success';

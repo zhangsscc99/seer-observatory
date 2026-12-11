@@ -27,14 +27,16 @@ function failedThrows(inventory: Inventory): BeierBattle {
 
 function play(battle: BeierBattle, command: BattleCommand, now: number): number {
   assert.ok(battle.choose(command, now));
-  const { effect } = battle.animation.action!;
-  const fire = effect && FIRE_SKILL_TIMING[effect];
   const capture = command.kind === 'capture';
-  const strikeAt = now + (fire ? fire.impactMs : capture ? BATTLE_CAPTURE_IMPACT_MS : BATTLE_IMPACT_MS);
+  const effect = battle.animation.action?.effect;
+  const fire = effect ? FIRE_SKILL_TIMING[effect] : undefined;
+  const strikeAt = now + (fire?.impactMs ?? (capture ? BATTLE_CAPTURE_IMPACT_MS : BATTLE_IMPACT_MS));
   const nextTurn = fire ? strikeAt + fire.afterImpactMs : now + (capture ? BATTLE_CAPTURE_TURN_MS : BATTLE_TURN_MS);
   assert.ok(battle.advance(strikeAt));
-  if (fire && fire.hitStopMs > 0) {
-    for (const tick of BURN_TICKS_MS) battle.advance(strikeAt + tick);
+  if (fire?.burns) {
+    for (const tick of BURN_TICKS_MS) {
+      if (battle.snapshot.hp.beier > 0) assert.ok(battle.advance(strikeAt + tick));
+    }
   }
   assert.ok(battle.advance(nextTurn));
   if (battle.snapshot.action?.actor === 'beier') {
@@ -67,25 +69,29 @@ test('the intro eases in place from the original view to a two-shot and clears t
 
 test('PP is spent on selection, HP changes at impact and the log precedes the counterturn', () => {
   const battle = new BeierBattle(new Inventory(), () => 0.55);
-  assert.ok(BATTLE_TURN_MS >= 600 && BATTLE_TURN_MS <= 1000);
+  const { impactMs, afterImpactMs } = FIRE_SKILL_TIMING['blazing-charge'];
+  const nextTurn = impactMs + afterImpactMs;
   const initial = battle.snapshot;
-  assert.ok(battle.choose(TACKLE, 0));
-  assert.equal(battle.snapshot.pp[2], initial.pp[2] - 1);
-  assert.equal(battle.choose(TACKLE, 0), false);
-  assert.equal(battle.advance(BATTLE_IMPACT_MS - 1), false);
+  assert.ok(battle.choose(HEAVY, 0));
+  assert.equal(battle.snapshot.pp[1], initial.pp[1] - 1);
+  assert.equal(battle.choose(HEAVY, 0), false);
+  assert.equal(battle.advance(impactMs - 1), false);
   assert.deepEqual(battle.snapshot.hp, BATTLE_HP);
-  assert.ok(battle.advance(BATTLE_IMPACT_MS));
-  assert.equal(battle.snapshot.hit?.damage, 8);
-  assert.equal(battle.snapshot.hp.beier, BATTLE_HP.beier - 8);
+  assert.ok(battle.advance(impactMs));
+  assert.equal(battle.snapshot.hit?.damage, 31);
+  assert.equal(battle.snapshot.hp.beier, BATTLE_HP.beier - 31);
   assert.deepEqual(battle.snapshot.log, initial.log);
-  assert.ok(battle.advance(BATTLE_TURN_MS));
-  assert.match(battle.snapshot.log.at(-1)!, /撞击.*8/);
+  for (const tick of BURN_TICKS_MS) assert.ok(battle.advance(impactMs + tick));
+  assert.equal(battle.snapshot.hp.beier, 2);
+  assert.match(battle.snapshot.log.at(-3)!, /烈焰冲撞.*31/);
+  assert.equal(battle.advance(nextTurn - 1), false);
+  assert.ok(battle.advance(nextTurn));
   assert.equal(Boolean(battle.snapshot.hit), false);
   assert.equal(battle.snapshot.action?.name, PET_SPECIES.beier.skills[2].name);
-  assert.ok(battle.advance(BATTLE_TURN_MS + BATTLE_IMPACT_MS));
+  assert.ok(battle.advance(nextTurn + BATTLE_IMPACT_MS));
   assert.equal(battle.snapshot.hit?.target, 'player');
   assert.ok(battle.snapshot.hp.player < BATTLE_HP.player);
-  assert.ok(battle.advance(2 * BATTLE_TURN_MS));
+  assert.ok(battle.advance(nextTurn + BATTLE_TURN_MS));
   assert.ok(battle.snapshot.canChoose);
   assert.equal(battle.snapshot.round, 2);
 });
@@ -94,7 +100,6 @@ test('Tackle hits like the old basic attack and does not buff the next move', ()
   const battle = new BeierBattle(new Inventory(), () => 0);
   assert.equal(PET_SPECIES.yanhuohou.skills.length, 4);
   assert.deepEqual(PET_SPECIES.yanhuohou.skills.map(({ name }) => name), ['火花', '烈焰冲撞', '撞击', '火焰车']);
-  assert.deepEqual(PET_SPECIES.yanhuohou.skills.map(({ power }) => power), [40, 125, 32, 95]);
   assert.ok(battle.choose(TACKLE, 0));
   assert.equal(battle.snapshot.pp[2], 19);
   assert.ok(battle.advance(BATTLE_IMPACT_MS));
@@ -104,9 +109,9 @@ test('Tackle hits like the old basic attack and does not buff the next move', ()
   assert.match(battle.snapshot.log.at(-1)!, /撞击.*8 伤害/);
   assert.ok(battle.advance(BATTLE_TURN_MS + BATTLE_IMPACT_MS));
   assert.ok(battle.advance(2 * BATTLE_TURN_MS));
-  assert.ok(battle.choose(WHEEL, 2 * BATTLE_TURN_MS));
-  assert.ok(battle.advance(2 * BATTLE_TURN_MS + FIRE_SKILL_TIMING['flame-wheel'].impactMs));
-  assert.equal(battle.snapshot.hit?.damage, 24);
+  assert.ok(battle.choose(HEAVY, 2 * BATTLE_TURN_MS));
+  assert.ok(battle.advance(2 * BATTLE_TURN_MS + FIRE_SKILL_TIMING['blazing-charge'].impactMs));
+  assert.equal(battle.snapshot.hit?.damage, 29);
 });
 
 test('Beier can still guard against the next strike', () => {
@@ -118,37 +123,30 @@ test('Beier can still guard against the next strike', () => {
   assert.equal(battle.snapshot.hit?.damage, 16);
 });
 
-test('both charges damage on contact, then burn twice before the enemy acts', () => {
-  for (const [move, effect, damage] of [[WHEEL, 'flame-wheel', 24], [HEAVY, 'blazing-charge', 31]] as const) {
-    const battle = new BeierBattle(new Inventory(), () => 0);
-    const { impactMs, afterImpactMs } = FIRE_SKILL_TIMING[effect];
-    const impactAt = impactMs + 32;
-    assert.ok(battle.choose(move, 0));
-    assert.equal(battle.animation.action?.effect, effect);
-    assert.equal(battle.advance(impactMs - 1), false);
-    assert.ok(battle.advance(impactAt));
-    assert.equal(battle.animation.impactAt, impactAt);
-    assert.equal(battle.snapshot.hit?.damage, damage);
-    for (const [index, tick] of BURN_TICKS_MS.entries()) {
-      assert.equal(battle.advance(impactAt + tick - 1), false);
-      assert.ok(battle.advance(impactAt + tick));
-      assert.equal(battle.animation.impactAt, impactAt);
-      assert.deepEqual(battle.snapshot.hit, { target: 'beier', damage: 2, at: impactAt + tick, kind: 'burn' });
-      assert.equal(battle.snapshot.hp.beier, BATTLE_HP.beier - damage - 2 * (index + 1));
-    }
-    assert.match(battle.snapshot.log[1], new RegExp(`${battle.animation.action?.name}.*${damage} 伤害`));
-    assert.equal(battle.snapshot.log.filter((entry) => entry.includes('灼烧')).length, 2);
-    assert.equal(battle.advance(impactAt + afterImpactMs - 1), false);
-    assert.ok(battle.advance(impactAt + afterImpactMs));
-    assert.equal(battle.animation.action?.actor, 'beier');
-    assert.equal(battle.animation.hit, null);
+test('Flame Wheel uses power 95 and spaces burn ticks from the actual impact frame', () => {
+  const battle = new BeierBattle(new Inventory(), () => 0);
+  assert.deepEqual(PET_SPECIES.yanhuohou.skills.map(({ power }) => power), [40, 125, 32, 95]);
+  assert.ok(battle.choose(WHEEL, 40));
+  const { impactMs, afterImpactMs } = FIRE_SKILL_TIMING['flame-wheel'];
+  const lateImpact = 40 + impactMs + 52;
+  assert.ok(battle.advance(lateImpact));
+  assert.equal(battle.snapshot.hit?.damage, 24);
+  assert.equal(battle.snapshot.hp.beier, 13);
+  assert.equal(battle.advance(lateImpact + BURN_TICKS_MS[0] - 1), false);
+  for (const tick of BURN_TICKS_MS) {
+    assert.ok(battle.advance(lateImpact + tick));
+    assert.equal(battle.animation.impactAt, lateImpact);
+    assert.deepEqual(battle.snapshot.hit, { at: lateImpact + tick, damage: 2, target: 'beier', kind: 'burn' });
   }
+  assert.equal(battle.snapshot.hp.beier, 9);
+  assert.equal(battle.advance(lateImpact + afterImpactMs - 1), false);
+  assert.ok(battle.advance(lateImpact + afterImpactMs));
+  assert.equal(battle.snapshot.action?.actor, 'beier');
 });
 
-test('a lethal burn tick caps at remaining health and the skill resolves victory once', () => {
+test('a lethal burn tick caps at remaining health and resolves victory once', () => {
   const battle = new BeierBattle(new Inventory(), () => 0);
-  const spark = { kind: 'skill', slot: 0 } as const;
-  const start = play(battle, spark, 0);
+  const start = play(battle, { kind: 'skill', slot: 0 }, 0);
   assert.equal(battle.snapshot.hp.beier, 27);
   assert.ok(battle.choose(WHEEL, start));
   const { impactMs, afterImpactMs } = FIRE_SKILL_TIMING['flame-wheel'];

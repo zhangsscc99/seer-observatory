@@ -828,9 +828,10 @@ class OceanStarOutputPass extends OutputPass {
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), light);
         }
         if (uBattleHeat > 0.0) {
-          vec2 border = abs(centered) * 2.0;
-          float edge = smoothstep(0.52, 1.04, max(border.x, border.y) + 0.10 * min(border.x, border.y));
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.83, 0.12, 0.026), 0.48 * uBattleHeat * edge);
+          float border = 2.0 * max(abs(centered.x), abs(centered.y));
+          float heat = uBattleHeat * smoothstep(0.57, 1.0, border);
+          vec3 warm = mix(gl_FragColor.rgb * vec3(1.26, 0.74, 0.47), vec3(1.0, 0.19, 0.027), 0.48);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, warm, heat);
         }
       `)
       .replace('gl_FragColor = sRGBTransferOETF( gl_FragColor );', /* glsl */ `
@@ -982,13 +983,13 @@ export class OceanStarPostPipeline {
     if (center) uniforms.uBattleCenter.value.copy(center);
   }
 
-  setBattleHeat(strength: number): void {
-    this.outputPass.uniforms.uBattleHeat.value = strength;
-  }
-
   getBattleLens() {
     const { x, y, z, w } = this.outputPass.uniforms.uBattleLens.value as THREE.Vector4;
     return { distortion: x, vignette: y, flash: z, shockRadius: w };
+  }
+
+  setBattleHeat(strength: number): void {
+    this.outputPass.uniforms.uBattleHeat.value = strength;
   }
 
   getTier(): QualityTier {

@@ -13,7 +13,7 @@ const CAPSULE_TIERS = [
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 const selector = (command) => `#osBattle [data-command="${command}"]`;
-const pauseFrames = (page, frames) => page.evaluate((count) => new Promise((resolve) => {
+export const pauseFrames = (page, frames) => page.evaluate((count) => new Promise((resolve) => {
   const target = window.__frames + count;
   const frame = () => window.__frames >= target ? resolve() : requestAnimationFrame(frame);
   requestAnimationFrame(frame);
@@ -87,7 +87,7 @@ async function observeIntro(page) {
   });
 }
 
-export async function startBattle(page, target, input = 'touch') {
+async function startBattle(page, target, input = 'touch') {
   if (input === 'press') {
     const input = await page.context().newCDPSession(page);
     try {
@@ -514,7 +514,7 @@ async function verifyReturn(page, start, count) {
   return error;
 }
 
-export async function leaveResult(page, title) {
+async function leaveResult(page, title) {
   const result = page.locator('.os-battle-result');
   await result.waitFor({ state: 'visible' });
   assert.equal(await result.locator('h2').innerText(), title);
