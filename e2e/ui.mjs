@@ -57,8 +57,8 @@ export async function verifyLoadingProgress(page, shotsDir) {
   const activeTip = page.locator('.os-load-tip[aria-hidden="false"]');
   const firstTip = await activeTip.textContent();
   const card = page.locator('#osLoadingScreen .os-loading-card');
-  assert.equal(await page.locator('#osLoadingTitle').textContent(), '海洋星');
-  assert.doesNotMatch(await card.innerText(), /浅滩|珊瑚/);
+  assert.equal(await page.locator('#osLoadingTitle').textContent(), '海洋星浅水区');
+  assert.doesNotMatch(await page.locator('body').innerText(), /浅滩/);
   const bounds = await card.boundingBox();
   const styles = await card.evaluate((el) => ({
     background: getComputedStyle(el).backgroundImage,
@@ -256,11 +256,11 @@ async function verifyMainHudLayout(page) {
   });
   assert.deepEqual([width, height], [390, 844]);
   assert.ok(card.visible && title.visible && subtitle.visible && hint.visible, 'HUD location and help must be visible');
-  assert.equal(title.text, '海洋星');
+  assert.equal(title.text, '海洋星浅水区');
   assert.match(subtitle.text, /^(左岩壁区 · 气孔青岩与叶纹石碑|中央沙路|右台地区 · 层叠砂岩与水晶洞口)$/);
   assert.ok(title.box.bottom <= subtitle.box.top, 'location title and subtitle must be on separate lines');
   assert.ok(card.box.left >= 8 && card.box.left <= 18 && card.box.top >= 8 && card.box.top <= 18);
-  assert.equal(sceneSwitch.text, '前往深水区');
+  assert.equal(sceneSwitch.text, '前往海洋星深水区');
   assert.ok(sceneSwitch.visible && sceneSwitch.box.width >= 48 && sceneSwitch.box.height >= 48);
   assert.ok(sceneSwitch.box.left === card.box.left && sceneSwitch.box.top > card.box.bottom);
 
@@ -365,6 +365,7 @@ export async function verifySettingsUi(page, shotsDir) {
   await settings.click();
   await page.waitForFunction(() => getComputedStyle(document.getElementById('osQualityPanel')).opacity === '1');
   assert.equal(await settings.getAttribute('aria-expanded'), 'true');
+  assert.doesNotMatch(await page.locator('body').innerText(), /浅滩/);
   assert.equal(await panel.locator('[data-quality][aria-pressed="true"]').getAttribute('data-quality'), 'medium');
   await verifyHudGlass(page, {
     '#osQualityPanel': 0.14,
@@ -521,7 +522,7 @@ async function assertVisibleHudForeground(page, expectedText) {
 
 export async function verifyHudForeground(page) {
   const fps = page.locator('#osFps');
-  const coreText = ['海洋星', '中央沙路', '前往深水区', '左摇杆移动 · 右滑转视角', '冲刺', '上浮', '下沉', '背包'];
+  const coreText = ['海洋星浅水区', '中央沙路', '前往海洋星深水区', '左摇杆移动 · 右滑转视角', '冲刺', '上浮', '下沉', '背包'];
   const idle = await assertVisibleHudForeground(page, [...coreText, 'FPS']);
 
   await fps.click();

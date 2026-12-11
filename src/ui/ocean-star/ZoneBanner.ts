@@ -1,21 +1,22 @@
-import { OCEAN_STAR, zoneLabel, type ZoneId } from '../../game/ocean-star.ts';
+import { zoneLabel, type ZoneId } from '../../game/ocean-star.ts';
 import { iconCompass } from './icons.ts';
 
 export class ZoneBanner {
   readonly el: HTMLDivElement;
+  private readonly heading: HTMLSpanElement;
   private readonly textEl: HTMLSpanElement;
 
-  constructor() {
+  constructor(sceneTitle: string) {
     this.el = document.createElement('div');
     this.el.className = 'os-zone-banner os-glass';
     this.el.id = 'osZoneBanner';
 
     const title = document.createElement('h1');
     title.className = 'os-zone-title';
-    const heading = document.createElement('span');
-    heading.className = 'os-zone-heading';
-    heading.textContent = OCEAN_STAR.title;
-    title.append(iconCompass(14), heading);
+    this.heading = document.createElement('span');
+    this.heading.className = 'os-zone-heading';
+    this.setTitle(sceneTitle);
+    title.append(iconCompass(14), this.heading);
 
     const sub = document.createElement('div');
     sub.className = 'os-zone-sub';
@@ -29,6 +30,10 @@ export class ZoneBanner {
 
     this.el.append(title, sub);
     this.setZone('center-path');
+  }
+
+  setTitle(title: string): void {
+    this.heading.textContent = title;
   }
 
   setZone(zone: ZoneId): void {

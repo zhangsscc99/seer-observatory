@@ -1,7 +1,7 @@
-# OCEAN-STAR — 海洋星 · 海底珊瑚浅滩（`ocean-star`）场景设计文档（第三阶段：海底重构 + 4 轮 REF5/REF6 视觉迭代）
+# OCEAN-STAR — 海洋星浅水区（`ocean-star`）场景设计文档（第三阶段：海底重构 + 4 轮 REF5/REF6 视觉迭代）
 
 - 场景 ID：`ocean-star`
-- 入口：根路径 `/` 直接进入海洋星（带赛尔主角第三人称），`?scene=ocean-star` 仍可直达；严格遵守 §0 **零占位、全量 21 件资产并行加载完毕后一次性 reveal**（加载期间展示海洋星主题进度页，失败可原地重试、绝不退回程序化占位）
+- 根路径 `/` 和 `?scene=ocean-star` 都可直达海洋星浅水区（带赛尔主角第三人称）。进入时展示加载进度，按 §0 **零占位、全量 21 件资产并行加载完毕后一次性 reveal**（失败可原地重试）。
 - 唯一参考标准：[docs/OCEAN-STAR-REFERENCE.md](./OCEAN-STAR-REFERENCE.md)（**版式与 8 地标按 REF1**；**海底世界观、青蓝环境基调与 3D 体积分层按 §7 + REF5 / REF6**；纵深、沙路焦散与符文小件参考 REF2 / REF3 / REF4）
 - 美术定位：**二次元卡通渲染（《原神》式 3 阶平滑硬边 Ramp + 冷靛阴影 + 边缘光）海底珊瑚浅滩**——上方为动态波纹水面穹顶（零天空/云/太阳/地平线），主光自水面自上而下配合 7 道体积光束（god rays）、三层水下青蓝散射雾、湿沙反光与双层流动细丝 Voronoi 焦散、5 柱上升菲涅尔气泡串、2 群远景鱼群剪影、140 粒悬浮海洋微粒与水流摆动海草；后处理走 `EffectComposer`（深度/亮度冷靛屏幕空间描边 + 克制 Bloom + SMAA/FXAA + ACES Filmic，支持 `high / medium / low` 移动端降级）。
 - 配套文档：技术选型自评 [docs/OCEAN-STAR-TECH.md](./OCEAN-STAR-TECH.md) ｜ 画质方法论与 Agent 提示词体系 [docs/OCEAN-STAR-LOOK-PROMPTS.md](./OCEAN-STAR-LOOK-PROMPTS.md)

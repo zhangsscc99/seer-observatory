@@ -2,6 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+// src/game/ocean-star-names.ts
+var SHALLOW_WATER_TITLE = "\u6D77\u6D0B\u661F\u6D45\u6C34\u533A";
+
 // src/game/rng.ts
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -59,7 +62,7 @@ var FOREGROUND_FRAME_SPECS = [
 ];
 var OCEAN_STAR = {
   id: "ocean-star",
-  title: "\u6D77\u6D0B\u661F",
+  title: SHALLOW_WATER_TITLE,
   spawn: { x: 0.25, y: 0, z: 6, heading: Math.PI },
   playerRadius: 0.42,
   playerHeight: 1.35,
@@ -128,12 +131,12 @@ var SOUTH_PRIMARY_RGB = { r: 204, g: 158, b: 58 };
 var BIOME_SPECS = {
   core: {
     id: "core",
-    nameZh: "\u6838\u5FC3\u6D45\u6EE9",
+    nameZh: "\u6838\u5FC3\u6D45\u6C34\u533A",
     subtitleZh: "\u6696\u767D\u6C99 + \u9752\u84DD \xB7 \u6700\u4EAE\u6D45\u6C34\u73CA\u745A\u9053",
     waypoint: { x: 0.2, z: 2 },
     camera: {
       name: "biome-core",
-      label: "\u751F\u6001\u5E26 1 \xB7 \u6838\u5FC3\u6D45\u6EE9",
+      label: "\u751F\u6001\u5E26 1 \xB7 \u6838\u5FC3\u6D45\u6C34\u533A",
       pos: { x: 0.2, y: 1.9, z: 5.8 },
       lookAt: { x: -0.5, y: 7.7, z: -5.2 },
       fov: 54

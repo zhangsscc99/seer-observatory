@@ -13,6 +13,11 @@ const world = OCEAN_STAR_SCENES.deep.buildWorld();
 const dt = 1 / 60;
 const input = { moveX: 0, moveY: 0, camYaw: 0, run: false };
 
+test('A86 both scenes expose their full display names under the existing IDs', () => {
+  assert.equal(OCEAN_STAR_SCENES['ocean-star'].title, '海洋星浅水区');
+  assert.equal(OCEAN_STAR_SCENES.deep.title, '海洋星深水区');
+});
+
 test('A84 deep supply sites have fixed poses on clear, walkable ground away from spawn', () => {
   const sites = buildDeepSupplySites();
   assert.equal(sites.length, 3);

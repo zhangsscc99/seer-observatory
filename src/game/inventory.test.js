@@ -2,6 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+// src/game/ocean-star-names.ts
+var SHALLOW_WATER_TITLE = "\u6D77\u6D0B\u661F\u6D45\u6C34\u533A";
+
 // src/game/inventory.ts
 var BASIC_ATTACK_POWER = 32;
 var PET_SPECIES = {
@@ -28,7 +31,7 @@ var PET_SPECIES = {
     element: "\u6C34\u7CFB",
     temperament: "\u6C89\u7740",
     role: "\u91CE\u751F\u7CBE\u7075",
-    habitat: "\u6D77\u6D0B\u661F",
+    habitat: SHALLOW_WATER_TITLE,
     habits: "\u5E38\u5728\u73CA\u745A\u95F4\u7F13\u6E38\uFF0C\u9047\u5230\u52A8\u9759\u4F1A\u7F29\u8FDB\u58F3\u91CC\u3002",
     starter: { level: 8, xp: 0, xpNext: 300 },
     skills: [

@@ -1,7 +1,8 @@
-// Pure game-logic & layout data for Ocean Star · Coral Shoal (海洋星 · 珊瑚浅滩).
+// Pure game-logic & layout data for Ocean Star shallow water (海洋星浅水区).
 // Strictly Three.js-free (AGENTS.md rule). Every coordinate, heightfield formula,
 // terrain material blend weight, anchor, walkable surface, physical enclosure collider,
 // 150+ density scatter rule, camera preset, and flood-fill verifier lives here as single source of truth.
+import { SHALLOW_WATER_TITLE } from './ocean-star-names.ts';
 import { clamp, mulberry32 } from './rng.ts';
 
 export interface Vec3 {
@@ -453,7 +454,7 @@ export const OCEAN_STAR_CAMERAS = {
 
 export const OCEAN_STAR = {
   id: 'ocean-star',
-  title: '海洋星',
+  title: SHALLOW_WATER_TITLE,
   spawn: { x: 0.25, y: 0, z: 6.0, heading: Math.PI },
   playerRadius: 0.42,
   playerHeight: 1.35,
@@ -699,12 +700,12 @@ const SOUTH_PRIMARY_RGB: RgbColor = { r: 204, g: 158, b: 58 };
 export const BIOME_SPECS: Record<BiomeId, BiomeSpec> = {
   core: {
     id: 'core',
-    nameZh: '核心浅滩',
+    nameZh: '核心浅水区',
     subtitleZh: '暖白沙 + 青蓝 · 最亮浅水珊瑚道',
     waypoint: { x: 0.2, z: 2.0 },
     camera: {
       name: 'biome-core',
-      label: '生态带 1 · 核心浅滩',
+      label: '生态带 1 · 核心浅水区',
       pos: { x: 0.2, y: 1.9, z: 5.8 },
       lookAt: { x: -0.5, y: 7.7, z: -5.2 },
       fov: 54,
