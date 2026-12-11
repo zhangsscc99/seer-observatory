@@ -11,8 +11,6 @@ export {
 export {
   OCEAN_STAR_THEME,
   OCEAN_STAR_CSS_VARS,
-  ZONE_VISUALS,
   applyOceanStarTheme,
   detectGlassFallback,
-  type ZoneVisual,
 } from './theme.ts';

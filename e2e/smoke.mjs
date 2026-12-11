@@ -2186,7 +2186,7 @@ try {
   const follow = await verifyCompanionFollow(page);
   step(`A61 10s follow: distance σ=${follow.deviation.toFixed(3)}m, peak speed=${(follow.petSpeed / follow.playerSpeed).toFixed(3)}× hero, max step=${follow.maxStep.toFixed(3)}m, clearance ≥${follow.closest.toFixed(3)}m, zero cropped portrait frames at full zoom-out`);
   await verifyPortraitHud(page, uiShotsDir);
-  step('A62 portrait HUD white glass, no controls hint, custom icons, press scale and tabular numbers verified');
+  step('A65 portrait HUD: location, reset/sound, help and three round action buttons in reference positions');
   await verifySettingsUi(page, uiShotsDir);
   step('A62 portrait settings white glass, controls and safe area verified');
   const foreground = await verifyHudForeground(page);

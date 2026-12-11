@@ -55,7 +55,6 @@ export class OceanStarHud {
     this.errorAlert = new ErrorAlert();
     if (opts.quality) {
       this.quality = new QualityControls(opts.quality.tier, opts.quality.onSelect);
-      this.touchPad.topCluster.append(this.quality.settings);
     }
 
     this.moveStatusEl = document.createElement('div');
@@ -71,12 +70,24 @@ export class OceanStarHud {
     this.moveStatusText.className = 'os-move-status-text';
     this.moveStatusEl.append(this.moveStatusDot, this.moveStatusText);
 
+    const location = document.createElement('div');
+    location.className = 'os-location';
+    location.append(this.banner.el, this.moveStatusEl);
+
+    const controlsHint = document.createElement('div');
+    controlsHint.id = 'osControlsHint';
+    controlsHint.className = 'os-controls-hint os-glass';
+    controlsHint.textContent = '左摇杆移动 · 右滑转视角';
+
+    const bottomRow = document.createElement('div');
+    bottomRow.className = 'os-bottom-row';
+    bottomRow.append(controlsHint, this.touchPad.bottomCluster);
+
     this.mount.replaceChildren(
-      this.banner.el,
-      this.moveStatusEl,
+      location,
       this.touchPad.topCluster,
-      ...(this.quality ? [this.quality.fps, this.quality.panel] : []),
-      this.touchPad.bottomCluster,
+      ...(this.quality ? [this.quality.toolbar, this.quality.panel] : []),
+      bottomRow,
       this.toast.el,
       this.loading.el,
       this.errorAlert.el,

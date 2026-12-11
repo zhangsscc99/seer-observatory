@@ -32,8 +32,8 @@ export class TouchPad {
     this.resetBtn.type = 'button';
     this.resetBtn.id = 'osResetBtn';
     this.resetBtn.className = 'os-btn os-btn-icon os-glass';
-    this.resetBtn.setAttribute('aria-label', '回到起点');
-    this.resetBtn.title = '回到起点 (R)';
+    this.resetBtn.setAttribute('aria-label', '重置视角并回到起点');
+    this.resetBtn.title = '重置视角并回到起点 (R)';
     this.resetBtn.appendChild(iconReset(20));
 
     this.muteBtn = document.createElement('button');
@@ -58,7 +58,7 @@ export class TouchPad {
     const sprintLabel = document.createElement('span');
     sprintLabel.className = 'os-sprint-label';
     sprintLabel.textContent = '冲刺';
-    this.sprintBtn.append(iconSprint(21), sprintLabel);
+    this.sprintBtn.append(iconSprint(18), sprintLabel);
 
     this.ascendBtn = document.createElement('button');
     this.ascendBtn.type = 'button';
@@ -69,7 +69,7 @@ export class TouchPad {
     const ascendLabel = document.createElement('span');
     ascendLabel.className = 'os-ascend-label';
     ascendLabel.textContent = '上浮';
-    this.ascendBtn.append(iconAscend(21), ascendLabel);
+    this.ascendBtn.append(iconAscend(18), ascendLabel);
 
     this.descendBtn = document.createElement('button');
     this.descendBtn.type = 'button';
@@ -80,7 +80,7 @@ export class TouchPad {
     const descendLabel = document.createElement('span');
     descendLabel.className = 'os-descend-label';
     descendLabel.textContent = '下沉';
-    this.descendBtn.append(iconDescend(21), descendLabel);
+    this.descendBtn.append(iconDescend(18), descendLabel);
 
     this.bottomCluster.append(this.sprintBtn, this.ascendBtn, this.descendBtn);
 

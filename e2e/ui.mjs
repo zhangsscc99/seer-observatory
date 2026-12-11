@@ -203,19 +203,73 @@ async function verifyHudGlass(page, surfaces) {
   const styles = await page.evaluate((selectors) => selectors.map((selector) => {
     const style = getComputedStyle(document.querySelector(selector));
     return {
-      selector, radius: style.borderRadius, backdrop: style.backdropFilter,
+      selector, backdrop: style.backdropFilter,
       background: style.backgroundImage, tint: style.backgroundColor, border: style.borderTop, shadow: style.boxShadow,
     };
   }), Object.keys(surfaces));
-  for (const { selector, radius, backdrop, background, tint, border, shadow } of styles) {
-    assert.equal(radius, selector.startsWith('.os-stick') ? '50%' : '20px', selector);
-    const brightness = selector === '#osQualityPanel' ? 0.25 : 0.35;
-    assert.equal(backdrop, selector.startsWith('.os-stick')
-      ? 'blur(16px) saturate(1.05)' : `blur(16px) saturate(1.05) brightness(${brightness})`, selector);
+  for (const { selector, backdrop, background, tint, border, shadow } of styles) {
+    if (selector.startsWith('.os-quality-') || selector === '.os-restore-fps') {
+      assert.equal(backdrop, 'none', `${selector} uses the settings panel's blurred backdrop`);
+    } else {
+      assert.match(backdrop, /blur\([1-9]/, selector);
+    }
     assert.equal(background, 'none', selector);
     assert.equal(tint, `rgba(255, 255, 255, ${surfaces[selector]})`, selector);
     assert.equal(border, '1px solid rgba(255, 255, 255, 0.35)', selector);
     assert.equal(shadow, 'rgba(0, 0, 0, 0.08) 0px 1px 3px 0px', selector);
+  }
+}
+
+async function verifyMainHudLayout(page) {
+  const { card, title, subtitle, hint, top, actions, width, height } = await page.locator('#ocean-star-hud').evaluate((hud) => {
+    const box = (el) => el.getBoundingClientRect().toJSON();
+    const read = (el) => ({
+      box: box(el), text: el.textContent.trim(), visible: el.checkVisibility({ visibilityProperty: true }),
+      radius: getComputedStyle(el).borderRadius,
+    });
+    const hintEl = hud.querySelector('#osControlsHint');
+    return {
+      card: read(hud.querySelector('#osZoneBanner')),
+      title: read(hud.querySelector('.os-zone-heading')),
+      subtitle: read(hud.querySelector('#osZoneText')),
+      hint: { ...read(hintEl), fits: hintEl.scrollWidth === hintEl.clientWidth && getComputedStyle(hintEl).whiteSpace === 'nowrap' },
+      top: Array.from(hud.querySelectorAll('.os-top-actions > button'), (el) => ({ id: el.id, ...read(el) })),
+      actions: Array.from(hud.querySelectorAll('#osBottomActions > button:not(#osInventoryBtn)'), (el) => ({
+        ...read(el), icon: box(el.querySelector('svg')), label: box(el.querySelector('span')),
+      })),
+      width: innerWidth,
+      height: innerHeight,
+    };
+  });
+  assert.deepEqual([width, height], [390, 844]);
+  assert.ok(card.visible && title.visible && subtitle.visible && hint.visible, 'HUD location and help must be visible');
+  assert.equal(title.text, '海洋星 · 珊瑚浅滩');
+  assert.match(subtitle.text, /^(左岩壁区 · 气孔青岩与叶纹石碑|中央沙路 · 珊瑚浅滩主道|右台地区 · 层叠砂岩与水晶洞口)$/);
+  assert.ok(title.box.bottom <= subtitle.box.top, 'location title and subtitle must be on separate lines');
+  assert.ok(card.box.left >= 8 && card.box.left <= 18 && card.box.top >= 8 && card.box.top <= 18);
+
+  assert.deepEqual(top.map(({ id }) => id), ['osResetBtn', 'osMuteBtn']);
+  assert.ok(card.box.right < top[0].box.left && top[0].box.right < top[1].box.left);
+  assert.ok(top.every(({ box }) => Math.abs(box.top - card.box.top) < 1));
+  assert.ok(width - top[1].box.right >= 8 && width - top[1].box.right <= 18);
+
+  assert.equal(hint.text, '左摇杆移动 · 右滑转视角');
+  assert.equal(hint.radius, '999px');
+  assert.ok(hint.fits && hint.box.left === card.box.left);
+  assert.deepEqual(actions.map(({ text }) => text), ['冲刺', '上浮', '下沉']);
+  assert.ok(hint.box.right < actions[0].box.left && actions[0].box.left < width / 2);
+  assert.ok(actions[0].box.right < actions[1].box.left && actions[1].box.right < actions[2].box.left);
+  assert.ok(actions.every(({ box }) => Math.abs(box.bottom - actions[0].box.bottom) < 1));
+  assert.ok(Math.abs(actions[0].box.bottom - hint.box.bottom) < 12);
+  assert.ok(height - actions[0].box.bottom >= 12 && height - actions[0].box.bottom <= 22);
+  assert.ok(Math.abs(actions[2].box.right - top[1].box.right) < 1);
+  for (const { box, visible, radius } of [...top, ...actions]) {
+    assert.ok(visible && box.width >= 48 && box.height >= 48);
+    assert.ok(Math.abs(box.width / box.height - 1) <= 0.05, `button is ${box.width}×${box.height}`);
+    assert.equal(radius, '50%');
+  }
+  for (const { icon, label, text } of actions) {
+    assert.ok(icon.width > 0 && icon.bottom < label.top && label.width > 0, `${text} must sit under its icon`);
   }
 }
 
@@ -232,6 +286,7 @@ export async function verifyPortraitHud(page, shotsDir) {
   });
   assert.equal(grid, '12px');
   assert.deepEqual(fallbackFilters, ['none', 'none'], 'HUD surfaces need a blur-free fallback');
+  await verifyMainHudLayout(page);
   await verifyHudGlass(page, {
     '#osZoneBanner': 0.14,
     '#osResetBtn': 0.08,
@@ -243,14 +298,14 @@ export async function verifyPortraitHud(page, shotsDir) {
     '#osDescendBtn': 0.14,
     '#osInventoryBtn': 0.14,
     '#osMoveStatus': 0.08,
+    '#osControlsHint': 0.08,
     '#osToast': 0.08,
     '.os-stick': 0.08,
     '.os-stick-knob': 0.14,
   });
   assert.equal(await fps.evaluate((el) => getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')), true);
   assert.doesNotMatch(await page.locator('body').innerHTML(), EMOJI);
-  assert.equal(await page.locator('#osControlsHint, .os-hint, [aria-label="操作引导"]').count(), 0);
-  assert.equal(await page.locator(':is(.os-top-actions, .os-bottom-actions) button > svg, #osFps > svg').count(), 8);
+  assert.equal(await page.locator(':is(.os-top-actions, .os-quality-toolbar, .os-bottom-actions) button > svg').count(), 8);
 
   const safeBounds = await page.evaluate(() => {
     const style = document.documentElement.style;
@@ -269,7 +324,7 @@ export async function verifyPortraitHud(page, shotsDir) {
   }
 
   if (shotsDir) {
-    await page.screenshot({ path: path.join(shotsDir, 'a62-hud-390x844.png'), scale: 'css' });
+    await page.screenshot({ path: path.join(shotsDir, 'a65-hud-390x844.png'), scale: 'css' });
   }
 
   const sprint = page.locator('#osSprintBtn');
@@ -329,7 +384,7 @@ export async function verifySettingsUi(page, shotsDir) {
   }
 
   if (shotsDir) {
-    await page.screenshot({ path: path.join(shotsDir, 'a62-settings-390x844.png'), scale: 'css' });
+    await page.screenshot({ path: path.join(shotsDir, 'a65-settings-390x844.png'), scale: 'css' });
   }
   await panel.getByRole('button', { name: '关闭画质设置' }).click();
   await panel.waitFor({ state: 'hidden' });
@@ -417,7 +472,7 @@ async function assertVisibleHudForeground(page, expectedText) {
 
 export async function verifyHudForeground(page) {
   const fps = page.locator('#osFps');
-  const coreText = ['珊瑚浅滩', '中央沙路', '冲刺', '上浮', '下沉', '背包'];
+  const coreText = ['海洋星 · 珊瑚浅滩', '中央沙路 · 珊瑚浅滩主道', '左摇杆移动 · 右滑转视角', '冲刺', '上浮', '下沉', '背包'];
   const idle = await assertVisibleHudForeground(page, [...coreText, 'FPS']);
 
   await fps.click();
@@ -436,6 +491,31 @@ export async function verifyHudForeground(page) {
     await page.evaluate(() => window.__seer.hud.hideToast());
     await page.locator('#osToast').waitFor({ state: 'hidden' });
   }
+
+  const ascend = await page.locator('#osAscendBtn').boundingBox();
+  await page.mouse.move(ascend.x + ascend.width / 2, ascend.y + ascend.height / 2);
+  await page.mouse.down();
+  try {
+    await page.waitForFunction(() => window.__seer.walker.altitude >= 0.5);
+  } finally {
+    await page.mouse.up();
+  }
+  const moveStatus = page.locator('#osMoveStatus');
+  await page.waitForFunction(() => {
+    const status = document.getElementById('osMoveStatus');
+    return status.dataset.mode === 'hover' && getComputedStyle(status).opacity === '1';
+  });
+  assert.match(await moveStatus.textContent(), /^水中悬浮 · \+\d+\.\dm$/);
+  const depthLayout = await moveStatus.evaluate((el) => {
+    const status = el.getBoundingClientRect();
+    const card = document.getElementById('osZoneBanner').getBoundingClientRect();
+    return { gap: status.top - card.bottom, sharesLeftEdge: status.left === card.left, radius: getComputedStyle(el).borderRadius };
+  });
+  assert.ok(depthLayout.gap >= 6 && depthLayout.gap <= 14 && depthLayout.sharesLeftEdge);
+  assert.equal(depthLayout.radius, '999px');
+  const hovering = await assertVisibleHudForeground(page, [...coreText, 'ms', '水中悬浮']);
+  await page.evaluate(() => window.__seer.oceanStar.resetToSpawn(window.__seer.cam));
+  await moveStatus.waitFor({ state: 'hidden' });
 
   await fps.click();
   const panel = page.getByRole('dialog', { name: '画质设置' });
@@ -463,5 +543,5 @@ export async function verifyHudForeground(page) {
     await page.evaluate(() => window.__seer.hud.hideError());
     await page.locator('#osErrorAlert').waitFor({ state: 'hidden' });
   }
-  return { idle, active, settings, fallback, error };
+  return { idle, active, hovering, settings, fallback, error };
 }

@@ -1,10 +1,8 @@
 import { OCEAN_STAR, zoneLabel, type ZoneId } from '../../game/ocean-star.ts';
 import { iconCompass } from './icons.ts';
-import { ZONE_VISUALS } from './theme.ts';
 
 export class ZoneBanner {
   readonly el: HTMLDivElement;
-  private readonly dotEl: HTMLSpanElement;
   private readonly textEl: HTMLSpanElement;
   private currentZone: ZoneId | null = null;
 
@@ -13,37 +11,33 @@ export class ZoneBanner {
     this.el.className = 'os-zone-banner os-glass';
     this.el.id = 'osZoneBanner';
 
-    const mark = iconCompass(26);
-    mark.classList.add('os-zone-mark');
-
-    const copy = document.createElement('div');
     const title = document.createElement('h1');
-    title.className = 'os-zone-heading';
-    title.textContent = '珊瑚浅滩';
-    title.setAttribute('aria-label', OCEAN_STAR.title);
+    title.className = 'os-zone-title';
+    const heading = document.createElement('span');
+    heading.className = 'os-zone-heading';
+    heading.textContent = OCEAN_STAR.title;
+    title.append(iconCompass(14), heading);
 
     const sub = document.createElement('div');
     sub.className = 'os-zone-sub';
-    this.dotEl = document.createElement('span');
-    this.dotEl.className = 'os-zone-dot';
-    this.dotEl.setAttribute('aria-hidden', 'true');
+    const dot = document.createElement('span');
+    dot.className = 'os-zone-dot';
+    dot.setAttribute('aria-hidden', 'true');
     this.textEl = document.createElement('span');
     this.textEl.className = 'os-zone-text';
     this.textEl.id = 'osZoneText';
-    sub.append(this.dotEl, this.textEl);
+    sub.append(dot, this.textEl);
 
-    copy.append(title, sub);
-    this.el.append(mark, copy);
+    this.el.append(title, sub);
     this.setZone('center-path');
   }
 
   setZone(zone: ZoneId): void {
     if (zone === this.currentZone) return;
     this.currentZone = zone;
-    const vis = ZONE_VISUALS[zone];
-    this.dotEl.style.opacity = String(vis.markerOpacity);
-    this.textEl.textContent = vis.shortName;
-    this.el.title = zoneLabel(zone);
+    const label = zoneLabel(zone);
+    this.textEl.textContent = label;
+    this.el.title = label;
     this.el.dataset.zone = zone;
   }
 }
