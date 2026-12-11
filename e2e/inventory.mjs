@@ -218,7 +218,7 @@ export async function verifyInventory(page, shotsDir) {
   assert.equal(await entries.count(), 2);
   assert.deepEqual(await entries.locator('h3').allTextContents(), ['炎火猴', '贝尔']);
   assert.match(await entries.nth(0).textContent(), /008.*火系.*玩家精灵.*跟随玩家.*栖息地.*随玩家探索/s);
-  assert.match(await entries.nth(1).textContent(), /019.*水系.*野生精灵.*缩进壳.*栖息地.*珊瑚浅滩/s);
+  assert.match(await entries.nth(1).textContent(), /019.*水系.*野生精灵.*缩进壳.*栖息地.*海洋星/s);
   await verifyCodexThumbnails(page, entries);
   await selectCategory('精灵');
 

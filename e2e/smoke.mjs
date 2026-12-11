@@ -21,6 +21,7 @@ import { verifyInventory } from './inventory.mjs';
 import { verifyOceanStarBattle } from './ocean-star-battle.mjs';
 import { verifyCompanionFollow, verifyOceanStarPets } from './ocean-star-pets.mjs';
 import { verifyQualityControls } from './quality.mjs';
+import { verifySceneSwitch } from './scene-switch.mjs';
 import {
   captureLoadingCompletion, installLoadingProbe, verifyHudForeground, verifyLoadingProgress, verifyLoadingReveal,
   verifyNoUiEmoji, verifyPortraitHud, verifySettingsUi,
@@ -2197,6 +2198,8 @@ try {
   await verifyQualityControls(page, shotsDir);
   step('A50/A51 medium default, saved tier, once-per-second FPS, 3 real rendering profiles, textured next frame and stable player/camera');
   await page.keyboard.press('Escape');
+  await verifySceneSwitch(page, process.env.SEER_SCENE_SHOTS ? path.join(ROOT, 'e2e/shots/scene-switch') : undefined);
+  step('A68 Ocean Star HUD and mobile scene switch: two scene IDs, one loading screen per trip, same player, spawn reset and walking');
   const { fireYaw, beierYaw } = await verifyInventory(page,
     process.env.SEER_INVENTORY_SHOTS ? path.join(ROOT, 'e2e/shots/inventory') : undefined);
   step(`A59/A60 two bag categories and owned pets, GLB codex thumbnails and links, 3s preview yaw ${fireYaw.toFixed(2)}°/${beierYaw.toFixed(2)}°, storage and input isolation`);

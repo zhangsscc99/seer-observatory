@@ -1,6 +1,7 @@
 import './styles.css';
 import type { SwimState, ZoneId } from '../../game/ocean-star.ts';
 import type { QualityTier } from '../../render/quality.ts';
+import { iconSceneSwitch } from './icons.ts';
 import { QualityControls } from './QualityControls.ts';
 import { ErrorAlert, LoadingOverlay, ToastBar, type ErrorAlertOptions } from './StatusOverlay.ts';
 import { applyOceanStarTheme } from './theme.ts';
@@ -12,6 +13,7 @@ export interface OceanStarHudOptions extends TouchPadHandlers {
   muted: boolean;
   glassFallback?: boolean;
   quality?: { tier: QualityTier; onSelect: (tier: QualityTier) => void };
+  onSceneSwitch?: () => void;
 }
 
 export interface HudMoveState {
@@ -32,6 +34,7 @@ export class OceanStarHud {
   readonly toast: ToastBar;
   readonly errorAlert: ErrorAlert;
   private readonly mount: HTMLElement;
+  private readonly sceneSwitch?: HTMLButtonElement;
   private readonly moveStatusDot: HTMLSpanElement;
   private readonly moveStatusText: HTMLSpanElement;
 
@@ -72,7 +75,16 @@ export class OceanStarHud {
 
     const location = document.createElement('div');
     location.className = 'os-location';
-    location.append(this.banner.el, this.moveStatusEl);
+    location.append(this.banner.el);
+    if (opts.onSceneSwitch) {
+      this.sceneSwitch = document.createElement('button');
+      this.sceneSwitch.id = 'osSceneSwitch';
+      this.sceneSwitch.type = 'button';
+      this.sceneSwitch.className = 'os-scene-switch os-btn os-glass';
+      this.sceneSwitch.addEventListener('click', opts.onSceneSwitch);
+      location.append(this.sceneSwitch);
+    }
+    location.append(this.moveStatusEl);
 
     const controlsHint = document.createElement('div');
     controlsHint.id = 'osControlsHint';
@@ -96,6 +108,10 @@ export class OceanStarHud {
 
   setZone(zone: ZoneId): void {
     this.banner.setZone(zone);
+  }
+
+  setSceneDestination(label: string): void {
+    this.sceneSwitch?.replaceChildren(label, iconSceneSwitch());
   }
 
   setMuted(muted: boolean): void {

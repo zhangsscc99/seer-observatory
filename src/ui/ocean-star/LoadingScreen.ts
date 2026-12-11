@@ -3,8 +3,8 @@ import { OCEAN_STAR } from '../../game/ocean-star.ts';
 import reefEmblem from './reef-emblem.svg?raw';
 
 const TIPS = [
-  '拖动右侧画面可以环顾珊瑚礁。',
-  '按住上浮，可从高处看清浅滩地形。',
+  '拖动右侧画面可以环顾周围。',
+  '按住上浮，可以从高处观察地形。',
   '按住冲刺，可以快速穿过开阔水域。',
 ];
 
@@ -24,7 +24,7 @@ export class LoadingScreen {
   private readonly failure: HTMLElement;
   private readonly errorEl: HTMLElement;
   private readonly retryBtn: HTMLButtonElement;
-  private readonly tipTimer: number;
+  private tipTimer: number | undefined;
   private tipIndex = 0;
   private exit: Promise<void> | null = null;
 
@@ -57,7 +57,7 @@ export class LoadingScreen {
             <div class="os-load-bar-track" role="progressbar" aria-label="载入场景资源" aria-valuenow="0">
               <div class="os-load-bar-fill"></div>
             </div>
-            <p class="os-load-detail" id="osLoadDetail">正在连接浅滩…</p>
+            <p class="os-load-detail" id="osLoadDetail"></p>
             <div class="os-load-tips">
               <svg viewBox="0 0 24 24" fill="none" width="20" height="20" aria-hidden="true">
                 <path d="M12 2.5 21.5 12 12 21.5 2.5 12 12 2.5Z" stroke="currentColor" stroke-opacity=".55"/>
@@ -90,7 +90,23 @@ export class LoadingScreen {
     this.retryBtn = this.el.querySelector('#osRetryBtn')!;
     this.retryBtn.addEventListener('click', opts.onRetry);
 
+    this.el.hidden = true;
     opts.mount.appendChild(this.el);
+    this.show();
+  }
+
+  show(): void {
+    if (!this.el.hidden) return;
+    this.exit = null;
+    this.el.classList.remove('is-complete');
+    this.clearError();
+    this.showPercent(0);
+    this.statusEl.textContent = '载入场景资源';
+    this.detailEl.textContent = '正在连接海洋星…';
+    this.tips[this.tipIndex].setAttribute('aria-hidden', 'true');
+    this.tipIndex = 0;
+    this.tips[0].setAttribute('aria-hidden', 'false');
+    this.el.hidden = false;
     this.tipTimer = window.setInterval(() => {
       this.tips[this.tipIndex].setAttribute('aria-hidden', 'true');
       this.tipIndex = (this.tipIndex + 1) % this.tips.length;
@@ -146,7 +162,7 @@ export class LoadingScreen {
     window.clearInterval(this.tipTimer);
     this.showPercent(100);
     this.statusEl.textContent = '场景已就绪';
-    this.detailEl.textContent = '正在进入珊瑚浅滩…';
+    this.detailEl.textContent = '正在进入海洋星…';
     this.el.classList.add('is-complete');
     const [animation] = this.el.getAnimations();
     await animation?.finished.catch(() => {});

@@ -4,7 +4,6 @@ import { iconCompass } from './icons.ts';
 export class ZoneBanner {
   readonly el: HTMLDivElement;
   private readonly textEl: HTMLSpanElement;
-  private currentZone: ZoneId | null = null;
 
   constructor() {
     this.el = document.createElement('div');
@@ -33,11 +32,14 @@ export class ZoneBanner {
   }
 
   setZone(zone: ZoneId): void {
-    if (zone === this.currentZone) return;
-    this.currentZone = zone;
-    const label = zoneLabel(zone);
+    if (this.el.dataset.zone === zone) return;
+    this.setSubtitle(zoneLabel(zone));
+    this.el.dataset.zone = zone;
+  }
+
+  setSubtitle(label: string): void {
     this.textEl.textContent = label;
     this.el.title = label;
-    this.el.dataset.zone = zone;
+    delete this.el.dataset.zone;
   }
 }

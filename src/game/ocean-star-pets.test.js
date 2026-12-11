@@ -59,7 +59,7 @@ var FOREGROUND_FRAME_SPECS = [
 ];
 var OCEAN_STAR = {
   id: "ocean-star",
-  title: "\u6D77\u6D0B\u661F \xB7 \u73CA\u745A\u6D45\u6EE9",
+  title: "\u6D77\u6D0B\u661F",
   spawn: { x: 0.25, y: 0, z: 6, heading: Math.PI },
   playerRadius: 0.42,
   playerHeight: 1.35,

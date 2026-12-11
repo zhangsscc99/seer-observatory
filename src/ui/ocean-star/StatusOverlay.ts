@@ -43,7 +43,7 @@ export class LoadingOverlay {
     this.statusEl = document.createElement('div');
     this.statusEl.id = 'osLoadingText';
     this.statusEl.className = 'os-loading-status';
-    this.statusEl.textContent = '正在准备海底浅滩…';
+    this.statusEl.textContent = '正在准备海洋星…';
 
     const track = document.createElement('div');
     track.className = 'os-progress-track';
