@@ -1,3 +1,6 @@
+import type { CapsuleId } from '../../game/inventory.ts';
+import { CAPSULE_IMAGES } from '../../render/capture-capsule.ts';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function createIcon(size: number, children: Array<{ tag: string; attrs: Record<string, string> }>): SVGSVGElement {
@@ -43,8 +46,17 @@ const capsuleGlyphs = {
   'super-capsule': 'M16.5 9.5v5m-2.5-2.5h5',
 } as const;
 
-export function inventoryIcon(name: keyof typeof inventoryGlyphs | keyof typeof capsuleGlyphs, size = 20): SVGSVGElement {
+export function inventoryIcon(name: keyof typeof inventoryGlyphs | CapsuleId, size = 20): SVGSVGElement | HTMLImageElement {
   switch (name) {
+    case 'ultimate-capsule': {
+      const icon = new Image(size, size);
+      icon.src = CAPSULE_IMAGES[name];
+      icon.alt = '';
+      icon.draggable = false;
+      icon.className = 'os-icon';
+      icon.style.objectFit = 'contain';
+      return icon;
+    }
     case 'basic-capsule':
     case 'advanced-capsule':
     case 'super-capsule': {

@@ -71,10 +71,12 @@ export const BATTLE_POTIONS = {
 
 export type BattlePotionId = keyof typeof BATTLE_POTIONS;
 
+// Keep the saved IDs for the existing +10 and +15 capsule tiers.
 export const CAPSULES = {
   'basic-capsule': { name: '普通胶囊', bonus: 0, description: '用于捕捉野外精灵。目标体力越低，成功率越高。', source: FIELD_SUPPLIES },
-  'advanced-capsule': { name: '高级胶囊', bonus: 10, description: '捕捉成功率提高 10 个百分点。', source: FIELD_SUPPLIES },
-  'super-capsule': { name: '超能胶囊', bonus: 15, description: '捕捉成功率提高 15 个百分点，最高可达 100%。', source: FIELD_SUPPLIES },
+  'advanced-capsule': { name: '中级胶囊', bonus: 10, description: '捕捉成功率提高 10 个百分点。', source: FIELD_SUPPLIES },
+  'super-capsule': { name: '高级胶囊', bonus: 15, description: '捕捉成功率提高 15 个百分点，最高可达 100%。', source: FIELD_SUPPLIES },
+  'ultimate-capsule': { name: '无敌胶囊', bonus: 100, description: '捕捉野外精灵的成功率为 100%。', source: FIELD_SUPPLIES },
 } as const satisfies Record<string, ItemDefinition & { readonly bonus: number }>;
 
 export type CapsuleId = keyof typeof CAPSULES;
@@ -117,18 +119,21 @@ export interface InventoryState {
   readonly captures: readonly PetCapture[];
 }
 
-export const INVENTORY_STORAGE_KEY = 'oceanstar.inventory.v3';
-const PREVIOUS_STORAGE_KEY = 'oceanstar.inventory.v2';
-const LEGACY_STORAGE_KEY = 'oceanstar.inventory.v1';
+export const INVENTORY_STORAGE_KEY = 'oceanstar.inventory.v4';
+const INVENTORY_STORAGE_VERSIONS = [
+  [INVENTORY_STORAGE_KEY, 4], ['oceanstar.inventory.v3', 3], ['oceanstar.inventory.v2', 2], ['oceanstar.inventory.v1', 1],
+] as const;
 type InventoryStorage = Pick<Storage, 'getItem' | 'setItem'>;
 type InventoryListener = (state: InventoryState) => void;
 
+const ULTIMATE_CAPSULE_SUPPLY = { id: 'ultimate-capsule', quantity: 1 } as const;
 const NEW_BATTLE_SUPPLIES = [
   { id: 'small-potion', quantity: 4 },
   { id: 'full-potion', quantity: 2 },
   { id: 'basic-capsule', quantity: 8 },
   { id: 'advanced-capsule', quantity: 4 },
   { id: 'super-capsule', quantity: 2 },
+  ULTIMATE_CAPSULE_SUPPLY,
 ] as const;
 
 function itemCollection(id: InventoryItemId): 'items' | 'battleItems' {
@@ -185,7 +190,7 @@ function isCapture(capture: PetCapture): boolean {
     (capture.outcome === undefined || capture.outcome === 'victory' || capture.outcome === 'captured'));
 }
 
-function restoreInventory(raw: string, version: 1 | 2 | 3): InventoryState | undefined {
+function restoreInventory(raw: string, version: (typeof INVENTORY_STORAGE_VERSIONS)[number][1]): InventoryState | undefined {
   const saved = JSON.parse(raw) as Partial<InventoryState> | null;
   if (!saved || !Array.isArray(saved.pets) || !Array.isArray(saved.items) || !Array.isArray(saved.scans)) return;
 
@@ -195,9 +200,10 @@ function restoreInventory(raw: string, version: 1 | 2 | 3): InventoryState | und
   const stacks = [...new Map([...saved.items, ...battleStacks].filter(isStack).map((item) => [item.id, item])).values()];
   const items = stacks.filter(({ id }) => itemCollection(id) === 'items');
   const battleItems = stacks.filter(({ id }) => itemCollection(id) === 'battleItems');
-  if (version < 3) {
+  if (version < 4) {
     const pickedUpAt = Date.now();
-    for (const stack of NEW_BATTLE_SUPPLIES) {
+    const supplies = version === 3 ? [ULTIMATE_CAPSULE_SUPPLY] : NEW_BATTLE_SUPPLIES;
+    for (const stack of supplies) {
       if (!battleItems.some(({ id }) => id === stack.id)) battleItems.push({ ...stack, pickedUpAt });
     }
   }
@@ -219,17 +225,20 @@ export class Inventory {
   constructor(storage = browserStorage()) {
     this.storage = storage;
     let restored: InventoryState | undefined;
-    let raw: string | null | undefined;
+    let current = false;
     try {
-      raw = storage?.getItem(INVENTORY_STORAGE_KEY);
-      const previous = raw ? null : storage?.getItem(PREVIOUS_STORAGE_KEY);
-      const saved = raw || previous || storage?.getItem(LEGACY_STORAGE_KEY);
-      if (saved) restored = restoreInventory(saved, raw ? 3 : previous ? 2 : 1);
+      for (const [key, version] of INVENTORY_STORAGE_VERSIONS) {
+        const saved = storage?.getItem(key);
+        if (!saved) continue;
+        restored = restoreInventory(saved, version);
+        current = key === INVENTORY_STORAGE_KEY && restored !== undefined;
+        break;
+      }
     } catch {
       // Storage may be disabled, full, or contain an incomplete save.
     }
     this.state = restored ?? starterInventory();
-    if (!raw || !restored) this.persist();
+    if (!current) this.persist();
   }
 
   get snapshot(): InventoryState {

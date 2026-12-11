@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three';
+
+const CAPSULE_TIERS = [
+  ['basic-capsule', '普通胶囊', 'normal'],
+  ['advanced-capsule', '中级胶囊', 'mid'],
+  ['super-capsule', '高级胶囊', 'high'],
+  ['ultimate-capsule', '无敌胶囊', 'ultimate'],
+];
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 const selector = (command) => `#osBattle [data-command="${command}"]`;
 const pauseFrames = (page, frames) => page.evaluate((count) => new Promise((resolve) => {
@@ -264,19 +274,36 @@ async function verifySkills(page, reasons = ['', '', '', '']) {
 
 async function verifyCaptureStrip(page, panel) {
   const track = panel.locator('.os-battle-capsules');
-  const selection = await track.locator('[data-capsule]').evaluateAll((buttons) => buttons.map((button) => {
-    const canvas = button.querySelector('canvas');
-    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+  const selection = await track.locator('[data-capsule]').evaluateAll((buttons) => Promise.all(buttons.map(async (button) => {
+    const img = button.querySelector('img');
+    await img.decode();
+    const box = img.getBoundingClientRect();
+    const trackBox = button.parentElement.getBoundingClientRect();
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 58;
+    const context = canvas.getContext('2d');
+    context.drawImage(img, 0, 0, 58, 58);
+    const pixels = context.getImageData(0, 0, 58, 58).data;
     return {
+      id: button.dataset.capsule,
       name: button.querySelector('strong').textContent,
       quantity: button.querySelector('[data-quantity]').textContent,
-      painted: pixels.filter((alpha, offset) => offset % 4 === 3 && alpha > 120).length,
-      icon: canvas.toDataURL(),
+      src: img.currentSrc,
+      size: [box.width, box.height],
+      fits: box.left >= trackBox.left && box.right <= trackBox.right,
+      transparentCorners: [0, 57, 57 * 58, 58 * 58 - 1].every((index) => pixels[index * 4 + 3] === 0),
     };
+  })));
+  assert.deepEqual(selection.map(({ id, name }) => [id, name]), CAPSULE_TIERS.map(([id, name]) => [id, name]));
+  assert.ok(selection.every(({ quantity, size, fits, transparentCorners }) =>
+    /^×[1-9]\d*$/.test(quantity) && size.every((side) => side >= 48 && side <= 64) && fits && transparentCorners));
+  await Promise.all(selection.map(async ({ src }, index) => {
+    const file = `capsule-${CAPSULE_TIERS[index][2]}.png`;
+    const expected = readFileSync(new URL(`../assets/ui/capsules/${file}`, import.meta.url));
+    const response = await page.request.get(src);
+    assert.ok(response.ok(), `could not download ${file}`);
+    assert.equal(sha256(await response.body()), sha256(expected), `${file} must be served byte for byte`);
   }));
-  assert.deepEqual(selection.map(({ name }) => name), ['普通胶囊', '高级胶囊', '超能胶囊']);
-  assert.ok(selection.every(({ quantity, painted }) => /^×\d+$/.test(quantity) && painted > 1500));
-  assert.equal(new Set(selection.map(({ icon }) => icon)).size, 3);
   assert.ok(await track.evaluate((element) => element.scrollWidth - element.clientWidth >= 8));
   const box = await track.boundingBox();
   const touch = await page.context().newCDPSession(page);
@@ -302,69 +329,75 @@ async function setRolls(page, rolls, fallback) {
   }, { rolls, fallback });
 }
 
-async function observeCapsuleModel(page) {
+async function observeCaptureSprites(page) {
   await page.evaluate(() => {
-    const capsule = window.__seer.battle.hud.capsuleModel;
-    const paintIcon = capsule.paintIcon;
-    const animate = capsule.animate;
-    const sources = new Map();
-    const trace = { icons: [], throws: {} };
-    window.__capsuleModel = trace;
-    capsule.paintIcon = function (id, canvas) {
-      paintIcon.call(this, id, canvas);
-      const parts = this.model.children;
-      sources.set(id, parts.map(({ geometry, material }) => ({ geometry, material })));
-      trace.icons.push({
-        id,
-        triangles: parts.reduce((sum, { geometry }) => sum + geometry.index.count / 3, 0),
-        colors: parts.map(({ material }) => material.color.getHex()),
-        physical: parts.every(({ material }) => material.isMeshPhysicalMaterial),
-        shells: parts.filter(({ material }) => material.transmission > 0).map(({ material }) => ({
-          transmission: material.transmission, roughness: material.roughness, clearcoat: material.clearcoat,
-        })),
-      });
-    };
-    capsule.animate = function (id, flight, flash) {
-      animate.call(this, id, flight, flash);
-      if (trace.throws[id]) return;
-      const source = sources.get(id);
-      trace.throws[id] = {
-        sameParts: this.model.children.length === source?.length &&
-          this.model.children.every(({ geometry, material }, i) => geometry === source[i].geometry && material === source[i].material),
-        colors: this.model.children.map(({ material }) => material.color.getHex()),
-        usesFlightCanvas: this.renderer.domElement === document.querySelector('.os-battle-capsule-flight'),
-      };
+    const { battle, camera, post } = window.__seer;
+    const { capsule } = battle;
+    const { sprite } = capsule;
+    const projected = sprite.position.clone();
+    const render = capsule.render;
+    const throws = window.__captureSprites = {};
+    capsule.render = function (renderer, renderCamera) {
+      const info = render.call(this, renderer, renderCamera);
+      if (!info) return;
+      const { id } = battle.session.rounds.animation.action.command;
+      const { map, rotation } = sprite.material;
+      const x = projected.copy(sprite.position).project(renderCamera).x;
+      const height = sprite.scale.y * renderCamera.projectionMatrix.elements[5] * renderer.domElement.clientHeight / 2;
+      const width = height * sprite.scale.x / sprite.scale.y;
+      const now = performance.now();
+      if (!throws[id]) {
+        const icon = battle.hud.captureImage(id);
+        const data = map.image.data;
+        let clearPixels = 0;
+        let contaminatedPixels = 0;
+        let translucentPixels = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] === 0) {
+            clearPixels++;
+            if (data[i] || data[i + 1] || data[i + 2]) contaminatedPixels++;
+          } else if (data[i + 3] < 255) translucentPixels++;
+        }
+        throws[id] = {
+          info, firstX: x, firstAt: now, frames: 0, peakFlash: 0, minHeight: height,
+          minFlightSize: Infinity, maxFlightSize: 0, minFlightHeight: Infinity, maxFlightHeight: 0,
+          minRotation: rotation, maxRotation: rotation,
+          billboard: sprite.isSprite && sprite.material.isSpriteMaterial && !sprite.material.sizeAttenuation,
+          mainCamera: camera === renderCamera && post.renderer === renderer,
+          sameImage: map.name === icon.currentSrc && capsule.textures.get(icon) === map,
+          colorSpace: map.colorSpace, mipmaps: map.generateMipmaps, minFilter: map.minFilter, magFilter: map.magFilter,
+          clearPixels, contaminatedPixels, translucentPixels,
+        };
+      }
+      const trace = throws[id];
+      const flash = document.querySelector('.os-battle-capsule-flash');
+      trace.frames++;
+      trace.lastX = x;
+      trace.fps = trace.frames > 1 ? (trace.frames - 1) * 1000 / (now - trace.firstAt) : 0;
+      trace.peakFlash = Math.max(trace.peakFlash, flash.hidden ? 0 : Number(flash.style.opacity));
+      trace.minHeight = Math.min(trace.minHeight, height);
+      if (sprite.position.distanceToSquared(battle.captureTarget) > 1e-6) {
+        trace.minFlightSize = Math.min(trace.minFlightSize, width, height);
+        trace.maxFlightSize = Math.max(trace.maxFlightSize, width, height);
+        trace.minFlightHeight = Math.min(trace.minFlightHeight, height);
+        trace.maxFlightHeight = Math.max(trace.maxFlightHeight, height);
+        trace.minRotation = Math.min(trace.minRotation, rotation);
+        trace.maxRotation = Math.max(trace.maxRotation, rotation);
+      }
+      return info;
     };
   });
 }
 
-async function observeThrow(page) {
-  await page.evaluate(() => {
-    const effect = document.querySelector('.os-battle-capture-fx');
-    const flight = effect.querySelector('.os-battle-capsule-flight');
-    const flash = effect.querySelector('.os-battle-capsule-flash');
-    const observations = { firstX: null, lastX: null, contraction: false, peak: 0, fps: 0, instances: 0 };
-    let startTime;
-    let startFrame;
-    window.__capsuleTrace = observations;
-    function frame(now) {
-      if (!effect.hidden) {
-        startTime ??= now;
-        startFrame ??= window.__frames;
-        const x = parseFloat(flight.style.left);
-        observations.firstX ??= x;
-        observations.lastX = x;
-        observations.peak = Math.max(observations.peak, Number(flash.style.opacity));
-        observations.contraction ||= flight.getBoundingClientRect().width < flight.offsetWidth * 0.8;
-        observations.instances = Math.max(observations.instances, effect.querySelectorAll('canvas').length);
-      } else if (observations.firstX !== null || !effect.isConnected) {
-        observations.fps = (window.__frames - startFrame) * 1000 / (now - startTime);
-        return;
-      }
-      requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);
-  });
+function verifyCaptureSprite(trace) {
+  assert.ok(trace?.billboard && trace.mainCamera && trace.sameImage, 'flight must billboard the same PNG in the battle camera');
+  assert.deepEqual(trace.info, { calls: 1, triangles: 2 });
+  assert.equal(trace.colorSpace, SRGBColorSpace);
+  assert.equal(trace.mipmaps, true);
+  assert.equal(trace.minFilter, LinearMipmapLinearFilter);
+  assert.equal(trace.magFilter, LinearFilter);
+  assert.ok(trace.clearPixels > 100000 && trace.translucentPixels > 0);
+  assert.equal(trace.contaminatedPixels, 0, 'fully transparent texels must not carry a color into the mipmaps');
 }
 
 async function verifyLandscapeStaging(page) {
@@ -436,7 +469,31 @@ async function leaveResult(page, title) {
   await page.waitForFunction(() => !window.__seer.battle.active, undefined, { timeout: 12000 });
 }
 
-export async function verifyOceanStarBattle(page, shotsDir) {
+async function shootCaptureThrow(page, throwButton, shoot) {
+  await page.evaluate(() => {
+    const { battle } = window.__seer;
+    const clock = window.__captureShotClock = { elapsed: 130, prepareFrame: battle.prepareFrame };
+    battle.prepareFrame = function (now) {
+      const action = this.session?.rounds.animation.action;
+      return clock.prepareFrame.call(this, action?.command.kind === 'capture' ? action.startedAt + clock.elapsed : now);
+    };
+  });
+  try {
+    await throwButton.tap();
+    await page.waitForFunction(() => window.__seer.battle.capsule.sprite.visible);
+    await shoot('02-flight');
+    await page.evaluate(() => { window.__captureShotClock.elapsed = 555; });
+    await page.waitForFunction(() => Number(document.querySelector('.os-battle-capsule-flash').style.opacity) > 0.8);
+    await shoot('03-impact');
+  } finally {
+    await page.evaluate(() => {
+      window.__seer.battle.prepareFrame = window.__captureShotClock.prepareFrame;
+      delete window.__captureShotClock;
+    });
+  }
+}
+
+export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(async () => {
     const { oceanStar, cam, setQuality } = window.__seer;
@@ -445,10 +502,11 @@ export async function verifyOceanStarBattle(page, shotsDir) {
   });
   await pauseFrames(page, 24);
   if (shotsDir) mkdirSync(shotsDir, { recursive: true });
-  const shoot = async (name) => {
-    if (!shotsDir) return;
+  if (capsuleShotsDir) mkdirSync(capsuleShotsDir, { recursive: true });
+  const shoot = async (name, directory = shotsDir) => {
+    if (!directory) return;
     const { width, height } = page.viewportSize();
-    await page.screenshot({ path: path.join(shotsDir, `${name}-${width}x${height}.png`), scale: 'css', timeout: 60000 });
+    await page.screenshot({ path: path.join(directory, `${name}-${width}x${height}.png`), scale: 'css', timeout: 60000 });
   };
 
   const total = await page.evaluate(() => window.__seer.oceanStar.pets.getBeierVisibility().others);
@@ -488,6 +546,7 @@ export async function verifyOceanStarBattle(page, shotsDir) {
   const columnWidths = await verifyHud(page);
   await shoot('a69-a70-01-commands');
   await shoot('a79-01-wider-moves');
+  if (capsuleShotsDir) await shoot('04-battle-main', capsuleShotsDir);
   await page.keyboard.down('w');
   await page.keyboard.down('Space');
   await page.keyboard.press('r');
@@ -583,39 +642,45 @@ export async function verifyOceanStarBattle(page, shotsDir) {
     assert.equal(await capsuleRate.innerText(), `${rate}%`);
   };
 
-  await observeCapsuleModel(page);
-  const captureRequests = [];
-  const recordRequest = (request) => captureRequests.push(request.url());
-  page.on('request', recordRequest);
   await openCapture(15);
   await verifyCaptureStrip(page, capsules);
   await capsule('advanced-capsule').tap();
   assert.equal(await capsuleRate.innerText(), '25%');
-  assert.equal(await capsules.locator('[data-capsule-name]').innerText(), '高级胶囊');
+  assert.equal(await capsules.locator('[data-capsule-name]').innerText(), '中级胶囊');
   assert.match(await capsules.locator('[data-capsule-description]').innerText(), /10 个百分点/);
   await capsule('super-capsule').tap();
   assert.equal(await capsuleRate.innerText(), '30%');
-  assert.equal(await capsules.locator('[data-capsule-name]').innerText(), '超能胶囊');
+  assert.equal(await capsules.locator('[data-capsule-name]').innerText(), '高级胶囊');
   assert.match(await capsules.locator('[data-capsule-description]').innerText(), /最高可达 100%/);
+  await capsule('ultimate-capsule').tap();
+  assert.equal(await capsuleRate.innerText(), '100%');
+  assert.equal(await capsules.locator('[data-capsule-name]').innerText(), '无敌胶囊');
   await basic.tap();
   assert.equal(await basic.getAttribute('aria-pressed'), 'true');
   assert.equal(await capsuleRate.innerText(), '15%');
 
   const ordinaryCount = Number((await basic.locator('[data-quantity]').innerText()).slice(1));
   await setRolls(page, [0.99], 0.90);
-  await observeThrow(page);
+  await observeCaptureSprites(page);
+  const captureRequests = [];
+  const recordRequest = (request) => {
+    if (/\/capsule-[^/]+\.png$/.test(request.url())) captureRequests.push(request.url());
+  };
+  page.on('request', recordRequest);
   await throwButton.tap();
   assert.equal(await basic.locator('[data-quantity]').innerText(), `×${ordinaryCount - 1}`);
   await page.locator('.os-battle-status').filter({ hasText: '捕捉失败' }).waitFor({ state: 'visible' });
   await page.waitForFunction(() => window.__seer.battle.inspect()?.rounds.action?.actor === 'beier');
   page.off('request', recordRequest);
-  assert.deepEqual(captureRequests, [], 'capsule thumbnails and flight must issue zero asset requests');
+  assert.deepEqual(captureRequests, [], 'flight must reuse the loaded panel image');
   assert.equal(await page.evaluate(() => window.__seer.inventory.snapshot.captures.length), 0);
-  await page.waitForFunction(() => window.__capsuleTrace.fps > 0);
-  const animation = await page.evaluate(() => window.__capsuleTrace);
-  assert.ok(animation.lastX - animation.firstX > 20 && animation.peak > 0.25 && animation.contraction,
+  const animation = await page.evaluate(() => window.__captureSprites['basic-capsule']);
+  verifyCaptureSprite(animation);
+  assert.ok(animation.lastX - animation.firstX > 0.4 && animation.peakFlash > 0.8 &&
+    animation.minHeight < animation.maxFlightHeight * 0.65,
     `the capsule must travel to Beier and contract with a flash: ${JSON.stringify(animation)}`);
-  assert.equal(animation.instances, 1);
+  assert.ok(animation.minFlightSize >= 96 && animation.maxFlightSize <= 160);
+  assert.ok(animation.maxRotation - animation.minRotation > 0.3 && animation.maxFlightHeight - animation.minFlightHeight > 5);
   assert.ok(animation.fps >= battleFps * 0.85,
     `capsule flight ${animation.fps.toFixed(1)} FPS vs battle ${battleFps.toFixed(1)} FPS (max drop 15%)`);
   round = await waitForPlayerOrResult(page);
@@ -643,24 +708,21 @@ export async function verifyOceanStarBattle(page, shotsDir) {
   await shoot('a69-a70-05-capture');
   await capsule('super-capsule').tap();
   assert.equal(await capsuleRate.innerText(), '100%');
-  const superQuantity = capsule('super-capsule').locator('[data-quantity]');
-  const superCount = Number((await superQuantity.innerText()).slice(1));
-  await throwButton.tap();
-  assert.equal(await superQuantity.innerText(), `×${superCount - 1}`);
+  await capsule('ultimate-capsule').tap();
+  assert.equal(await capsuleRate.innerText(), '100%');
+  const ultimateQuantity = capsule('ultimate-capsule').locator('[data-quantity]');
+  const ultimateCount = Number((await ultimateQuantity.innerText()).slice(1));
+  if (capsuleShotsDir) {
+    await capsules.locator('.os-battle-capsules').evaluate((strip) => { strip.scrollLeft = 0; });
+    await shoot('01-capture-panel', capsuleShotsDir);
+    await shootCaptureThrow(page, throwButton, (name) => shoot(name, capsuleShotsDir));
+  } else {
+    await throwButton.tap();
+  }
+  assert.equal(await ultimateQuantity.innerText(), `×${ultimateCount - 1}`);
   await leaveResult(page, '捕捉成功');
   await verifyReturn(page, encounter, total - 1);
-  const models = await page.evaluate(() => window.__capsuleModel);
-  assert.deepEqual(models.icons.map(({ id }) => id), ['basic-capsule', 'advanced-capsule', 'super-capsule']);
-  assert.equal(new Set(models.icons.map(({ colors }) => colors.join(','))).size, 3);
-  for (const { id, triangles, physical, shells, colors } of models.icons) {
-    assert.ok(physical && triangles > 0 && triangles <= 800, `${id} has ${triangles} triangles`);
-    assert.equal(shells.length, 2);
-    assert.ok(shells.every(({ transmission, roughness, clearcoat }) =>
-      transmission >= 0.85 && transmission <= 0.95 && roughness >= 0.15 && roughness <= 0.30 && clearcoat > 0));
-    if (id !== 'advanced-capsule') {
-      assert.deepEqual(models.throws[id], { sameParts: true, colors, usesFlightCanvas: true });
-    }
-  }
+  verifyCaptureSprite(await page.evaluate(() => window.__captureSprites['ultimate-capsule']));
 
   const retry = await findTapPoint(page, 4);
   assert.notEqual(retry.index, first.index, 'the captured individual cannot be targeted again');
@@ -735,7 +797,7 @@ export async function verifyOceanStarBattle(page, shotsDir) {
     window.__seer.inventory.snapshot.battleItems.map(({ id, quantity }) => [id, quantity]),
   ));
   assert.equal(stock['basic-capsule'], ordinaryCount - 7);
-  assert.equal(stock['super-capsule'], superCount - 1);
+  assert.equal(stock['ultimate-capsule'] ?? 0, ultimateCount - 1);
   assert.equal(stock['small-potion'], Number(potionsBefore.slice(1)) - 1);
   await page.locator('#osInventoryBtn').tap();
   await page.locator('#osInventory [data-category="codex"]').tap();
@@ -747,6 +809,6 @@ export async function verifyOceanStarBattle(page, shotsDir) {
     ['potion', 'chip']);
   return {
     introMs: encounter.introMs, explorationFps, battleFps, cameraError, textVerified: true,
-    capsuleTriangles: models.icons[0].triangles, capsuleFps: animation.fps, columnWidths,
+    capsuleFps: animation.fps, columnWidths,
   };
 }

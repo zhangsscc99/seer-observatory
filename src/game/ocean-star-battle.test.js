@@ -48,8 +48,9 @@ var BATTLE_POTIONS = {
 };
 var CAPSULES = {
   "basic-capsule": { name: "\u666E\u901A\u80F6\u56CA", bonus: 0, description: "\u7528\u4E8E\u6355\u6349\u91CE\u5916\u7CBE\u7075\u3002\u76EE\u6807\u4F53\u529B\u8D8A\u4F4E\uFF0C\u6210\u529F\u7387\u8D8A\u9AD8\u3002", source: FIELD_SUPPLIES },
-  "advanced-capsule": { name: "\u9AD8\u7EA7\u80F6\u56CA", bonus: 10, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 10 \u4E2A\u767E\u5206\u70B9\u3002", source: FIELD_SUPPLIES },
-  "super-capsule": { name: "\u8D85\u80FD\u80F6\u56CA", bonus: 15, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 15 \u4E2A\u767E\u5206\u70B9\uFF0C\u6700\u9AD8\u53EF\u8FBE 100%\u3002", source: FIELD_SUPPLIES }
+  "advanced-capsule": { name: "\u4E2D\u7EA7\u80F6\u56CA", bonus: 10, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 10 \u4E2A\u767E\u5206\u70B9\u3002", source: FIELD_SUPPLIES },
+  "super-capsule": { name: "\u9AD8\u7EA7\u80F6\u56CA", bonus: 15, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 15 \u4E2A\u767E\u5206\u70B9\uFF0C\u6700\u9AD8\u53EF\u8FBE 100%\u3002", source: FIELD_SUPPLIES },
+  "ultimate-capsule": { name: "\u65E0\u654C\u80F6\u56CA", bonus: 100, description: "\u6355\u6349\u91CE\u5916\u7CBE\u7075\u7684\u6210\u529F\u7387\u4E3A 100%\u3002", source: FIELD_SUPPLIES }
 };
 var INVENTORY_ITEMS = {
   ...BATTLE_POTIONS,
@@ -62,15 +63,21 @@ var SCAN_SITES = {
   "sand-flat": { name: "\u6C99\u539F", description: "\u6D0B\u6D41\u5728\u7EC6\u6C99\u4E0A\u7559\u4E0B\u7F13\u6162\u53D8\u52A8\u7684\u7EB9\u8DEF\u3002" },
   "crystal-cave": { name: "\u6D77\u5E95\u6D1E\u7A74", description: "\u5CA9\u58C1\u95F4\u7684\u6676\u7C07\u5728\u6D77\u6C34\u4E2D\u6298\u5C04\u5FAE\u5149\u3002" }
 };
-var INVENTORY_STORAGE_KEY = "oceanstar.inventory.v3";
-var PREVIOUS_STORAGE_KEY = "oceanstar.inventory.v2";
-var LEGACY_STORAGE_KEY = "oceanstar.inventory.v1";
+var INVENTORY_STORAGE_KEY = "oceanstar.inventory.v4";
+var INVENTORY_STORAGE_VERSIONS = [
+  [INVENTORY_STORAGE_KEY, 4],
+  ["oceanstar.inventory.v3", 3],
+  ["oceanstar.inventory.v2", 2],
+  ["oceanstar.inventory.v1", 1]
+];
+var ULTIMATE_CAPSULE_SUPPLY = { id: "ultimate-capsule", quantity: 1 };
 var NEW_BATTLE_SUPPLIES = [
   { id: "small-potion", quantity: 4 },
   { id: "full-potion", quantity: 2 },
   { id: "basic-capsule", quantity: 8 },
   { id: "advanced-capsule", quantity: 4 },
-  { id: "super-capsule", quantity: 2 }
+  { id: "super-capsule", quantity: 2 },
+  ULTIMATE_CAPSULE_SUPPLY
 ];
 function itemCollection(id) {
   return NEW_BATTLE_SUPPLIES.some((stack) => stack.id === id) ? "battleItems" : "items";
@@ -123,9 +130,10 @@ function restoreInventory(raw, version) {
   const stacks = [...new Map([...saved.items, ...battleStacks].filter(isStack).map((item) => [item.id, item])).values()];
   const items = stacks.filter(({ id }) => itemCollection(id) === "items");
   const battleItems = stacks.filter(({ id }) => itemCollection(id) === "battleItems");
-  if (version < 3) {
+  if (version < 4) {
     const pickedUpAt = Date.now();
-    for (const stack of NEW_BATTLE_SUPPLIES) {
+    const supplies = version === 3 ? [ULTIMATE_CAPSULE_SUPPLY] : NEW_BATTLE_SUPPLIES;
+    for (const stack of supplies) {
       if (!battleItems.some(({ id }) => id === stack.id)) battleItems.push({ ...stack, pickedUpAt });
     }
   }
@@ -147,16 +155,19 @@ var Inventory = class {
   constructor(storage = browserStorage()) {
     this.storage = storage;
     let restored;
-    let raw;
+    let current = false;
     try {
-      raw = storage?.getItem(INVENTORY_STORAGE_KEY);
-      const previous = raw ? null : storage?.getItem(PREVIOUS_STORAGE_KEY);
-      const saved = raw || previous || storage?.getItem(LEGACY_STORAGE_KEY);
-      if (saved) restored = restoreInventory(saved, raw ? 3 : previous ? 2 : 1);
+      for (const [key, version] of INVENTORY_STORAGE_VERSIONS) {
+        const saved = storage?.getItem(key);
+        if (!saved) continue;
+        restored = restoreInventory(saved, version);
+        current = key === INVENTORY_STORAGE_KEY && restored !== void 0;
+        break;
+      }
     } catch {
     }
     this.state = restored ?? starterInventory();
-    if (!raw || !restored) this.persist();
+    if (!current) this.persist();
   }
   get snapshot() {
     return this.state;
@@ -514,12 +525,13 @@ test("Beier can still guard against the next strike", () => {
   assert.ok(battle.advance(now + BATTLE_IMPACT_MS));
   assert.equal(battle.snapshot.hit?.damage, 8);
 });
-test("each capsule improves across all four HP bands and stronger capsules increase the rate", () => {
+test("HP and capsule rarity affect the capture rate, while the ultimate tier is guaranteed", () => {
   const fractions = [1, 0.7001, 0.7, 0.4, 0.3999, 0.15, 0.1499, 1 / BATTLE_HP.beier];
-  assert.deepEqual(Object.values(CAPSULES).map(({ name }) => name), ["\u666E\u901A\u80F6\u56CA", "\u9AD8\u7EA7\u80F6\u56CA", "\u8D85\u80FD\u80F6\u56CA"]);
+  assert.deepEqual(Object.values(CAPSULES).map(({ name }) => name), ["\u666E\u901A\u80F6\u56CA", "\u4E2D\u7EA7\u80F6\u56CA", "\u9AD8\u7EA7\u80F6\u56CA", "\u65E0\u654C\u80F6\u56CA"]);
   assert.deepEqual(fractions.map((hp) => captureRate(hp, "basic-capsule")), [15, 15, 35, 35, 60, 60, 85, 85]);
   assert.deepEqual(fractions.map((hp) => captureRate(hp, "advanced-capsule")), [25, 25, 45, 45, 70, 70, 95, 95]);
   assert.deepEqual(fractions.map((hp) => captureRate(hp, "super-capsule")), [30, 30, 50, 50, 75, 75, 100, 100]);
+  assert.ok(fractions.every((hp) => captureRate(hp, "ultimate-capsule") === 100));
 });
 test("a failed throw at full HP spends only the chosen capsule and gives Beier the next turn", () => {
   const inventory = new Inventory();
@@ -539,16 +551,16 @@ test("a failed throw at full HP spends only the chosen capsule and gives Beier t
   assert.equal(battle.snapshot.outcome, null);
   assert.equal(inventory.snapshot.captures.length, 0);
 });
-test("a successful throw ends battle, while out-of-stock capsules leave the turn available", () => {
+test("the ultimate capsule catches at full HP and out-of-stock capsules leave the turn available", () => {
   const inventory = new Inventory();
-  const battle = new BeierBattle(inventory, () => 0.29);
+  const battle = new BeierBattle(inventory, () => 0.99);
   assert.ok(inventory.removeItem(BASIC.id, stock(inventory, BASIC.id)));
   assert.equal(battle.choose(BASIC, 0), false);
   assert.equal(battle.snapshot.canChoose, true);
-  const superCapsule = { kind: "capture", id: "super-capsule" };
-  const count = stock(inventory, superCapsule.id);
-  play(battle, superCapsule, 0);
-  assert.equal(stock(inventory, superCapsule.id), count - 1);
+  const ultimate = { kind: "capture", id: "ultimate-capsule" };
+  const count = stock(inventory, ultimate.id);
+  play(battle, ultimate, 0);
+  assert.equal(stock(inventory, ultimate.id), count - 1);
   assert.equal(battle.snapshot.outcome, "captured");
   assert.equal(battle.snapshot.action, null);
   assert.equal(battle.choose(HEAVY, BATTLE_CAPTURE_TURN_MS), false);

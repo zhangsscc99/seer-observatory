@@ -48,8 +48,9 @@ var BATTLE_POTIONS = {
 };
 var CAPSULES = {
   "basic-capsule": { name: "\u666E\u901A\u80F6\u56CA", bonus: 0, description: "\u7528\u4E8E\u6355\u6349\u91CE\u5916\u7CBE\u7075\u3002\u76EE\u6807\u4F53\u529B\u8D8A\u4F4E\uFF0C\u6210\u529F\u7387\u8D8A\u9AD8\u3002", source: FIELD_SUPPLIES },
-  "advanced-capsule": { name: "\u9AD8\u7EA7\u80F6\u56CA", bonus: 10, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 10 \u4E2A\u767E\u5206\u70B9\u3002", source: FIELD_SUPPLIES },
-  "super-capsule": { name: "\u8D85\u80FD\u80F6\u56CA", bonus: 15, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 15 \u4E2A\u767E\u5206\u70B9\uFF0C\u6700\u9AD8\u53EF\u8FBE 100%\u3002", source: FIELD_SUPPLIES }
+  "advanced-capsule": { name: "\u4E2D\u7EA7\u80F6\u56CA", bonus: 10, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 10 \u4E2A\u767E\u5206\u70B9\u3002", source: FIELD_SUPPLIES },
+  "super-capsule": { name: "\u9AD8\u7EA7\u80F6\u56CA", bonus: 15, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 15 \u4E2A\u767E\u5206\u70B9\uFF0C\u6700\u9AD8\u53EF\u8FBE 100%\u3002", source: FIELD_SUPPLIES },
+  "ultimate-capsule": { name: "\u65E0\u654C\u80F6\u56CA", bonus: 100, description: "\u6355\u6349\u91CE\u5916\u7CBE\u7075\u7684\u6210\u529F\u7387\u4E3A 100%\u3002", source: FIELD_SUPPLIES }
 };
 var INVENTORY_ITEMS = {
   ...BATTLE_POTIONS,
@@ -62,15 +63,21 @@ var SCAN_SITES = {
   "sand-flat": { name: "\u6C99\u539F", description: "\u6D0B\u6D41\u5728\u7EC6\u6C99\u4E0A\u7559\u4E0B\u7F13\u6162\u53D8\u52A8\u7684\u7EB9\u8DEF\u3002" },
   "crystal-cave": { name: "\u6D77\u5E95\u6D1E\u7A74", description: "\u5CA9\u58C1\u95F4\u7684\u6676\u7C07\u5728\u6D77\u6C34\u4E2D\u6298\u5C04\u5FAE\u5149\u3002" }
 };
-var INVENTORY_STORAGE_KEY = "oceanstar.inventory.v3";
-var PREVIOUS_STORAGE_KEY = "oceanstar.inventory.v2";
-var LEGACY_STORAGE_KEY = "oceanstar.inventory.v1";
+var INVENTORY_STORAGE_KEY = "oceanstar.inventory.v4";
+var INVENTORY_STORAGE_VERSIONS = [
+  [INVENTORY_STORAGE_KEY, 4],
+  ["oceanstar.inventory.v3", 3],
+  ["oceanstar.inventory.v2", 2],
+  ["oceanstar.inventory.v1", 1]
+];
+var ULTIMATE_CAPSULE_SUPPLY = { id: "ultimate-capsule", quantity: 1 };
 var NEW_BATTLE_SUPPLIES = [
   { id: "small-potion", quantity: 4 },
   { id: "full-potion", quantity: 2 },
   { id: "basic-capsule", quantity: 8 },
   { id: "advanced-capsule", quantity: 4 },
-  { id: "super-capsule", quantity: 2 }
+  { id: "super-capsule", quantity: 2 },
+  ULTIMATE_CAPSULE_SUPPLY
 ];
 function itemCollection(id) {
   return NEW_BATTLE_SUPPLIES.some((stack) => stack.id === id) ? "battleItems" : "items";
@@ -123,9 +130,10 @@ function restoreInventory(raw, version) {
   const stacks = [...new Map([...saved.items, ...battleStacks].filter(isStack).map((item) => [item.id, item])).values()];
   const items = stacks.filter(({ id }) => itemCollection(id) === "items");
   const battleItems = stacks.filter(({ id }) => itemCollection(id) === "battleItems");
-  if (version < 3) {
+  if (version < 4) {
     const pickedUpAt = Date.now();
-    for (const stack of NEW_BATTLE_SUPPLIES) {
+    const supplies = version === 3 ? [ULTIMATE_CAPSULE_SUPPLY] : NEW_BATTLE_SUPPLIES;
+    for (const stack of supplies) {
       if (!battleItems.some(({ id }) => id === stack.id)) battleItems.push({ ...stack, pickedUpAt });
     }
   }
@@ -147,16 +155,19 @@ var Inventory = class {
   constructor(storage = browserStorage()) {
     this.storage = storage;
     let restored;
-    let raw;
+    let current = false;
     try {
-      raw = storage?.getItem(INVENTORY_STORAGE_KEY);
-      const previous = raw ? null : storage?.getItem(PREVIOUS_STORAGE_KEY);
-      const saved = raw || previous || storage?.getItem(LEGACY_STORAGE_KEY);
-      if (saved) restored = restoreInventory(saved, raw ? 3 : previous ? 2 : 1);
+      for (const [key, version] of INVENTORY_STORAGE_VERSIONS) {
+        const saved = storage?.getItem(key);
+        if (!saved) continue;
+        restored = restoreInventory(saved, version);
+        current = key === INVENTORY_STORAGE_KEY && restored !== void 0;
+        break;
+      }
     } catch {
     }
     this.state = restored ?? starterInventory();
-    if (!raw || !restored) this.persist();
+    if (!current) this.persist();
   }
   get snapshot() {
     return this.state;
@@ -237,7 +248,7 @@ var Inventory = class {
 // src/game/inventory.test.ts
 var legacyStorageKey = "oceanstar.inventory.v1";
 var previousStorageKey = "oceanstar.inventory.v2";
-var newSupplies = ["small-potion", "full-potion", "basic-capsule", "advanced-capsule", "super-capsule"];
+var newSupplies = ["small-potion", "full-potion", "basic-capsule", "advanced-capsule", "super-capsule", "ultimate-capsule"];
 function memoryStorage() {
   const values = /* @__PURE__ */ new Map();
   return {
@@ -360,14 +371,18 @@ test("v2 saves receive new supplies once and preserve consumed stacks and captur
   assert.deepEqual(restored.snapshot, migrated.snapshot);
   assert.equal(restored.snapshot.battleItems.find(({ id }) => id === "full-potion")?.quantity, 1);
 });
-test("existing v3 saves keep their combat stocks and depleted capsules", () => {
+test("v3 saves receive one ultimate capsule and keep their existing and depleted stacks", () => {
   const storage = memoryStorage();
   const { items, battleItems, ...saved } = new Inventory().snapshot;
-  const remaining = battleItems.filter(({ id }) => id !== "basic-capsule");
-  storage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify({ ...saved, items: [...items, ...remaining] }));
+  const remaining = battleItems.filter(({ id }) => id !== "basic-capsule" && id !== "ultimate-capsule");
+  storage.setItem("oceanstar.inventory.v3", JSON.stringify({ ...saved, items: [...items, ...remaining] }));
   const restored = new Inventory(storage);
   assert.deepEqual(restored.snapshot.items, items);
-  assert.deepEqual(restored.snapshot.battleItems, remaining);
+  assert.deepEqual(restored.snapshot.battleItems.slice(0, -1), remaining);
+  const ultimate = restored.snapshot.battleItems.at(-1);
+  assert.equal(ultimate?.id, "ultimate-capsule");
+  assert.equal(ultimate?.quantity, 1);
+  assert.equal(restored.removeItem("ultimate-capsule"), true);
   assert.equal(restored.removeItem("basic-capsule"), false);
   assert.equal(restored.addItem("basic-capsule", 2, 120), true);
   assert.equal(restored.removeItem("basic-capsule"), true);
