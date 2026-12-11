@@ -133,21 +133,6 @@ export function iconPulse(size = 16): SVGSVGElement {
   ]);
 }
 
-export function iconStick(size = 15): SVGSVGElement {
-  return createIcon(size, [
-    { tag: 'circle', attrs: { cx: '12', cy: '12', r: '8.5', 'stroke-opacity': '.65' } },
-    { tag: 'path', attrs: { d: 'm12 12 3.5-3.5' } },
-    { tag: 'circle', attrs: { cx: '16.5', cy: '7.5', r: '2.5', fill: 'currentColor' } },
-  ]);
-}
-
-export function iconOrbit(size = 15): SVGSVGElement {
-  return createIcon(size, [
-    { tag: 'circle', attrs: { cx: '12', cy: '12', r: '2.5' } },
-    { tag: 'path', attrs: { d: 'M19 10c-3.6-4.4-14-3-14 2 0 3.6 7.3 5.5 12.6 2.9M19 6v4h-4' } },
-  ]);
-}
-
 export function iconLoading(size = 20): SVGSVGElement {
   return createIcon(size, [
     { tag: 'circle', attrs: { cx: '12', cy: '12', r: '8.5', 'stroke-opacity': '.25' } },

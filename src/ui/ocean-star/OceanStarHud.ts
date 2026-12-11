@@ -1,7 +1,6 @@
 import './styles.css';
 import type { SwimState, ZoneId } from '../../game/ocean-star.ts';
 import type { QualityTier } from '../../render/quality.ts';
-import { ControlsHint } from './ControlsHint.ts';
 import { QualityControls } from './QualityControls.ts';
 import { ErrorAlert, LoadingOverlay, ToastBar, type ErrorAlertOptions } from './StatusOverlay.ts';
 import { applyOceanStarTheme } from './theme.ts';
@@ -11,7 +10,6 @@ import { ZoneBanner } from './ZoneBanner.ts';
 export interface OceanStarHudOptions extends TouchPadHandlers {
   mount: HTMLElement;
   muted: boolean;
-  isTouch?: boolean;
   glassFallback?: boolean;
   quality?: { tier: QualityTier; onSelect: (tier: QualityTier) => void };
 }
@@ -27,7 +25,6 @@ export interface HudMoveState {
 
 export class OceanStarHud {
   readonly banner: ZoneBanner;
-  readonly hint: ControlsHint;
   readonly touchPad: TouchPad;
   readonly quality?: QualityControls;
   readonly moveStatusEl: HTMLDivElement;
@@ -42,10 +39,6 @@ export class OceanStarHud {
     this.mount = opts.mount;
     applyOceanStarTheme(document.documentElement, opts.glassFallback);
 
-    const isTouch =
-      opts.isTouch ??
-      (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches);
-
     this.banner = new ZoneBanner();
     this.touchPad = new TouchPad(
       {
@@ -57,7 +50,6 @@ export class OceanStarHud {
       },
       opts.muted,
     );
-    this.hint = new ControlsHint(Boolean(isTouch));
     this.toast = new ToastBar();
     this.loading = new LoadingOverlay();
     this.errorAlert = new ErrorAlert();
@@ -85,7 +77,6 @@ export class OceanStarHud {
       this.touchPad.topCluster,
       ...(this.quality ? [this.quality.fps, this.quality.panel] : []),
       this.touchPad.bottomCluster,
-      this.hint.el,
       this.toast.el,
       this.loading.el,
       this.errorAlert.el,

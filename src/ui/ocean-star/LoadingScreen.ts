@@ -41,7 +41,7 @@ export class LoadingScreen {
         <div class="os-loading-motes"></div>
         <div class="os-loading-motes os-loading-motes-near"></div>
       </div>
-      <div class="os-loading-card">
+      <div class="os-loading-card os-glass">
         <div class="os-load-identity">
           <div class="os-loading-emblem" aria-hidden="true">${reefEmblem}</div>
           <h1 id="osLoadingTitle" class="os-loading-title">${OCEAN_STAR.title}</h1>
@@ -73,7 +73,7 @@ export class LoadingScreen {
               <p>场景资源载入中断</p>
               <p class="os-load-error" id="osLoadError" tabindex="0"></p>
             </div>
-            <button type="button" class="os-load-retry" id="osRetryBtn" hidden>重试加载</button>
+            <button type="button" class="os-load-retry os-btn os-glass" id="osRetryBtn" hidden>重试加载</button>
           </div>
         </div>
       </div>

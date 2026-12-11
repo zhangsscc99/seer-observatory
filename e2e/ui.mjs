@@ -60,6 +60,8 @@ export async function verifyLoadingProgress(page, shotsDir) {
   const bounds = await card.boundingBox();
   const styles = await card.evaluate((el) => ({
     background: getComputedStyle(el).backgroundImage,
+    tint: getComputedStyle(el).backgroundColor,
+    border: getComputedStyle(el).borderTop,
     backdrop: getComputedStyle(el).backdropFilter,
     radius: getComputedStyle(el).borderRadius,
     unit: getComputedStyle(el.querySelector('#osLoadPct')).fontVariantNumeric,
@@ -67,6 +69,8 @@ export async function verifyLoadingProgress(page, shotsDir) {
     roll: getComputedStyle(el.querySelector('.os-load-digit'), '::before').transitionProperty,
   }));
   assert.match(styles.background, /linear-gradient/);
+  assert.equal(styles.tint, 'rgba(255, 255, 255, 0.14)');
+  assert.equal(styles.border, '1px solid rgba(255, 255, 255, 0.35)');
   assert.match(styles.backdrop, /blur\(/);
   assert.equal(styles.radius, '20px');
   assert.equal(styles.unit, 'tabular-nums');
@@ -80,9 +84,11 @@ export async function verifyLoadingProgress(page, shotsDir) {
   assert.deepEqual(await card.boundingBox(), bounds, 'progress or cycling tips resized the loading card');
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.os-load-tip[aria-hidden="false"]')).opacity === '1');
   const tipPosition = await activeTip.evaluate((el) => Array.from(el.parentElement.children).indexOf(el) + 1);
-  await verifyTextContrast(page, ['#osLoadingTitle', '.os-load-status', '#osLoadDetail', '.os-load-tip:nth-child(' + tipPosition + ')']);
+  const contrast = await verifyTextContrast(page, [
+    '#osLoadingTitle', '.os-load-status', '.os-load-unit', '#osLoadDetail', `.os-load-tip:nth-child(${tipPosition})`,
+  ]);
   if (shotsDir) {
-    await page.screenshot({ path: path.join(shotsDir, 'a56-loading-progress-390x844.png'), scale: 'css' });
+    await page.screenshot({ path: path.join(shotsDir, 'a58-loading-390x844.png'), scale: 'css' });
   }
   await page.evaluate(() => {
     const scene = window.__seer.oceanStar;
@@ -92,12 +98,13 @@ export async function verifyLoadingProgress(page, shotsDir) {
       reveal();
     };
   });
+  return contrast;
 }
 
 export async function captureLoadingCompletion(page, shotsDir) {
   await page.waitForFunction(() => window.__osUiShotAnimations?.length === 3, undefined, { timeout: 120000 });
   try {
-    await page.screenshot({ path: path.join(shotsDir, 'a56-loading-complete-390x844.png'), scale: 'css' });
+    await page.screenshot({ path: path.join(shotsDir, 'a58-loading-complete-390x844.png'), scale: 'css' });
   } finally {
     await page.evaluate(() => {
       for (const animation of window.__osUiShotAnimations) animation.finish();
@@ -191,13 +198,19 @@ export async function verifyPortraitHud(page, shotsDir) {
   await page.waitForFunction(() => /^\d+ FPS$/.test(document.getElementById('osFps').textContent));
   const css = await page.evaluate(() => {
     window.__seer.hud.setGlassFallback(false);
-    const root = document.documentElement;
+    const root = getComputedStyle(document.documentElement);
     const style = getComputedStyle(document.getElementById('osZoneBanner'));
     return {
-      grid: getComputedStyle(root).getPropertyValue('--os-grid').trim(),
+      grid: root.getPropertyValue('--os-grid').trim(),
+      surfaces: [
+        '--os-surface-blur', '--os-surface-blur-hover', '--os-surface-blur-active', '--os-glass-bg-subtle',
+        '--os-glass-bg-track', '--os-glass-bg-fallback', '--os-glass-bg-fallback-hover', '--os-glass-bg-fallback-active',
+      ].map((name) => root.getPropertyValue(name).trim()),
       radius: style.borderRadius,
       backdrop: style.backdropFilter,
       background: style.backgroundImage,
+      tint: style.backgroundColor,
+      border: style.borderTop,
       shadow: style.boxShadow,
     };
   });
@@ -205,10 +218,17 @@ export async function verifyPortraitHud(page, shotsDir) {
   assert.equal(css.radius, '20px');
   assert.match(css.backdrop, /blur\(/);
   assert.match(css.background, /linear-gradient/);
+  assert.equal(css.tint, 'rgba(255, 255, 255, 0.14)');
+  assert.equal(css.border, '1px solid rgba(255, 255, 255, 0.35)');
+  for (const surface of css.surfaces) {
+    const alpha = /^rgba\(255, 255, 255, (0\.\d+)\)$/.exec(surface)?.[1];
+    assert.ok(Number(alpha) > 0 && Number(alpha) <= 0.30, `expected a low-opacity white surface, got ${surface}`);
+  }
   assert.match(css.shadow, /0px 1px 0px 0px inset/);
   assert.equal(css.shadow.split(/, (?=rgba?\()/).length, 3);
   assert.equal(await fps.evaluate((el) => getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')), true);
   assert.doesNotMatch(await page.locator('body').innerHTML(), EMOJI);
+  assert.equal(await page.locator('#osControlsHint, .os-hint, [aria-label="操作引导"]').count(), 0);
   assert.equal(await page.locator(':is(.os-top-actions, .os-bottom-actions) button > svg, #osFps > svg').count(), 8);
 
   const safeBounds = await page.evaluate(() => {
@@ -228,11 +248,11 @@ export async function verifyPortraitHud(page, shotsDir) {
   }
 
   if (shotsDir) {
-    await page.screenshot({ path: path.join(shotsDir, 'a56-hud-390x844.png'), scale: 'css' });
+    await page.screenshot({ path: path.join(shotsDir, 'a58-hud-390x844.png'), scale: 'css' });
   }
 
   const minContrast = await verifyTextContrast(page, [
-    '.os-zone-heading', '#osZoneText', '.os-fps-label', '.os-hint-gesture > span',
+    '.os-zone-heading', '#osZoneText', '.os-fps-label',
     '.os-sprint-label', '.os-ascend-label', '.os-descend-label', '#osInventoryBtn > span',
   ], true);
   const sprint = page.locator('#osSprintBtn');
@@ -272,11 +292,16 @@ export async function verifySettingsUi(page, shotsDir) {
     const box = el.getBoundingClientRect().toJSON();
     const noPageScroll = root.scrollWidth === innerWidth && root.scrollHeight === innerHeight;
     for (const name of Object.keys(insets)) root.style.removeProperty(name);
-    return { radius: css.borderRadius, backdrop: css.backdropFilter, background: css.backgroundImage, box, buttons, noPageScroll };
+    return {
+      radius: css.borderRadius, backdrop: css.backdropFilter, background: css.backgroundImage,
+      tint: css.backgroundColor, border: css.borderTop, box, buttons, noPageScroll,
+    };
   });
   assert.equal(styles.radius, '20px');
   assert.match(styles.backdrop, /blur\(/);
   assert.match(styles.background, /linear-gradient/);
+  assert.equal(styles.tint, 'rgba(255, 255, 255, 0.14)');
+  assert.equal(styles.border, '1px solid rgba(255, 255, 255, 0.35)');
   assert.ok(styles.box.left >= 28 && styles.box.right <= 360 && styles.box.top >= 52 && styles.box.bottom <= 800);
   assert.equal(styles.noPageScroll, true);
   assert.equal(styles.buttons.length, 4);
@@ -288,7 +313,7 @@ export async function verifySettingsUi(page, shotsDir) {
   }
 
   if (shotsDir) {
-    await page.screenshot({ path: path.join(shotsDir, 'a56-settings-390x844.png'), scale: 'css' });
+    await page.screenshot({ path: path.join(shotsDir, 'a58-settings-390x844.png'), scale: 'css' });
   }
   const contrast = await verifyTextContrast(page, [
     '#osQualityTitle', '.os-quality-detail', '#osPresetSummary-low', '#osPresetSummary-medium', '#osPresetSummary-high',

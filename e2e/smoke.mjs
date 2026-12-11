@@ -2117,7 +2117,6 @@ try {
       (b.textContent || '').trim(),
     );
     const bannerR = document.getElementById('osZoneBanner').getBoundingClientRect();
-    const hintR = document.getElementById('osControlsHint').getBoundingClientRect();
     return {
       overflowX: document.documentElement.scrollWidth > window.innerWidth,
       overflowY: document.documentElement.scrollHeight > window.innerHeight,
@@ -2128,7 +2127,6 @@ try {
       allHudButtonsText,
       btns,
       banner: { left: bannerR.left, right: bannerR.right, top: bannerR.top, bottom: bannerR.bottom },
-      hint: { left: hintR.left, right: hintR.right, top: hintR.top, bottom: hintR.bottom },
     };
   });
   assert.equal(portraitCheck.overflowX, false, 'portrait has horizontal scroll');
@@ -2156,12 +2154,6 @@ try {
       b.bottom <= portraitCheck.banner.top ||
       portraitCheck.banner.bottom <= b.top;
     assert.ok(sepBanner, `${b.id} overlaps zone banner in portrait`);
-    const sepHint =
-      b.right <= portraitCheck.hint.left ||
-      portraitCheck.hint.right <= b.left ||
-      b.bottom <= portraitCheck.hint.top ||
-      portraitCheck.hint.bottom <= b.top;
-    assert.ok(sepHint, `${b.id} overlaps controls hint in portrait`);
   }
   for (let i = 0; i < portraitCheck.btns.length; i++) {
     for (let j = i + 1; j < portraitCheck.btns.length; j++) {
@@ -2191,9 +2183,9 @@ try {
   const shotsDir = process.env.SEER_PRESET_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots') : undefined;
   await verifyPerformance(page);
   const hudContrast = await verifyPortraitHud(page, uiShotsDir);
-  step(`A56 portrait HUD glass, custom icons, press scale and tabular numbers verified, contrast >= ${hudContrast.toFixed(2)}:1`);
+  step(`A58 portrait HUD white glass, no controls hint, custom icons, press scale and tabular numbers verified, contrast >= ${hudContrast.toFixed(2)}:1`);
   const settingsContrast = await verifySettingsUi(page, uiShotsDir);
-  step(`A56 portrait settings glass, controls and safe area verified, contrast >= ${settingsContrast.toFixed(2)}:1`);
+  step(`A58 portrait settings white glass, controls and safe area verified, contrast >= ${settingsContrast.toFixed(2)}:1`);
   await verifyQualityControls(page, shotsDir);
   step('A50/A51 medium default, saved tier, once-per-second FPS, 3 real rendering profiles, textured next frame and stable player/camera');
   await page.keyboard.press('Escape');
@@ -2241,7 +2233,8 @@ try {
 
     try {
       await page.goto(`${rootUrl}?glassFallback=0`, { waitUntil: 'commit', timeout: 20000 });
-      await verifyLoadingProgress(page, uiShotsDir);
+      const contrast = await verifyLoadingProgress(page, uiShotsDir);
+      step(`A58 loading white glass, progress and rotating tips verified, contrast >= ${contrast.toFixed(2)}:1`);
     } finally {
       releaseProgress();
     }
@@ -2301,7 +2294,7 @@ try {
     assert.equal(recovered.rt.postProcess.tier, 'medium', 'fresh direct entry should use medium');
     assert.equal(recovered.loadingVisible, false);
     step('startup retry kept the loading screen until the hero, ground maps and textured shell were ready');
-    step('A56 loading tips, progress and glass verified, 250ms reveal played once, CLS=0');
+    step('A58 loading 250ms reveal played once, CLS=0');
   } finally {
     await browser.close().catch(() => {});
   }

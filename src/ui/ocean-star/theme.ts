@@ -1,36 +1,38 @@
 import type { ZoneId } from '../../game/ocean-star.ts';
 
 export const OCEAN_STAR_THEME = {
-  surface: 'rgba(9, 27, 40, 0.88)',
-  surfaceHover: 'rgba(13, 34, 48, 0.91)',
-  surfaceActive: 'rgba(18, 44, 56, 0.96)',
-  surfaceSubtle: 'rgba(187, 232, 237, 0.07)',
-  surfaceTrack: 'rgba(201, 242, 246, 0.15)',
-  surfaceFallback: 'rgba(9, 27, 40, 0.97)',
-  surfaceFallbackHover: 'rgba(13, 34, 48, 0.98)',
-  surfaceFallbackActive: 'rgba(18, 44, 56, 0.98)',
-  bevel: 'linear-gradient(143deg, rgba(167, 234, 232, 0.13), transparent 49%), linear-gradient(180deg, rgba(174, 232, 245, 0.07), transparent 75%)',
-  backdropBlur: 'blur(12px) saturate(1.24)',
+  surface: 'rgba(255, 255, 255, 0.14)',
+  surfaceHover: 'rgba(255, 255, 255, 0.16)',
+  surfaceActive: 'rgba(255, 255, 255, 0.17)',
+  surfaceSubtle: 'rgba(255, 255, 255, 0.04)',
+  surfaceTrack: 'rgba(255, 255, 255, 0.16)',
+  surfaceFallback: 'rgba(255, 255, 255, 0.18)',
+  surfaceFallbackHover: 'rgba(255, 255, 255, 0.24)',
+  surfaceFallbackActive: 'rgba(255, 255, 255, 0.30)',
+  bevel: 'linear-gradient(145deg, rgba(255, 255, 255, 0.035), transparent 65%)',
+  // The HUD can cross sunlit water. Attenuate its backdrop to keep light text legible.
+  backdropBlur: 'blur(10px) brightness(0.30) saturate(1.28)',
+  loadingBackdropBlur: 'blur(14px) brightness(0.74) saturate(1.1)',
+  fallbackShade: 'linear-gradient(rgba(0, 0, 0, 0.60), rgba(0, 0, 0, 0.60))',
 
-  borderColor: 'rgba(187, 237, 244, 0.27)',
-  borderColorHover: 'rgba(203, 249, 242, 0.55)',
-  borderColorSubtle: 'rgba(187, 237, 244, 0.20)',
+  borderColor: 'rgba(255, 255, 255, 0.35)',
+  borderColorHover: 'rgba(255, 255, 255, 0.50)',
+  borderColorSubtle: 'rgba(255, 255, 255, 0.24)',
   shadowGlass:
-    '0 8px 24px rgba(3, 12, 23, 0.29), 0 2px 5px rgba(3, 12, 23, 0.32), inset 0 1px 0 rgba(224, 253, 250, 0.23)',
+    '0 8px 24px rgba(10, 22, 38, 0.16), 0 2px 8px rgba(10, 22, 38, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.46)',
   shadowGlassActive:
-    '0 4px 14px rgba(3, 12, 23, 0.31), 0 1px 3px rgba(3, 12, 23, 0.34), inset 0 1px 0 rgba(224, 253, 250, 0.28)',
+    '0 4px 14px rgba(10, 22, 38, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.58)',
   shadowGlassSubtle:
-    '0 5px 16px rgba(3, 12, 23, 0.20), 0 1px 4px rgba(3, 12, 23, 0.24), inset 0 1px 0 rgba(224, 253, 250, 0.20)',
+    '0 4px 16px rgba(10, 22, 38, 0.14), 0 1px 4px rgba(10, 22, 38, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.38)',
 
-  textPrimary: '#f1f9f9',
-  textSecondary: 'rgba(255, 255, 255, 0.72)',
-  textShadow: '0 1px 2px rgba(3, 12, 23, 0.45)',
+  textPrimary: 'rgba(255, 255, 255, 0.98)',
+  textSecondary: 'rgba(255, 255, 255, 0.94)',
+  textShadow: '0 1px 2px rgba(8, 18, 32, 0.42)',
   fontFamily:
     "'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif",
 
-  indicator: '#a4eee2',
-  warmAccent: '#ffcca6',
-  overlayScrim: 'rgba(3, 14, 27, 0.48)',
+  indicator: 'rgba(255, 255, 255, 0.92)',
+  overlayScrim: 'rgba(10, 22, 38, 0.24)',
   touchMin: '48px',
 } as const;
 
@@ -45,6 +47,8 @@ export const OCEAN_STAR_CSS_VARS: Readonly<Record<string, string>> = {
   '--os-glass-bg-fallback-active': OCEAN_STAR_THEME.surfaceFallbackActive,
   '--os-glass-sheen': OCEAN_STAR_THEME.bevel,
   '--os-blur-amount': OCEAN_STAR_THEME.backdropBlur,
+  '--os-loading-blur': OCEAN_STAR_THEME.loadingBackdropBlur,
+  '--os-glass-fallback-shade': OCEAN_STAR_THEME.fallbackShade,
   '--os-border': OCEAN_STAR_THEME.borderColor,
   '--os-border-hover': OCEAN_STAR_THEME.borderColorHover,
   '--os-border-subtle': OCEAN_STAR_THEME.borderColorSubtle,
@@ -56,7 +60,6 @@ export const OCEAN_STAR_CSS_VARS: Readonly<Record<string, string>> = {
   '--os-text-shadow': OCEAN_STAR_THEME.textShadow,
   '--os-font': OCEAN_STAR_THEME.fontFamily,
   '--os-indicator': OCEAN_STAR_THEME.indicator,
-  '--os-warm-accent': OCEAN_STAR_THEME.warmAccent,
   '--os-scrim': OCEAN_STAR_THEME.overlayScrim,
   '--os-touch-min': OCEAN_STAR_THEME.touchMin,
 };
