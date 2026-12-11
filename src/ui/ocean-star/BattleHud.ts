@@ -21,13 +21,7 @@ const BACK = `<button type="button" class="${BUTTON} os-battle-back" data-back>�
 const ACTION_FADE_MS = 220;
 const ACTION_HOLD_MS = 900;
 const ACTION_MIN_HOLD_MS = 700;
-const ACTION_FADE_TOTAL_MS = 2 * ACTION_FADE_MS + ACTION_HOLD_MS;
-const ACTION_FADE_KEYFRAMES: Keyframe[] = [
-  { opacity: 1, offset: 0, easing: 'ease-out' },
-  { opacity: 0, offset: ACTION_FADE_MS / ACTION_FADE_TOTAL_MS },
-  { opacity: 0, offset: (ACTION_FADE_MS + ACTION_HOLD_MS) / ACTION_FADE_TOTAL_MS, easing: 'ease-in' },
-  { opacity: 1, offset: 1 },
-];
+const ACTION_MAX_HOLD_MS = 1100;
 const COMMANDS = [
   { id: 'item', name: '道具', panel: 'items', icon: () => inventoryIcon('potion', 18) },
   { id: 'capture', name: '捕捉', panel: 'capture', icon: () => iconCompass(18) },
@@ -305,9 +299,17 @@ export class BattleHud {
   fadeForAction(actionDuration: number): void {
     this.clearActionFade();
     this.root.focus({ preventScroll: true });
+    const hold = Math.min(ACTION_MAX_HOLD_MS, Math.max(ACTION_HOLD_MS, actionDuration - ACTION_FADE_MS));
+    const duration = 2 * ACTION_FADE_MS + hold;
+    const keyframes: Keyframe[] = [
+      { opacity: 1, offset: 0, easing: 'ease-out' },
+      { opacity: 0, offset: ACTION_FADE_MS / duration },
+      { opacity: 0, offset: (ACTION_FADE_MS + hold) / duration, easing: 'ease-in' },
+      { opacity: 1, offset: 1 },
+    ];
     const animations = this.actionUi.map((element) => {
       element.inert = true;
-      return element.animate(ACTION_FADE_KEYFRAMES, { duration: ACTION_FADE_TOTAL_MS, fill: 'both' });
+      return element.animate(keyframes, { duration, fill: 'both' });
     });
     const listeners = new AbortController();
     this.actionFade = { animations, listeners };
@@ -410,8 +412,9 @@ export class BattleHud {
   showDamage(hit: BattleHit): void {
     this.damage.hidden = false;
     this.damage.dataset.target = hit.target;
+    this.damage.toggleAttribute('data-burn', hit.kind === 'burn');
     const value = document.createElement('span');
-    value.textContent = `−${hit.damage}`;
+    value.textContent = hit.kind === 'burn' ? `灼烧 −${hit.damage}` : `−${hit.damage}`;
     this.damage.replaceChildren(value);
   }
 

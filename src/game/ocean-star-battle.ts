@@ -1,5 +1,5 @@
 import { BASIC_ATTACK_POWER, BATTLE_POTIONS, CAPSULES, PET_SPECIES,
-  type BattlePotionId, type CapsuleId, type Inventory } from './inventory.ts';
+  type BattlePotionId, type CapsuleId, type FireSkillEffect, type Inventory, type PetSkill } from './inventory.ts';
 
 export type BattleSide = 'player' | 'beier';
 export type BattleOutcome = 'victory' | 'captured' | 'defeat' | 'fled';
@@ -13,6 +13,7 @@ export interface BattleHit {
   readonly target: BattleSide;
   readonly damage: number;
   readonly at: number;
+  readonly kind?: 'burn';
 }
 
 const PLAYER = PET_SPECIES.yanhuohou;
@@ -27,11 +28,20 @@ export const BATTLE_CAPTURE_TURN_MS = 1520;
 export const BATTLE_PUSH_MS = 900;
 export const BATTLE_INTRO_MS = 1280;
 
+export const FIRE_SKILL_TIMING = {
+  spark: { impactMs: 480, afterImpactMs: 730, hitStopMs: 0 },
+  'flame-wheel': { impactMs: 426, afterImpactMs: 1420, hitStopMs: 64 },
+  'blazing-charge': { impactMs: 426, afterImpactMs: 1500, hitStopMs: 108 },
+} as const;
+export const BURN_TICKS_MS = [490, 990] as const;
+const BURN_DAMAGE = 2;
+
 export interface BattleAction {
   readonly actor: BattleSide;
   readonly command: Exclude<BattleCommand, { kind: 'flee' }> | { readonly kind: 'attack' };
   readonly name: string;
   readonly startedAt: number;
+  readonly effect?: FireSkillEffect;
 }
 
 export function smoothstep(progress: number): number {
@@ -72,6 +82,8 @@ export class BeierBattle {
   private round = 1;
   private action: BattleAction | null = null;
   private hit: BattleHit | null = null;
+  private impactAt: number | null = null;
+  private burnTicks = 0;
   private pendingLog: string | null = null;
   private outcome: BattleOutcome | null = null;
   private guarded = false;
@@ -92,7 +104,7 @@ export class BeierBattle {
   }
 
   get animation() {
-    return { action: this.action, hit: this.hit };
+    return { action: this.action, hit: this.hit, impactAt: this.impactAt };
   }
 
   get snapshot() {
@@ -141,16 +153,21 @@ export class BeierBattle {
     if (!action) return false;
     const elapsed = now - action.startedAt;
     const capture = action.command.kind === 'capture';
-    const impactAt = capture ? BATTLE_CAPTURE_IMPACT_MS : BATTLE_IMPACT_MS;
-    if (this.pendingLog === null && elapsed >= impactAt) {
+    const fire = action.effect ? FIRE_SKILL_TIMING[action.effect] : undefined;
+    if (this.impactAt === null) {
+      if (elapsed < (fire?.impactMs ?? (capture ? BATTLE_CAPTURE_IMPACT_MS : BATTLE_IMPACT_MS))) return false;
+      this.impactAt = now;
       this.impact(action, now);
       return true;
     }
-    if (this.pendingLog === null || elapsed < (capture ? BATTLE_CAPTURE_TURN_MS : BATTLE_TURN_MS)) return false;
+    const impactAge = now - this.impactAt;
+    if (action.effect && action.effect !== 'spark' && this.tickBurn(now, impactAge)) return true;
+    if (fire ? impactAge < fire.afterImpactMs : elapsed < (capture ? BATTLE_CAPTURE_TURN_MS : BATTLE_TURN_MS)) return false;
 
     const captured = this.captureResult === 'success';
-    this.log.push(this.pendingLog);
-    this.action = this.hit = this.pendingLog = this.captureResult = null;
+    this.flushActionLog();
+    this.action = this.hit = this.impactAt = this.captureResult = null;
+    this.burnTicks = 0;
     if (captured) {
       this.outcome = 'captured';
     } else if (this.hp.beier === 0) {
@@ -169,11 +186,15 @@ export class BeierBattle {
 
   private start(actor: BattleSide, command: BattleAction['command'], now: number): void {
     let name: string;
+    let effect: FireSkillEffect | undefined;
     switch (command.kind) {
-      case 'skill':
+      case 'skill': {
         this.pp[actor][command.slot]--;
-        name = SIDES[actor].skills[command.slot].name;
+        const skill: PetSkill = SIDES[actor].skills[command.slot];
+        name = skill.name;
+        effect = skill.effect;
         break;
+      }
       case 'item':
         name = BATTLE_POTIONS[command.id].name;
         break;
@@ -183,7 +204,24 @@ export class BeierBattle {
       default:
         name = '普通攻击';
     }
-    this.action = { actor, command, name, startedAt: now };
+    this.action = { actor, command, name, startedAt: now, effect };
+  }
+
+  private flushActionLog(): void {
+    if (this.pendingLog !== null) this.log.push(this.pendingLog);
+    this.pendingLog = null;
+  }
+
+  private tickBurn(now: number, impactAge: number): boolean {
+    const tickAt = BURN_TICKS_MS[this.burnTicks];
+    if (tickAt === undefined || impactAge < tickAt || this.hp.beier === 0) return false;
+    this.burnTicks++;
+    const damage = Math.min(BURN_DAMAGE, this.hp.beier);
+    this.hp.beier -= damage;
+    this.hit = { target: 'beier', damage, at: now, kind: 'burn' };
+    this.flushActionLog();
+    this.log.push(`贝尔受到灼烧，${damage} 伤害。`);
+    return true;
   }
 
   private impact({ actor, command, name }: BattleAction, now: number): void {

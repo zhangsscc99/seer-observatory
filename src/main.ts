@@ -143,7 +143,7 @@ const hud = new OceanStarHud({
 const inventory = new Inventory();
 const inventoryPanel = new InventoryPanel(inventory, hud.touchPad.bottomCluster, (open) => controls.setSuspended(open));
 const battle = new OceanStarBattle({
-  mount: hudMount, canvas, camera, oceanStar, post, inventory, controls, sfx,
+  mount: hudMount, canvas, camera, scene, oceanStar, post, inventory, controls, sfx,
   canStart: () => isReady && oceanStar.sceneId === OCEAN_STAR.id && !inventoryPanel.isOpen,
   onExit(outcome) {
     if (outcome === 'fled' || outcome === 'defeat') hud.showToast(outcome === 'fled' ? '已撤离战斗' : '战斗失败 · 已返回探索');

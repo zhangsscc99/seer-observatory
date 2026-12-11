@@ -15,10 +15,10 @@ var PET_SPECIES = {
     habits: "\u52C7\u6562\u597D\u52A8\uFF0C\u5E38\u8E66\u8DF3\u7740\u8DDF\u968F\u73A9\u5BB6\u3002",
     starter: { level: 18, xp: 680, xpNext: 1e3 },
     skills: [
-      { name: "\u706B\u82B1", power: 40, pp: 25 },
-      { name: "\u70C8\u7130\u51B2\u649E", power: 60, pp: 20 },
+      { name: "\u706B\u82B1", power: 40, pp: 25, effect: "spark" },
+      { name: "\u70C8\u7130\u51B2\u649E", power: 125, pp: 20, effect: "blazing-charge" },
       { name: "\u649E\u51FB", power: BASIC_ATTACK_POWER, pp: 20 },
-      { name: "\u706B\u7130\u8F66", power: 55, pp: 25 }
+      { name: "\u706B\u7130\u8F66", power: 95, pp: 25, effect: "flame-wheel" }
     ],
     abilities: { \u4F53\u529B: 64, \u653B\u51FB: 52, \u9632\u5FA1: 36, \u7279\u653B: 48, \u7279\u9632: 34, \u901F\u5EA6: 56 }
   },

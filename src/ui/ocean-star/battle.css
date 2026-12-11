@@ -556,6 +556,11 @@
   animation: os-battle-hit 492ms ease-out both;
 }
 
+.os-battle-damage[data-burn] {
+  font-size: clamp(19px, 5vw, 29px);
+  text-shadow: 0 2px 5px rgb(45 12 4 / 0.92), 0 0 12px rgb(255 95 28 / 0.63);
+}
+
 @keyframes os-battle-hit {
   0% { transform: translateY(4px) scale(0.8); }
   22% { transform: translateY(-6px) scale(1.12); }

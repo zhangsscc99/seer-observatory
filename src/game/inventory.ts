@@ -1,7 +1,10 @@
+export type FireSkillEffect = 'spark' | 'flame-wheel' | 'blazing-charge';
+
 export interface PetSkill {
   readonly name: string;
   readonly power: number | null;
   readonly pp: number;
+  readonly effect?: FireSkillEffect;
 }
 
 export interface OwnedPet {
@@ -32,10 +35,10 @@ export const PET_SPECIES = {
     role: '玩家精灵', habitat: '随玩家探索', habits: '勇敢好动，常蹦跳着跟随玩家。',
     starter: { level: 18, xp: 680, xpNext: 1000 },
     skills: [
-      { name: '火花', power: 40, pp: 25 },
-      { name: '烈焰冲撞', power: 60, pp: 20 },
+      { name: '火花', power: 40, pp: 25, effect: 'spark' },
+      { name: '烈焰冲撞', power: 125, pp: 20, effect: 'blazing-charge' },
       { name: '撞击', power: BASIC_ATTACK_POWER, pp: 20 },
-      { name: '火焰车', power: 55, pp: 25 },
+      { name: '火焰车', power: 95, pp: 25, effect: 'flame-wheel' },
     ],
     abilities: { 体力: 64, 攻击: 52, 防御: 36, 特攻: 48, 特防: 34, 速度: 56 },
   },

@@ -201,6 +201,7 @@ export class OceanStarPets {
     staged: number,
     hitSide: BattleSide | undefined,
     flash: number,
+    playerLean = 0,
   ): void {
     if (this.selected === undefined) return;
     const { home, pitch, roll, tuck } = this.beier[this.selected];
@@ -210,7 +211,7 @@ export class OceanStarPets {
     opponent.rotation.set(pitch * (1 - staged), enemyHeading, roll * (1 - staged), 'YXZ');
     opponent.scale.set(home.height, home.height * (1 - 0.16 * tuck * (1 - staged)), home.height);
     companion.position.copy(player);
-    companion.rotation.set(this.follow.pitch * (1 - staged), playerHeading, 0, 'YXZ');
+    companion.rotation.set(this.follow.pitch * (1 - staged) + playerLean, playerHeading, 0, 'YXZ');
     this.flashBody(companion.material, this.companionMaterial!, hitSide === 'player' ? flash : 0);
     this.flashBody(opponent.material, this.wildMaterial!, hitSide === 'beier' ? flash : 0);
 

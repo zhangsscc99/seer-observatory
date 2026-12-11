@@ -20,6 +20,7 @@ import { measurePassVisibility } from '../scripts/instance-lod-metrics.mjs';
 import { verifyDemoSession } from './demo-session.mjs';
 import { verifyInventory } from './inventory.mjs';
 import { verifyOceanStarBattle } from './ocean-star-battle.mjs';
+import { verifyOceanStarSkillEffects } from './ocean-star-skill-effects.mjs';
 import { verifyBattleOcclusion } from './ocean-star-battle-occlusion.mjs';
 import { verifyCompanionFollow, verifyOceanStarPets } from './ocean-star-pets.mjs';
 import { verifyQualityControls } from './quality.mjs';
@@ -2224,6 +2225,9 @@ try {
   step(`A79 unchanged battle frame and feed width, no move text overflow. Portrait columns ${battle.columnWidths.map((width) => width.toFixed(2)).join(' / ')} px`);
   step(`A80 four byte-identical PNGs, shared sRGB texture with mipmaps, 2-triangle capture billboard, ${battle.capsuleFps.toFixed(1)} flight FPS`);
   step('A83 skill, capture and item HUD fades, visible damage and capsule flight, input lock and restoration in portrait and landscape');
+  const fire = await verifyOceanStarSkillEffects(page,
+    process.env.SEER_A87_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a87') : undefined);
+  step(`A87 four skill sequences, shared contact path, flame radius ${fire.radiusRatio.toFixed(2)}× and height ${fire.heightRatio.toFixed(2)}×, quality scaling and scene cleanup`);
 } finally {
   await s2.browser.close().catch(() => {});
 }

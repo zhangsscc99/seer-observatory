@@ -784,6 +784,7 @@ class OceanStarOutputPass extends OutputPass {
     this.uniforms.uDeepWaterGrade = { value: false };
     this.uniforms.uBattleLens = { value: new THREE.Vector4(1, 0, 0, 0) };
     this.uniforms.uBattleCenter = { value: new THREE.Vector2(0.5, 0.5) };
+    this.uniforms.uBattleHeat = { value: 0 };
     this.material.fragmentShader = this.material.fragmentShader
       .replace('void main() {', /* glsl */ `
     uniform vec2 uTexel;
@@ -791,6 +792,7 @@ class OceanStarOutputPass extends OutputPass {
     uniform bool uDeepWaterGrade;
     uniform vec4 uBattleLens;
     uniform vec2 uBattleCenter;
+    uniform float uBattleHeat;
 
     vec3 contrastAdaptiveSharpen(vec3 centerColor, vec2 uv) {
       vec4 center = vec4(centerColor, 1.0);
@@ -824,6 +826,11 @@ class OceanStarOutputPass extends OutputPass {
           float core = exp(-10.0 * glareDistance * glareDistance);
           float light = uBattleLens.z * (0.16 + 0.51 * core + 0.30 * ring);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), light);
+        }
+        if (uBattleHeat > 0.0) {
+          vec2 border = abs(centered) * 2.0;
+          float edge = smoothstep(0.52, 1.04, max(border.x, border.y) + 0.10 * min(border.x, border.y));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.83, 0.12, 0.026), 0.48 * uBattleHeat * edge);
         }
       `)
       .replace('gl_FragColor = sRGBTransferOETF( gl_FragColor );', /* glsl */ `
@@ -973,6 +980,10 @@ export class OceanStarPostPipeline {
     const uniforms = this.outputPass.uniforms;
     uniforms.uBattleLens.value.set(lens?.distortion ?? 1, lens?.vignette ?? 0, lens?.flash ?? 0, lens?.shockRadius ?? 0);
     if (center) uniforms.uBattleCenter.value.copy(center);
+  }
+
+  setBattleHeat(strength: number): void {
+    this.outputPass.uniforms.uBattleHeat.value = strength;
   }
 
   getBattleLens() {

@@ -15,10 +15,10 @@ var PET_SPECIES = {
     habits: "\u52C7\u6562\u597D\u52A8\uFF0C\u5E38\u8E66\u8DF3\u7740\u8DDF\u968F\u73A9\u5BB6\u3002",
     starter: { level: 18, xp: 680, xpNext: 1e3 },
     skills: [
-      { name: "\u706B\u82B1", power: 40, pp: 25 },
-      { name: "\u70C8\u7130\u51B2\u649E", power: 60, pp: 20 },
+      { name: "\u706B\u82B1", power: 40, pp: 25, effect: "spark" },
+      { name: "\u70C8\u7130\u51B2\u649E", power: 125, pp: 20, effect: "blazing-charge" },
       { name: "\u649E\u51FB", power: BASIC_ATTACK_POWER, pp: 20 },
-      { name: "\u706B\u7130\u8F66", power: 55, pp: 25 }
+      { name: "\u706B\u7130\u8F66", power: 95, pp: 25, effect: "flame-wheel" }
     ],
     abilities: { \u4F53\u529B: 64, \u653B\u51FB: 52, \u9632\u5FA1: 36, \u7279\u653B: 48, \u7279\u9632: 34, \u901F\u5EA6: 56 }
   },
@@ -182,6 +182,13 @@ var BATTLE_CAPTURE_IMPACT_MS = 940;
 var BATTLE_CAPTURE_TURN_MS = 1520;
 var BATTLE_PUSH_MS = 900;
 var BATTLE_INTRO_MS = 1280;
+var FIRE_SKILL_TIMING = {
+  spark: { impactMs: 480, afterImpactMs: 730, hitStopMs: 0 },
+  "flame-wheel": { impactMs: 426, afterImpactMs: 1420, hitStopMs: 64 },
+  "blazing-charge": { impactMs: 426, afterImpactMs: 1500, hitStopMs: 108 }
+};
+var BURN_TICKS_MS = [490, 990];
+var BURN_DAMAGE = 2;
 function smoothstep(progress) {
   const t = Math.max(0, Math.min(1, progress));
   return t * t * (3 - 2 * t);
@@ -215,6 +222,8 @@ var BeierBattle = class {
   round = 1;
   action = null;
   hit = null;
+  impactAt = null;
+  burnTicks = 0;
   pendingLog = null;
   outcome = null;
   guarded = false;
@@ -231,7 +240,7 @@ var BeierBattle = class {
     return !this.action && !this.outcome;
   }
   get animation() {
-    return { action: this.action, hit: this.hit };
+    return { action: this.action, hit: this.hit, impactAt: this.impactAt };
   }
   get snapshot() {
     const { items, battleItems } = this.inventory.snapshot;
@@ -277,15 +286,20 @@ var BeierBattle = class {
     if (!action) return false;
     const elapsed = now - action.startedAt;
     const capture = action.command.kind === "capture";
-    const impactAt = capture ? BATTLE_CAPTURE_IMPACT_MS : BATTLE_IMPACT_MS;
-    if (this.pendingLog === null && elapsed >= impactAt) {
+    const fire = action.effect ? FIRE_SKILL_TIMING[action.effect] : void 0;
+    if (this.impactAt === null) {
+      if (elapsed < (fire?.impactMs ?? (capture ? BATTLE_CAPTURE_IMPACT_MS : BATTLE_IMPACT_MS))) return false;
+      this.impactAt = now;
       this.impact(action, now);
       return true;
     }
-    if (this.pendingLog === null || elapsed < (capture ? BATTLE_CAPTURE_TURN_MS : BATTLE_TURN_MS)) return false;
+    const impactAge = now - this.impactAt;
+    if (action.effect && action.effect !== "spark" && this.tickBurn(now, impactAge)) return true;
+    if (fire ? impactAge < fire.afterImpactMs : elapsed < (capture ? BATTLE_CAPTURE_TURN_MS : BATTLE_TURN_MS)) return false;
     const captured = this.captureResult === "success";
-    this.log.push(this.pendingLog);
-    this.action = this.hit = this.pendingLog = this.captureResult = null;
+    this.flushActionLog();
+    this.action = this.hit = this.impactAt = this.captureResult = null;
+    this.burnTicks = 0;
     if (captured) {
       this.outcome = "captured";
     } else if (this.hp.beier === 0) {
@@ -303,11 +317,15 @@ var BeierBattle = class {
   }
   start(actor, command, now) {
     let name;
+    let effect;
     switch (command.kind) {
-      case "skill":
+      case "skill": {
         this.pp[actor][command.slot]--;
-        name = SIDES[actor].skills[command.slot].name;
+        const skill = SIDES[actor].skills[command.slot];
+        name = skill.name;
+        effect = skill.effect;
         break;
+      }
       case "item":
         name = BATTLE_POTIONS[command.id].name;
         break;
@@ -317,7 +335,22 @@ var BeierBattle = class {
       default:
         name = "\u666E\u901A\u653B\u51FB";
     }
-    this.action = { actor, command, name, startedAt: now };
+    this.action = { actor, command, name, startedAt: now, effect };
+  }
+  flushActionLog() {
+    if (this.pendingLog !== null) this.log.push(this.pendingLog);
+    this.pendingLog = null;
+  }
+  tickBurn(now, impactAge) {
+    const tickAt = BURN_TICKS_MS[this.burnTicks];
+    if (tickAt === void 0 || impactAge < tickAt || this.hp.beier === 0) return false;
+    this.burnTicks++;
+    const damage = Math.min(BURN_DAMAGE, this.hp.beier);
+    this.hp.beier -= damage;
+    this.hit = { target: "beier", damage, at: now, kind: "burn" };
+    this.flushActionLog();
+    this.log.push(`\u8D1D\u5C14\u53D7\u5230\u707C\u70E7\uFF0C${damage} \u4F24\u5BB3\u3002`);
+    return true;
   }
   impact({ actor, command, name }, now) {
     const actorName = SIDES[actor].name;
@@ -357,6 +390,7 @@ var BeierBattle = class {
 // src/game/ocean-star-battle.test.ts
 var HEAVY = { kind: "skill", slot: 1 };
 var TACKLE = { kind: "skill", slot: 2 };
+var WHEEL = { kind: "skill", slot: 3 };
 var BASIC = { kind: "capture", id: "basic-capsule" };
 function stock(inventory, id) {
   const { items, battleItems } = inventory.snapshot;
@@ -372,10 +406,15 @@ function failedThrows(inventory) {
 }
 function play(battle, command, now) {
   assert.ok(battle.choose(command, now));
+  const { effect } = battle.animation.action;
+  const fire = effect && FIRE_SKILL_TIMING[effect];
   const capture = command.kind === "capture";
-  const strikeAt = now + (capture ? BATTLE_CAPTURE_IMPACT_MS : BATTLE_IMPACT_MS);
-  const nextTurn = now + (capture ? BATTLE_CAPTURE_TURN_MS : BATTLE_TURN_MS);
+  const strikeAt = now + (fire ? fire.impactMs : capture ? BATTLE_CAPTURE_IMPACT_MS : BATTLE_IMPACT_MS);
+  const nextTurn = fire ? strikeAt + fire.afterImpactMs : now + (capture ? BATTLE_CAPTURE_TURN_MS : BATTLE_TURN_MS);
   assert.ok(battle.advance(strikeAt));
+  if (fire && fire.hitStopMs > 0) {
+    for (const tick of BURN_TICKS_MS) battle.advance(strikeAt + tick);
+  }
   assert.ok(battle.advance(nextTurn));
   if (battle.snapshot.action?.actor === "beier") {
     assert.ok(battle.advance(nextTurn + BATTLE_IMPACT_MS));
@@ -406,17 +445,17 @@ test("PP is spent on selection, HP changes at impact and the log precedes the co
   const battle = new BeierBattle(new Inventory(), () => 0.55);
   assert.ok(BATTLE_TURN_MS >= 600 && BATTLE_TURN_MS <= 1e3);
   const initial = battle.snapshot;
-  assert.ok(battle.choose(HEAVY, 0));
-  assert.equal(battle.snapshot.pp[1], initial.pp[1] - 1);
-  assert.equal(battle.choose(HEAVY, 0), false);
+  assert.ok(battle.choose(TACKLE, 0));
+  assert.equal(battle.snapshot.pp[2], initial.pp[2] - 1);
+  assert.equal(battle.choose(TACKLE, 0), false);
   assert.equal(battle.advance(BATTLE_IMPACT_MS - 1), false);
   assert.deepEqual(battle.snapshot.hp, BATTLE_HP);
   assert.ok(battle.advance(BATTLE_IMPACT_MS));
-  assert.equal(battle.snapshot.hit?.damage, 15);
-  assert.equal(battle.snapshot.hp.beier, BATTLE_HP.beier - 15);
+  assert.equal(battle.snapshot.hit?.damage, 8);
+  assert.equal(battle.snapshot.hp.beier, BATTLE_HP.beier - 8);
   assert.deepEqual(battle.snapshot.log, initial.log);
   assert.ok(battle.advance(BATTLE_TURN_MS));
-  assert.match(battle.snapshot.log.at(-1), /烈焰冲撞.*15/);
+  assert.match(battle.snapshot.log.at(-1), /撞击.*8/);
   assert.equal(Boolean(battle.snapshot.hit), false);
   assert.equal(battle.snapshot.action?.name, PET_SPECIES.beier.skills[2].name);
   assert.ok(battle.advance(BATTLE_TURN_MS + BATTLE_IMPACT_MS));
@@ -430,6 +469,7 @@ test("Tackle hits like the old basic attack and does not buff the next move", ()
   const battle = new BeierBattle(new Inventory(), () => 0);
   assert.equal(PET_SPECIES.yanhuohou.skills.length, 4);
   assert.deepEqual(PET_SPECIES.yanhuohou.skills.map(({ name }) => name), ["\u706B\u82B1", "\u70C8\u7130\u51B2\u649E", "\u649E\u51FB", "\u706B\u7130\u8F66"]);
+  assert.deepEqual(PET_SPECIES.yanhuohou.skills.map(({ power }) => power), [40, 125, 32, 95]);
   assert.ok(battle.choose(TACKLE, 0));
   assert.equal(battle.snapshot.pp[2], 19);
   assert.ok(battle.advance(BATTLE_IMPACT_MS));
@@ -439,17 +479,59 @@ test("Tackle hits like the old basic attack and does not buff the next move", ()
   assert.match(battle.snapshot.log.at(-1), /撞击.*8 伤害/);
   assert.ok(battle.advance(BATTLE_TURN_MS + BATTLE_IMPACT_MS));
   assert.ok(battle.advance(2 * BATTLE_TURN_MS));
-  assert.ok(battle.choose(HEAVY, 2 * BATTLE_TURN_MS));
-  assert.ok(battle.advance(2 * BATTLE_TURN_MS + BATTLE_IMPACT_MS));
-  assert.equal(battle.snapshot.hit?.damage, 15);
+  assert.ok(battle.choose(WHEEL, 2 * BATTLE_TURN_MS));
+  assert.ok(battle.advance(2 * BATTLE_TURN_MS + FIRE_SKILL_TIMING["flame-wheel"].impactMs));
+  assert.equal(battle.snapshot.hit?.damage, 24);
 });
 test("Beier can still guard against the next strike", () => {
   const battle = new BeierBattle(new Inventory(), () => 0.3);
   const now = play(battle, TACKLE, 0);
   assert.match(battle.snapshot.log.at(-1), /缩壳/);
   assert.ok(battle.choose(HEAVY, now));
-  assert.ok(battle.advance(now + BATTLE_IMPACT_MS));
-  assert.equal(battle.snapshot.hit?.damage, 8);
+  assert.ok(battle.advance(now + FIRE_SKILL_TIMING["blazing-charge"].impactMs));
+  assert.equal(battle.snapshot.hit?.damage, 16);
+});
+test("both charges damage on contact, then burn twice before the enemy acts", () => {
+  for (const [move, effect, damage] of [[WHEEL, "flame-wheel", 24], [HEAVY, "blazing-charge", 31]]) {
+    const battle = new BeierBattle(new Inventory(), () => 0);
+    const { impactMs, afterImpactMs } = FIRE_SKILL_TIMING[effect];
+    const impactAt = impactMs + 32;
+    assert.ok(battle.choose(move, 0));
+    assert.equal(battle.animation.action?.effect, effect);
+    assert.equal(battle.advance(impactMs - 1), false);
+    assert.ok(battle.advance(impactAt));
+    assert.equal(battle.animation.impactAt, impactAt);
+    assert.equal(battle.snapshot.hit?.damage, damage);
+    for (const [index, tick] of BURN_TICKS_MS.entries()) {
+      assert.equal(battle.advance(impactAt + tick - 1), false);
+      assert.ok(battle.advance(impactAt + tick));
+      assert.equal(battle.animation.impactAt, impactAt);
+      assert.deepEqual(battle.snapshot.hit, { target: "beier", damage: 2, at: impactAt + tick, kind: "burn" });
+      assert.equal(battle.snapshot.hp.beier, BATTLE_HP.beier - damage - 2 * (index + 1));
+    }
+    assert.match(battle.snapshot.log[1], new RegExp(`${battle.animation.action?.name}.*${damage} \u4F24\u5BB3`));
+    assert.equal(battle.snapshot.log.filter((entry) => entry.includes("\u707C\u70E7")).length, 2);
+    assert.equal(battle.advance(impactAt + afterImpactMs - 1), false);
+    assert.ok(battle.advance(impactAt + afterImpactMs));
+    assert.equal(battle.animation.action?.actor, "beier");
+    assert.equal(battle.animation.hit, null);
+  }
+});
+test("a lethal burn tick caps at remaining health and the skill resolves victory once", () => {
+  const battle = new BeierBattle(new Inventory(), () => 0);
+  const spark = { kind: "skill", slot: 0 };
+  const start = play(battle, spark, 0);
+  assert.equal(battle.snapshot.hp.beier, 27);
+  assert.ok(battle.choose(WHEEL, start));
+  const { impactMs, afterImpactMs } = FIRE_SKILL_TIMING["flame-wheel"];
+  const impact = start + impactMs;
+  assert.ok(battle.advance(impact));
+  for (const tick of BURN_TICKS_MS) assert.ok(battle.advance(impact + tick));
+  assert.equal(battle.snapshot.hit?.damage, 1);
+  assert.equal(battle.snapshot.hp.beier, 0);
+  assert.ok(battle.advance(impact + afterImpactMs));
+  assert.equal(battle.snapshot.outcome, "victory");
+  assert.equal(battle.advance(impact + afterImpactMs + 16), false);
 });
 test("HP and capsule rarity affect the capture rate, while the ultimate tier is guaranteed", () => {
   const fractions = [1, 0.7001, 0.7, 0.4, 0.3999, 0.15, 0.1499, 1 / BATTLE_HP.beier];
@@ -519,7 +601,7 @@ test("potions heal 20, 50 or to full on impact and decrement their shared stack"
 test("victory, defeat and fleeing all stop subsequent commands", () => {
   const victor = new BeierBattle(new Inventory(), () => 0);
   let now = 0;
-  for (let i = 0; i < 3; i++) now = play(victor, HEAVY, now);
+  for (let i = 0; i < 2; i++) now = play(victor, HEAVY, now);
   assert.equal(victor.snapshot.outcome, "victory");
   assert.equal(victor.snapshot.hp.beier, 0);
   assert.equal(victor.choose(BASIC, now), false);
