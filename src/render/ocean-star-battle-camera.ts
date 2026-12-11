@@ -3,8 +3,15 @@ import { CAMERA_COLLISION, evaluateCameraClearance, maxSupportHeightAround, supp
 import type { CameraObstacleVolume, OceanStarWorld, Vec3 } from '../game/ocean-star.ts';
 import { smoothstep } from '../game/ocean-star-battle.ts';
 import { BEIER, COMPANION, petVolumeIsClear } from '../game/ocean-star-pets.ts';
+import type { BattleShot } from './ocean-star-battle-occlusion.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
+
+export interface OceanStarBattleFrame {
+  focusDistance: number;
+  occlusionShot?: BattleShot;
+  returnAt?: number;
+}
 
 interface Shot {
   player: THREE.Vector3;

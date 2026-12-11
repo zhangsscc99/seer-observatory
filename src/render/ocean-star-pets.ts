@@ -238,6 +238,10 @@ export class OceanStarPets {
     this.syncContactShadows();
   }
 
+  battleBodies(): readonly PetBody[] {
+    return this.selected === undefined ? [] : [this.companion!, this.opponent!];
+  }
+
   private flashBody(body: THREE.MeshToonMaterial, base: THREE.MeshToonMaterial, flash: number): void {
     body.emissive.copy(base.emissive).lerp(WHITE, 0.68 * flash);
     body.emissiveIntensity = base.emissiveIntensity + 1.15 * flash;

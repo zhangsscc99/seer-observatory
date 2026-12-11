@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import { measurePassVisibility } from '../scripts/instance-lod-metrics.mjs';
 import { verifyInventory } from './inventory.mjs';
 import { verifyOceanStarBattle } from './ocean-star-battle.mjs';
+import { verifyBattleOcclusion } from './ocean-star-battle-occlusion.mjs';
 import { verifyCompanionFollow, verifyOceanStarPets } from './ocean-star-pets.mjs';
 import { verifyQualityControls } from './quality.mjs';
 import { verifySceneSwitch } from './scene-switch.mjs';
@@ -2207,6 +2208,9 @@ try {
   step(`A74 ${frozenLayout.elements} elements match 6742aa6, max position/size delta ${frozenLayout.maxPosition.toFixed(2)}px/${frozenLayout.maxSize.toFixed(2)}px, same order and font sizes`);
   step(`A74 position/size delta variance ${frozenLayout.positionVariance.toFixed(4)}px²/${frozenLayout.sizeVariance.toFixed(4)}px²`);
   step('A75 both first frames contain only GLB model meshes and transparent pixels below the model');
+  const occluded = await verifyBattleOcclusion(page,
+    process.env.SEER_A85_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a85') : undefined);
+  step(`A85 two camera poses, smooth fades and exact instance/collision restore, pet occlusion ${occluded.map((fraction) => (fraction * 100).toFixed(1)).join('% / ')}%`);
   const battle = await verifyOceanStarBattle(page,
     process.env.SEER_BATTLE_SHOTS ? path.join(ROOT, 'e2e/shots/battle') : undefined,
     process.env.SEER_CAPSULE_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a80') : undefined);

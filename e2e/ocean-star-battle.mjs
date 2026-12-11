@@ -450,6 +450,7 @@ async function verifyReturn(page, start, count) {
       walker: [walker.x, walker.y, walker.z],
       suspended: controls.suspended,
       visible: oceanStar.pets.getBeierVisibility().others,
+      occlusion: oceanStar.getBattleOcclusionReport(),
     };
   });
   const error = Math.hypot(...end.position.map((coordinate, i) => coordinate - start.original[i]));
@@ -458,6 +459,7 @@ async function verifyReturn(page, start, count) {
   assert.ok(turn >= 0.9999, 'camera orientation must return to the exploration pose');
   assert.deepEqual(end.walker, start.walker);
   assert.deepEqual({ suspended: end.suspended, visible: end.visible }, { suspended: false, visible: count });
+  assert.deepEqual(end.occlusion, [], 'Battle exit must restore every occluder');
   return error;
 }
 

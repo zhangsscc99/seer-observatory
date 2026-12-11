@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addBattleOpacityAttribute, enableBattleInstanceCoverage } from './battle-fade.ts';
 import { selectGeometryLevel, triangleCount, type GeometryLods, type LodLevel } from './geometryLod.ts';
 
 // Layers 0 and 2 still carry ordinary scene meshes and volumetrics.
@@ -125,6 +126,7 @@ interface StaticBatchOptions {
   lods?: GeometryLods;
   mainOnly?: boolean;
   params?: THREE.InstancedBufferAttribute;
+  battleFade?: boolean;
 }
 
 const CELL_SIZE_M = 24;
@@ -140,6 +142,7 @@ export class StaticInstanceBatch {
   private readonly lods?: GeometryLods;
   private readonly matrices: THREE.Matrix4[];
   private readonly bounds: THREE.Box3[];
+  private readonly battleOpacity?: Float32Array;
   private readonly scales: number[];
   private readonly cells: InstanceCell[];
   private readonly passes: Partial<Record<InstancePass, BatchPass>> = {};
@@ -154,7 +157,7 @@ export class StaticInstanceBatch {
   constructor(
     readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>,
     parent: THREE.Group,
-    { maxDistance = Infinity, lods, mainOnly = false, params }: StaticBatchOptions = {},
+    { maxDistance = Infinity, lods, mainOnly = false, params, battleFade = false }: StaticBatchOptions = {},
   ) {
     this.maxDistance = maxDistance;
     this.lods = lods;
@@ -163,6 +166,12 @@ export class StaticInstanceBatch {
     this.textures = Object.entries(mesh.material).filter((entry): entry is [string, THREE.Texture] =>
       entry[1]?.isTexture === true);
     if (params) this.params = { destination: params, source: new Float32Array(params.array) };
+    const fadeDepth = battleFade && mesh.castShadow ? new THREE.MeshDepthMaterial() : undefined;
+    if (battleFade) {
+      this.battleOpacity = new Float32Array(this.totalCount).fill(1);
+      enableBattleInstanceCoverage(this.material);
+      if (fadeDepth) enableBattleInstanceCoverage(fadeDepth);
+    }
 
     const castShadow = mesh.castShadow;
     mesh.updateWorldMatrix(true, false);
@@ -217,6 +226,8 @@ export class StaticInstanceBatch {
           parent.add(passMesh);
         }
         passMesh.castShadow = shadowPass;
+        if (battleFade) addBattleOpacityAttribute(passMesh);
+        if (shadowPass && fadeDepth) passMesh.customDepthMaterial = fadeDepth;
         configurePassMesh(passMesh, pass);
         return { mesh: passMesh, members: [], next: [] };
       });
@@ -284,12 +295,14 @@ export class StaticInstanceBatch {
       for (let i = 0; i < next.length; i++) {
         const id = next[i];
         mesh.setMatrixAt(i, this.matrices[id]);
+        if (this.battleOpacity) mesh.instanceColor!.setX(i, this.battleOpacity[id]);
         if (this.params) {
           const { destination, source } = this.params;
           destination.array.set(source.subarray(id * destination.itemSize, (id + 1) * destination.itemSize), i * destination.itemSize);
         }
       }
       uploadInstancePrefix(mesh.instanceMatrix, next.length);
+      if (this.battleOpacity) uploadInstancePrefix(mesh.instanceColor!, next.length);
       if (this.params) uploadInstancePrefix(this.params.destination, next.length);
       mesh.count = next.length;
       mesh.visible = next.length > 0;
@@ -312,6 +325,31 @@ export class StaticInstanceBatch {
 
   getSourceMatrixAt(index: number, target: THREE.Matrix4): void {
     target.copy(this.matrices[index]);
+  }
+
+  forEachBattleInstance(region: THREE.Box3, visit: (id: number, worldMatrix: THREE.Matrix4) => void): void {
+    if (!this.battleOpacity) return;
+    const matrix = new THREE.Matrix4();
+    for (const { bounds, members } of this.cells) {
+      if (!region.intersectsBox(bounds)) continue;
+      for (const id of members) {
+        if (region.intersectsBox(this.bounds[id])) visit(id, matrix.multiplyMatrices(this.mesh.matrixWorld, this.matrices[id]));
+      }
+    }
+  }
+
+  setBattleOpacity(id: number, opacity: number): void {
+    this.battleOpacity![id] = opacity;
+    for (const { levels } of Object.values(this.passes)) {
+      for (const { mesh, members } of levels) {
+        const slot = members.indexOf(id);
+        if (slot < 0) continue;
+        const attribute = mesh.instanceColor!;
+        attribute.setX(slot, opacity);
+        attribute.addUpdateRange(slot * attribute.itemSize, 1);
+        attribute.needsUpdate = true;
+      }
+    }
   }
 
   audit() {
@@ -348,11 +386,16 @@ export class StaticInstanceBatch {
 export class AnimatedInstanceBuffer {
   readonly params: THREE.InstancedBufferAttribute;
   readonly source: Float32Array;
+  private readonly battleOpacity?: Float32Array;
 
-  constructor(readonly mesh: THREE.InstancedMesh, pass: 'main' | 'reflection', attribute: string) {
+  constructor(readonly mesh: THREE.InstancedMesh, pass: 'main' | 'reflection', attribute: string, battleFade = false) {
     this.params = mesh.geometry.getAttribute(attribute) as THREE.InstancedBufferAttribute;
     this.source = new Float32Array(this.params.array);
     this.params.setUsage(THREE.DynamicDrawUsage);
+    if (battleFade) {
+      this.battleOpacity = new Float32Array(mesh.count).fill(1);
+      addBattleOpacityAttribute(mesh);
+    }
     configurePassMesh(mesh, pass);
   }
 
@@ -368,12 +411,18 @@ export class AnimatedInstanceBuffer {
 
   appendSource(matrix: THREE.Matrix4, member: number): void {
     const i = member * 4;
+    if (this.battleOpacity) this.mesh.instanceColor!.setX(this.mesh.count, this.battleOpacity[member]);
     this.append(matrix, this.source[i], this.source[i + 1], this.source[i + 2], this.source[i + 3]);
+  }
+
+  setBattleOpacity(index: number, opacity: number): void {
+    this.battleOpacity![index] = opacity;
   }
 
   end(): void {
     this.mesh.visible = this.mesh.count > 0;
     uploadInstancePrefix(this.mesh.instanceMatrix, this.mesh.count);
     uploadInstancePrefix(this.params, this.mesh.count);
+    if (this.battleOpacity) uploadInstancePrefix(this.mesh.instanceColor!, this.mesh.count);
   }
 }

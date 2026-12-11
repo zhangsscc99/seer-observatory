@@ -272,9 +272,9 @@ function renderOneFrame(now: number): void {
   }
 
   controls.poll();
-  const battleFocus = battle.prepareFrame(now);
+  const battleFrame = battle.prepareFrame(now);
   oceanStar.update(time, dt, camera, controls, cam, sfx,
-    oceanStar.sceneId === deepSceneId ? undefined : (zone) => hud.setZone(zone), now, battleFocus);
+    oceanStar.sceneId === deepSceneId ? undefined : (zone) => hud.setZone(zone), now, battleFrame);
   oceanStar.renderWaterReflection();
   hud.setMoveState({
     running: controls.run,
