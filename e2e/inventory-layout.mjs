@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const fixture = new URL('./fixtures/inventory-6742aa6-390x844.json', import.meta.url);
 
@@ -64,4 +66,38 @@ export async function verifyFrozenInventoryLayout(dialog) {
     positionVariance: variance(positionDeltas),
     sizeVariance: variance(sizeDeltas),
   };
+}
+
+async function checkPortraitLayout() {
+  const { chromium } = await import('playwright');
+  const { preview } = await import('vite');
+  const server = process.env.SEER_URL ? null : await preview({
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    preview: { host: '127.0.0.1', port: 0 },
+  });
+  const args = process.platform === 'darwin' && !process.env.SEER_SWIFTSHADER
+    ? ['--use-gl=angle', '--use-angle=metal', '--no-sandbox']
+    : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'];
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true, args }).catch((error) => {
+      if (!String(error).includes("Executable doesn't exist")) throw error;
+      return chromium.launch({ headless: true, channel: 'chrome', args });
+    });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce' });
+    await page.goto(process.env.SEER_URL ?? server.resolvedUrls.local[0], { waitUntil: 'commit' });
+    await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
+    await page.locator('#osInventoryBtn').tap();
+    const dialog = page.getByRole('dialog', { name: '精灵背包' });
+    await dialog.locator('.inventory-stage-view[data-preview="ready"]').waitFor();
+    const { elements, maxPosition, maxSize } = await verifyFrozenInventoryLayout(dialog);
+    console.log(`A74 ${elements} elements match 6742aa6, max position/size delta ${maxPosition.toFixed(2)}px/${maxSize.toFixed(2)}px`);
+  } finally {
+    await browser?.close();
+    await server?.close();
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await checkPortraitLayout();
 }
