@@ -1183,3 +1183,33 @@
 `node scripts/measure-perfc.mjs <基线 URL> <当前 URL> --lighting-change` 对改前改后的色差作报告，断言高档全部参数及 20 组同机位轮廓一致。中档 100 组动态缩放样本全部达标，最大 P99 差值为 `3/255`，超过 `8/255` 的面积最大为 `0.216%`。无帧率上限的高档帧时 P95 在 `844×390` 上由 `7.0 ms` 到 `7.3 ms`，在 `390×844` 上两次均为 `4.5 ms`。
 
 `npx tsc --noEmit`、`bash scripts/build-tests.sh`、`node --test src/game/`（38 项）、`npm run build`、`node e2e/smoke.mjs`、快速与全量 `measure-look.mjs`、`measure-perfc.mjs` 均在 Mac 上通过。
+
+## 30. A53 炎火猴与贝尔（`os-pets`）
+
+海洋星开场加载两份 Tripo GLB。炎火猴保持在主角侧前方，水平运动和转向逐帧阻尼，跑动时轻跳、待机时轻浮。扫掠检查覆盖地形、阶梯和礁石，贴近主角时优先保持间距。12 只贝尔按固定种子分成浅滩礁群 5 只、北珊瑚林 3 只、南沙原 4 只。它们小幅摇晃和缓慢游走，玩家进入 `1.85 m` 后收低身体，沿避让方向慢速退开，拉开至 `2.35 m` 后恢复活动。
+
+`public/models/pets/` 的 Meshopt GLB 将炎火猴从 `19,958` 面减到 `10,500` 面，贝尔从 `17,886` 面减到 `2,400` 面，总大小 `1.84 MB`。Toon 材质使用原模型的底色、法线和打包的 AO／粗糙度／金属度贴图。贝尔模型、接触阴影和 13 张名字牌各自实例化。名字牌随距离从 `29 px` 缩到 `19 px`，位于身体投影上方，使用场景深度处理遮挡，在完成色调映射和景深后合成。
+
+### 30.1 游戏截图
+
+使用 Apple M5 Max 的 Chromium ANGLE Metal、高档、DPR 1，从生产构建直接读取游戏画布。竖屏使用自由游玩相机和持续前进输入，取第 22 帧，主角前进 `0.40 m`，炎火猴向前跟随 `0.35 m`。画面里能辨认多只贝尔及名字牌。
+
+![390×844 竖屏，炎火猴跟随主角，浅滩礁群的贝尔散布在道路两侧](reference/oceanstar/shots/a53-pets-follow-390x844.png)
+
+近景使用观赏机位并隐藏主角，保留精灵的游戏位置。可查看贝尔壳面和炎火猴面部的贴图细节，以及头顶名字牌。
+
+![1280×720 近景，贝尔与炎火猴的材质和头顶名字牌](reference/oceanstar/shots/a53-pets-close-1280x720.png)
+
+复拍命令 `node scripts/shoot-oceanstar-pets.mjs <生产构建的 /seer/ URL> docs/reference/oceanstar/shots`。
+
+### 30.2 验收
+
+| 验收项 | 结果 |
+| --- | --- |
+| 实例与材质 | 炎火猴 1 只、贝尔 12 只、名字牌 13 张。两套 Toon 材质均加载了三张 PBR 贴图。 |
+| 跟随 | 直行、冲刺、急转、折返和上浮覆盖距离和速度断言。水平中心距验收区间为 `1.26–2.65 m`，主角和炎火猴的碰撞外缘间距 `≥0.35 m`。 |
+| 躲避 | 实际行走进入礁群触发退让。单测覆盖慢速位移、收低动作和离开后的恢复。 |
+| 名字牌 | 横屏和俯视机位的牌面法线与相机反向视线点积均 `>0.99999`，牌底高于身体投影。以黑白底读回最终像素，最低对比 `7.97:1`。 |
+| GPU 预算 | 同一帧开关整组精灵测得 `+4 draw calls`、`+39,352` 三角面，含 12 份贝尔、接触阴影和名字牌。预算分别为 `6` 和 `40,000`。 |
+
+`npx tsc --noEmit`、`bash scripts/build-tests.sh`、`node --test src/game/`（84 项）、`npm run build`、`node e2e/smoke.mjs`、`SEER_FAST=1 node scripts/measure-look.mjs` 与全量 `node scripts/measure-look.mjs` 均通过。

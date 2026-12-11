@@ -11,8 +11,7 @@ import * as THREE from 'three';
 import { Sfx } from './audio/sfx.ts';
 import { OCEAN_STAR_CAMERAS, type CameraMode } from './game/ocean-star.ts';
 import { Controls } from './input/controls.ts';
-import { OCEAN_STAR_STARTUP_ASSET_COUNT } from './render/assets/ocean-star/glb-loader.ts';
-import { OceanStarController, type OceanStarCameraState } from './render/ocean-star.ts';
+import { OCEAN_STAR_STARTUP_ASSET_COUNT, OceanStarController, type OceanStarCameraState } from './render/ocean-star.ts';
 import { OceanStarPostPipeline, type PostProcessStatus } from './render/postprocess.ts';
 import { OCEAN_STAR_HIGH_BASELINE, readQualityTier, saveQualityTier, type QualityTier } from './render/quality.ts';
 import { buildRobot } from './render/robot.ts';
@@ -85,6 +84,7 @@ post.setHooks({
     oceanStar.syncVolumetricUniforms(camRef, depthTex, w, h);
   },
   getFocusDistance: (camRef) => oceanStar.getFocusTargetDistance(camRef),
+  renderNameplates: (rendererRef, camRef, depth) => oceanStar.pets.nameplates?.render(rendererRef, camRef, depth),
 });
 oceanStar.applyQualityTier(initialQuality);
 
@@ -397,5 +397,5 @@ window.__seer = {
   info: () => post.getSceneRenderInfo(),
 };
 
-// Start loading all 21 assets immediately
+// Load the hero, pets and spawn assets together.
 void runAssetLoad();

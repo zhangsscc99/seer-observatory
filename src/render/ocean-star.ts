@@ -77,6 +77,7 @@ import { clamp, mulberry32 } from '../game/rng.ts';
 import type { OceanStarStreamConfig } from '../game/ocean-star-streaming.ts';
 import type { Sfx } from '../audio/sfx.ts';
 import type { Controls } from '../input/controls.ts';
+import { OCEAN_STAR_PET_ASSET_COUNT, OceanStarPets } from './ocean-star-pets.ts';
 import { OceanStarShadows } from './ocean-star-shadows.ts';
 import type { PostProcessStatus } from './postprocess.ts';
 import { OCEAN_STAR_HIGH_BASELINE, QUALITY_PRESETS, type QualityPreset, type QualityTier } from './quality.ts';
@@ -90,7 +91,7 @@ import {
   StaticInstanceBatch,
 } from './assets/ocean-star/instanceVisibility.ts';
 import { enhanceGlbUnderwaterLighting, WATER_REFLECTION_STRENGTH } from './assets/ocean-star/materials.ts';
-import { OCEAN_STAR_STARTUP_ASSET_COUNT } from './assets/ocean-star/glb-loader.ts';
+import { OCEAN_STAR_STARTUP_ASSET_COUNT as SCENE_ASSET_COUNT } from './assets/ocean-star/glb-loader.ts';
 import { registerSceneStreaming } from './assets/ocean-star/scene-stream-manifest.ts';
 import { OceanStarStreaming } from './assets/ocean-star/streaming.ts';
 import {
@@ -132,6 +133,8 @@ import {
   type OceanStarMaterials,
   type RadialContactSpec,
 } from './assets/ocean-star/index.ts';
+
+export const OCEAN_STAR_STARTUP_ASSET_COUNT = SCENE_ASSET_COUNT + OCEAN_STAR_PET_ASSET_COUNT;
 
 export interface OceanStarCameraPreset {
   name: string;
@@ -1501,6 +1504,7 @@ export class OceanStarController {
   readonly group: THREE.Group;
   readonly mats: OceanStarMaterials;
   readonly walker: OceanStarWalker;
+  readonly pets: OceanStarPets;
   readonly presets = OCEAN_STAR_CAMERA_PRESETS;
 
   private readonly hemiLight: THREE.HemisphereLight;
@@ -1688,6 +1692,8 @@ export class OceanStarController {
     this.group = new THREE.Group();
     this.group.name = 'ocean-star-scene';
     this.group.visible = false;
+    this.pets = new OceanStarPets(this.world, this.mats, this.camObstacles);
+    this.group.add(this.pets.group);
     this.streaming = new OceanStarStreaming(this.group, streamConfig);
 
     // ── #09 + A45: Luminous 3-tier underwater lighting (+25% prominent warm-gold key + clean azure fill, zero grey wash!) ──
@@ -1997,16 +2003,18 @@ export class OceanStarController {
     let loaded = 0;
     let dependencies = 0;
     const progress = () => onProgress?.(loaded + dependencies, OCEAN_STAR_STARTUP_ASSET_COUNT);
-    const [glbs, textures, shell, lods] = await Promise.allSettled([
+    const [glbs, textures, shell, lods, pets] = await Promise.allSettled([
       oceanStarGlbBank.loadStartup(this.mats, (count) => { loaded = count; progress(); }),
       this.mats.loadTerrainTextures().then(() => { dependencies++; progress(); }),
       loadCc0ShellAsset(this.mats).then((asset) => { dependencies++; progress(); return asset; }),
       geometryLodsReady,
+      this.pets.load(() => { dependencies++; progress(); }),
     ]);
     if (glbs.status === 'rejected') throw glbs.reason;
     if (textures.status === 'rejected') throw textures.reason;
     if (shell.status === 'rejected') throw shell.reason;
     if (lods.status === 'rejected') throw lods.reason;
+    if (pets.status === 'rejected') throw pets.reason;
     this.cc0ShellLoaded = true;
     if (!this.assembled) {
       this.assembleFromGlbs(glbs.value, shell.value);
@@ -2051,6 +2059,7 @@ export class OceanStarController {
     }
     this.group.visible = true;
     this.robotView.group.visible = !this.camOverride || this.camOverride.showHero;
+    this.pets.showCompanion(this.robotView.group.visible);
     this.revealed = true;
   }
 
@@ -4174,6 +4183,7 @@ export class OceanStarController {
     this.clearFootParticles();
     this.heroPos.set(this.walker.x, this.walker.y, this.walker.z);
     this.heroHeading = this.walker.heading;
+    this.pets.resetCompanion(this.heroPos, this.heroHeading);
     this.heroInitialized = true;
     this.camInitialized = false;
     this.resetCameraSprings();
@@ -4534,6 +4544,8 @@ export class OceanStarController {
     this.heroHeading = wrapAngleRad(this.heroHeading + clamp(rawHeadStep, -maxHeadStep, maxHeadStep));
 
     const visualSpeed = safeDt > 1e-4 ? Math.hypot(this.heroPos.x - prevHeroX, this.heroPos.z - prevHeroZ) / safeDt : 0;
+    this.pets.showCompanion(!this.camOverride || this.camOverride.showHero);
+    this.pets.update(this.heroPos, this.heroHeading, safeDt);
 
     if (this.robotView) {
       this.robotView.group.visible = this.revealed && (!this.camOverride || this.camOverride.showHero);
