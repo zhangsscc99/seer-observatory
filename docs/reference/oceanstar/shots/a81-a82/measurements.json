@@ -1,0 +1,147 @@
+{
+  "views": {
+    "01-overview": {
+      "median": 97,
+      "p10": 66,
+      "p90": 218,
+      "topP90": 224,
+      "magenta": 0.00474845060153117,
+      "gold": 0.009159679183375865,
+      "cyan": 0.4427026370154332,
+      "nearWhite": 0.0008172317414023576
+    },
+    "02-obelisk": {
+      "median": 100,
+      "p10": 64,
+      "p90": 179,
+      "topP90": 195,
+      "magenta": 0.003621339166362863,
+      "gold": 0.0016739579535788066,
+      "cyan": 0.5017559849313403,
+      "nearWhite": 0.029484141450966096,
+      "stoneMedian": 107,
+      "runeCoverage": 0.023043504678575768,
+      "spillStonePixels": 24097,
+      "spillSeabedPixels": 10277
+    },
+    "03-coral-crystals": {
+      "median": 96,
+      "p10": 66,
+      "p90": 155,
+      "topP90": 133,
+      "magenta": 0.019501154453761087,
+      "gold": 0.04119273301737757,
+      "cyan": 0.1888504070968526,
+      "nearWhite": 0
+    },
+    "04-pickup": {
+      "median": 105,
+      "p10": 73,
+      "p90": 130,
+      "topP90": 168,
+      "magenta": 0.0019473812127840564,
+      "gold": 0,
+      "cyan": 0.2481862923806052,
+      "nearWhite": 0.007552558026491676
+    },
+    "landscape": {
+      "median": 95,
+      "p10": 65,
+      "p90": 135,
+      "topP90": 148,
+      "magenta": 0.007768012152777778,
+      "gold": 0.007534722222222222,
+      "cyan": 0.42434136284722224,
+      "nearWhite": 0.0012250434027777778
+    },
+    "floor": {
+      "median": 76,
+      "p10": 60,
+      "p90": 105,
+      "topP90": 128,
+      "magenta": 0.002032446226759023,
+      "gold": 0.002141815530441123,
+      "cyan": 0.05474237452910439,
+      "nearWhite": 0
+    },
+    "surface": {
+      "median": 214,
+      "p10": 87,
+      "p90": 230,
+      "topP90": 234,
+      "magenta": 0,
+      "gold": 0,
+      "cyan": 0.4838224571636894,
+      "nearWhite": 0.005936322760967311
+    }
+  },
+  "shallow": {
+    "portrait": {
+      "median": 158,
+      "p10": 97,
+      "p90": 203,
+      "topP90": 213,
+      "magenta": 0.058154089196743225,
+      "gold": 0.12756714060031596,
+      "cyan": 0.1549185806294811,
+      "nearWhite": 0.0024699234414874227
+    },
+    "landscape": {
+      "median": 148,
+      "p10": 68,
+      "p90": 202,
+      "topP90": 211,
+      "magenta": 0.06812174479166666,
+      "gold": 0.06905381944444444,
+      "cyan": 0.10713758680555556,
+      "nearWhite": 0.0009917534722222222
+    },
+    "surface": {
+      "median": 212,
+      "p10": 153,
+      "p90": 220,
+      "topP90": 222,
+      "magenta": 0,
+      "gold": 0,
+      "cyan": 0.19459533357637623,
+      "nearWhite": 0
+    }
+  },
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)",
+  "visibilityM": 126.72,
+  "fog": {
+    "color": "205f84",
+    "density": 0.0043749999999999995,
+    "fogFar": 126.72
+  },
+  "comparison": {
+    "01-overview": {
+      "baselineRatio": 1.4477611940298507,
+      "shallowRatio": 0.6139240506329114
+    },
+    "02-obelisk": {
+      "baselineRatio": 1.7241379310344827,
+      "shallowRatio": 0.6329113924050633
+    },
+    "03-coral-crystals": {
+      "baselineRatio": 1.5,
+      "shallowRatio": 0.6075949367088608
+    },
+    "04-pickup": {
+      "baselineRatio": 2.763157894736842,
+      "shallowRatio": 0.6645569620253164
+    },
+    "landscape": {
+      "baselineRatio": 1.532258064516129,
+      "shallowRatio": 0.6418918918918919
+    },
+    "floor": {
+      "baselineRatio": 1.6888888888888889,
+      "shallowRatio": 0.4810126582278481
+    },
+    "surface": {
+      "baselineRatio": 1.3544303797468353,
+      "shallowRatio": 1.009433962264151
+    }
+  }
+}

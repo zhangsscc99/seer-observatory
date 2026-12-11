@@ -8,7 +8,7 @@
 //   - On WebGLRenderer init failure or context loss, shows the glassmorphism OceanStarHud error alert.
 import * as THREE from 'three';
 import { Sfx } from './audio/sfx.ts';
-import { Inventory } from './game/inventory.ts';
+import { DEEP_SAMPLES, Inventory } from './game/inventory.ts';
 import { OCEAN_STAR, OCEAN_STAR_CAMERAS, type CameraMode } from './game/ocean-star.ts';
 import { OCEAN_STAR_SCENES, type OceanStarSceneId } from './game/ocean-star-scenes.ts';
 import { Controls } from './input/controls.ts';
@@ -142,13 +142,52 @@ const hud = new OceanStarHud({
 });
 const inventory = new Inventory();
 const inventoryPanel = new InventoryPanel(inventory, hud.touchPad.bottomCluster, (open) => controls.setSuspended(open));
+const canExplore = () => isReady && !inventoryPanel.isOpen;
 const battle = new OceanStarBattle({
   mount: hudMount, canvas, camera, oceanStar, post, inventory, controls, sfx,
-  canStart: () => isReady && oceanStar.sceneId === OCEAN_STAR.id && !inventoryPanel.isOpen,
+  canStart: () => canExplore() && oceanStar.sceneId === OCEAN_STAR.id,
   onExit(outcome) {
     if (outcome === 'fled' || outcome === 'defeat') hud.showToast(outcome === 'fled' ? '已撤离战斗' : '战斗失败 · 已返回探索');
   },
 });
+
+window.addEventListener('ocean-star:scene-change', () => oceanStar.deepPickups?.updateCollected(inventory.snapshot.scans));
+inventory.subscribe(({ scans }) => oceanStar.deepPickups?.updateCollected(scans));
+
+const pointer = new THREE.Vector2();
+controls.surfaceTargets = {
+  pick(event) {
+    if (!canExplore() || battle.active) return;
+    const rect = canvas.getBoundingClientRect();
+    pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
+    const touch = event.pointerType !== 'mouse';
+    const pickup = oceanStar.pickDeepPickup(camera, pointer, rect.height, touch);
+    if (pickup !== undefined) return { kind: 'pickup', index: pickup };
+    const beier = oceanStar.pickBeier(camera, pointer, rect.height, touch);
+    if (beier !== undefined) return { kind: 'beier', index: beier };
+  },
+  highlight(target, pressed) {
+    oceanStar.pets.highlightBeier(target?.kind === 'beier' ? target.index : undefined, pressed);
+    oceanStar.deepPickups?.highlight(target?.kind === 'pickup' ? target.index : undefined, pressed);
+  },
+  activate(target) {
+    if (!canExplore() || battle.active) return;
+    if (target.kind === 'beier') {
+      battle.start(target.index);
+      return;
+    }
+    const sample = oceanStar.deepPickups?.sampleAt(target.index, oceanStar.walker);
+    if (!sample) return;
+    if (!sample.inReach) {
+      hud.showToast('靠近后拾取');
+      return;
+    }
+    if (inventory.collectSample(sample.id)) {
+      sfx.play('confirm');
+      hud.showToast(`已拾取 ${DEEP_SAMPLES[sample.id].name} · 图鉴已记录`);
+    }
+  },
+};
 
 // ── WebGL context loss/restore wiring (unified glassmorphism overlays) ─────
 canvas.addEventListener('webglcontextlost', (e) => {
@@ -281,10 +320,6 @@ function renderOneFrame(now: number): void {
   const battleFrame = battle.prepareFrame(now);
   oceanStar.update(time, dt, camera, controls, cam, sfx,
     oceanStar.sceneId === deepSceneId ? undefined : (zone) => hud.setZone(zone), now, battleFrame);
-  if (!controls.suspended && oceanStar.collectNearbySupply(inventory)) {
-    sfx.play('confirm');
-    hud.showToast('已拾取经验芯片 ×1');
-  }
   oceanStar.renderWaterReflection();
   hud.setMoveState({
     running: controls.run,

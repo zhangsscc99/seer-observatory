@@ -1,12 +1,15 @@
 import * as THREE from 'three';
-import type { Inventory } from '../game/inventory.ts';
-import { buildCameraObstacles, worldTerrainHeightAt, type CompassDir, type Vec3 } from '../game/ocean-star.ts';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildCameraObstacles, worldTerrainHeightAt, type CompassDir } from '../game/ocean-star.ts';
 import { OCEAN_STAR_SCENES } from '../game/ocean-star-scenes.ts';
 import type { OceanStarStreamConfig } from '../game/ocean-star-streaming.ts';
 import {
-  buildDeepSupplySites, DEEP_SUPPLY, DEEP_WATER, DEEP_WATER_LANDMARKS,
-  type DeepReefAsset, type DeepStoneColumn, type DeepWaterRune,
+  DEEP_RUIN_ARCH, DEEP_WATER, DEEP_WATER_LANDMARKS, deepArchPart, type DeepReefAsset, type DeepStoneColumn, type DeepWaterRune,
 } from '../game/space.ts';
+import { buildDeepEcologyMeshes } from './assets/ocean-star/deep-ecology.ts';
+import { DeepWaterPickups } from './deep-pickups.ts';
+import { buildDeepWildlife } from './deep-wildlife.ts';
+import { buildDeepSpill } from './assets/ocean-star/deep-spill.ts';
 import { createOceanStarGlbVariant, oceanStarGlbBank, type LoadedGlbAsset, type OceanStarGlbId } from './assets/ocean-star/glb-loader.ts';
 import { buildGeometryLods } from './assets/ocean-star/geometryLod.ts';
 import { FAR_SHADOW_MIN_HEIGHT_M, INSTANCE_PASS_LAYER, StaticInstanceBatch } from './assets/ocean-star/instanceVisibility.ts';
@@ -110,14 +113,12 @@ function buildReef(root: THREE.Group, mats: OceanStarMaterials) {
     const asset = oceanStarGlbBank.getCached(id);
     if (!asset) throw new Error(`Deep water needs loaded Ocean Star asset ${id}`);
     assets.set(id, asset);
-    const crystal = id === 'crystal';
-    const coral = id === 'coral-blue' || id === 'coral-pink';
+    const plant = id === 'seaweed-green' || id === 'coral-blue';
     const material = createOceanStarGlbVariant(asset, mats, {
-      tint: crystal ? 0xffac33 : coral ? 0xa9b4d1 : id === 'seaweed-green' ? 0x62a795 : 0x91a8c4,
-      satBoost: crystal ? 0 : 0.64,
-      brightness: crystal ? 1.46 : 0.84,
-      albedoFloor: crystal ? 0.42 : 0.065,
-      ...(crystal ? { maxSaturation: 0.82 } : {}),
+      tint: id === 'seaweed-green' ? 0x69bda5 : plant ? 0x86acd2 : 0xa9bdcf,
+      satBoost: plant ? 0.79 : 0.64,
+      brightness: plant ? 1.02 : 1.25,
+      albedoFloor: plant ? 0.072 : 0.12,
       colorMode: 'none', glowKind: 'none', glowStrength: 0, recolorCoolStrength: 0,
     }, `deep-water:${id}`);
     const mesh = new THREE.InstancedMesh(asset.geometry, material, placements.length);
@@ -142,72 +143,87 @@ function buildReef(root: THREE.Group, mats: OceanStarMaterials) {
   return { assets, batches };
 }
 
-function buildSupplyPickups(root: THREE.Group, crystal: LoadedGlbAsset, mats: OceanStarMaterials) {
-  const sites = buildDeepSupplySites();
-  const material = createOceanStarGlbVariant(crystal, mats, {
-    tint: 0x79eaff, brightness: 1.38, glowKind: 'cyan', glowStrength: 0.45,
-  }, 'deep-water:supply-crystal');
-  const mesh = new THREE.InstancedMesh(crystal.geometry, material, sites.length);
-  mesh.name = 'deep-supply-pickups';
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  root.add(mesh);
-
-  const transform = new THREE.Object3D();
-  transform.scale.setScalar(DEEP_SUPPLY.height);
-  const sync = () => {
-    mesh.count = sites.length;
-    mesh.visible = sites.length > 0;
-    sites.forEach(({ x, y, z, heading }, index) => {
-      transform.position.set(x, y, z);
-      transform.rotation.y = heading;
-      transform.updateMatrix();
-      mesh.setMatrixAt(index, transform.matrix);
+function addRuinArch(
+  parent: THREE.Group, rock: THREE.MeshToonMaterial, solidMeshes: Set<THREE.Mesh>,
+): void {
+  const { innerRadius, outerRadius, springHeight, depth, rotation, stones } = DEEP_RUIN_ARCH;
+  const site = deepArchPart(0);
+  const parts: THREE.BufferGeometry[] = [];
+  const legX = (innerRadius + outerRadius) * 0.5;
+  const legWidth = outerRadius - innerRadius;
+  for (const side of [-1, 1]) {
+    const x = legX * side;
+    const floor = deepArchPart(x).y - site.y - 0.17;
+    parts.push(stoneGeometry('slab').scale(legWidth * 1.42, 0.48, depth * 1.23).translate(x, floor, 0));
+    for (let i = 0; i < 3; i++) {
+      const start = THREE.MathUtils.lerp(floor + 0.42, springHeight, i / 3);
+      const end = THREE.MathUtils.lerp(floor + 0.42, springHeight, (i + 1) / 3);
+      parts.push(stoneGeometry('slab').scale(legWidth * (i === 2 ? 1.14 : 1.02), end - start - 0.026, depth)
+        .rotateY(((i % 2) - 0.5) * 0.13 * side).translate(x, start, 0));
+    }
+  }
+  for (let i = 0; i < stones; i++) {
+    const a = i * Math.PI / stones + 0.011;
+    const b = (i + 1) * Math.PI / stones - 0.011;
+    const outer = outerRadius + 0.055 * Math.sin(i * 4.95) + (i === (stones - 1) / 2 ? 0.15 : 0);
+    const profile = new THREE.Shape();
+    profile.moveTo(Math.cos(a) * innerRadius, Math.sin(a) * innerRadius);
+    profile.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
+    profile.lineTo(Math.cos((a + b) / 2) * (outer + 0.035), Math.sin((a + b) / 2) * (outer + 0.035));
+    profile.lineTo(Math.cos(b) * outer, Math.sin(b) * outer);
+    profile.lineTo(Math.cos(b) * innerRadius, Math.sin(b) * innerRadius);
+    profile.closePath();
+    const blockDepth = depth + Math.sin(i * 2.35) * 0.13;
+    const stone = new THREE.ExtrudeGeometry(profile, {
+      depth: blockDepth, bevelEnabled: true, bevelSegments: 1, bevelSize: 0.042, bevelThickness: 0.055,
     });
-    mesh.instanceMatrix.needsUpdate = true;
-  };
-  sync();
-
-  return (player: Vec3, inventory: Inventory): boolean => {
-    const index = sites.findIndex(({ x, y, z }) => Math.abs(player.y - y) <= DEEP_SUPPLY.reachY &&
-      (player.x - x) ** 2 + (player.z - z) ** 2 <= DEEP_SUPPLY.radius ** 2);
-    if (index < 0 || !inventory.addItem('chip')) return false;
-    sites.splice(index, 1);
-    sync();
-    return true;
-  };
+    stone.deleteAttribute('uv');
+    parts.push(stone.translate(0, springHeight, -blockDepth * 0.50));
+  }
+  const geometry = mergeGeometries(parts)!;
+  parts.forEach((part) => part.dispose());
+  const arch = new THREE.Mesh(geometry, rock);
+  arch.name = 'deep-ruin-arch';
+  arch.position.set(site.x, site.y, site.z);
+  arch.rotation.y = rotation;
+  arch.castShadow = arch.receiveShadow = true;
+  parent.add(arch);
+  solidMeshes.add(arch);
 }
 
 const HORIZON_DIRECTIONS: readonly CompassDir[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
-export function buildDeepWaterScene(mats: OceanStarMaterials, streamConfig?: OceanStarStreamConfig) {
+export async function buildDeepWaterScene(mats: OceanStarMaterials, streamConfig?: OceanStarStreamConfig) {
   const world = OCEAN_STAR_SCENES.deep.buildWorld();
+  const wildlife = await buildDeepWildlife(world);
   const root = new THREE.Group();
   root.name = 'deep-water';
   const landmarks = new THREE.Group();
   landmarks.name = 'deep-water-landmarks';
   root.add(landmarks);
   const rock = createStratifiedRockMaterial(mats.gradientMap, mats.shared, {
-    darkColor: 0x2c405b, lightColor: 0x91a6bd, mossStrength: 0.1, normalStrength: 0.39,
-    triplanarScale: 0.36, strataStrength: 0.16, hasRockInfo: false, vertexColors: false, depthAttenScale: 0.86,
+    darkColor: 0x34496b, lightColor: 0xb8cbdf, mossStrength: 0.09, normalStrength: 0.53,
+    deepFaceLift: 0.48, topBoost: 0.43, topRimStrength: 0.42, warmPreserve: 0.34, coolShadowStrength: 0.51,
+    triplanarScale: 0.48, strataStrength: 0.10, hasRockInfo: false, vertexColors: false, depthAttenScale: 0.66,
+    causticMap: mats.causticMap, causticStrength: 0.15, causticTint: 0xc2ecf4,
   });
   rock.name = 'deep-water:stratified-slate';
   const obelisk = createStratifiedRockMaterial(mats.gradientMap, mats.shared, {
-    darkColor: 0x546473, lightColor: 0xa5b5c2, mossStrength: 0, normalStrength: 0.26,
-    triplanarScale: 0.44, strataStrength: 0.10, hasRockInfo: false, vertexColors: false, depthAttenScale: 0.76,
+    darkColor: 0x4d647b, lightColor: 0xc6d6e0, mossStrength: 0, normalStrength: 0.46,
+    deepFaceLift: 0.46, topBoost: 0.38, topRimStrength: 0.36, warmPreserve: 0.38, coolShadowStrength: 0.49,
+    triplanarScale: 0.51, strataStrength: 0.075, hasRockInfo: false, vertexColors: false, depthAttenScale: 0.61,
+    causticMap: mats.causticMap, causticStrength: 0.11, causticTint: 0xc8eef4,
   });
   obelisk.name = 'deep-water:obelisk-stone';
   const solidMeshes = new Set<THREE.Mesh>();
-  const geometries = new Map<DeepStoneColumn['shape'], THREE.BufferGeometry>();
+  const spill = buildDeepSpill();
+  spill.apply(rock);
+  spill.apply(obelisk);
   for (const spec of DEEP_WATER_LANDMARKS.columns) {
-    let geometry = geometries.get(spec.shape);
-    if (!geometry) {
-      geometry = stoneGeometry(spec.shape);
-      geometries.set(spec.shape, geometry);
-    }
+    const geometry = stoneGeometry(spec.shape).scale(spec.width, spec.height, spec.depth);
     const mesh = new THREE.Mesh(geometry, spec.shape === 'obelisk' ? obelisk : rock);
     mesh.name = spec.id;
     mesh.position.set(spec.pos.x, spec.pos.y, spec.pos.z);
-    mesh.scale.set(spec.width, spec.height, spec.depth);
     mesh.rotation.y = spec.turn;
     mesh.castShadow = mesh.receiveShadow = true;
     if (spec.height >= FAR_SHADOW_MIN_HEIGHT_M) mesh.layers.enable(INSTANCE_PASS_LAYER.shadowFar);
@@ -224,24 +240,31 @@ export function buildDeepWaterScene(mats: OceanStarMaterials, streamConfig?: Oce
     landmarks.add(mesh);
     solidMeshes.add(mesh);
   }
+  addRuinArch(landmarks, rock, solidMeshes);
   for (const rune of DEEP_WATER_LANDMARKS.runes) landmarks.add(makeRune(rune));
   const { assets, batches } = buildReef(landmarks, mats);
-  const collectNearbySupply = buildSupplyPickups(root, assets.get('crystal')!, mats);
+  buildDeepEcologyMeshes(landmarks, world, mats, batches);
   root.updateMatrixWorld(true);
-  const terrain = buildChunkedTerrainSystem(mats, world, createDeepTerrainMaterial(mats));
+  const terrainMaterial = createDeepTerrainMaterial(mats);
+  spill.apply(terrainMaterial);
+  const terrain = buildChunkedTerrainSystem(mats, world, terrainMaterial);
   root.add(terrain.group);
   const streaming = new OceanStarStreaming(root, streamConfig);
   registerSceneStreaming(streaming, landmarks, null, world, assets, null, batches, solidMeshes);
   terrain.registerStreaming(streaming);
+  const cameraObstacles = buildCameraObstacles(world);
+  const pickups = new DeepWaterPickups(world);
+  root.add(wildlife, pickups.group);
 
   return {
     root,
     world,
+    pickups,
+    spill,
     terrain,
     streaming,
-    collectNearbySupply,
     lodBatches: [...batches.values()],
-    cameraObstacles: buildCameraObstacles(world),
+    cameraObstacles,
     cameraMeshes: [...solidMeshes].filter((mesh) => mesh.castShadow)
       .map((mesh) => ({ mesh, box: new THREE.Box3().setFromObject(mesh) })),
     measureHorizon: () => {
@@ -259,4 +282,4 @@ export function buildDeepWaterScene(mats: OceanStarMaterials, streamConfig?: Oce
   };
 }
 
-export type DeepWaterScene = ReturnType<typeof buildDeepWaterScene>;
+export type DeepWaterScene = Awaited<ReturnType<typeof buildDeepWaterScene>>;

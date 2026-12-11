@@ -5,7 +5,6 @@
 // layout-driven instanced elements, and REF1 replica + free-play camera modes (FOV 35–40°, hero 18–25%).
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
-import type { Inventory } from '../game/inventory.ts';
 import {
   analyzeBiomeMetrics,
   analyzeGodRayLayout,
@@ -82,7 +81,7 @@ import {
 import { OCEAN_STAR_SCENES, type OceanStarSceneId } from '../game/ocean-star-scenes.ts';
 import { clamp, mulberry32 } from '../game/rng.ts';
 import type { OceanStarStreamConfig } from '../game/ocean-star-streaming.ts';
-import { DEEP_WATER, DEEP_WATER_LIFE, DEEP_WATER_LOOK_VIEWS } from '../game/space.ts';
+import { DEEP_WATER, DEEP_WATER_LIFE, DEEP_WATER_LOOK_VIEWS, deepMotePosition } from '../game/space.ts';
 import type { Sfx } from '../audio/sfx.ts';
 import type { Controls } from '../input/controls.ts';
 import { OCEAN_STAR_PET_ASSET_COUNT, OceanStarPets } from './ocean-star-pets.ts';
@@ -293,8 +292,8 @@ function buildMarineParticulates(count: number, deep = false): { points: THREE.P
   const coreCount = Math.min(count, 180);
   for (let i = 0; i < count; i++) {
     if (deep) {
-      const { min, max } = DEEP_WATER_LIFE.motes;
-      for (let axis = 0; axis < 3; axis++) positions[i * 3 + axis] = min[axis] + rng() * (max[axis] - min[axis]);
+      const { x, y, z } = deepMotePosition(i, rng);
+      positions.set([x, y, z], i * 3);
     } else if (i < coreCount) {
       positions[i * 3] = (rng() - 0.5) * 32;
       positions[i * 3 + 1] = 0.4 + rng() * 11.2;
@@ -1554,10 +1553,15 @@ export class OceanStarController {
     motes: ReturnType<typeof buildMarineParticulates>;
     bubbles: ReturnType<typeof buildBubbleStreams>;
     fish: ReturnType<typeof buildFishSchools>;
+    smallFish: { items: SmallFishInstanceRuntime[]; buffers: FishPassBuffers };
     rays: ReturnType<typeof buildVolumetricGodRays>;
     updateLandmarks: ReturnType<typeof lightDeepLandmarks>;
   };
   private switchQueue: Promise<OceanStarSceneId> = Promise.resolve(OCEAN_STAR.id);
+
+  get deepPickups() {
+    return this.activeDeep?.pickups;
+  }
 
   get world(): OceanStarWorld {
     return this.activeDeep?.world ?? this.shallowWorld;
@@ -2101,10 +2105,12 @@ export class OceanStarController {
     motes.points.name = 'deep-marine-motes';
     const bubbles = buildBubbleStreams(this.mats, target.world, true);
     const fish = buildFishSchools(this.mats, target.world);
+    const { mesh, items } = buildSmallFishShoals(this.mats, target.world);
+    const smallFish = { items, buffers: buildFishPassBuffers(mesh, target.root, 'aFryParams') };
     const rays = buildVolumetricGodRays(this.mats, true);
     const updateLandmarks = lightDeepLandmarks(target.root, emission);
     target.root.add(motes.points, bubbles.group, fish.group, rays.mesh);
-    this.deepLook = { emission, motes, bubbles, fish, rays, updateLandmarks };
+    this.deepLook = { emission, motes, bubbles, fish, smallFish, rays, updateLandmarks };
     this.applyDeepQuality();
     updateLandmarks(0);
   }
@@ -2168,7 +2174,7 @@ export class OceanStarController {
       let target: DeepWaterScene | undefined;
       if (id === DEEP_WATER.id) {
         if (!this.deep) {
-          const deep = buildDeepWaterScene(this.mats, this.streamConfig);
+          const deep = await buildDeepWaterScene(this.mats, this.streamConfig);
           this.prepareDeepLook(deep);
           deep.root.visible = false;
           this.group.add(deep.root);
@@ -2231,10 +2237,6 @@ export class OceanStarController {
 
   getStreamingManifest() {
     return this.streaming.getManifest();
-  }
-
-  collectNearbySupply(inventory: Inventory): boolean {
-    return this.activeDeep?.collectNearbySupply(this.walker, inventory) ?? false;
   }
 
   /** Reveal the complete first view in one flip. */
@@ -3799,15 +3801,15 @@ export class OceanStarController {
       school.instances.main.end();
       school.instances.reflection.end();
     }
-    if (life) return;
-
     // 3) Update schooling small fish / reef fry (one compact buffer per view)
-    this.smallFishBuffers.main.begin();
-    this.smallFishBuffers.reflection.begin();
-    const fryCount = Math.floor(this.smallFishItems.length * fish);
+    const fryBuffers = life?.smallFish.buffers ?? this.smallFishBuffers;
+    const fryItems = life?.smallFish.items ?? this.smallFishItems;
+    fryBuffers.main.begin();
+    fryBuffers.reflection.begin();
+    const fryCount = Math.floor(fryItems.length * fish);
     for (let member = 0; member < fryCount; member++) {
       const i = Math.floor(member / fish);
-      const sf = this.smallFishItems[i];
+      const sf = fryItems[i];
       const p = evaluateSmallFishPos(sf.shoal, sf.indexInShoal, time);
       let vx = p.x - sf.lastX;
       let vz = p.z - sf.lastZ;
@@ -3825,10 +3827,11 @@ export class OceanStarController {
       const bank = Math.sin(time * 5.2 + sf.indexInShoal * 0.8 + sf.shoal.phaseOffset) * 0.14;
       d.rotation.set(0, yaw, bank);
       d.scale.set(sf.scale, sf.scale, sf.scale);
-      this.submitVisibleFish(this.smallFishBuffers, i, passes);
+      this.submitVisibleFish(fryBuffers, i, passes);
     }
-    this.smallFishBuffers.main.end();
-    this.smallFishBuffers.reflection.end();
+    fryBuffers.main.end();
+    fryBuffers.reflection.end();
+    if (life) return;
 
     // 4) Update translucent pulsing drifting jellyfish (18 in 1 InstancedMesh, A38 ④)
     this.jellyfishInstances.begin();
@@ -4029,22 +4032,22 @@ export class OceanStarController {
     if (deep) {
       deepWaterEmission.set(scene, deep.emission);
       this.sunLight.position.copy(DEEP_SUN_POSITION);
-      this.sunLight.intensity = OCEAN_STAR_COLOR_SPEC.lighting.sunIntensityCore * 0.59;
-      this.sunLight.color.setHex(0xb1dcff);
+      this.sunLight.intensity = OCEAN_STAR_COLOR_SPEC.lighting.sunIntensityCore * 0.89;
+      this.sunLight.color.setHex(0xffead9);
       this.hemiLight.intensity = SHOAL_HEMISPHERE_INTENSITY * ambient;
-      this.hemiLight.color.setHex(0xc4d9f0);
-      this.hemiLight.groundColor.setHex(0x435774);
+      this.hemiLight.color.setHex(0xb3e7f4);
+      this.hemiLight.groundColor.setHex(0x56748e);
       this.scatterFill.intensity = 0.36 * ambient;
-      this.scatterFill.color.setHex(0x9bbfed);
+      this.scatterFill.color.setHex(0x74c8e9);
       this.eastGodRayMesh.visible = false;
       shared.uSunColor.value.copy(this.sunLight.color);
-      shared.uBiomeLightMul.value = 0.89;
-      shared.uBiomeWaterTint.value.setHex(0xd3e7ff);
-      shared.uBiomeGodRayMul.value = 1.11;
-      shared.uHeightFogMaxDensity.value = 0.40;
-      shared.uFogMidColor.value.setHex(0x284b6c);
+      shared.uBiomeLightMul.value = 1.08;
+      shared.uBiomeWaterTint.value.setHex(0xb6e9f8);
+      shared.uBiomeGodRayMul.value = 1.28;
+      shared.uHeightFogMaxDensity.value = 0.31;
+      shared.uFogMidColor.value.setHex(0x2f7691);
       shared.uFogFarColor.value.setHex(DEEP_WATER_LOOK.fogColor);
-      shared.uHeightFogColor.value.setHex(0x203b59);
+      shared.uHeightFogColor.value.setHex(0x1b4c73);
       (scene.fog as THREE.FogExp2).color.setHex(DEEP_WATER_LOOK.fogColor);
       (scene.fog as THREE.FogExp2).density = 0.0042 / distance;
       (scene.background as THREE.Color).setHex(DEEP_WATER_LOOK.fogColor);
@@ -4512,13 +4515,19 @@ export class OceanStarController {
     return this.raycastLandmarkOcclusion(from.x, from.y, from.z, to.x, to.y, to.z, 0.03).hit;
   }
 
+  private interactionOccluded(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    const steps = Math.min(160, Math.max(16, Math.ceil(from.distanceTo(to) / 0.4)));
+    return sweepCameraTerrainCrest(from.x, from.y, from.z, to.x, to.y, to.z, this.world, 0.04, steps) > 0 ||
+      this.landmarkBlocksRay(from, to);
+  }
+
   pickBeier(camera: THREE.PerspectiveCamera, ndc: THREE.Vector2, height: number, touch: boolean): number | undefined {
     if (this.activeDeep) return undefined;
-    return this.pets.pickBeier(camera, ndc, height, touch, (from, to) => {
-      const steps = Math.min(160, Math.max(16, Math.ceil(from.distanceTo(to) / 0.4)));
-      return sweepCameraTerrainCrest(from.x, from.y, from.z, to.x, to.y, to.z, this.world, 0.04, steps) > 0 ||
-        this.landmarkBlocksRay(from, to);
-    });
+    return this.pets.pickBeier(camera, ndc, height, touch, (from, to) => this.interactionOccluded(from, to));
+  }
+
+  pickDeepPickup(camera: THREE.PerspectiveCamera, ndc: THREE.Vector2, height: number, touch: boolean): number | undefined {
+    return this.deepPickups?.pick(camera, ndc, height, touch, (from, to) => this.interactionOccluded(from, to));
   }
 
   createBattleCamera(camera: THREE.PerspectiveCamera, index: number): OceanStarBattleCamera {
@@ -5575,10 +5584,11 @@ export class OceanStarController {
     const deepLook = this.activeDeep ? this.deepLook : undefined;
     const motes = deepLook?.motes.points ?? this.motes;
     motes.position.y = Math.sin(time * 0.6) * 0.28;
-    motes.rotation.y = time * (deepLook ? 0.007 : 0.015);
+    motes.rotation.y = deepLook ? Math.sin(time * 0.12) * 0.026 : time * 0.015;
     // Smooth per-biome atmosphere transition (instant for explicit biome/REF1 presets; smooth 0.32s blend while walking!)
     if (deepLook) {
       deepLook.updateLandmarks(time);
+      this.deepPickups?.animate(time);
     } else if (this.camOverride?.biomeOverride) {
       const b = this.camOverride.biomeOverride;
       this.applyBiomeAtmosphere({
@@ -5882,6 +5892,8 @@ export class OceanStarController {
       fishSchools: deep.fish.schools.length,
       fishCount: deep.fish.schools.reduce((count, school) => count + Math.floor(school.fish.length * this.quality.density.fish), 0),
       visibleFish: deep.fish.schools.reduce((count, school) => count + school.instances.main.mesh.count, 0),
+      smallFishCount: deep.smallFish.items.length,
+      visibleSmallFish: deep.smallFish.buffers.main.mesh.count,
       fishScaleRange: deep.fish.schools.map(({ spec }) => spec.scaleRange),
     };
   }

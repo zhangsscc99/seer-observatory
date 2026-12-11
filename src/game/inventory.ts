@@ -80,7 +80,16 @@ export const CAPSULES = {
 
 export type CapsuleId = keyof typeof CAPSULES;
 
+export const DEEP_SAMPLES = {
+  'canyon-shard': { name: '潮光晶片', description: '峡谷入口的蓝晶碎片，断面仍透出青光。', source: '海洋星 · 深水区' },
+  'luminous-spore': { name: '幽光菌孢', description: '发光菌落释放的孢子，在水中散着柔和绿光。', source: '海洋星 · 深水区' },
+  'abyssal-gold': { name: '裂隙金晶', description: '深渊裂隙边的金色结晶，晶棱保留着细密的沉积纹。', source: '海洋星 · 深水区' },
+} as const satisfies Record<string, ItemDefinition>;
+
+export type DeepSampleId = keyof typeof DEEP_SAMPLES;
+
 export const INVENTORY_ITEMS = {
+  ...DEEP_SAMPLES,
   ...BATTLE_POTIONS,
   ...CAPSULES,
   potion: { ...BATTLE_POTIONS.potion, description: '为精灵补充体力的便携药剂。' },
@@ -90,6 +99,7 @@ export const INVENTORY_ITEMS = {
 export type InventoryItemId = keyof typeof INVENTORY_ITEMS;
 
 export const SCAN_SITES = {
+  ...DEEP_SAMPLES,
   'coral-forest': { name: '珊瑚林', description: '层叠的珊瑚枝为浅海鱼群提供藏身处。' },
   'sand-flat': { name: '沙原', description: '洋流在细沙上留下缓慢变动的纹路。' },
   'crystal-cave': { name: '海底洞穴', description: '岩壁间的晶簇在海水中折射微光。' },
@@ -180,19 +190,24 @@ export class Inventory {
   }
 
   addItem(id: InventoryItemId, quantity = 1, pickedUpAt = Date.now()): boolean {
+    return this.addStack(id, quantity, pickedUpAt);
+  }
+
+  collectSample(id: DeepSampleId, pickedUpAt = Date.now()): boolean {
+    if (!Object.hasOwn(DEEP_SAMPLES, id) || this.state.scans.includes(id)) return false;
+    return this.addStack(id, 1, pickedUpAt, id);
+  }
+
+  private addStack(id: InventoryItemId, quantity: number, pickedUpAt: number, scan?: ScanId): boolean {
     if (!Object.hasOwn(INVENTORY_ITEMS, id) || !isCount(quantity) || !isTimestamp(pickedUpAt)) return false;
     const collection = itemCollection(id);
     const stacks = this.state[collection];
     const old = stacks.find((item) => item.id === id);
-    if (!old) {
-      this.update({ [collection]: [...stacks, { id, quantity, pickedUpAt }] });
-      return true;
-    }
-    const total = old.quantity + quantity;
+    const total = (old?.quantity ?? 0) + quantity;
     if (!isCount(total)) return false;
-    this.update({ [collection]: stacks.map((item) => item === old
-      ? { id, quantity: total, pickedUpAt: Math.max(pickedUpAt, old.pickedUpAt ?? pickedUpAt) }
-      : item) });
+    const stack = { id, quantity: total, pickedUpAt: Math.max(pickedUpAt, old?.pickedUpAt ?? pickedUpAt) };
+    const updated = old ? stacks.map((item) => item === old ? stack : item) : [...stacks, stack];
+    this.update({ [collection]: updated, ...(scan ? { scans: [...this.state.scans, scan] } : {}) });
     return true;
   }
 

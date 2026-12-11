@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { tapDeepSample } from './deep-pickups.mjs';
 
 const readyTimeout = { timeout: 120000 };
 const starterStock = {
@@ -18,7 +19,8 @@ function readScene() {
     return matrix.toArray();
   });
   const wild = scene === 'ocean-star' ? instances(oceanStar.pets.group.getObjectByName('beier')) : [];
-  const pickups = instances(oceanStar.group.getObjectByName('deep-supply-pickups'));
+  const pickups = oceanStar.deepPickups?.sites.filter(({ group }) => group.visible)
+    .map(({ id, group }) => ({ id, pose: group.matrix.toArray() })) ?? [];
   const { placements, ecology } = oceanStar.world;
   const vegetation = placements.filter(({ role }) => role === 'deco').map(({ id, pos, rotY, scale }) => [id, pos, rotY, scale]);
   if (scene === 'deep') {
@@ -79,15 +81,19 @@ async function switchScene(page, scene) {
   await waitReady(page, scene);
 }
 
-async function collectSupplies(page, pickups) {
-  for (const [index, pose] of pickups.entries()) {
-    await page.evaluate(([x, , z]) => window.__seer.oceanStar.teleportTo(x, z), pose.slice(12, 15));
-    await page.waitForFunction((remaining) => window.__seer.oceanStar.group.getObjectByName('deep-supply-pickups').count === remaining,
-      pickups.length - index - 1);
+async function collectSamples(page, pickups) {
+  for (const { id } of pickups) {
+    await tapDeepSample(page, id);
+    await page.waitForFunction((sample) => {
+      const { inventory, oceanStar } = window.__seer;
+      return inventory.snapshot.scans.includes(sample) &&
+        !oceanStar.deepPickups.sites.find(({ id }) => id === sample).group.visible;
+    }, id);
   }
-  await page.getByText('已拾取经验芯片 ×1', { exact: true }).waitFor({ state: 'visible' });
-  assert.equal(await page.evaluate(() => window.__seer.inventory.snapshot.items.find(({ id }) => id === 'chip').quantity),
-    starterStock.chip + pickups.length);
+  const ids = pickups.map(({ id }) => id);
+  const items = await page.evaluate((ids) => window.__seer.inventory.snapshot.items
+    .filter(({ id }) => ids.includes(id)).map(({ id, quantity }) => [id, quantity]), ids);
+  assert.deepEqual(items, ids.map((id) => [id, 1]));
 }
 
 export async function verifyDemoSession(browser, url, shotsDir) {
@@ -166,7 +172,7 @@ export async function verifyDemoSession(browser, url, shotsDir) {
     deep = fingerprint(deepLayout);
     assert.equal(deep.wildCount, 0);
     assert.equal(deep.pickupCount, 3);
-    await collectSupplies(page, deepLayout.pickups);
+    await collectSamples(page, deepLayout.pickups);
     await switchScene(page, 'ocean-star');
     assert.deepEqual((await readSession(page)).stored, preferences);
 

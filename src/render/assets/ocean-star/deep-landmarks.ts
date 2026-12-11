@@ -3,6 +3,9 @@ import { DEEP_WATER_LANDMARKS, type DeepWaterRune } from '../../../game/space.ts
 import { DEEP_EMISSION_LAYER, type EmissionOcclusion } from '../../deep-water.ts';
 import { INSTANCE_PASS_LAYER } from './instanceVisibility.ts';
 
+export const DEEP_BLUE_CRYSTALS_NAME = 'deep-blue-crystals';
+export const DEEP_GOLD_CRYSTALS_NAME = 'deep-gold-crystals';
+
 function makeEmissionSource(occlusion: EmissionOcclusion, color: THREE.Color, strength: { value: number }) {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
@@ -87,7 +90,7 @@ export function lightDeepLandmarks(root: THREE.Group, occlusion: EmissionOcclusi
     const strength = { value: 1.0 };
     const emission = makeEmissionSource(occlusion, cyan, strength);
     const luminous = new THREE.MeshBasicMaterial({ color: cyan, side: THREE.DoubleSide, fog: false });
-    const geometry = obelisk ? obeliskInlay(spec, 0.24) : host.geometry;
+    const geometry = obelisk ? obeliskInlay(spec, 0.22) : host.geometry;
     const inlay = new THREE.Mesh(geometry, luminous);
     inlay.name = obelisk ? 'deep-obelisk-emission' : `${spec.id}-emission`;
     inlay.position.z = 0.009;
@@ -100,50 +103,30 @@ export function lightDeepLandmarks(root: THREE.Group, occlusion: EmissionOcclusi
     source.layers.set(DEEP_EMISSION_LAYER);
     inlay.add(source);
 
-    let bounce: THREE.PointLight | undefined;
-    if (obelisk) {
-      bounce = new THREE.PointLight(cyan, 6.0, 6.2, 2);
-      bounce.name = 'deep-obelisk-local-light';
-      bounce.position.copy(host.position);
-      bounce.position.y += 0.37;
-      bounce.position.z += 1.45;
-      root.add(bounce);
-    }
     phases.push((time) => {
       const phase = obelisk ? time / 6.4 : time / 8.8 - 0.24;
       const pulse = 0.5 + 0.5 * Math.sin(phase * Math.PI * 2);
-      strength.value = obelisk ? 1.60 + 0.63 * pulse : 0.043 + 0.11 * pulse;
+      strength.value = obelisk ? 1.85 + 0.68 * pulse : 0.34 + 0.20 * pulse;
       luminous.color.copy(cyan).multiplyScalar(strength.value);
-      if (bounce) bounce.intensity = 5.6 + 2.0 * pulse;
     });
   }
 
-  const crystal = DEEP_WATER_LANDMARKS.reefAssets.find(({ asset }) => asset === 'crystal');
-  if (crystal) {
-    const tint = new THREE.Color(0xffae22);
-    const strength = { value: 0.34 };
-    const emission = makeEmissionSource(occlusion, tint, strength);
-    const emitters: THREE.InstancedMesh[] = [];
-    root.traverse((obj) => {
-      if (obj instanceof THREE.InstancedMesh && obj.layers.isEnabled(INSTANCE_PASS_LAYER.main) &&
-          (obj.name === crystal.id || obj.name.startsWith(`${crystal.id}-main-lod`))) emitters.push(obj);
-    });
-    for (const mesh of emitters) {
-      const material = mesh.material as THREE.MeshToonMaterial;
-      material.emissive.copy(tint);
-      material.emissiveIntensity = strength.value;
-      const source = new THREE.InstancedMesh(mesh.geometry, emission, mesh.instanceMatrix.count);
+  for (const [name, color, power] of [
+    [DEEP_BLUE_CRYSTALS_NAME, 0x26c5ff, 0.42],
+    [DEEP_GOLD_CRYSTALS_NAME, 0xffb347, 0.16],
+  ] as const) {
+    const material = makeEmissionSource(occlusion, new THREE.Color(color), { value: power });
+    root.traverse((mesh) => {
+      if (!(mesh instanceof THREE.InstancedMesh) || !mesh.layers.isEnabled(INSTANCE_PASS_LAYER.main) ||
+          (mesh.name !== name && !mesh.name.startsWith(`${name}-main-lod`))) return;
+      const source = new THREE.InstancedMesh(mesh.geometry, material, mesh.instanceMatrix.count);
       source.name = `${mesh.name}-bloom-source`;
       source.instanceMatrix = mesh.instanceMatrix;
       source.onBeforeRender = () => { source.count = mesh.count; };
       source.frustumCulled = false;
       source.layers.set(DEEP_EMISSION_LAYER);
       mesh.add(source);
-    }
-    const warmBounce = new THREE.PointLight(0xffbe54, 5.8, 3.4, 2);
-    warmBounce.name = 'deep-crystal-local-light';
-    warmBounce.position.set(crystal.pos.x, crystal.pos.y + crystal.size.y * 0.56, crystal.pos.z + crystal.size.z * 0.24);
-    root.add(warmBounce);
+    });
   }
   return (time: number) => { for (const update of phases) update(time); };
 }

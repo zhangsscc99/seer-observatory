@@ -58,6 +58,22 @@ test('equipment, scan progress, pickups and spent supplies belong to one invento
   assert.deepEqual(new Inventory().snapshot, initial);
 });
 
+test('A82 collecting a sample adds one item and one codex entry in the same update', () => {
+  const inventory = new Inventory();
+  const notifications: Array<[boolean, boolean]> = [];
+  inventory.subscribe(({ items, scans }) => notifications.push([
+    items.some(({ id }) => id === 'canyon-shard'), scans.includes('canyon-shard'),
+  ]));
+
+  assert.equal(inventory.collectSample('canyon-shard', NaN), false);
+  assert.equal(inventory.collectSample('canyon-shard', 150), true);
+  assert.equal(inventory.collectSample('canyon-shard', 175), false);
+  assert.deepEqual(notifications, [[false, false], [true, true]]);
+  assert.deepEqual(new Inventory().snapshot.scans, []);
+  assert.deepEqual(inventory.snapshot.items.find(({ id }) => id === 'canyon-shard'),
+    { id: 'canyon-shard', quantity: 1, pickedUpAt: 150 });
+});
+
 test('individual encounters add one codex record each and preserve the species roster', () => {
   const inventory = new Inventory();
   assert.equal(inventory.recordPetCapture('beier', ''), false);
