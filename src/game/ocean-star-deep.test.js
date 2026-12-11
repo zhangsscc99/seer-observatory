@@ -3019,6 +3019,7 @@ function buildDeepWaterWorld() {
     };
   });
   const spawn = DEEP_WATER.spawn;
+  const bubbleSources = buildDeepBubbleSources();
   return {
     id: DEEP_WATER.id,
     terrainHeight: deepTerrainHeightAt,
@@ -3030,14 +3031,19 @@ function buildDeepWaterWorld() {
     spawn: { ...spawn, y: deepTerrainHeightAt(spawn.x, spawn.z) },
     proximityLandmarks: [],
     biomes: BIOME_SPECS,
-    atmosphere: { bubbleColumns: [], bubbleCount: 0, fishCount: 0, moteCount: 0 },
+    atmosphere: {
+      bubbleColumns: bubbleSources.map(({ x: x2, z: z2, y, spanY, count }) => ({ x: x2, z: z2, minY: y, spanY, count })),
+      bubbleCount: bubbleSources.reduce((total, source) => total + source.count, 0),
+      fishCount: DEEP_FISH_SCHOOLS.reduce((total, school) => total + school.count, 0),
+      moteCount: DEEP_WATER_LIFE.motes.count
+    },
     ecology: {
-      fishSchools: [],
+      fishSchools: DEEP_FISH_SCHOOLS,
       smallFishShoals: [],
       jellyfish: [],
       algaeRibbons: [],
       seagrassBands: [],
-      bubbleSources: [],
+      bubbleSources,
       coralPulse: CORAL_PULSE_SPEC,
       waterDepthBands: WATER_DEPTH_BANDS,
       currentDir: SEABED_CURRENT_DIR
@@ -3045,6 +3051,85 @@ function buildDeepWaterWorld() {
   };
 }
 var DEEP_WATER_LANDMARKS = { columns, reefAssets, runes: DEEP_WATER_RUNES };
+var DEEP_WATER_LIFE = {
+  sunPosition: [-13, 123.7, 24],
+  shafts: [
+    { x: 0.4, z: -12, bottom: -24.2, radius: 0.57, tilt: 0.08, strength: 1.24 },
+    { x: 6.5, z: -13.5, bottom: -26, radius: 0.64, tilt: 0.05, strength: 1.38 },
+    { x: -7.6, z: -4.3, bottom: -24.5, radius: 0.48, tilt: 0.11, strength: 1.13 },
+    { x: 5.2, z: -28.8, bottom: -28.3, radius: 0.52, tilt: 0.09, strength: 1.53 },
+    { x: -4.9, z: -33, bottom: -28, radius: 0.49, tilt: 0.07, strength: 1.37 }
+  ],
+  motes: { count: 132, min: [-15, -25, -47], max: [15, 3, 22] },
+  bubbleVents: [
+    { x: -6, z: 8.6, spanY: 16, count: 10 },
+    { x: 5.2, z: 0.1, spanY: 24, count: 11 },
+    { x: -4.7, z: -17.7, spanY: 28, count: 12 },
+    { x: 6.4, z: -31.2, spanY: 31.5, count: 12 }
+  ]
+};
+var DEEP_FISH_SCHOOLS = [
+  {
+    id: "canyon-mouth",
+    biome: "core",
+    depthLayer: "mid",
+    center: { x: 3.8, y: -5.9, z: -15 },
+    radiusX: 2.9,
+    radiusZ: 4.4,
+    angularSpeed: 0.27,
+    count: 9,
+    scatterRadius: 3.2,
+    scatterStrength: 1.7,
+    scaleRange: [1.09, 1.67],
+    bobAmp: 0.7,
+    phaseOffset: 1.5
+  },
+  {
+    id: "canyon-floor",
+    biome: "core",
+    depthLayer: "deep",
+    center: { x: -2.5, y: -14.5, z: -9 },
+    radiusX: 2.5,
+    radiusZ: 4.4,
+    angularSpeed: -0.23,
+    count: 8,
+    scatterRadius: 3.2,
+    scatterStrength: 1.4,
+    scaleRange: [1.19, 1.93],
+    bobAmp: 0.6,
+    phaseOffset: 3.4
+  },
+  {
+    id: "canyon-far",
+    biome: "core",
+    depthLayer: "deep",
+    center: { x: -2.8, y: -7.5, z: -29 },
+    radiusX: 3.2,
+    radiusZ: 5.8,
+    angularSpeed: 0.19,
+    count: 10,
+    scatterRadius: 3.5,
+    scatterStrength: 1.2,
+    scaleRange: [1.12, 1.83],
+    bobAmp: 0.95,
+    phaseOffset: 5.1
+  }
+];
+function buildDeepBubbleSources() {
+  return DEEP_WATER_LIFE.bubbleVents.map(({ x, z, spanY, count }, i) => ({
+    id: `canyon-vent-${i + 1}`,
+    biome: "core",
+    anchorType: "reef-crevice",
+    anchorRef: "canyon",
+    x,
+    z,
+    y: deepTerrainHeightAt(x, z) + 0.12,
+    spanY,
+    count,
+    rippleRadius: 0.58,
+    ripplePeriodSec: 3.4
+  }));
+}
 
 // src/game/ocean-star-scenes.ts
 var OCEAN_STAR_SCENES = {

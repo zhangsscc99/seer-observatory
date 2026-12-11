@@ -7,7 +7,7 @@ import { createOceanStarGlbVariant, oceanStarGlbBank, type LoadedGlbAsset, type 
 import { buildGeometryLods } from './assets/ocean-star/geometryLod.ts';
 import { FAR_SHADOW_MIN_HEIGHT_M, INSTANCE_PASS_LAYER, StaticInstanceBatch } from './assets/ocean-star/instanceVisibility.ts';
 import {
-  createDeepTerrainMaterial, createStratifiedRockMaterial, type GenshinSharedUniforms, type OceanStarMaterials,
+  createDeepTerrainMaterial, createStratifiedRockMaterial, type OceanStarMaterials,
 } from './assets/ocean-star/materials.ts';
 import { registerSceneStreaming } from './assets/ocean-star/scene-stream-manifest.ts';
 import { OceanStarStreaming } from './assets/ocean-star/streaming.ts';
@@ -139,32 +139,6 @@ function buildReef(root: THREE.Group, mats: OceanStarMaterials) {
 }
 
 const HORIZON_DIRECTIONS: readonly CompassDir[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-
-/** Baseline deep-water palette for the shared lights and materials. */
-export function applyDeepWaterPalette(
-  shared: GenshinSharedUniforms, scene: THREE.Scene | null, sun: THREE.DirectionalLight,
-  ambient: THREE.HemisphereLight, fill: THREE.DirectionalLight,
-): void {
-  sun.color.setHex(0xa3daee);
-  sun.intensity = 2.15;
-  ambient.color.setHex(0x83aecb);
-  ambient.groundColor.setHex(0x394762);
-  ambient.intensity = 0.85;
-  fill.intensity = 0.26;
-  shared.uSunColor.value.copy(sun.color);
-  shared.uFogMidColor.value.setHex(0x25536c);
-  shared.uFogFarColor.value.setHex(0x122b42);
-  shared.uHeightFogColor.value.setHex(0x132e46);
-  shared.uHeightFogMaxDensity.value = 0.38;
-  shared.uBiomeLightMul.value = 1;
-  shared.uBiomeWaterTint.value.setHex(0xc3dfe7);
-  shared.uBiomeGodRayMul.value = 0.32;
-  if (scene?.fog instanceof THREE.FogExp2) {
-    scene.fog.color.setHex(0x14334c);
-    scene.fog.density = 0.011;
-  }
-  if (scene?.background instanceof THREE.Color) scene.background.setHex(0x102a43);
-}
 
 export function buildDeepWaterScene(mats: OceanStarMaterials, streamConfig?: OceanStarStreamConfig) {
   const world = OCEAN_STAR_SCENES.deep.buildWorld();
