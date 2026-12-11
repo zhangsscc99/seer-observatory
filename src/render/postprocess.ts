@@ -8,6 +8,7 @@
 // -> SMAAPass (high) -> OutputPass (CAS, ACES + sRGB) -> FXAAShader (medium)
 // with three selectable quality presets.
 import * as THREE from 'three';
+import type { BattleIntro } from '../game/ocean-star-battle.ts';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -773,22 +774,28 @@ class ColorGradeDofVignettePass extends ShaderPass {
   }
 }
 
+type BattleLens = Pick<BattleIntro, 'distortion' | 'vignette' | 'flash' | 'shockRadius'>;
+
 class OceanStarOutputPass extends OutputPass {
   constructor() {
     super();
     this.uniforms.uTexel = { value: new THREE.Vector2() };
     this.uniforms.uStrength = { value: 0 };
+    this.uniforms.uBattleLens = { value: new THREE.Vector4(1, 0, 0, 0) };
+    this.uniforms.uBattleCenter = { value: new THREE.Vector2(0.5, 0.5) };
     this.material.fragmentShader = this.material.fragmentShader
       .replace('void main() {', /* glsl */ `
     uniform vec2 uTexel;
     uniform float uStrength;
+    uniform vec4 uBattleLens;
+    uniform vec2 uBattleCenter;
 
-    vec3 contrastAdaptiveSharpen(vec3 centerColor) {
+    vec3 contrastAdaptiveSharpen(vec3 centerColor, vec2 uv) {
       vec4 center = vec4(centerColor, 1.0);
-      vec3 north = texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb;
-      vec3 south = texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
-      vec3 east = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb;
-      vec3 west = texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb;
+      vec3 north = texture2D(tDiffuse, uv + vec2(0.0, uTexel.y)).rgb;
+      vec3 south = texture2D(tDiffuse, uv - vec2(0.0, uTexel.y)).rgb;
+      vec3 east = texture2D(tDiffuse, uv + vec2(uTexel.x, 0.0)).rgb;
+      vec3 west = texture2D(tDiffuse, uv - vec2(uTexel.x, 0.0)).rgb;
       vec3 lo = min(center.rgb, min(min(north, south), min(east, west)));
       vec3 hi = max(center.rgb, max(max(north, south), max(east, west)));
       // CAS cross filter: adapt the negative lobe to the available local contrast headroom.
@@ -800,8 +807,22 @@ class OceanStarOutputPass extends OutputPass {
     }
     void main() {`)
       .replace('gl_FragColor = texture2D( tDiffuse, vUv );', /* glsl */ `
-        gl_FragColor = texture2D(tDiffuse, vUv);
-        if (uStrength > 0.0) gl_FragColor.rgb = contrastAdaptiveSharpen(gl_FragColor.rgb);
+        vec2 centered = vUv - 0.5;
+        float radiusSquared = dot(centered, centered) * 2.0;
+        vec2 uv = 0.5 + centered * (1.0 + (uBattleLens.x - 1.0) * radiusSquared) / uBattleLens.x;
+        gl_FragColor = texture2D(tDiffuse, uv);
+        if (uStrength > 0.0) gl_FragColor.rgb = contrastAdaptiveSharpen(gl_FragColor.rgb, uv);
+      `)
+      .replace('// color space', /* glsl */ `
+        gl_FragColor.rgb *= 1.0 - uBattleLens.y * smoothstep(0.14, 0.89, radiusSquared);
+        if (uBattleLens.z > 0.0) {
+          vec2 glarePosition = (vUv - uBattleCenter) * vec2(uTexel.y / uTexel.x, 1.0);
+          float glareDistance = length(glarePosition);
+          float ring = 1.0 - smoothstep(0.009, 0.046, abs(glareDistance - uBattleLens.w));
+          float core = exp(-10.0 * glareDistance * glareDistance);
+          float light = uBattleLens.z * (0.16 + 0.51 * core + 0.30 * ring);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), light);
+        }
       `);
   }
 }
@@ -897,6 +918,17 @@ export class OceanStarPostPipeline {
     this.hooks.onPrepareVolumetrics = hooks.onPrepareVolumetrics;
     this.hooks.getFocusDistance = hooks.getFocusDistance;
     this.hooks.renderNameplates = hooks.renderNameplates;
+  }
+
+  setBattleLens(lens?: BattleLens, center?: THREE.Vector2): void {
+    const uniforms = this.outputPass.uniforms;
+    uniforms.uBattleLens.value.set(lens?.distortion ?? 1, lens?.vignette ?? 0, lens?.flash ?? 0, lens?.shockRadius ?? 0);
+    if (center) uniforms.uBattleCenter.value.copy(center);
+  }
+
+  getBattleLens() {
+    const { x, y, z, w } = this.outputPass.uniforms.uBattleLens.value as THREE.Vector4;
+    return { distortion: x, vignette: y, flash: z, shockRadius: w };
   }
 
   getTier(): QualityTier {

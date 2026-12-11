@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { BattleSide } from '../game/ocean-star-battle.ts';
 import { BeierMotion, buildBeierHomes, COMPANION, CompanionMotion } from '../game/ocean-star-pets.ts';
 import {
   isOnWalkStep, OCEAN_STAR, supportHeightAt, terrainNormalAt, type CameraObstacleVolume, type OceanStarWorld, type Vec3,
@@ -11,13 +12,44 @@ import { OceanStarPetNames } from './ocean-star-pet-names.ts';
 
 export const OCEAN_STAR_PET_ASSET_COUNT = 2;
 
+const WHITE = new THREE.Color(0xffffff);
+const PRESSED = new THREE.Color(1.8, 1.65, 1.40);
+const HOVERED = new THREE.Color(1.3, 1.25, 1.15);
+
+export function beierEncounterId(index: number): string {
+  return `ocean-star:beier:${index}`;
+}
+
+function copyPetMaterial(source: THREE.MeshToonMaterial): THREE.MeshToonMaterial {
+  const copy = source.clone();
+  copy.onBeforeCompile = source.onBeforeCompile;
+  copy.customProgramCacheKey = source.customProgramCacheKey;
+  return copy;
+}
+
+type PetBody = THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>;
+
 export class OceanStarPets {
   readonly group = new THREE.Group();
   readonly follow: CompanionMotion;
   readonly beier: readonly BeierMotion[];
   nameplates?: OceanStarPetNames;
-  private companion?: THREE.Mesh;
-  private wild?: THREE.InstancedMesh;
+  private companion?: PetBody;
+  private opponent?: PetBody;
+  private wild?: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshToonMaterial>;
+  private companionMaterial?: THREE.MeshToonMaterial;
+  private companionBattleMaterial?: THREE.MeshToonMaterial;
+  private wildMaterial?: THREE.MeshToonMaterial;
+  private wildFade?: THREE.MeshToonMaterial;
+  private readonly retired = new Set<string>();
+  private wildIndices: number[] = [];
+  private roaming: BeierMotion[] = [];
+  private selected?: number;
+  private highlighted?: number;
+  private pressed?: number;
+  private readonly pickRay = new THREE.Raycaster();
+  private readonly pickCenter = new THREE.Vector3();
+  private readonly pickOffset = new THREE.Vector3();
   private contact?: THREE.InstancedMesh;
   private readonly transform = new THREE.Object3D();
   private readonly surfaceNormal = new THREE.Vector3();
@@ -33,6 +65,7 @@ export class OceanStarPets {
     this.group.name = 'ocean-star-pets';
     this.follow = new CompanionMotion(world, obstacles);
     this.beier = buildBeierHomes(world, obstacles).map((home) => new BeierMotion(home));
+    this.refreshWild();
   }
 
   async load(onProgress: () => void): Promise<void> {
@@ -47,6 +80,8 @@ export class OceanStarPets {
           mesh.receiveShadow = true;
           this.group.add(mesh);
           this.companion = mesh;
+          this.companionMaterial = asset.material;
+          this.companionBattleMaterial = copyPetMaterial(asset.material);
           this.syncCompanion();
         }
         onProgress();
@@ -62,7 +97,18 @@ export class OceanStarPets {
           mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           this.group.add(mesh);
           this.wild = mesh;
-          this.syncWild();
+          this.wildMaterial = asset.material;
+          this.wildFade = copyPetMaterial(asset.material);
+          this.wildFade.transparent = true;
+          this.wildFade.depthWrite = false;
+          this.wildFade.forceSinglePass = true;
+          this.opponent = new THREE.Mesh(asset.geometry, copyPetMaterial(asset.material));
+          this.opponent.name = 'battle-beier';
+          this.opponent.layers.set(INSTANCE_PASS_LAYER.main);
+          this.opponent.receiveShadow = true;
+          this.opponent.visible = false;
+          this.group.add(this.opponent);
+          this.refreshWild();
         }
         onProgress();
       })(),
@@ -83,6 +129,118 @@ export class OceanStarPets {
       this.contact.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.group.add(this.contact);
     }
+  }
+
+  restoreCaptures(ids: readonly string[]): void {
+    for (const id of ids) this.retired.add(id);
+    this.refreshWild();
+  }
+
+  getBeierVisibility() {
+    return {
+      participant: this.opponent?.visible ? this.selected ?? null : null,
+      others: this.wild?.visible ? this.wild.count : 0,
+      opacity: this.selected !== undefined && this.wild?.visible ? this.wild.material.opacity : 0,
+      live: this.beier.flatMap((_, index) => this.retired.has(beierEncounterId(index)) ? [] : [index]),
+      pressed: this.pressed,
+    };
+  }
+
+  pickBeier(
+    camera: THREE.PerspectiveCamera,
+    ndc: THREE.Vector2,
+    viewportHeight: number,
+    touch: boolean,
+    occluded: (from: THREE.Vector3, to: THREE.Vector3) => boolean,
+  ): number | undefined {
+    if (!this.wild?.visible || !this.group.visible || !this.group.parent?.visible || this.selected !== undefined) return;
+    camera.updateMatrixWorld();
+    this.pickRay.setFromCamera(ndc, camera);
+    const ray = this.pickRay.ray;
+    const halfFrustum = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+    let best: number | undefined;
+    let score = Infinity;
+    for (const index of this.wildIndices) {
+      const { position, home } = this.beier[index];
+      const center = this.pickCenter.copy(position).addScaledVector(this.up, home.height * 0.49);
+      const depth = this.pickOffset.subVectors(center, ray.origin).dot(ray.direction);
+      if (depth <= camera.near || depth >= camera.far) continue;
+      const metersPerPixel = 2 * depth * halfFrustum / viewportHeight;
+      const radius = Math.max(home.height * 0.58, metersPerPixel * (touch ? 24 : 9));
+      const miss = ray.distanceSqToPoint(center);
+      const rank = miss / (radius * radius) + depth * 0.001;
+      if (miss > radius * radius || rank >= score || occluded(ray.origin, center)) continue;
+      best = index;
+      score = rank;
+    }
+    return best;
+  }
+
+  highlightBeier(index: number | undefined, pressed: boolean): void {
+    this.highlighted = index;
+    this.pressed = pressed ? index : undefined;
+    this.syncWildColors();
+  }
+
+  beginEncounter(index: number): boolean {
+    if (!this.opponent || !this.companion || this.selected !== undefined || !this.wildIndices.includes(index)) return false;
+    this.selected = index;
+    this.companion.material = this.companionBattleMaterial!;
+    this.companion.visible = this.opponent.visible = true;
+    this.refreshWild();
+    return true;
+  }
+
+  retireParticipant(): void {
+    if (this.selected === undefined) return;
+    this.retired.add(beierEncounterId(this.selected));
+    this.opponent!.visible = false;
+  }
+
+  showBattleFrame(
+    otherOpacity: number,
+    player: THREE.Vector3,
+    playerHeading: number,
+    enemy: THREE.Vector3,
+    enemyHeading: number,
+    staged: number,
+    hitSide: BattleSide | undefined,
+    flash: number,
+  ): void {
+    if (this.selected === undefined) return;
+    const { home, pitch, roll, tuck } = this.beier[this.selected];
+    const opponent = this.opponent!;
+    const companion = this.companion!;
+    opponent.position.copy(enemy);
+    opponent.rotation.set(pitch * (1 - staged), enemyHeading, roll * (1 - staged), 'YXZ');
+    opponent.scale.set(home.height, home.height * (1 - 0.16 * tuck * (1 - staged)), home.height);
+    companion.position.copy(player);
+    companion.rotation.set(this.follow.pitch * (1 - staged), playerHeading, 0, 'YXZ');
+    this.flashBody(companion.material, this.companionMaterial!, hitSide === 'player' ? flash : 0);
+    this.flashBody(opponent.material, this.wildMaterial!, hitSide === 'beier' ? flash : 0);
+
+    const wild = this.wild!;
+    this.wildFade!.opacity = otherOpacity;
+    wild.material = otherOpacity < 1 ? this.wildFade! : this.wildMaterial!;
+    wild.count = otherOpacity > 0 ? this.wildIndices.length : 0;
+    wild.visible = wild.count > 0;
+    this.syncContactShadows(otherOpacity);
+  }
+
+  endEncounter(): void {
+    if (this.selected === undefined) return;
+    this.selected = undefined;
+    this.opponent!.visible = false;
+    this.companion!.material = this.companionMaterial!;
+    this.wild!.material = this.wildMaterial!;
+    this.refreshWild();
+    this.syncCompanion();
+    this.syncContactShadows();
+  }
+
+  private flashBody(body: THREE.MeshToonMaterial, base: THREE.MeshToonMaterial, flash: number): void {
+    body.emissive.copy(base.emissive).lerp(WHITE, 0.68 * flash);
+    body.emissiveIntensity = base.emissiveIntensity + 1.15 * flash;
   }
 
   showCompanion(visible: boolean): void {
@@ -137,14 +295,12 @@ export class OceanStarPets {
     const constrainedHero = this.follow.update(hero, heading, dt, grounded);
     this.syncCompanion();
     if (this.wild) {
-      for (const motion of this.beier) motion.update(constrainedHero ?? hero, dt, this.world, this.obstacles, this.beier, this.follow.position);
+      for (const motion of this.roaming) {
+        motion.update(constrainedHero ?? hero, dt, this.world, this.obstacles, this.roaming, this.follow.position);
+      }
       this.syncWild();
     }
-    if (this.contact) {
-      this.beier.forEach((pet, index) => this.setContactShadow(index, pet.position, pet.home.height * 1.72));
-      this.setContactShadow(this.beier.length, this.follow.position, this.companion?.visible ? 0.98 : 0);
-      this.contact.instanceMatrix.needsUpdate = true;
-    }
+    this.syncContactShadows();
     return constrainedHero;
   }
 
@@ -155,17 +311,54 @@ export class OceanStarPets {
     this.companion.rotation.set(pitch, heading, 0, 'YXZ');
   }
 
+  private refreshWild(): void {
+    this.wildIndices = this.beier.flatMap((_, index) =>
+      index !== this.selected && !this.retired.has(beierEncounterId(index)) ? [index] : []);
+    this.roaming = this.wildIndices.map((index) => this.beier[index]);
+    if (this.wild) {
+      this.wild.count = this.wildIndices.length;
+      this.wild.visible = this.wild.count > 0;
+      this.syncWild();
+      this.syncWildColors();
+    }
+  }
+
   private syncWild(): void {
     const mesh = this.wild!;
-    for (let i = 0; i < this.beier.length; i++) {
-      const { position, home, pitch, heading, roll, tuck } = this.beier[i];
+    this.wildIndices.forEach((index, slot) => {
+      const { position, home, pitch, heading, roll, tuck } = this.beier[index];
       this.transform.position.copy(position);
       this.transform.rotation.set(pitch, heading, roll, 'YXZ');
       this.transform.scale.set(home.height, home.height * (1 - 0.16 * tuck), home.height);
       this.transform.updateMatrix();
-      mesh.setMatrixAt(i, this.transform.matrix);
-    }
+      mesh.setMatrixAt(slot, this.transform.matrix);
+    });
     mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private syncWildColors(): void {
+    const mesh = this.wild;
+    if (!mesh) return;
+    this.wildIndices.forEach((index, slot) => {
+      const color = index !== this.highlighted ? WHITE : index === this.pressed ? PRESSED : HOVERED;
+      mesh.setColorAt(slot, color);
+    });
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+
+  private syncContactShadows(otherOpacity = 1): void {
+    if (!this.contact) return;
+    let slot = 0;
+    if (otherOpacity > 0) {
+      for (const index of this.wildIndices) {
+        const pet = this.beier[index];
+        this.setContactShadow(slot++, pet.position, pet.home.height * 1.72 * otherOpacity);
+      }
+    }
+    if (this.opponent?.visible) this.setContactShadow(slot++, this.opponent.position, this.opponent.scale.x * 1.72);
+    if (this.companion?.visible) this.setContactShadow(slot++, this.companion.position, 0.98);
+    this.contact.count = slot;
+    this.contact.instanceMatrix.needsUpdate = true;
   }
 
   private setContactShadow(index: number, position: Vec3, size: number): void {

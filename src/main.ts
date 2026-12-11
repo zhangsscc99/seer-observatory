@@ -11,6 +11,7 @@ import { Sfx } from './audio/sfx.ts';
 import { Inventory } from './game/inventory.ts';
 import { OCEAN_STAR_CAMERAS, type CameraMode } from './game/ocean-star.ts';
 import { Controls } from './input/controls.ts';
+import { OceanStarBattle } from './ocean-star-battle.ts';
 import { OCEAN_STAR_STARTUP_ASSET_COUNT, OceanStarController, type OceanStarCameraState } from './render/ocean-star.ts';
 import { OceanStarPostPipeline, type PostProcessStatus } from './render/postprocess.ts';
 import { OCEAN_STAR_HIGH_BASELINE, readQualityTier, saveQualityTier, type QualityTier } from './render/quality.ts';
@@ -85,7 +86,8 @@ post.setHooks({
     oceanStar.syncVolumetricUniforms(camRef, depthTex, w, h);
   },
   getFocusDistance: (camRef) => oceanStar.getFocusTargetDistance(camRef),
-  renderNameplates: (rendererRef, camRef, depth) => oceanStar.pets.nameplates?.render(rendererRef, camRef, depth),
+  renderNameplates: (rendererRef, camRef, depth) =>
+    battle.active ? { calls: 0, triangles: 0 } : oceanStar.pets.nameplates?.render(rendererRef, camRef, depth),
 });
 oceanStar.applyQualityTier(initialQuality);
 
@@ -126,6 +128,13 @@ const hud = new OceanStarHud({
 });
 const inventory = new Inventory();
 const inventoryPanel = new InventoryPanel(inventory, hud.touchPad.bottomCluster, (open) => controls.setSuspended(open));
+const battle = new OceanStarBattle({
+  mount: hudMount, canvas, camera, oceanStar, post, inventory, controls, sfx,
+  canStart: () => isReady && !inventoryPanel.isOpen,
+  onExit(outcome) {
+    if (outcome === 'fled' || outcome === 'defeat') hud.showToast(outcome === 'fled' ? '已撤离战斗' : '战斗失败 · 已返回探索');
+  },
+});
 
 // ── WebGL context loss/restore wiring (unified glassmorphism overlays) ─────
 canvas.addEventListener('webglcontextlost', (e) => {
@@ -150,6 +159,7 @@ controls.onReset = () => {
   hud.showToast('已回到起点');
 };
 window.addEventListener('keydown', (e) => {
+  if (battle.active) return;
   if ((isReady && inventoryPanel.handleShortcut(e)) || inventoryPanel.isOpen) return;
   if (e.code === 'KeyM') {
     sfx.unlock();
@@ -260,7 +270,8 @@ function renderOneFrame(now: number): void {
   }
 
   controls.poll();
-  oceanStar.update(time, dt, camera, controls, cam, sfx, (zone) => hud.setZone(zone), now);
+  const battleFocus = battle.prepareFrame(now);
+  oceanStar.update(time, dt, camera, controls, cam, sfx, (zone) => hud.setZone(zone), now, battleFocus);
   oceanStar.renderWaterReflection();
   hud.setMoveState({
     running: controls.run,
@@ -272,6 +283,7 @@ function renderOneFrame(now: number): void {
   });
 
   post.render();
+  battle.finishFrame();
   inventoryPanel.renderPreview(now);
   window.__frames++;
   if (isReady) hud.quality?.recordFrame(now);
@@ -369,6 +381,7 @@ window.__seer = {
   robotView,
   camera,
   controls,
+  battle,
   sfx,
   hud,
   inventory,

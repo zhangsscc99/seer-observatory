@@ -80,11 +80,18 @@ export interface InventoryStack {
   readonly pickedUpAt: number;
 }
 
+export interface PetCapture {
+  readonly pet: PetId;
+  readonly encounterId: string;
+  readonly outcome?: 'victory' | 'captured';
+}
+
 export interface InventoryState {
   readonly pets: readonly OwnedPet[];
   readonly equippedPet: PetId | null;
   readonly items: readonly InventoryStack[];
   readonly scans: readonly ScanId[];
+  readonly captures: readonly PetCapture[];
 }
 
 export const INVENTORY_STORAGE_KEY = 'oceanstar.inventory.v2';
@@ -106,6 +113,7 @@ function starterInventory(): InventoryState {
       { id: 'chip', quantity: 2, pickedUpAt },
     ],
     scans: [],
+    captures: [],
   };
 }
 
@@ -134,6 +142,12 @@ function isStack(item: InventoryStack): boolean {
   return Boolean(item && Object.hasOwn(INVENTORY_ITEMS, item.id) && isCount(item.quantity) && isTimestamp(item.pickedUpAt));
 }
 
+function isCapture(capture: PetCapture): boolean {
+  return Boolean(capture && Object.hasOwn(PET_SPECIES, capture.pet) &&
+    typeof capture.encounterId === 'string' && capture.encounterId.trim() &&
+    (capture.outcome === undefined || capture.outcome === 'victory' || capture.outcome === 'captured'));
+}
+
 function restoreInventory(raw: string, fromLegacySave: boolean): InventoryState | undefined {
   const saved = JSON.parse(raw) as Partial<InventoryState> | null;
   if (!saved || !Array.isArray(saved.pets) || !Array.isArray(saved.items) || !Array.isArray(saved.scans)) return;
@@ -142,8 +156,11 @@ function restoreInventory(raw: string, fromLegacySave: boolean): InventoryState 
   if (fromLegacySave && !pets.some(({ id }) => id === 'beier')) pets.push(starterPet('beier'));
   const items = [...new Map(saved.items.filter(isStack).map((item) => [item.id, item])).values()];
   const scans = [...new Set(saved.scans.filter((id) => Object.hasOwn(SCAN_SITES, id)))];
+  const captures = Array.isArray(saved.captures)
+    ? [...new Map(saved.captures.filter(isCapture).map((capture) => [capture.encounterId, capture])).values()]
+    : [];
   return {
-    pets, items, scans,
+    pets, items, scans, captures,
     equippedPet: pets.find(({ id }) => id === saved.equippedPet)?.id ?? pets[0]?.id ?? null,
   };
 }
@@ -225,6 +242,18 @@ export class Inventory {
   recordScan(id: ScanId): boolean {
     if (!Object.hasOwn(SCAN_SITES, id) || this.state.scans.includes(id)) return false;
     this.update({ scans: [...this.state.scans, id] });
+    return true;
+  }
+
+  recordPetCapture(pet: PetId, encounterId: string, outcome?: PetCapture['outcome']): boolean {
+    const capture = outcome === undefined ? { pet, encounterId } : { pet, encounterId, outcome };
+    if (!isCapture(capture) || this.state.captures.some((entry) => entry.encounterId === encounterId)) return false;
+    const owned = this.state.pets.some(({ id }) => id === pet);
+    this.update({
+      captures: [...this.state.captures, capture],
+      pets: owned ? this.state.pets : [...this.state.pets, starterPet(pet)],
+      equippedPet: this.state.equippedPet ?? pet,
+    });
     return true;
   }
 

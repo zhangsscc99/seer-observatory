@@ -137,7 +137,7 @@ export class OceanStarPetNames {
       const isCompanion = index === 0;
       const body = isCompanion ? this.companion : this.wild;
       this.occlusion.setW(index, 0);
-      if (!body.visible) continue;
+      if (!body.visible || (!isCompanion && index > this.wild.count)) continue;
       this.transform.copy(body.matrixWorld);
       if (!isCompanion) {
         this.wild.getMatrixAt(index - 1, this.instance);

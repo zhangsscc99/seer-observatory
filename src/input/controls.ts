@@ -2,6 +2,12 @@
 // joystick styled by Ocean Star UI, right half drag-to-look, touch sprint / ascend / descend).
 // Produces plain numbers; knows nothing about Three.js.
 
+interface SurfaceTargets {
+  pick(event: PointerEvent): number | undefined;
+  highlight(index: number | undefined, pressed: boolean): void;
+  activate(index: number): void;
+}
+
 export class Controls {
   /** -1..1 */
   moveX = 0;
@@ -36,6 +42,10 @@ export class Controls {
   private base: HTMLDivElement;
   private knob: HTMLDivElement;
   private inputSuspended = false;
+  surfaceTargets?: SurfaceTargets;
+  private targetPress?: { index: number; pointerId: number; x: number; y: number };
+  private highlighted?: number;
+  private targetPressed = false;
   private static readonly STICK_R = 56;
 
   constructor(surface: HTMLElement) {
@@ -64,13 +74,20 @@ export class Controls {
       if (this.inputSuspended) return;
       this.onAnyGesture();
       surface.setPointerCapture(e.pointerId);
+      if (e.button === 0 && !this.targetPress && this.stickId < 0 && this.lookId < 0) {
+        const index = this.surfaceTargets?.pick(e);
+        if (index !== undefined) {
+          this.targetPress = { index, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+        }
+        this.highlight(index, index !== undefined);
+      }
       const leftHalf = e.clientX < window.innerWidth * 0.5;
       if (e.pointerType !== 'mouse' && leftHalf && this.stickId < 0) {
         this.stickId = e.pointerId;
         this.stickOX = e.clientX;
         this.stickOY = e.clientY;
         this.stickX = this.stickY = 0;
-        this.base.style.display = 'block';
+        this.base.style.display = this.targetPress?.pointerId === e.pointerId ? 'none' : 'block';
         this.base.style.left = `${e.clientX}px`;
         this.base.style.top = `${e.clientY}px`;
         this.knob.style.transform = 'translate(-50%, -50%)';
@@ -82,6 +99,14 @@ export class Controls {
       e.preventDefault();
     });
     surface.addEventListener('pointermove', (e) => {
+      if (this.inputSuspended) return;
+      const press = this.targetPress;
+      if (press?.pointerId === e.pointerId) {
+        if (Math.hypot(e.clientX - press.x, e.clientY - press.y) <= (e.pointerType === 'mouse' ? 6 : 10)) return;
+        this.targetPress = undefined;
+        this.highlight(undefined, false);
+        if (e.pointerId === this.stickId) this.base.style.display = 'block';
+      }
       if (e.pointerId === this.stickId) {
         let dx = e.clientX - this.stickOX;
         let dy = e.clientY - this.stickOY;
@@ -99,6 +124,8 @@ export class Controls {
         this.lookDY += e.clientY - this.lastY;
         this.lastX = e.clientX;
         this.lastY = e.clientY;
+      } else if (e.pointerType === 'mouse' && !this.targetPress) {
+        this.highlight(this.surfaceTargets?.pick(e), false);
       }
     });
     const end = (e: PointerEvent): void => {
@@ -108,10 +135,20 @@ export class Controls {
         this.base.style.display = 'none';
       }
       if (e.pointerId === this.lookId) this.lookId = -1;
+      if (this.targetPress?.pointerId === e.pointerId) {
+        const { index, x, y } = this.targetPress;
+        const tapped = e.type === 'pointerup' && Math.hypot(e.clientX - x, e.clientY - y) <= (e.pointerType === 'mouse' ? 6 : 10);
+        this.targetPress = undefined;
+        this.highlight(undefined, false);
+        if (tapped) this.surfaceTargets?.activate(index);
+      }
     };
     surface.addEventListener('pointerup', end);
     surface.addEventListener('pointercancel', end);
     surface.addEventListener('lostpointercapture', end);
+    surface.addEventListener('pointerleave', () => {
+      if (!this.targetPress) this.highlight(undefined, false);
+    });
     surface.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
@@ -130,12 +167,22 @@ export class Controls {
     this.moveX = this.moveY = this.lookDX = this.lookDY = 0;
     this.run = this.ascend = this.descend = false;
     this.runBtn = this.ascendBtn = this.descendBtn = false;
+    this.targetPress = undefined;
+    this.highlight(undefined, false);
     for (const id of [this.stickId, this.lookId]) {
       if (id >= 0 && this.surface.hasPointerCapture(id)) this.surface.releasePointerCapture(id);
     }
     this.stickId = this.lookId = -1;
     this.stickX = this.stickY = 0;
     this.base.style.display = 'none';
+  }
+
+  private highlight(index: number | undefined, pressed: boolean): void {
+    if (index === this.highlighted && pressed === this.targetPressed) return;
+    this.highlighted = index;
+    this.targetPressed = pressed;
+    this.surface.style.cursor = index === undefined ? '' : 'pointer';
+    this.surfaceTargets?.highlight(index, pressed);
   }
 
   private key(...codes: string[]): boolean {

@@ -48,6 +48,7 @@ import {
   solveCameraArmOcclusion,
   supportHeightAt,
   sweepCameraRayObstacles,
+  sweepCameraTerrainCrest,
   terraceLocalToWorld,
   terrainHeightAt,
   WATER_DEPTH_BANDS,
@@ -78,6 +79,7 @@ import type { OceanStarStreamConfig } from '../game/ocean-star-streaming.ts';
 import type { Sfx } from '../audio/sfx.ts';
 import type { Controls } from '../input/controls.ts';
 import { OCEAN_STAR_PET_ASSET_COUNT, OceanStarPets } from './ocean-star-pets.ts';
+import { OceanStarBattleCamera } from './ocean-star-battle-camera.ts';
 import { OceanStarShadows } from './ocean-star-shadows.ts';
 import type { PostProcessStatus } from './postprocess.ts';
 import { OCEAN_STAR_HIGH_BASELINE, QUALITY_PRESETS, type QualityPreset, type QualityTier } from './quality.ts';
@@ -1506,6 +1508,8 @@ export class OceanStarController {
   readonly walker: OceanStarWalker;
   readonly pets: OceanStarPets;
   readonly presets = OCEAN_STAR_CAMERA_PRESETS;
+
+  private battleFocusDistance?: number;
 
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly sunLight: THREE.DirectionalLight;
@@ -4197,6 +4201,25 @@ export class OceanStarController {
     return bestDist < len ? { hit: true, dist: bestDist, name: bestName } : { hit: false, dist: Infinity, name: '' };
   }
 
+  private landmarkBlocksRay(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    return this.raycastLandmarkOcclusion(from.x, from.y, from.z, to.x, to.y, to.z, 0.03).hit;
+  }
+
+  pickBeier(camera: THREE.PerspectiveCamera, ndc: THREE.Vector2, height: number, touch: boolean): number | undefined {
+    return this.pets.pickBeier(camera, ndc, height, touch, (from, to) => {
+      const steps = Math.min(160, Math.max(16, Math.ceil(from.distanceTo(to) / 0.4)));
+      return sweepCameraTerrainCrest(from.x, from.y, from.z, to.x, to.y, to.z, this.world, 0.04, steps) > 0 ||
+        this.landmarkBlocksRay(from, to);
+    });
+  }
+
+  createBattleCamera(camera: THREE.PerspectiveCamera, index: number): OceanStarBattleCamera {
+    const enemy = this.pets.beier[index];
+    const player = new THREE.Vector3().copy(this.pets.follow.position);
+    return new OceanStarBattleCamera(camera, player, enemy.position, enemy.home.height, this.world, this.camObstacles,
+      (from, to) => this.landmarkBlocksRay(from, to));
+  }
+
   resetToSpawn(camState?: OceanStarCameraState): void {
     this.walker.reset(this.world.spawn, this.world.spawn.heading);
     this.cameraMode = 'free-play';
@@ -4394,9 +4417,12 @@ export class OceanStarController {
     sfx?: Sfx,
     onZoneChange?: (zone: ZoneId) => void,
     now?: number,
+    battleFocusDistance?: number,
   ): void {
     if (!this.active) return;
     this.lastCameraRef = camera;
+    this.battleFocusDistance = battleFocusDistance;
+    const inBattle = battleFocusDistance !== undefined;
 
     const safeDt = Math.min(0.05, Math.max(0, Number.isFinite(dt) ? dt : 0));
     const playerDt = controls.suspended ? 0 : safeDt;
@@ -4580,8 +4606,11 @@ export class OceanStarController {
     const maxHeadStep = Math.min(HERO_MAX_TURN_RAD_PER_FRAME, HERO_MAX_TURN_RAD_PER_SEC * safeDt);
     this.heroHeading = wrapAngleRad(this.heroHeading + clamp(rawHeadStep, -maxHeadStep, maxHeadStep));
 
-    this.pets.showCompanion(!this.camOverride || this.camOverride.showHero);
-    const constrainedHero = this.pets.update(this.heroPos, this.heroHeading, safeDt, this.walker.grounded);
+    let constrainedHero: ReturnType<OceanStarPets['update']>;
+    if (!inBattle) {
+      this.pets.showCompanion(!this.camOverride || this.camOverride.showHero);
+      constrainedHero = this.pets.update(this.heroPos, this.heroHeading, safeDt, this.walker.grounded);
+    }
     if (constrainedHero) {
       this.heroPos.x = constrainedHero.x;
       this.heroPos.z = constrainedHero.z;
@@ -4590,7 +4619,7 @@ export class OceanStarController {
     if (constrainedHero) this.walker.applyPlanarConstraint(this.heroPos.x, this.heroPos.z, visualSpeed, this.world);
 
     if (this.robotView) {
-      this.robotView.group.visible = this.revealed && (!this.camOverride || this.camOverride.showHero);
+      this.robotView.group.visible = !inBattle && this.revealed && (!this.camOverride || this.camOverride.showHero);
       this.robotView.group.position.copy(this.heroPos);
       this.robotView.group.rotation.y = this.heroHeading;
       this.robotView.setHover(false);
@@ -4611,7 +4640,15 @@ export class OceanStarController {
     const wantFar = 480;
     let filmOffset = 0;
     let wantFov: number;
-    if (this.camOverride) {
+    if (inBattle) {
+      wantFov = camera.fov;
+      filmOffset = camera.filmOffset;
+      const clearance = evaluateCameraClearance(camera.position.x, camera.position.y, camera.position.z, this.world, this.camObstacles);
+      this.camLastDiag = {
+        occluded: false, hitId: '', nominalDist: battleFocusDistance, armDist: battleFocusDistance,
+        extraLift: 0, minClearance: clearance.minClearance, minClearanceSource: clearance.source,
+      };
+    } else if (this.camOverride) {
       camera.position.copy(this.camOverride.pos);
       camera.lookAt(this.camOverride.lookAt);
       const aspect = camera.aspect || 1;
@@ -5497,6 +5534,7 @@ export class OceanStarController {
 
   /** Dynamic focus target distance (in meters) for depth-aware DOF (#11). */
   getFocusTargetDistance(camera: THREE.PerspectiveCamera): number {
+    if (this.battleFocusDistance !== undefined) return this.battleFocusDistance;
     if (this.camOverride) {
       return clamp(camera.position.distanceTo(this.camOverride.lookAt), 4.0, 28.0);
     }

@@ -62,7 +62,8 @@ function starterInventory() {
       { id: "potion", quantity: 3, pickedUpAt },
       { id: "chip", quantity: 2, pickedUpAt }
     ],
-    scans: []
+    scans: [],
+    captures: []
   };
 }
 function browserStorage() {
@@ -84,6 +85,9 @@ function isOwnedPet(pet) {
 function isStack(item) {
   return Boolean(item && Object.hasOwn(INVENTORY_ITEMS, item.id) && isCount(item.quantity) && isTimestamp(item.pickedUpAt));
 }
+function isCapture(capture) {
+  return Boolean(capture && Object.hasOwn(PET_SPECIES, capture.pet) && typeof capture.encounterId === "string" && capture.encounterId.trim() && (capture.outcome === void 0 || capture.outcome === "victory" || capture.outcome === "captured"));
+}
 function restoreInventory(raw, fromLegacySave) {
   const saved = JSON.parse(raw);
   if (!saved || !Array.isArray(saved.pets) || !Array.isArray(saved.items) || !Array.isArray(saved.scans)) return;
@@ -91,10 +95,12 @@ function restoreInventory(raw, fromLegacySave) {
   if (fromLegacySave && !pets.some(({ id }) => id === "beier")) pets.push(starterPet("beier"));
   const items = [...new Map(saved.items.filter(isStack).map((item) => [item.id, item])).values()];
   const scans = [...new Set(saved.scans.filter((id) => Object.hasOwn(SCAN_SITES, id)))];
+  const captures = Array.isArray(saved.captures) ? [...new Map(saved.captures.filter(isCapture).map((capture) => [capture.encounterId, capture])).values()] : [];
   return {
     pets,
     items,
     scans,
+    captures,
     equippedPet: pets.find(({ id }) => id === saved.equippedPet)?.id ?? pets[0]?.id ?? null
   };
 }
@@ -161,6 +167,17 @@ var Inventory = class {
   recordScan(id) {
     if (!Object.hasOwn(SCAN_SITES, id) || this.state.scans.includes(id)) return false;
     this.update({ scans: [...this.state.scans, id] });
+    return true;
+  }
+  recordPetCapture(pet, encounterId, outcome) {
+    const capture = outcome === void 0 ? { pet, encounterId } : { pet, encounterId, outcome };
+    if (!isCapture(capture) || this.state.captures.some((entry) => entry.encounterId === encounterId)) return false;
+    const owned = this.state.pets.some(({ id }) => id === pet);
+    this.update({
+      captures: [...this.state.captures, capture],
+      pets: owned ? this.state.pets : [...this.state.pets, starterPet(pet)],
+      equippedPet: this.state.equippedPet ?? pet
+    });
     return true;
   }
   update(patch) {
@@ -245,7 +262,8 @@ test("inventory preserves trained pets and tools when migrating a legacy save", 
       { id: "potion", quantity: 9, pickedUpAt: 90 },
       { id: "chip", quantity: 2, pickedUpAt: 90 }
     ],
-    scans: ["coral-forest"]
+    scans: ["coral-forest"],
+    captures: []
   };
   const retired = ["shell", "coral", "crystal", "kelp"].map((id) => ({ id, quantity: 4, pickedUpAt: 120 }));
   storage.setItem(legacyStorageKey, JSON.stringify({ ...expected, items: [...retired, ...expected.items], autoRotate: false }));
@@ -267,7 +285,8 @@ test("inventory grants a missing Beier once when migrating a legacy save", () =>
     pets: [savedPet, { id: "beier", level: 8, xp: 0, xpNext: 300 }],
     equippedPet: "yanhuohou",
     items: [],
-    scans: ["coral-forest"]
+    scans: ["coral-forest"],
+    captures: []
   });
   assert.equal(migrated.removePet("beier"), true);
   assert.deepEqual(new Inventory(storage).snapshot.pets, [savedPet]);
@@ -286,4 +305,33 @@ test("inventory recovers from malformed or inaccessible storage", () => {
   });
   assert.equal(denied.equipPet("beier"), true);
   assert.equal(denied.snapshot.pets.length, 2);
+});
+test("individual Beier captures grow the codex once and persist alongside the species roster", () => {
+  const storage = memoryStorage();
+  const inventory = new Inventory(storage);
+  assert.equal(inventory.recordPetCapture("beier", ""), false);
+  assert.equal(inventory.recordPetCapture("beier", "ocean-star:beier:3"), true);
+  assert.equal(inventory.recordPetCapture("beier", "ocean-star:beier:3"), false);
+  assert.equal(inventory.snapshot.pets.filter(({ id }) => id === "beier").length, 1);
+  assert.deepEqual(inventory.snapshot.captures, [{ pet: "beier", encounterId: "ocean-star:beier:3" }]);
+  const restored = new Inventory(storage);
+  assert.equal(restored.recordPetCapture("beier", "ocean-star:beier:3"), false);
+  assert.equal(restored.removePet("beier"), true);
+  assert.equal(restored.recordPetCapture("beier", "ocean-star:beier:8"), true);
+  assert.equal(restored.snapshot.pets.filter(({ id }) => id === "beier").length, 1);
+  assert.equal(restored.snapshot.captures.length, 2);
+  assert.deepEqual(new Inventory(storage).snapshot, restored.snapshot);
+});
+test("capture and victory keep separate outcomes without dropping prior Beier records", () => {
+  const storage = memoryStorage();
+  const inventory = new Inventory(storage);
+  assert.ok(inventory.recordPetCapture("beier", "ocean-star:beier:0"));
+  assert.ok(inventory.recordPetCapture("beier", "ocean-star:beier:1", "victory"));
+  assert.ok(inventory.recordPetCapture("beier", "ocean-star:beier:2", "captured"));
+  assert.equal(inventory.recordPetCapture("beier", "ocean-star:beier:1", "captured"), false);
+  assert.deepEqual(new Inventory(storage).snapshot.captures, [
+    { pet: "beier", encounterId: "ocean-star:beier:0" },
+    { pet: "beier", encounterId: "ocean-star:beier:1", outcome: "victory" },
+    { pet: "beier", encounterId: "ocean-star:beier:2", outcome: "captured" }
+  ]);
 });

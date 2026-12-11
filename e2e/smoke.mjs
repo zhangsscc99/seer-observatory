@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { measurePassVisibility } from '../scripts/instance-lod-metrics.mjs';
 import { verifyInventory } from './inventory.mjs';
+import { verifyOceanStarBattle } from './ocean-star-battle.mjs';
 import { verifyCompanionFollow, verifyOceanStarPets } from './ocean-star-pets.mjs';
 import { verifyQualityControls } from './quality.mjs';
 import {
@@ -2199,6 +2200,9 @@ try {
   const { fireYaw, beierYaw } = await verifyInventory(page,
     process.env.SEER_INVENTORY_SHOTS ? path.join(ROOT, 'e2e/shots/inventory') : undefined);
   step(`A59/A60 two bag categories and owned pets, GLB codex thumbnails and links, 3s preview yaw ${fireYaw.toFixed(2)}°/${beierYaw.toFixed(2)}°, storage and input isolation`);
+  const battle = await verifyOceanStarBattle(page,
+    process.env.SEER_BATTLE_SHOTS ? path.join(ROOT, 'e2e/shots/battle') : undefined);
+  step(`A66/A67 touch and mouse pick, ${battle.introMs.toFixed(0)}ms intro, portrait and landscape combat HUD, PP/damage/log, capture/victory persistence, defeat return, camera return ${battle.cameraError.toFixed(3)}m, ${battle.battleFps.toFixed(1)} battle / ${battle.explorationFps.toFixed(1)} exploration FPS`);
 } finally {
   await s2.browser.close().catch(() => {});
 }
