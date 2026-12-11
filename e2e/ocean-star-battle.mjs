@@ -154,6 +154,28 @@ async function verifyPanelFits(page, panel) {
   await verifyWhiteText(page);
 }
 
+async function verifyBattleColumns(page) {
+  const panel = page.locator('.os-battle-panels.os-glass');
+  const columns = await panel.evaluate((element) => Array.from(element.children, (column) => {
+    const { x, y, width, height } = column.getBoundingClientRect();
+    const style = getComputedStyle(column);
+    return { name: column.className, x, y, width, height, divider: style.borderInlineEndWidth };
+  }));
+  assert.deepEqual(columns.map(({ name }) => name), ['os-battle-feed', 'os-battle-moves', 'os-battle-controls']);
+  assert.equal(await panel.locator('.os-glass').count(), 0, 'only the outer panel should have a glass frame');
+  assert.deepEqual(columns.map(({ divider }) => divider), ['1px', '1px', '0px']);
+  const first = columns[0];
+  const total = columns.reduce((width, column) => width + column.width, 0);
+  for (const [index, share] of [0.35, 0.30, 0.35].entries()) {
+    const { x, y, width, height } = columns[index];
+    assert.ok(Math.abs(width / total - share) <= share * 0.05, `column ${index + 1} is ${width / total * 100}% wide`);
+    assert.equal(y, first.y, 'columns must share a row');
+    assert.equal(height, first.height, 'dividers must run the full height of the row');
+    if (index > 0) assert.ok(Math.abs(x - columns[index - 1].x - columns[index - 1].width) < 1);
+  }
+  await verifyPanelFits(page, panel);
+}
+
 async function verifyHud(page) {
   const { width, height } = page.viewportSize();
   const cards = await page.locator('.os-battle-card').evaluateAll((items) => items.map((card) => ({
@@ -173,9 +195,11 @@ async function verifyHud(page) {
   assert.deepEqual((await commands.getByRole('button').allTextContents()).map((text) => text.trim()),
     ['战斗', '道具', '捕捉', '逃跑']);
   for (const label of ['攻击', '技能']) {
-    assert.equal(await page.locator('#osBattle').getByRole('button', { name: label, exact: true }).count(), 0);
+    assert.equal(await page.locator('#osBattle').getByRole('button', { name: label, exact: true, includeHidden: true }).count(), 0);
   }
-  assert.equal(await page.locator('#osBattle [data-skill]:visible').count(), 0);
+  assert.equal(await page.locator('#osBattle [data-round]').innerText(), '第 1 回合');
+  assert.match(await page.locator('#osBattle [role="log"]').innerText(), /野生贝尔出现了/);
+  await verifySkills(page, false);
   const primary = await page.locator(selector('fight')).boundingBox();
   const commandArea = await commands.boundingBox();
   assert.ok(Math.abs(primary.x + primary.width / 2 - commandArea.x - commandArea.width / 2) < 2,
@@ -188,14 +212,15 @@ async function verifyHud(page) {
     if (height > width) assert.ok(bounds.width >= 48 && bounds.height >= 48, `touch target too small for ${command}`);
     if (command !== 'fight') assert.ok(primary.height > bounds.height, `primary command must be larger than ${command}`);
   }
-  await verifyPanelFits(page, page.locator('.os-battle-panels'));
+  await verifyBattleColumns(page);
 }
 
-async function verifySkills(page) {
+async function verifySkills(page, enabled) {
   const panel = page.locator('[data-battle-panel="skills"]');
-  const skills = await panel.locator('[data-skill]').evaluateAll((buttons) => buttons.map((button) => ({
+  const skills = await panel.locator('[data-skill]:visible').evaluateAll((buttons) => buttons.map((button) => ({
     name: button.querySelector('strong').textContent,
     label: button.innerText,
+    enabled: !button.disabled,
     x: button.offsetLeft,
     y: button.offsetTop,
   })));
@@ -204,6 +229,7 @@ async function verifySkills(page) {
   assert.deepEqual(skills.map(({ y }) => y), [skills[0].y, skills[0].y, skills[2].y, skills[2].y]);
   assert.ok(skills[0].x < skills[1].x && skills[0].y < skills[2].y);
   assert.ok(skills.every(({ label }) => /威力\s+\d+[\s\S]*PP\s+\d+\/\d+/.test(label)));
+  assert.ok(skills.every((skill) => skill.enabled === enabled));
   await verifyPanelFits(page, panel);
 }
 
@@ -450,8 +476,12 @@ export async function verifyOceanStarBattle(page, shotsDir) {
     `battle ${battleFps.toFixed(1)} FPS vs exploration ${explorationFps.toFixed(1)} FPS (max drop 15%)`);
 
   await setRolls(page, [0], 0.90);
-  await page.locator(selector('fight')).tap();
-  await verifySkills(page);
+  const fightButton = page.locator(selector('fight'));
+  await fightButton.tap();
+  assert.equal(await fightButton.getAttribute('aria-pressed'), 'true');
+  await verifySkills(page, true);
+  await verifyBattleColumns(page);
+  assert.equal(await page.locator('#osBattle [data-skill="2"] [data-pp]').innerText(), 'PP 20/20');
   await shoot('a69-a70-02-skills');
   await page.getByRole('button', { name: /撞击.*威力 32/ }).tap();
   const damage = page.locator('#osBattle .os-battle-damage[data-target="beier"]');
@@ -462,9 +492,13 @@ export async function verifyOceanStarBattle(page, shotsDir) {
   assert.equal(round.hp.player, 52);
   assert.ok(round.log.length >= 3 && round.round === 2);
   assert.match(await page.locator('#osBattle [role="log"]').innerText(), /撞击.*8/);
-  await page.locator(selector('fight')).tap();
   assert.equal(await page.locator('#osBattle [data-skill="2"] [data-pp]').innerText(), 'PP 19/20');
-  await page.getByRole('button', { name: '返回', exact: true }).tap();
+  assert.equal(await fightButton.getAttribute('aria-pressed'), 'false');
+  await verifySkills(page, false);
+  await fightButton.tap();
+  await fightButton.tap();
+  assert.equal(await fightButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.locator('#osBattle [data-skill]:enabled').count(), 0);
 
   const items = page.locator('[data-battle-panel="items"]');
   await page.locator(selector('item')).tap();
@@ -535,6 +569,14 @@ export async function verifyOceanStarBattle(page, shotsDir) {
     await fight(page, slot);
     round = await waitForPlayerOrResult(page);
     assert.equal(round.hp.beier, hp);
+    if (rate === 85) {
+      const scroll = await page.locator('#osBattle [role="log"]').evaluate((log) => {
+        log.scrollTop = 0;
+        log.scrollTop = log.scrollHeight;
+        return log.scrollTop;
+      });
+      assert.ok(scroll > 0, 'round history must scroll within the left column');
+    }
     await openCapture(rate);
     if (rate !== 85) await capsules.getByRole('button', { name: '返回' }).tap();
   }

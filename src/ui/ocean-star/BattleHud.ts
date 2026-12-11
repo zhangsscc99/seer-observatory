@@ -81,26 +81,28 @@ export class BattleHud {
         <canvas class="os-battle-capsule-flight"></canvas>
       </div>
       <div class="os-battle-panels os-glass">
-        <section class="os-battle-feed" aria-label="战斗信息">
+        <section class="os-battle-feed" aria-labelledby="osBattleFeedTitle">
+          <h2 class="os-battle-column-title" id="osBattleFeedTitle">战斗信息</h2>
           <div class="os-battle-feed-heading">
             <strong data-round></strong><span class="os-battle-status" role="status"></span>
           </div>
           <ol class="os-battle-log" role="log" aria-label="回合记录" tabindex="0"></ol>
         </section>
+        <section id="os-battle-skills" class="os-battle-moves" data-battle-panel="skills" aria-labelledby="osBattleSkillsTitle">
+          <h2 class="os-battle-column-title" id="osBattleSkillsTitle">招式</h2>
+          <div class="os-battle-skills">
+            ${SKILLS.map(({ name, power, pp }, slot) => `
+              <button type="button" class="${BUTTON}" data-skill="${slot}" disabled>
+                <strong>${name}</strong><small><span>威力 ${power}</span><span data-pp>PP ${pp}/${pp}</span></small>
+              </button>`).join('')}
+          </div>
+        </section>
         <div class="os-battle-controls">
-          <section class="os-battle-commands" data-battle-panel="commands" aria-label="战斗指令">
+          <section class="os-battle-commands" data-battle-panel="commands" aria-labelledby="osBattleCommandsTitle">
+            <h2 class="os-battle-column-title" id="osBattleCommandsTitle">指令</h2>
             ${COMMANDS.map(({ id, name, panel }) => `
               <button type="button" class="${BUTTON}" data-command="${id}"
-                aria-controls="os-battle-${panel}" aria-expanded="false">${name}</button>`).join('')}
-          </section>
-          <section id="os-battle-skills" data-battle-panel="skills" aria-labelledby="osBattleSkillsTitle" hidden>
-            <header class="os-battle-section-heading"><h2 id="osBattleSkillsTitle">选择招式</h2>${BACK}</header>
-            <div class="os-battle-skills">
-              ${SKILLS.map(({ name, power, pp }, slot) => `
-                <button type="button" class="${BUTTON}" data-skill="${slot}">
-                  <strong>${name}</strong><small><span>威力 ${power}</span><span data-pp>PP ${pp}/${pp}</span></small>
-                </button>`).join('')}
-            </div>
+                aria-controls="os-battle-${panel}" ${id === 'fight' ? 'aria-pressed' : 'aria-expanded'}="false">${name}</button>`).join('')}
           </section>
           <section id="os-battle-items" data-battle-panel="items" aria-labelledby="osBattleItemsTitle" hidden>
             <header class="os-battle-section-heading"><h2 id="osBattleItemsTitle">恢复体力</h2>${BACK}</header>
@@ -212,27 +214,50 @@ export class BattleHud {
   }
 
   private showPanel(panel: Panel): void {
+    const atEnd = this.logAtEnd;
     this.panel = panel;
-    for (const id of Object.keys(this.sections) as Panel[]) this.sections[id].hidden = id !== panel;
-    this.commands.forEach((button, index) =>
-      button.setAttribute('aria-expanded', String(COMMANDS[index].panel === panel)));
+    const showColumns = panel === 'commands' || panel === 'skills';
+    this.panels.classList.toggle('os-battle-panels--auxiliary', !showColumns);
+    this.sections.commands.hidden = !showColumns;
+    this.sections.skills.hidden = !showColumns;
+    for (const id of ['items', 'capture', 'flee'] as const) this.sections[id].hidden = id !== panel;
+    this.commands.forEach((button, index) => {
+      const target = COMMANDS[index].panel;
+      button.setAttribute(target === 'skills' ? 'aria-pressed' : 'aria-expanded', String(target === panel));
+    });
+    this.updateSkillAvailability();
     this.logPanel.inert = panel === 'flee';
+    if (atEnd) this.log.scrollTop = this.log.scrollHeight;
   }
 
   private open(panel: Panel, trigger: HTMLButtonElement): void {
     if (!this.state?.canChoose) return;
+    if (panel === this.panel) {
+      this.back();
+      return;
+    }
     this.trigger = trigger;
     this.showPanel(panel);
     if (panel === 'capture' && !this.paintedCapsules) {
       this.capsules.forEach((button, index) => this.capsuleModel.paintIcon(CAPSULE_IDS[index], button.querySelector('canvas')!));
       this.paintedCapsules = true;
     }
-    this.sections[panel].querySelector('button')?.focus({ preventScroll: true });
+    this.sections[panel].querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true });
   }
 
   private back(): void {
     this.showPanel('commands');
     (this.trigger && !this.trigger.disabled ? this.trigger : this.root).focus({ preventScroll: true });
+  }
+
+  private updateSkillAvailability(): void {
+    this.skills.forEach((button, slot) => {
+      button.disabled = this.panel !== 'skills' || !this.state?.canChoose || this.state.pp[slot] === 0;
+    });
+  }
+
+  private get logAtEnd(): boolean {
+    return this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight <= 4;
   }
 
   begin(playerLevel: number): void {
@@ -267,7 +292,7 @@ export class BattleHud {
     }
     this.round.textContent = `第 ${state.round} 回合`;
     if (state.log.length > this.displayedLogCount) {
-      const atEnd = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight <= 4;
+      const atEnd = this.logAtEnd;
       for (const entry of state.log.slice(this.displayedLogCount)) {
         const item = document.createElement('li');
         item.textContent = entry;
@@ -278,8 +303,8 @@ export class BattleHud {
     }
 
     this.commands.forEach((button) => { button.disabled = !state.canChoose; });
+    this.updateSkillAvailability();
     this.skills.forEach((button, slot) => {
-      button.disabled = !state.canChoose || state.pp[slot] === 0;
       button.querySelector('[data-pp]')!.textContent = `PP ${state.pp[slot]}/${SKILLS[slot].pp}`;
     });
     const canHeal = state.canChoose && state.hp.player < BATTLE_HP.player;
