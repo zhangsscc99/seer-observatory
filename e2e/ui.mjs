@@ -131,53 +131,16 @@ export async function verifyTextContrast(page, selectors) {
     const el = document.querySelector(selector);
     const range = document.createRange();
     range.selectNodeContents(el);
-    const { x, y, width, height } = range.getBoundingClientRect();
     const sample = {
-      selector, x, y, width, height, style: el.getAttribute('style'), color: getComputedStyle(el).color,
+      selector, label: selector, rects: [range.getBoundingClientRect().toJSON()],
+      style: el.getAttribute('style'), color: getComputedStyle(el).color,
     };
     el.style.setProperty('color', 'transparent', 'important');
     el.style.setProperty('text-shadow', 'none', 'important');
     return sample;
   }), selectors);
   try {
-    const png = await page.screenshot({ scale: 'css' });
-    const ratios = await page.evaluate(async ({ png, samples }) => {
-      const image = new Image();
-      image.src = 'data:image/png;base64,' + png;
-      await image.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = image.width;
-      canvas.height = image.height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(image, 0, 0);
-
-      const luminance = (rgb) => rgb.reduce((sum, byte, i) => {
-        const v = byte / 255;
-        return sum + [0.2126, 0.7152, 0.0722][i] * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-      }, 0);
-
-      return samples.map(({ selector, x, y, width, height, color }) => {
-        const [r, g, b, alpha = 1] = color.match(/\d+(?:\.\d+)?/g).map(Number);
-        const left = Math.max(0, Math.ceil(x));
-        const top = Math.max(0, Math.ceil(y));
-        const w = Math.min(canvas.width, Math.floor(x + width)) - left;
-        const h = Math.min(canvas.height, Math.floor(y + height)) - top;
-        const { data } = ctx.getImageData(left, top, w, h);
-        let min = Infinity;
-        for (let i = 0; i < data.length; i += 4) {
-          const bg = [data[i], data[i + 1], data[i + 2]];
-          const fg = [r, g, b].map((channel, j) => alpha * channel + (1 - alpha) * bg[j]);
-          const l1 = luminance(fg);
-          const l2 = luminance(bg);
-          min = Math.min(min, (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05));
-        }
-        return { selector, min };
-      });
-    }, { png: png.toString('base64'), samples });
-    for (const { selector, min } of ratios) {
-      assert.ok(min >= 4.5, selector + ' contrast ' + min.toFixed(2) + ':1 < 4.5:1');
-    }
-    return Math.min(...ratios.map(({ min }) => min));
+    return assertTextContrast(await measureTextContrast(page, samples));
   } finally {
     await page.evaluate((samples) => {
       for (const { selector, style } of samples) {
@@ -187,6 +150,53 @@ export async function verifyTextContrast(page, selectors) {
       }
     }, samples);
   }
+}
+
+async function measureTextContrast(page, samples) {
+  const png = await page.screenshot({ scale: 'css' });
+  return page.evaluate(async ({ png, samples }) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + png;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(image, 0, 0);
+
+    const luminance = (rgb) => rgb.reduce((sum, byte, i) => {
+      const v = byte / 255;
+      return sum + [0.2126, 0.7152, 0.0722][i] * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    }, 0);
+
+    return samples.map(({ label, rects, color }) => {
+      const [r, g, b, alpha = 1] = color.match(/\d+(?:\.\d+)?/g).map(Number);
+      let min = Infinity;
+      for (const { x, y, width, height } of rects) {
+        const left = Math.max(0, Math.ceil(x));
+        const top = Math.max(0, Math.ceil(y));
+        const w = Math.min(canvas.width, Math.floor(x + width)) - left;
+        const h = Math.min(canvas.height, Math.floor(y + height)) - top;
+        if (w <= 0 || h <= 0) continue;
+        const { data } = ctx.getImageData(left, top, w, h);
+        for (let i = 0; i < data.length; i += 4) {
+          const bg = [data[i], data[i + 1], data[i + 2]];
+          const fg = [r, g, b].map((channel, j) => alpha * channel + (1 - alpha) * bg[j]);
+          const l1 = luminance(fg);
+          const l2 = luminance(bg);
+          min = Math.min(min, (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05));
+        }
+      }
+      return { label, luminance: luminance([r, g, b]), alpha, min };
+    });
+  }, { png: png.toString('base64'), samples });
+}
+
+function assertTextContrast(samples) {
+  for (const { label, min } of samples) {
+    assert.ok(Number.isFinite(min) && min >= 4.5, `${label} contrast ${min.toFixed(2)}:1 must be at least 4.5:1`);
+  }
+  return Math.min(...samples.map(({ min }) => min));
 }
 
 async function verifyHudGlass(page, surfaces) {
@@ -199,32 +209,14 @@ async function verifyHudGlass(page, surfaces) {
   }), Object.keys(surfaces));
   for (const { selector, radius, backdrop, background, tint, border, shadow } of styles) {
     assert.equal(radius, selector.startsWith('.os-stick') ? '50%' : '20px', selector);
-    assert.equal(backdrop, 'blur(16px) saturate(1.05)', selector);
+    const brightness = selector === '#osQualityPanel' ? 0.25 : 0.35;
+    assert.equal(backdrop, selector.startsWith('.os-stick')
+      ? 'blur(16px) saturate(1.05)' : `blur(16px) saturate(1.05) brightness(${brightness})`, selector);
     assert.equal(background, 'none', selector);
     assert.equal(tint, `rgba(255, 255, 255, ${surfaces[selector]})`, selector);
     assert.equal(border, '1px solid rgba(255, 255, 255, 0.35)', selector);
     assert.equal(shadow, 'rgba(0, 0, 0, 0.08) 0px 1px 3px 0px', selector);
   }
-}
-
-async function verifyHudTextContrast(page, selectors) {
-  const styles = await page.evaluate((selectors) => selectors.map((selector) => {
-    const { color, webkitTextStrokeColor, webkitTextStrokeWidth, paintOrder } = getComputedStyle(document.querySelector(selector));
-    return { selector, color, outline: webkitTextStrokeColor, width: webkitTextStrokeWidth, paintOrder };
-  }), selectors);
-  const luminance = (gray) => gray <= 0.04045 ? gray / 12.92 : ((gray + 0.055) / 1.055) ** 2.4;
-  const ratios = styles.map(({ selector, color, outline, width, paintOrder }) => {
-    const white = /^rgba?\(255, 255, 255(?:, (0\.92))?\)$/.exec(color);
-    const black = /^rgba\(0, 0, 0, (0\.\d+)\)$/.exec(outline);
-    assert.ok(white && black, `${selector} needs white text with a dark outline`);
-    assert.equal(width, '2px', selector);
-    assert.match(paintOrder, /^stroke\b/, selector);
-    // Use the dimmest fill and the brightest outline, which is over pure white.
-    const ratio = (luminance(Number(white[1] ?? 1)) + 0.05) / (luminance(1 - Number(black[1])) + 0.05);
-    assert.ok(ratio >= 4.5, `${selector} contrast ${ratio.toFixed(2)}:1 < 4.5:1`);
-    return ratio;
-  });
-  return Math.min(...ratios);
 }
 
 export async function verifyPortraitHud(page, shotsDir) {
@@ -280,11 +272,6 @@ export async function verifyPortraitHud(page, shotsDir) {
     await page.screenshot({ path: path.join(shotsDir, 'a62-hud-390x844.png'), scale: 'css' });
   }
 
-  const minContrast = await verifyHudTextContrast(page, [
-    '.os-zone-heading', '#osZoneText', '.os-fps-label',
-    '.os-sprint-label', '.os-ascend-label', '.os-descend-label', '#osInventoryBtn > span',
-    '.os-move-status-text', '#osToast',
-  ]);
   const sprint = page.locator('#osSprintBtn');
   const { x, y, width, height } = await sprint.boundingBox();
   await page.mouse.move(x + width / 2, y + height / 2);
@@ -298,7 +285,6 @@ export async function verifyPortraitHud(page, shotsDir) {
   } finally {
     await page.mouse.up();
   }
-  return minContrast;
 }
 
 export async function verifySettingsUi(page, shotsDir) {
@@ -345,11 +331,137 @@ export async function verifySettingsUi(page, shotsDir) {
   if (shotsDir) {
     await page.screenshot({ path: path.join(shotsDir, 'a62-settings-390x844.png'), scale: 'css' });
   }
-  const contrast = await verifyHudTextContrast(page, [
-    '#osQualityTitle', '.os-quality-detail', '#osPresetSummary-low', '#osPresetSummary-medium', '#osPresetSummary-high',
-  ]);
   await panel.getByRole('button', { name: '关闭画质设置' }).click();
   await panel.waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.getElementById('osQualityBtn').getAttribute('aria-expanded') === 'false');
-  return contrast;
+}
+
+async function assertVisibleHudForeground(page, expectedText) {
+  const { samples, icons } = await page.locator('#ocean-star-hud').evaluate((hud) => {
+    const visible = (el) => !el.closest('#osLoadingOverlay') &&
+      el.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true });
+    const samples = [];
+    const walker = document.createTreeWalker(hud, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const label = node.textContent.trim();
+      if (!label || !visible(node.parentElement)) continue;
+      range.selectNodeContents(node);
+      const rects = Array.from(range.getClientRects())
+        .filter((rect) => rect.width && rect.height &&
+          rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight)
+        .map((rect) => rect.toJSON());
+      if (!rects.length) continue;
+      const { color, textShadow, webkitTextFillColor, webkitTextStrokeWidth } = getComputedStyle(node.parentElement);
+      samples.push({ label, rects, color, textShadow, webkitTextFillColor, webkitTextStrokeWidth });
+    }
+
+    const icons = Array.from(hud.querySelectorAll('svg')).filter(visible).map((svg) => ({
+      label: svg.closest('button')?.getAttribute('aria-label') || svg.parentElement.className,
+      paints: [svg, ...svg.querySelectorAll('*')].flatMap((el) => {
+        const style = getComputedStyle(el);
+        return ['fill', 'stroke'].map((prop) => ({
+          authored: el.getAttribute(prop), color: style[prop], opacity: Number(style[prop + 'Opacity']),
+        }));
+      }),
+    }));
+    return { samples, icons };
+  });
+  assert.ok(samples.length && icons.length, 'the gameplay HUD needs visible text and icons');
+  for (const text of expectedText) {
+    assert.ok(samples.some(({ label }) => label.includes(text)), `HUD text was not sampled: ${text}`);
+  }
+  for (const { label, color, textShadow, webkitTextFillColor, webkitTextStrokeWidth } of samples) {
+    assert.equal(webkitTextFillColor, color, label);
+    assert.equal(webkitTextStrokeWidth, '0px', label);
+    assert.match(textShadow, /^rgba\(8, 18, 32, 0\.42\) 0px 1px 2px(?:,|$)/, label);
+  }
+  for (const { label, paints } of icons) {
+    assert.ok(paints.some(({ authored }) => authored === 'currentColor'), `${label} must use currentColor`);
+    for (const { authored, color, opacity } of paints) {
+      assert.ok(authored === null || authored === 'none' || authored === 'currentColor', `${label} hardcodes ${authored}`);
+      assert.ok(color === 'none' || (/^rgba?\(255, 255, 255(?:, (?:0\.9[2-9]\d*|1))?\)$/.test(color) && opacity >= 0.92),
+        `${label} paints ${color} at opacity ${opacity}`);
+    }
+  }
+
+  // Sample the composited background across each text run with the glyphs and shadows hidden.
+  const mask = await page.addStyleTag({ content: `
+    #ocean-star-hud, #ocean-star-hud * {
+      -webkit-text-fill-color: transparent !important;
+      text-shadow: none !important;
+    }
+  ` });
+  try {
+    const scene = await measureTextContrast(page, samples);
+    const dark = scene.filter(({ luminance }) => luminance < 0.35);
+    assert.deepEqual(dark, [], 'HUD text must have no color with luminance below 0.35');
+    const white = scene.filter(({ luminance, alpha }) => luminance >= 0.80 && alpha >= 0.9);
+    assert.equal(white.length / scene.length, 1, `HUD text must be 100% white: ${JSON.stringify(scene)}`);
+    const sceneContrast = assertTextContrast(scene);
+    const brightScene = await page.addStyleTag({ content: `
+      html, body { background: #fff !important; }
+      #game { visibility: hidden !important; }
+    ` });
+    try {
+      const whiteContrast = assertTextContrast(await measureTextContrast(page, samples));
+      return { count: samples.length, sceneContrast, whiteContrast };
+    } finally {
+      await brightScene.evaluate((el) => el.remove());
+    }
+  } finally {
+    await mask.evaluate((el) => el.remove());
+  }
+}
+
+export async function verifyHudForeground(page) {
+  const fps = page.locator('#osFps');
+  const coreText = ['珊瑚浅滩', '中央沙路', '冲刺', '上浮', '下沉', '背包'];
+  const idle = await assertVisibleHudForeground(page, [...coreText, 'FPS']);
+
+  await fps.click();
+  await page.evaluate(() => window.__seer.hud.showToast('画面已恢复', 0));
+  await page.keyboard.down('Shift');
+  let active;
+  try {
+    await page.waitForFunction(() => {
+      const status = document.getElementById('osMoveStatus');
+      return status.dataset.mode === 'sprint' && getComputedStyle(status).opacity === '1' &&
+        getComputedStyle(document.getElementById('osToast')).opacity === '1';
+    });
+    active = await assertVisibleHudForeground(page, [...coreText, 'FPS', 'ms', '冲刺中', '画面已恢复']);
+  } finally {
+    await page.keyboard.up('Shift');
+    await page.evaluate(() => window.__seer.hud.hideToast());
+    await page.locator('#osToast').waitFor({ state: 'hidden' });
+  }
+
+  await fps.click();
+  const panel = page.getByRole('dialog', { name: '画质设置' });
+  await page.locator('#osQualityBtn').click();
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('osQualityPanel')).opacity === '1');
+  const settingsText = ['画质设置', '低', '中', '高', '流畅优先', '平衡画质', '细节优先', '保留反射和景深', '显示帧率'];
+  const settings = await assertVisibleHudForeground(page, settingsText);
+  await page.evaluate(() => window.__seer.hud.setGlassFallback(true));
+  let fallback;
+  try {
+    fallback = await assertVisibleHudForeground(page, settingsText);
+  } finally {
+    await page.evaluate(() => window.__seer.hud.setGlassFallback(false));
+  }
+  await panel.getByRole('button', { name: '显示帧率' }).click();
+  await panel.getByRole('button', { name: '关闭画质设置' }).click();
+  await panel.waitFor({ state: 'hidden' });
+
+  await page.evaluate(() => window.__seer.hud.showError({ title: '画面渲染已中断', onDismiss: () => {} }));
+  let error;
+  try {
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('osErrorAlert')).opacity === '1');
+    error = await assertVisibleHudForeground(page, ['画面渲染已中断', '请检查网络连接', '重新加载', '继续浏览']);
+  } finally {
+    await page.evaluate(() => window.__seer.hud.hideError());
+    await page.locator('#osErrorAlert').waitFor({ state: 'hidden' });
+  }
+  return { idle, active, settings, fallback, error };
 }

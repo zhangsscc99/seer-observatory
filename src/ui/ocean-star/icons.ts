@@ -60,9 +60,7 @@ export function iconClose(size = 20): SVGSVGElement {
 
 export function iconQualityLayers(count: number, size = 24): SVGSVGElement {
   const paths = ['M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z', 'm3 12 9 4.5 9-4.5', 'm3 16.5 9 4.5 9-4.5'];
-  return createIcon(size, paths.map((d, index) => ({
-    tag: 'path', attrs: { d, 'stroke-opacity': index < count ? '1' : '.26' },
-  })));
+  return createIcon(size, paths.slice(0, count).map((d) => ({ tag: 'path', attrs: { d } })));
 }
 
 export function iconCheck(size = 14): SVGSVGElement {
