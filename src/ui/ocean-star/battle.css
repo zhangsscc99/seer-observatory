@@ -487,9 +487,9 @@
 
 .os-battle-capsules {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   max-width: 100%;
-  padding: 7px 24px 7px 4px;
+  padding: 7px 4px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
@@ -499,12 +499,12 @@
 
 #osBattle .os-battle-capsules .os-battle-choice {
   position: relative;
-  flex: 0 0 clamp(76px, calc(25% - 1px), 108px);
+  flex: 0 0 clamp(60px, calc((100% - 24px) / 5), 108px);
   flex-direction: column;
   gap: 1px;
   min-height: 82px;
-  padding: 4px 4px 5px;
-  font-size: 13px;
+  padding: 4px 3px 5px;
+  font-size: 12px;
   touch-action: pan-x;
 }
 
@@ -517,8 +517,6 @@
 }
 
 .os-battle-capsule-icon {
-  width: 58px;
-  height: 58px;
   object-fit: contain;
   pointer-events: none;
 }

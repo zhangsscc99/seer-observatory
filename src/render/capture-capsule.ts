@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import normal from '../../assets/ui/capsules/capsule-normal.png?url';
 import mid from '../../assets/ui/capsules/capsule-mid.png?url';
 import high from '../../assets/ui/capsules/capsule-high.png?url';
+import superCapsule from '../../assets/ui/capsules/capsule-super.png?url';
 import ultimate from '../../assets/ui/capsules/capsule-ultimate.png?url';
 import type { CapsuleId } from '../game/inventory.ts';
 import { BATTLE_CAPTURE_FLIGHT_MS, BATTLE_CAPTURE_IMPACT_MS, smoothstep } from '../game/ocean-star-battle.ts';
@@ -9,7 +10,8 @@ import { BATTLE_CAPTURE_FLIGHT_MS, BATTLE_CAPTURE_IMPACT_MS, smoothstep } from '
 export const CAPSULE_IMAGES = {
   'basic-capsule': normal,
   'advanced-capsule': mid,
-  'super-capsule': high,
+  'high-capsule': high,
+  'super-capsule': superCapsule,
   'ultimate-capsule': ultimate,
 } as const satisfies Record<CapsuleId, string>;
 

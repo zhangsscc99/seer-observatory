@@ -11,7 +11,7 @@ test('each inventory starts with the same owned pets, supplies and empty records
   assert.equal(snapshot.equippedPet, 'yanhuohou');
   assert.deepEqual(Object.fromEntries([...snapshot.items, ...snapshot.battleItems].map(({ id, quantity }) => [id, quantity])), {
     potion: 3, chip: 2, 'small-potion': 4, 'full-potion': 2,
-    'basic-capsule': 8, 'advanced-capsule': 4, 'super-capsule': 2, 'ultimate-capsule': 1,
+    'basic-capsule': 8, 'advanced-capsule': 4, 'high-capsule': 2, 'super-capsule': 1, 'ultimate-capsule': 1,
   });
   assert.ok([...snapshot.items, ...snapshot.battleItems].every(({ pickedUpAt }) => pickedUpAt === null));
   assert.deepEqual(snapshot.scans, []);

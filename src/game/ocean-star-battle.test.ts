@@ -125,10 +125,11 @@ test('Beier can still guard against the next strike', () => {
 
 test('HP and capsule rarity affect the capture rate, while the ultimate tier is guaranteed', () => {
   const fractions = [1, 0.7001, 0.70, 0.40, 0.3999, 0.15, 0.1499, 1 / BATTLE_HP.beier];
-  assert.deepEqual(Object.values(CAPSULES).map(({ name }) => name), ['普通胶囊', '中级胶囊', '高级胶囊', '无敌胶囊']);
+  assert.deepEqual(Object.values(CAPSULES).map(({ name }) => name), ['普通胶囊', '中级胶囊', '高级胶囊', '超级精灵胶囊', '无敌胶囊']);
   assert.deepEqual(fractions.map((hp) => captureRate(hp, 'basic-capsule')), [15, 15, 35, 35, 60, 60, 85, 85]);
   assert.deepEqual(fractions.map((hp) => captureRate(hp, 'advanced-capsule')), [25, 25, 45, 45, 70, 70, 95, 95]);
-  assert.deepEqual(fractions.map((hp) => captureRate(hp, 'super-capsule')), [30, 30, 50, 50, 75, 75, 100, 100]);
+  assert.deepEqual(fractions.map((hp) => captureRate(hp, 'high-capsule')), [30, 30, 50, 50, 75, 75, 97, 97]);
+  assert.deepEqual(fractions.map((hp) => captureRate(hp, 'super-capsule')), [45, 45, 65, 65, 90, 90, 99, 99]);
   assert.ok(fractions.every((hp) => captureRate(hp, 'ultimate-capsule') === 100));
 });
 
@@ -151,20 +152,21 @@ test('a failed throw at full HP spends only the chosen capsule and gives Beier t
   assert.equal(inventory.snapshot.captures.length, 0);
 });
 
-test('the ultimate capsule catches at full HP and out-of-stock capsules leave the turn available', () => {
-  const inventory = new Inventory();
-  const battle = new BeierBattle(inventory, () => 0.99);
-  assert.ok(inventory.removeItem(BASIC.id, stock(inventory, BASIC.id)));
-  assert.equal(battle.choose(BASIC, 0), false);
-  assert.equal(battle.snapshot.canChoose, true);
+test('super and ultimate capsules can catch at full HP and out-of-stock capsules leave the turn available', () => {
+  for (const [id, roll] of [['super-capsule', 0.44], ['ultimate-capsule', 0.99]] as const) {
+    const inventory = new Inventory();
+    const battle = new BeierBattle(inventory, () => roll);
+    assert.ok(inventory.removeItem(BASIC.id, stock(inventory, BASIC.id)));
+    assert.equal(battle.choose(BASIC, 0), false);
+    assert.equal(battle.snapshot.canChoose, true);
 
-  const ultimate = { kind: 'capture', id: 'ultimate-capsule' } as const;
-  const count = stock(inventory, ultimate.id);
-  play(battle, ultimate, 0);
-  assert.equal(stock(inventory, ultimate.id), count - 1);
-  assert.equal(battle.snapshot.outcome, 'captured');
-  assert.equal(battle.snapshot.action, null);
-  assert.equal(battle.choose(HEAVY, BATTLE_CAPTURE_TURN_MS), false);
+    const count = stock(inventory, id);
+    play(battle, { kind: 'capture', id }, 0);
+    assert.equal(stock(inventory, id), count - 1);
+    assert.equal(battle.snapshot.outcome, 'captured');
+    assert.equal(battle.snapshot.action, null);
+    assert.equal(battle.choose(HEAVY, BATTLE_CAPTURE_TURN_MS), false);
+  }
 });
 
 test('potions heal 20, 50 or to full on impact and decrement their shared stack', () => {

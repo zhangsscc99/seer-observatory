@@ -77,11 +77,19 @@ export const BATTLE_POTIONS = {
 export type BattlePotionId = keyof typeof BATTLE_POTIONS;
 
 export const CAPSULES = {
-  'basic-capsule': { name: '普通胶囊', bonus: 0, description: '用于捕捉野外精灵。目标体力越低，成功率越高。', source: FIELD_SUPPLIES },
-  'advanced-capsule': { name: '中级胶囊', bonus: 10, description: '捕捉成功率提高 10 个百分点。', source: FIELD_SUPPLIES },
-  'super-capsule': { name: '高级胶囊', bonus: 15, description: '捕捉成功率提高 15 个百分点，最高可达 100%。', source: FIELD_SUPPLIES },
-  'ultimate-capsule': { name: '无敌胶囊', bonus: 100, description: '捕捉野外精灵的成功率为 100%。', source: FIELD_SUPPLIES },
-} as const satisfies Record<string, ItemDefinition & { readonly bonus: number }>;
+  'basic-capsule': { name: '普通胶囊', bonus: 0, maxRate: 100, description: '用于捕捉野外精灵。目标体力越低，成功率越高。', source: FIELD_SUPPLIES },
+  'advanced-capsule': { name: '中级胶囊', bonus: 10, maxRate: 100, description: '捕捉成功率提高 10 个百分点。', source: FIELD_SUPPLIES },
+  'high-capsule': { name: '高级胶囊', bonus: 15, maxRate: 97, description: '捕捉成功率提高 15 个百分点，最高可达 97%。', source: FIELD_SUPPLIES },
+  'super-capsule': {
+    name: '超级精灵胶囊', shortName: '超级胶囊', bonus: 30, maxRate: 99,
+    description: '捕捉成功率提高 30 个百分点，最高可达 99%。', source: FIELD_SUPPLIES,
+  },
+  'ultimate-capsule': { name: '无敌胶囊', bonus: 100, maxRate: 100, description: '捕捉野外精灵的成功率为 100%。', source: FIELD_SUPPLIES },
+} as const satisfies Record<string, ItemDefinition & {
+  readonly shortName?: string;
+  readonly bonus: number;
+  readonly maxRate: number;
+}>;
 
 export type CapsuleId = keyof typeof CAPSULES;
 
@@ -140,7 +148,8 @@ const STARTER_BATTLE_SUPPLIES = [
   { id: 'full-potion', quantity: 2 },
   { id: 'basic-capsule', quantity: 8 },
   { id: 'advanced-capsule', quantity: 4 },
-  { id: 'super-capsule', quantity: 2 },
+  { id: 'high-capsule', quantity: 2 },
+  { id: 'super-capsule', quantity: 1 },
   { id: 'ultimate-capsule', quantity: 1 },
 ] as const;
 

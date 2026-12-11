@@ -7,7 +7,8 @@ import { LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three';
 const CAPSULE_TIERS = [
   ['basic-capsule', '普通胶囊', 'normal'],
   ['advanced-capsule', '中级胶囊', 'mid'],
-  ['super-capsule', '高级胶囊', 'high'],
+  ['high-capsule', '高级胶囊', 'high'],
+  ['super-capsule', '超级胶囊', 'super'],
   ['ultimate-capsule', '无敌胶囊', 'ultimate'],
 ];
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -279,6 +280,7 @@ async function verifyCaptureStrip(page, panel) {
     const img = button.querySelector('img');
     await img.decode();
     const box = img.getBoundingClientRect();
+    const buttonBox = button.getBoundingClientRect();
     const trackBox = button.parentElement.getBoundingClientRect();
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 58;
@@ -291,7 +293,7 @@ async function verifyCaptureStrip(page, panel) {
       quantity: button.querySelector('[data-quantity]').textContent,
       src: img.currentSrc,
       size: [box.width, box.height],
-      fits: box.left >= trackBox.left && box.right <= trackBox.right,
+      fits: buttonBox.left >= trackBox.left && buttonBox.right <= trackBox.right,
       transparentCorners: [0, 57, 57 * 58, 58 * 58 - 1].every((index) => pixels[index * 4 + 3] === 0),
     };
   })));
@@ -305,12 +307,15 @@ async function verifyCaptureStrip(page, panel) {
     assert.ok(response.ok(), `could not download ${file}`);
     assert.equal(sha256(await response.body()), sha256(expected), `${file} must be served byte for byte`);
   }));
-  assert.ok(await track.evaluate((element) => element.scrollWidth - element.clientWidth >= 8));
-  const box = await track.boundingBox();
+  await verifyPanelFits(page, panel);
+  const viewport = page.viewportSize();
   const touch = await page.context().newCDPSession(page);
-  const x = box.x + box.width - 26;
-  const y = box.y + box.height / 2;
   try {
+    await page.setViewportSize({ ...viewport, width: 320 });
+    assert.ok(await track.evaluate((element) => element.scrollWidth - element.clientWidth >= 8));
+    const box = await track.boundingBox();
+    const x = box.x + box.width - 26;
+    const y = box.y + box.height / 2;
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     for (let i = 1; i <= 6; i++) {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 18 * i, y }] });
@@ -318,10 +323,11 @@ async function verifyCaptureStrip(page, panel) {
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await page.waitForFunction(() => document.querySelector('.os-battle-capsules').scrollLeft > 6,
       undefined, { timeout: 5000 });
+    await verifyPanelFits(page, panel);
   } finally {
     await touch.detach();
+    await page.setViewportSize(viewport);
   }
-  await verifyPanelFits(page, panel);
 }
 
 async function setRolls(page, rolls, fallback) {
@@ -547,7 +553,7 @@ async function shootCaptureThrow(page, throwButton, shoot) {
   }
 }
 
-export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, actionShotsDir) {
+export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, actionShotsDir, a93ShotsDir) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(async () => {
     const { oceanStar, cam, setQuality } = window.__seer;
@@ -558,6 +564,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   if (shotsDir) mkdirSync(shotsDir, { recursive: true });
   if (capsuleShotsDir) mkdirSync(capsuleShotsDir, { recursive: true });
   if (actionShotsDir) mkdirSync(actionShotsDir, { recursive: true });
+  if (a93ShotsDir) mkdirSync(a93ShotsDir, { recursive: true });
   const shoot = async (name, directory = shotsDir) => {
     if (!directory) return;
     const { width, height } = page.viewportSize();
@@ -708,7 +715,9 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   const capsule = (id) => capsules.locator(`[data-capsule="${id}"]`);
   const capsuleRate = capsules.locator('[data-capture-rate]');
   const basic = capsule('basic-capsule');
-  const throwButton = capsules.getByRole('button', { name: '投入', exact: true });
+  const superCapsule = capsule('super-capsule');
+  const superQuantity = superCapsule.locator('[data-quantity]');
+  const throwButton = capsules.getByRole('button', { name: '使用', exact: true });
   const openCapture = async (rate) => {
     await page.locator(selector('capture')).tap();
     assert.equal(await capsuleRate.innerText(), `${rate}%`);
@@ -716,23 +725,32 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
 
   await openCapture(15);
   await verifyCaptureStrip(page, capsules);
+  assert.equal(await basic.getAttribute('aria-pressed'), 'true');
+  assert.doesNotMatch(await page.locator('body').innerText(), /投入/);
+  if (a93ShotsDir) await shoot('01-capsule-tiers', a93ShotsDir);
   await capsule('advanced-capsule').tap();
   assert.equal(await capsuleRate.innerText(), '25%');
   assert.equal(await capsules.locator('[data-capsule-name]').innerText(), '中级胶囊');
   assert.match(await capsules.locator('[data-capsule-description]').innerText(), /10 个百分点/);
-  await capsule('super-capsule').tap();
+  await capsule('high-capsule').tap();
   assert.equal(await capsuleRate.innerText(), '30%');
   assert.equal(await capsules.locator('[data-capsule-name]').innerText(), '高级胶囊');
-  assert.match(await capsules.locator('[data-capsule-description]').innerText(), /最高可达 100%/);
+  assert.match(await capsules.locator('[data-capsule-description]').innerText(), /最高可达 97%/);
   await capsule('ultimate-capsule').tap();
   assert.equal(await capsuleRate.innerText(), '100%');
   assert.equal(await capsules.locator('[data-capsule-name]').innerText(), '无敌胶囊');
-  await basic.tap();
-  assert.equal(await basic.getAttribute('aria-pressed'), 'true');
-  assert.equal(await capsuleRate.innerText(), '15%');
+  await superCapsule.tap();
+  assert.equal(await superCapsule.getAttribute('aria-pressed'), 'true');
+  assert.equal(await capsuleRate.innerText(), '45%');
+  assert.equal(await capsules.locator('[data-capsule-name]').innerText(), '超级精灵胶囊');
+  const superDescription = await capsules.locator('[data-capsule-description]').innerText();
+  assert.match(superDescription, /提高 30 个百分点，最高可达 99%/);
+  assert.equal(await superCapsule.getAttribute('title'), `超级精灵胶囊 · ${superDescription}`);
   await verifyActionHudRestored(page);
+  if (a93ShotsDir) await shoot('02-super-capsule-rate', a93ShotsDir);
 
   const ordinaryCount = Number((await basic.locator('[data-quantity]').innerText()).slice(1));
+  const superCount = Number((await superQuantity.innerText()).slice(1));
   await setRolls(page, [0.99], 0.90);
   await observeCaptureSprites(page);
   const captureRequests = [];
@@ -741,15 +759,17 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   };
   page.on('request', recordRequest);
   await throwButton.tap();
+  assert.equal(await page.locator('.os-battle-status').textContent(), '使用超级精灵胶囊');
   await verifyActionHudHidden(page, 'capture');
   if (actionShotsDir) await shoot('02-capsule-flight', actionShotsDir);
-  assert.equal(await basic.locator('[data-quantity]').innerText(), `×${ordinaryCount - 1}`);
+  assert.equal(await superQuantity.innerText(), `×${superCount - 1}`);
+  assert.equal(await basic.locator('[data-quantity]').innerText(), `×${ordinaryCount}`);
   await page.locator('.os-battle-status').filter({ hasText: '捕捉失败' }).waitFor({ state: 'visible' });
   await page.waitForFunction(() => window.__seer.battle.inspect()?.rounds.action?.actor === 'beier');
   page.off('request', recordRequest);
   assert.deepEqual(captureRequests, [], 'flight must reuse the loaded panel image');
   assert.equal(await page.evaluate(() => window.__seer.inventory.snapshot.captures.length), 0);
-  const animation = await page.evaluate(() => window.__captureSprites['basic-capsule']);
+  const animation = await page.evaluate(() => window.__captureSprites['super-capsule']);
   verifyCaptureSprite(animation);
   assert.ok(animation.lastX - animation.firstX > 0.4 && animation.peakFlash > 0.8 &&
     animation.minHeight < animation.maxFlightHeight * 0.65,
@@ -760,6 +780,8 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
     `capsule flight ${animation.fps.toFixed(1)} FPS vs battle ${battleFps.toFixed(1)} FPS (max drop 15%)`);
   round = await waitForPlayerOrResult(page);
   assert.ok(round.log.some((entry) => entry.includes('捕捉失败')));
+  assert.ok(await throwButton.isDisabled(), 'the spent super capsule cannot be used again');
+  await basic.tap();
   assert.equal(await throwButton.isEnabled(), true);
   await capsules.getByRole('button', { name: '返回' }).tap();
 
@@ -781,8 +803,10 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
 
   await verifyPanelFits(page, capsules);
   await shoot('a69-a70-05-capture');
-  await capsule('super-capsule').tap();
-  assert.equal(await capsuleRate.innerText(), '100%');
+  await capsule('high-capsule').tap();
+  assert.equal(await capsuleRate.innerText(), '97%');
+  await superCapsule.tap();
+  assert.equal(await capsuleRate.innerText(), '99%');
   await capsule('ultimate-capsule').tap();
   assert.equal(await capsuleRate.innerText(), '100%');
   const ultimateQuantity = capsule('ultimate-capsule').locator('[data-quantity]');
@@ -867,7 +891,8 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   const stock = await page.evaluate(() => Object.fromEntries(
     window.__seer.inventory.snapshot.battleItems.map(({ id, quantity }) => [id, quantity]),
   ));
-  assert.equal(stock['basic-capsule'], ordinaryCount - 7);
+  assert.equal(stock['basic-capsule'], ordinaryCount - 6);
+  assert.equal(stock['super-capsule'] ?? 0, superCount - 1);
   assert.equal(stock['ultimate-capsule'] ?? 0, ultimateCount - 1);
   assert.equal(stock['small-potion'], Number(potionsBefore.slice(1)) - 1);
   await page.setViewportSize({ width: 390, height: 844 });

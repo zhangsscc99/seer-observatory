@@ -7,7 +7,7 @@ import { tapDeepSample } from './deep-pickups.mjs';
 const readyTimeout = { timeout: 120000 };
 const starterStock = {
   potion: 3, chip: 2, 'small-potion': 4, 'full-potion': 2,
-  'basic-capsule': 8, 'advanced-capsule': 4, 'super-capsule': 2, 'ultimate-capsule': 1,
+  'basic-capsule': 8, 'advanced-capsule': 4, 'high-capsule': 2, 'super-capsule': 1, 'ultimate-capsule': 1,
 };
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
