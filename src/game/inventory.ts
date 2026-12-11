@@ -82,6 +82,7 @@ export type CapsuleId = keyof typeof CAPSULES;
 export const INVENTORY_ITEMS = {
   ...BATTLE_POTIONS,
   ...CAPSULES,
+  potion: { ...BATTLE_POTIONS.potion, description: '为精灵补充体力的便携药剂。' },
   chip: { name: '经验芯片', description: '储存训练经验的晶片，可用于精灵培养。', source: '赛尔号 · 训练补给' },
 } as const satisfies Record<string, ItemDefinition>;
 
@@ -111,6 +112,7 @@ export interface InventoryState {
   readonly pets: readonly OwnedPet[];
   readonly equippedPet: PetId | null;
   readonly items: readonly InventoryStack[];
+  readonly battleItems: readonly InventoryStack[];
   readonly scans: readonly ScanId[];
   readonly captures: readonly PetCapture[];
 }
@@ -129,6 +131,10 @@ const NEW_BATTLE_SUPPLIES = [
   { id: 'super-capsule', quantity: 2 },
 ] as const;
 
+function itemCollection(id: InventoryItemId): 'items' | 'battleItems' {
+  return NEW_BATTLE_SUPPLIES.some((stack) => stack.id === id) ? 'battleItems' : 'items';
+}
+
 function starterPet(id: PetId): OwnedPet {
   return { id, ...PET_SPECIES[id].starter };
 }
@@ -141,8 +147,8 @@ function starterInventory(): InventoryState {
     items: [
       { id: 'potion', quantity: 3, pickedUpAt },
       { id: 'chip', quantity: 2, pickedUpAt },
-      ...NEW_BATTLE_SUPPLIES.map((stack) => ({ ...stack, pickedUpAt })),
     ],
+    battleItems: NEW_BATTLE_SUPPLIES.map((stack) => ({ ...stack, pickedUpAt })),
     scans: [],
     captures: [],
   };
@@ -185,11 +191,14 @@ function restoreInventory(raw: string, version: 1 | 2 | 3): InventoryState | und
 
   const pets = [...new Map(saved.pets.filter(isOwnedPet).map((pet) => [pet.id, pet])).values()];
   if (version === 1 && !pets.some(({ id }) => id === 'beier')) pets.push(starterPet('beier'));
-  const items = [...new Map(saved.items.filter(isStack).map((item) => [item.id, item])).values()];
+  const battleStacks = Array.isArray(saved.battleItems) ? saved.battleItems : [];
+  const stacks = [...new Map([...saved.items, ...battleStacks].filter(isStack).map((item) => [item.id, item])).values()];
+  const items = stacks.filter(({ id }) => itemCollection(id) === 'items');
+  const battleItems = stacks.filter(({ id }) => itemCollection(id) === 'battleItems');
   if (version < 3) {
     const pickedUpAt = Date.now();
     for (const stack of NEW_BATTLE_SUPPLIES) {
-      if (!items.some(({ id }) => id === stack.id)) items.push({ ...stack, pickedUpAt });
+      if (!battleItems.some(({ id }) => id === stack.id)) battleItems.push({ ...stack, pickedUpAt });
     }
   }
   const scans = [...new Set(saved.scans.filter((id) => Object.hasOwn(SCAN_SITES, id)))];
@@ -197,7 +206,7 @@ function restoreInventory(raw: string, version: 1 | 2 | 3): InventoryState | und
     ? [...new Map(saved.captures.filter(isCapture).map((capture) => [capture.encounterId, capture])).values()]
     : [];
   return {
-    pets, items, scans, captures,
+    pets, items, battleItems, scans, captures,
     equippedPet: pets.find(({ id }) => id === saved.equippedPet)?.id ?? pets[0]?.id ?? null,
   };
 }
@@ -235,26 +244,30 @@ export class Inventory {
 
   addItem(id: InventoryItemId, quantity = 1, pickedUpAt = Date.now()): boolean {
     if (!Object.hasOwn(INVENTORY_ITEMS, id) || !isCount(quantity) || !isTimestamp(pickedUpAt)) return false;
-    const old = this.state.items.find((item) => item.id === id);
+    const collection = itemCollection(id);
+    const stacks = this.state[collection];
+    const old = stacks.find((item) => item.id === id);
     if (!old) {
-      this.update({ items: [...this.state.items, { id, quantity, pickedUpAt }] });
+      this.update({ [collection]: [...stacks, { id, quantity, pickedUpAt }] });
       return true;
     }
     const total = old.quantity + quantity;
     if (!isCount(total)) return false;
-    this.update({ items: this.state.items.map((item) => item === old
+    this.update({ [collection]: stacks.map((item) => item === old
       ? { id, quantity: total, pickedUpAt: Math.max(pickedUpAt, old.pickedUpAt) }
       : item) });
     return true;
   }
 
   removeItem(id: InventoryItemId, quantity = 1): boolean {
-    const old = this.state.items.find((item) => item.id === id);
+    const collection = itemCollection(id);
+    const stacks = this.state[collection];
+    const old = stacks.find((item) => item.id === id);
     if (!old || !isCount(quantity) || quantity > old.quantity) return false;
-    const items = quantity === old.quantity
-      ? this.state.items.filter((item) => item !== old)
-      : this.state.items.map((item) => item === old ? { ...item, quantity: old.quantity - quantity } : item);
-    this.update({ items });
+    const updated = quantity === old.quantity
+      ? stacks.filter((item) => item !== old)
+      : stacks.map((item) => item === old ? { ...item, quantity: old.quantity - quantity } : item);
+    this.update({ [collection]: updated });
     return true;
   }
 

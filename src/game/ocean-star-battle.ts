@@ -96,12 +96,13 @@ export class BeierBattle {
   }
 
   get snapshot() {
+    const { items, battleItems } = this.inventory.snapshot;
     return {
       hp: { ...this.hp },
       round: this.round,
       pp: [...this.pp.player],
       log: [...this.log],
-      items: this.inventory.snapshot.items,
+      items: [...items, ...battleItems],
       canChoose: this.canChoose,
       captureResult: this.captureResult,
       action: this.action,

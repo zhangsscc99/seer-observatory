@@ -481,10 +481,10 @@ export async function verifyOceanStarBattle(page, shotsDir) {
     if (rate !== 85) await capsules.getByRole('button', { name: '返回' }).tap();
   }
 
-  await capsule('super-capsule').tap();
-  assert.equal(await capsuleRate.innerText(), '100%');
   await verifyPanelFits(page, capsules);
   await shoot('a69-a70-05-capture');
+  await capsule('super-capsule').tap();
+  assert.equal(await capsuleRate.innerText(), '100%');
   const superQuantity = capsule('super-capsule').locator('[data-quantity]');
   const superCount = Number((await superQuantity.innerText()).slice(1));
   await throwButton.tap();
@@ -561,13 +561,18 @@ export async function verifyOceanStarBattle(page, shotsDir) {
   await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
   assert.equal(await page.evaluate(() => window.__seer.oceanStar.pets.getBeierVisibility().others), total - 2);
   assert.deepEqual(await page.evaluate(() => window.__seer.inventory.snapshot.captures), captures);
+  const stock = await page.evaluate(() => Object.fromEntries(
+    window.__seer.inventory.snapshot.battleItems.map(({ id, quantity }) => [id, quantity]),
+  ));
+  assert.equal(stock['super-capsule'], superCount - 1);
+  assert.equal(stock['small-potion'], Number(potionsBefore.slice(1)) - 1);
   await page.locator('#osInventoryBtn').tap();
   await page.locator('#osInventory [data-category="codex"]').tap();
   assert.equal(await page.locator('[data-codex-captures="beier"]').innerText(), '对战记录 · 击败 1 · 捕捉 1');
   await page.locator('#osInventory [data-category="pets"]').tap();
   await page.getByRole('tab', { name: '道具' }).tap();
   const bag = page.getByRole('tabpanel', { name: '道具' });
-  assert.equal(await bag.locator('[data-item="super-capsule"] .inventory-quantity').innerText(), `×${superCount - 1}`);
-  assert.equal(await bag.locator('[data-item="small-potion"] .inventory-quantity').innerText(), `×${Number(potionsBefore.slice(1)) - 1}`);
+  assert.deepEqual(await bag.locator('[data-item]').evaluateAll((buttons) => buttons.map((button) => button.dataset.item)),
+    ['potion', 'chip']);
   return { introMs: encounter.introMs, explorationFps, battleFps, cameraError, textVerified: true };
 }

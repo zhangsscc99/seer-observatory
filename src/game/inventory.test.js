@@ -54,6 +54,7 @@ var CAPSULES = {
 var INVENTORY_ITEMS = {
   ...BATTLE_POTIONS,
   ...CAPSULES,
+  potion: { ...BATTLE_POTIONS.potion, description: "\u4E3A\u7CBE\u7075\u8865\u5145\u4F53\u529B\u7684\u4FBF\u643A\u836F\u5242\u3002" },
   chip: { name: "\u7ECF\u9A8C\u82AF\u7247", description: "\u50A8\u5B58\u8BAD\u7EC3\u7ECF\u9A8C\u7684\u6676\u7247\uFF0C\u53EF\u7528\u4E8E\u7CBE\u7075\u57F9\u517B\u3002", source: "\u8D5B\u5C14\u53F7 \xB7 \u8BAD\u7EC3\u8865\u7ED9" }
 };
 var SCAN_SITES = {
@@ -71,6 +72,9 @@ var NEW_BATTLE_SUPPLIES = [
   { id: "advanced-capsule", quantity: 4 },
   { id: "super-capsule", quantity: 2 }
 ];
+function itemCollection(id) {
+  return NEW_BATTLE_SUPPLIES.some((stack) => stack.id === id) ? "battleItems" : "items";
+}
 function starterPet(id) {
   return { id, ...PET_SPECIES[id].starter };
 }
@@ -81,9 +85,9 @@ function starterInventory() {
     equippedPet: "yanhuohou",
     items: [
       { id: "potion", quantity: 3, pickedUpAt },
-      { id: "chip", quantity: 2, pickedUpAt },
-      ...NEW_BATTLE_SUPPLIES.map((stack) => ({ ...stack, pickedUpAt }))
+      { id: "chip", quantity: 2, pickedUpAt }
     ],
+    battleItems: NEW_BATTLE_SUPPLIES.map((stack) => ({ ...stack, pickedUpAt })),
     scans: [],
     captures: []
   };
@@ -115,11 +119,14 @@ function restoreInventory(raw, version) {
   if (!saved || !Array.isArray(saved.pets) || !Array.isArray(saved.items) || !Array.isArray(saved.scans)) return;
   const pets = [...new Map(saved.pets.filter(isOwnedPet).map((pet) => [pet.id, pet])).values()];
   if (version === 1 && !pets.some(({ id }) => id === "beier")) pets.push(starterPet("beier"));
-  const items = [...new Map(saved.items.filter(isStack).map((item) => [item.id, item])).values()];
+  const battleStacks = Array.isArray(saved.battleItems) ? saved.battleItems : [];
+  const stacks = [...new Map([...saved.items, ...battleStacks].filter(isStack).map((item) => [item.id, item])).values()];
+  const items = stacks.filter(({ id }) => itemCollection(id) === "items");
+  const battleItems = stacks.filter(({ id }) => itemCollection(id) === "battleItems");
   if (version < 3) {
     const pickedUpAt = Date.now();
     for (const stack of NEW_BATTLE_SUPPLIES) {
-      if (!items.some(({ id }) => id === stack.id)) items.push({ ...stack, pickedUpAt });
+      if (!battleItems.some(({ id }) => id === stack.id)) battleItems.push({ ...stack, pickedUpAt });
     }
   }
   const scans = [...new Set(saved.scans.filter((id) => Object.hasOwn(SCAN_SITES, id)))];
@@ -127,6 +134,7 @@ function restoreInventory(raw, version) {
   return {
     pets,
     items,
+    battleItems,
     scans,
     captures,
     equippedPet: pets.find(({ id }) => id === saved.equippedPet)?.id ?? pets[0]?.id ?? null
@@ -160,21 +168,25 @@ var Inventory = class {
   }
   addItem(id, quantity = 1, pickedUpAt = Date.now()) {
     if (!Object.hasOwn(INVENTORY_ITEMS, id) || !isCount(quantity) || !isTimestamp(pickedUpAt)) return false;
-    const old = this.state.items.find((item) => item.id === id);
+    const collection = itemCollection(id);
+    const stacks = this.state[collection];
+    const old = stacks.find((item) => item.id === id);
     if (!old) {
-      this.update({ items: [...this.state.items, { id, quantity, pickedUpAt }] });
+      this.update({ [collection]: [...stacks, { id, quantity, pickedUpAt }] });
       return true;
     }
     const total = old.quantity + quantity;
     if (!isCount(total)) return false;
-    this.update({ items: this.state.items.map((item) => item === old ? { id, quantity: total, pickedUpAt: Math.max(pickedUpAt, old.pickedUpAt) } : item) });
+    this.update({ [collection]: stacks.map((item) => item === old ? { id, quantity: total, pickedUpAt: Math.max(pickedUpAt, old.pickedUpAt) } : item) });
     return true;
   }
   removeItem(id, quantity = 1) {
-    const old = this.state.items.find((item) => item.id === id);
+    const collection = itemCollection(id);
+    const stacks = this.state[collection];
+    const old = stacks.find((item) => item.id === id);
     if (!old || !isCount(quantity) || quantity > old.quantity) return false;
-    const items = quantity === old.quantity ? this.state.items.filter((item) => item !== old) : this.state.items.map((item) => item === old ? { ...item, quantity: old.quantity - quantity } : item);
-    this.update({ items });
+    const updated = quantity === old.quantity ? stacks.filter((item) => item !== old) : stacks.map((item) => item === old ? { ...item, quantity: old.quantity - quantity } : item);
+    this.update({ [collection]: updated });
     return true;
   }
   addPet(id) {
@@ -243,7 +255,8 @@ test("inventory creates both owned pets and persists the initial supplies", () =
     { id: "beier", level: 8, xp: 0, xpNext: 300 }
   ]);
   assert.equal(inventory.snapshot.equippedPet, "yanhuohou");
-  assert.deepEqual(inventory.snapshot.items.map(({ id }) => id), ["potion", "chip", ...newSupplies]);
+  assert.deepEqual(inventory.snapshot.items.map(({ id }) => id), ["potion", "chip"]);
+  assert.deepEqual(inventory.snapshot.battleItems.map(({ id }) => id), newSupplies);
   assert.deepEqual(new Inventory(storage).snapshot, inventory.snapshot);
 });
 test("inventory drops empty stacks and only notifies subscribers of actual changes", () => {
@@ -299,8 +312,9 @@ test("inventory preserves trained pets and tools when migrating a legacy save", 
   const retired = ["shell", "coral", "crystal", "kelp"].map((id) => ({ id, quantity: 4, pickedUpAt: 120 }));
   storage.setItem(legacyStorageKey, JSON.stringify({ ...expected, items: [...retired, ...expected.items], autoRotate: false }));
   const migrated = new Inventory(storage).snapshot;
-  assert.deepEqual({ ...migrated, items: migrated.items.slice(0, 2) }, expected);
-  assert.deepEqual(migrated.items.slice(2).map(({ id }) => id), newSupplies);
+  const { battleItems, ...bag } = migrated;
+  assert.deepEqual(bag, expected);
+  assert.deepEqual(battleItems.map(({ id }) => id), newSupplies);
   assert.deepEqual(JSON.parse(storage.getItem(INVENTORY_STORAGE_KEY)), migrated);
 });
 test("inventory grants a missing Beier once when migrating a legacy save", () => {
@@ -317,11 +331,12 @@ test("inventory grants a missing Beier once when migrating a legacy save", () =>
   assert.deepEqual(migrated.snapshot, {
     pets: [savedPet, { id: "beier", level: 8, xp: 0, xpNext: 300 }],
     equippedPet: "yanhuohou",
-    items: migrated.snapshot.items,
+    items: [],
+    battleItems: migrated.snapshot.battleItems,
     scans: ["coral-forest"],
     captures: []
   });
-  assert.deepEqual(migrated.snapshot.items.map(({ id }) => id), newSupplies);
+  assert.deepEqual(migrated.snapshot.battleItems.map(({ id }) => id), newSupplies);
   assert.equal(migrated.removePet("beier"), true);
   assert.deepEqual(new Inventory(storage).snapshot.pets, [savedPet]);
 });
@@ -332,16 +347,32 @@ test("v2 saves receive new supplies once and preserve consumed stacks and captur
   storage.setItem(previousStorageKey, JSON.stringify({
     ...prior,
     items: prior.items.filter(({ id }) => id === "chip"),
+    battleItems: void 0,
     captures
   }));
   const migrated = new Inventory(storage);
-  assert.deepEqual(migrated.snapshot.items.map(({ id }) => id), ["chip", ...newSupplies]);
+  assert.deepEqual(migrated.snapshot.items.map(({ id }) => id), ["chip"]);
+  assert.deepEqual(migrated.snapshot.battleItems.map(({ id }) => id), newSupplies);
   assert.deepEqual(migrated.snapshot.captures, captures);
   assert.equal(migrated.removeItem("basic-capsule", 8), true);
   assert.equal(migrated.removeItem("full-potion"), true);
   const restored = new Inventory(storage);
   assert.deepEqual(restored.snapshot, migrated.snapshot);
-  assert.equal(restored.snapshot.items.find(({ id }) => id === "full-potion")?.quantity, 1);
+  assert.equal(restored.snapshot.battleItems.find(({ id }) => id === "full-potion")?.quantity, 1);
+});
+test("existing v3 saves keep their combat stocks and depleted capsules", () => {
+  const storage = memoryStorage();
+  const { items, battleItems, ...saved } = new Inventory().snapshot;
+  const remaining = battleItems.filter(({ id }) => id !== "basic-capsule");
+  storage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify({ ...saved, items: [...items, ...remaining] }));
+  const restored = new Inventory(storage);
+  assert.deepEqual(restored.snapshot.items, items);
+  assert.deepEqual(restored.snapshot.battleItems, remaining);
+  assert.equal(restored.removeItem("basic-capsule"), false);
+  assert.equal(restored.addItem("basic-capsule", 2, 120), true);
+  assert.equal(restored.removeItem("basic-capsule"), true);
+  assert.deepEqual(restored.snapshot.battleItems.at(-1), { id: "basic-capsule", quantity: 1, pickedUpAt: 120 });
+  assert.deepEqual(new Inventory(storage).snapshot, restored.snapshot);
 });
 test("inventory recovers from malformed or inaccessible storage", () => {
   const storage = memoryStorage();

@@ -11,7 +11,8 @@ const TACKLE = { kind: 'skill', slot: 2 } as const;
 const BASIC = { kind: 'capture', id: 'basic-capsule' } as const;
 
 function stock(inventory: Inventory, id: InventoryItemId): number {
-  return inventory.snapshot.items.find((stack) => stack.id === id)?.quantity ?? 0;
+  const { items, battleItems } = inventory.snapshot;
+  return [...items, ...battleItems].find((stack) => stack.id === id)?.quantity ?? 0;
 }
 
 function failedThrows(inventory: Inventory): BeierBattle {

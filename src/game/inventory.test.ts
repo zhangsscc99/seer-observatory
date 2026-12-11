@@ -22,7 +22,8 @@ test('inventory creates both owned pets and persists the initial supplies', () =
     { id: 'beier', level: 8, xp: 0, xpNext: 300 },
   ]);
   assert.equal(inventory.snapshot.equippedPet, 'yanhuohou');
-  assert.deepEqual(inventory.snapshot.items.map(({ id }) => id), ['potion', 'chip', ...newSupplies]);
+  assert.deepEqual(inventory.snapshot.items.map(({ id }) => id), ['potion', 'chip']);
+  assert.deepEqual(inventory.snapshot.battleItems.map(({ id }) => id), newSupplies);
   assert.deepEqual(new Inventory(storage).snapshot, inventory.snapshot);
 });
 
@@ -82,8 +83,9 @@ test('inventory preserves trained pets and tools when migrating a legacy save', 
   const retired = ['shell', 'coral', 'crystal', 'kelp'].map((id) => ({ id, quantity: 4, pickedUpAt: 120 }));
   storage.setItem(legacyStorageKey, JSON.stringify({ ...expected, items: [...retired, ...expected.items], autoRotate: false }));
   const migrated = new Inventory(storage).snapshot;
-  assert.deepEqual({ ...migrated, items: migrated.items.slice(0, 2) }, expected);
-  assert.deepEqual(migrated.items.slice(2).map(({ id }) => id), newSupplies);
+  const { battleItems, ...bag } = migrated;
+  assert.deepEqual(bag, expected);
+  assert.deepEqual(battleItems.map(({ id }) => id), newSupplies);
   assert.deepEqual(JSON.parse(storage.getItem(INVENTORY_STORAGE_KEY)!), migrated);
 });
 
@@ -97,10 +99,10 @@ test('inventory grants a missing Beier once when migrating a legacy save', () =>
   const migrated = new Inventory(storage);
   assert.deepEqual(migrated.snapshot, {
     pets: [savedPet, { id: 'beier', level: 8, xp: 0, xpNext: 300 }],
-    equippedPet: 'yanhuohou', items: migrated.snapshot.items, scans: ['coral-forest'],
+    equippedPet: 'yanhuohou', items: [], battleItems: migrated.snapshot.battleItems, scans: ['coral-forest'],
     captures: [],
   });
-  assert.deepEqual(migrated.snapshot.items.map(({ id }) => id), newSupplies);
+  assert.deepEqual(migrated.snapshot.battleItems.map(({ id }) => id), newSupplies);
   assert.equal(migrated.removePet('beier'), true);
   assert.deepEqual(new Inventory(storage).snapshot.pets, [savedPet]);
 });
@@ -112,16 +114,34 @@ test('v2 saves receive new supplies once and preserve consumed stacks and captur
   storage.setItem(previousStorageKey, JSON.stringify({
     ...prior,
     items: prior.items.filter(({ id }) => id === 'chip'),
+    battleItems: undefined,
     captures,
   }));
   const migrated = new Inventory(storage);
-  assert.deepEqual(migrated.snapshot.items.map(({ id }) => id), ['chip', ...newSupplies]);
+  assert.deepEqual(migrated.snapshot.items.map(({ id }) => id), ['chip']);
+  assert.deepEqual(migrated.snapshot.battleItems.map(({ id }) => id), newSupplies);
   assert.deepEqual(migrated.snapshot.captures, captures);
   assert.equal(migrated.removeItem('basic-capsule', 8), true);
   assert.equal(migrated.removeItem('full-potion'), true);
   const restored = new Inventory(storage);
   assert.deepEqual(restored.snapshot, migrated.snapshot);
-  assert.equal(restored.snapshot.items.find(({ id }) => id === 'full-potion')?.quantity, 1);
+  assert.equal(restored.snapshot.battleItems.find(({ id }) => id === 'full-potion')?.quantity, 1);
+});
+
+test('existing v3 saves keep their combat stocks and depleted capsules', () => {
+  const storage = memoryStorage();
+  const { items, battleItems, ...saved } = new Inventory().snapshot;
+  const remaining = battleItems.filter(({ id }) => id !== 'basic-capsule');
+  storage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify({ ...saved, items: [...items, ...remaining] }));
+
+  const restored = new Inventory(storage);
+  assert.deepEqual(restored.snapshot.items, items);
+  assert.deepEqual(restored.snapshot.battleItems, remaining);
+  assert.equal(restored.removeItem('basic-capsule'), false);
+  assert.equal(restored.addItem('basic-capsule', 2, 120), true);
+  assert.equal(restored.removeItem('basic-capsule'), true);
+  assert.deepEqual(restored.snapshot.battleItems.at(-1), { id: 'basic-capsule', quantity: 1, pickedUpAt: 120 });
+  assert.deepEqual(new Inventory(storage).snapshot, restored.snapshot);
 });
 
 test('inventory recovers from malformed or inaccessible storage', () => {
