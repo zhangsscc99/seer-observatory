@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { verifyFrozenInventoryLayout } from './inventory-layout.mjs';
 
 const frameTimeout = { timeout: 30000 };
 
@@ -51,13 +52,16 @@ async function verifyLayout(dialog, portrait) {
 
 async function swipeRoster(page, track) {
   const { x, y, width, height } = await track.boundingBox();
+  await touchDrag(page, [x + width - 22, y + height * 0.49], [-160, 0]);
+}
+
+async function touchDrag(page, [x, y], [dx, dy]) {
   const client = await page.context().newCDPSession(page);
-  const start = [x + width - 22, y + height * 0.49];
   try {
-    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: start[0], y: start[1] }] });
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     for (let i = 1; i <= 8; i++) {
       await client.send('Input.dispatchTouchEvent', {
-        type: 'touchMove', touchPoints: [{ x: start[0] - i * 20, y: start[1] }],
+        type: 'touchMove', touchPoints: [{ x: x + i * dx / 8, y: y + i * dy / 8 }],
       });
     }
     await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -91,38 +95,93 @@ async function previewSource(page, id) {
   return new URL(response.url()).pathname;
 }
 
-async function verifyFrontPreview(page, id, source) {
-  await page.waitForFunction((id) => window.__seer.inventoryPanel.inspectPreview()?.id === id, id, frameTimeout);
-  const { preview, matrices } = await page.evaluate((id) => {
-    const preview = window.__seer.inventoryPanel.inspectPreview();
-    const matrices = [preview.matrix];
-    const started = performance.now();
-    return new Promise((resolve) => {
-      function sample(now) {
-        const current = window.__seer.inventoryPanel.inspectPreview();
-        matrices.push(current?.id === id ? current.matrix : null);
-        if (now - started < 3000) requestAnimationFrame(sample);
-        else resolve({ preview, matrices });
-      }
-      requestAnimationFrame(sample);
+function inspectPreview() {
+  return window.__seer.inventoryPanel.inspectPreview();
+}
+
+async function watchFirstPreview(page) {
+  await page.evaluate(() => {
+    const stage = document.querySelector('.inventory-stage-view');
+    window.__firstInventoryPreview = null;
+    const observer = new MutationObserver(() => {
+      if (stage.dataset.preview !== 'ready') return;
+      window.__firstInventoryPreview = window.__seer.inventoryPanel.inspectPreview();
+      observer.disconnect();
     });
-  }, id);
+    observer.observe(stage, { attributeFilter: ['data-preview'] });
+  });
+}
+
+function verifyFraming(preview, label) {
+  const { left, right, top, bottom } = preview.bounds;
+  const x = Math.abs((left + right) / 2 - 0.5);
+  const y = Math.abs((top + bottom) / 2 - 0.5);
+  const margin = Math.min(left, 1 - right, top, 1 - bottom);
+  assert.ok(x <= 0.02 && y <= 0.03 && margin >= 0.08, `${label}: ${JSON.stringify(preview.bounds)}`);
+  return { x, y, margin };
+}
+
+function waitForRotation(page, yaw, pitch) {
+  return page.waitForFunction(([yaw, pitch]) => {
+    const preview = window.__seer.inventoryPanel.inspectPreview();
+    return Math.abs((preview?.yaw ?? Infinity) - yaw) < 1e-3 && Math.abs((preview?.pitch ?? Infinity) - pitch) < 1e-3;
+  }, [yaw, pitch], frameTimeout);
+}
+
+async function verifyStillPreview(page, preview, duration) {
+  const still = await page.evaluate(({ id, matrix, duration }) => new Promise((resolve) => {
+    const started = performance.now();
+    const timer = setInterval(() => {
+      const current = window.__seer.inventoryPanel.inspectPreview();
+      const matches = current?.id === id && matrix.every((value, i) => value === current.matrix[i]);
+      if (!matches || performance.now() - started >= duration) {
+        clearInterval(timer);
+        resolve(matches);
+      }
+    }, 100);
+  }), { ...preview, duration });
+  assert.ok(still, `${preview.id} must hold its pose for ${duration} ms`);
+}
+
+async function verifyFrontPreview(page, id, source) {
+  const first = await page.waitForFunction(() => window.__firstInventoryPreview, undefined, frameTimeout);
+  const preview = await first.jsonValue();
+  assert.equal(preview.id, id);
   assert.equal(preview.source, source);
+  assert.equal(preview.node, `inventory-preview-${id}`);
   assert.ok(preview.triangles > 10000);
   assert.ok(Math.hypot(preview.cameraDirection[0], preview.cameraDirection[1]) < 1e-6 && preview.cameraDirection[2] < -0.99999);
-  assert.ok(matrices.length > 5 && matrices.every(Boolean), `${id} must stay visible throughout the 3s sample`);
+  assert.equal(preview.yaw, 0);
+  assert.equal(preview.pitch, 0);
+  return preview;
+}
 
-  const yaw = (matrix) => Math.atan2(matrix[8], matrix[10]);
-  const initialYaw = yaw(matrices[0]);
-  const yawOffsets = matrices.map((matrix) => {
-    const delta = yaw(matrix) - initialYaw;
-    return Math.atan2(Math.sin(delta), Math.cos(delta)) * 180 / Math.PI;
-  });
-  const yawRange = Math.max(...yawOffsets) - Math.min(...yawOffsets);
-  assert.ok(yawRange <= 5, `${id} yaw changed by ${yawRange.toFixed(2)}° in 3s`);
-  const positionsY = matrices.map((matrix) => matrix[13]);
-  assert.ok(Math.max(...positionsY) - Math.min(...positionsY) <= 0.02, `${id} idle motion must stay within 2 cm`);
-  return yawRange;
+function waitForPreviewSize(page, ratio) {
+  return page.waitForFunction((ratio) => {
+    const canvas = document.querySelector('.inventory-stage-canvas');
+    const scale = Math.min(devicePixelRatio, 1.5);
+    return devicePixelRatio === ratio && canvas.width === Math.floor(canvas.clientWidth * scale)
+      && canvas.height === Math.floor(canvas.clientHeight * scale);
+  }, ratio, frameTimeout);
+}
+
+async function verifyPreviewDpr(page) {
+  const viewport = page.viewportSize();
+  const originalDpr = await page.evaluate(() => devicePixelRatio);
+  const before = await page.evaluate(inspectPreview);
+  const client = await page.context().newCDPSession(page);
+  try {
+    const dpr = originalDpr === 1 ? 2 : 1;
+    await client.send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: dpr, mobile: false });
+    await waitForPreviewSize(page, dpr);
+    const after = await page.evaluate(inspectPreview);
+    assert.deepEqual(after.matrix, before.matrix, 'DPR change must preserve the current pose');
+    return verifyFraming(after, 'after DPR change');
+  } finally {
+    await client.send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: originalDpr, mobile: false });
+    await waitForPreviewSize(page, originalDpr);
+    await client.detach();
+  }
 }
 
 async function verifyCodexThumbnails(page, entries) {
@@ -166,7 +225,9 @@ export async function verifyInventory(page, shotsDir) {
   const tab = (name) => dialog.getByRole('tab', { name, exact: true });
   const panel = (name) => dialog.getByRole('tabpanel', { name, exact: true });
   const roster = dialog.getByRole('group', { name: '精灵槽位' });
+  const canvas = dialog.locator('.inventory-stage-canvas');
   const entries = dialog.locator('[data-codex-pet]');
+  const framing = [];
   const verifyCategory = async (name) => {
     assert.deepEqual(await nav.getByRole('button', { pressed: true }).allTextContents(), [name]);
     const visiblePanels = dialog.locator('[data-category-panel]:visible');
@@ -187,14 +248,19 @@ export async function verifyInventory(page, shotsDir) {
   };
 
   await trigger.waitFor();
+  await watchFirstPreview(page);
   const fireDownload = previewSource(page, 'yanhuohou');
   await trigger.tap();
   await dialog.waitFor();
   const motionMs = () => dialog.evaluate((element) => parseFloat(getComputedStyle(element).animationDuration) * 1000);
   assert.ok(await motionMs() >= 180 && await motionMs() <= 240);
-  const fireYaw = await verifyFrontPreview(page, 'yanhuohou', await fireDownload);
+  const fireFirst = await verifyFrontPreview(page, 'yanhuohou', await fireDownload);
+  framing.push(verifyFraming(fireFirst, 'Yanhuohou first frame'));
+  await capture('a72-a73-01-yanhuohou-first-390x844');
+  await verifyStillPreview(page, fireFirst, 3000);
   await motionFinished(dialog);
   await verifyLayout(dialog, true);
+  const frozenLayout = await verifyFrozenInventoryLayout(dialog);
   const categories = nav.getByRole('button', { includeHidden: true });
   assert.equal(await categories.count(), 2);
   assert.deepEqual(await categories.allTextContents(), ['精灵', '图鉴']);
@@ -205,14 +271,41 @@ export async function verifyInventory(page, shotsDir) {
   assert.doesNotMatch(await dialog.textContent(), /设置|待收服/);
   assert.deepEqual(await dialog.getByRole('tab').allTextContents(), ['信息', '能力', '道具']);
   assert.equal(await roster.locator('.inventory-pet-card').count(), 6);
-  assert.equal(await dialog.locator('.inventory-stage-canvas').isVisible(), true);
+  assert.equal(await canvas.isVisible(), true);
+  assert.equal(await dialog.locator('.inventory-stage-view img').count(), 0);
   const skillPositions = await panel('信息').getByRole('listitem').evaluateAll((items) =>
     items.map((item) => [item.offsetLeft, item.offsetTop]));
   assert.equal(skillPositions.length, 4);
   assert.ok(skillPositions[0][0] < skillPositions[1][0] && skillPositions[0][1] < skillPositions[2][1]);
   assert.deepEqual(skillPositions.map(([x]) => x), [skillPositions[0][0], skillPositions[1][0], skillPositions[0][0], skillPositions[1][0]]);
   assert.deepEqual(skillPositions.map(([, y]) => y), [skillPositions[0][1], skillPositions[0][1], skillPositions[2][1], skillPositions[2][1]]);
-  await capture('a59-a60-01-yanhuohou-390x844');
+  assert.equal(await canvas.evaluate((element) => getComputedStyle(element).touchAction), 'none');
+  const scroll = () => page.evaluate(() => [scrollX, scrollY, document.querySelector('#osInventory').scrollTop]);
+  const beforeDrag = await scroll();
+  const stage = await canvas.boundingBox();
+  const center = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+  const dragFrom = [stage.x + 30, center[1]];
+  await touchDrag(page, dragFrom, [120, 0]);
+  await waitForRotation(page, 144 * Math.PI / 180, 0);
+  const turned = await page.evaluate(inspectPreview);
+  const touchYaw = Math.abs(turned.yaw) * 180 / Math.PI;
+  assert.ok(touchYaw >= 100, `120px touch drag turned ${touchYaw}°`);
+  framing.push(verifyFraming(turned, 'after touch drag'));
+  await verifyStillPreview(page, turned, 1000);
+
+  const maxPitch = 25 * Math.PI / 180;
+  await touchDrag(page, [center[0], stage.y + 30], [0, 120]);
+  await waitForRotation(page, turned.yaw, maxPitch);
+  await touchDrag(page, [center[0], stage.y + stage.height - 24], [0, -180]);
+  await waitForRotation(page, turned.yaw, -maxPitch);
+  assert.deepEqual(await scroll(), beforeDrag, 'dragging the preview must leave all page scroll offsets fixed');
+  await page.touchscreen.tap(...center);
+  await page.touchscreen.tap(...center);
+  await waitForRotation(page, 0, 0);
+
+  await touchDrag(page, dragFrom, [75, 0]);
+  await waitForRotation(page, Math.PI / 2, 0);
+  await capture('a72-a73-02-yanhuohou-side-390x844');
 
   const [beierSource] = await Promise.all([previewSource(page, 'beier'), openPetInCodex('炎火猴', 'yanhuohou')]);
   assert.equal(await entries.count(), 2);
@@ -221,6 +314,7 @@ export async function verifyInventory(page, shotsDir) {
   assert.match(await entries.nth(1).textContent(), /019.*水系.*野生精灵.*缩进壳.*栖息地.*海洋星/s);
   await verifyCodexThumbnails(page, entries);
   await selectCategory('精灵');
+  await waitForRotation(page, Math.PI / 2, 0);
 
   await tab('能力').tap();
   assert.equal(await tab('能力').getAttribute('aria-selected'), 'true');
@@ -236,8 +330,12 @@ export async function verifyInventory(page, shotsDir) {
   assert.ok((await panel('道具').evaluate((element) => element.scrollTop)) > 0);
 
   await tab('信息').tap();
+  await watchFirstPreview(page);
   await roster.getByRole('button', { name: /贝尔/ }).tap();
-  const beierYaw = await verifyFrontPreview(page, 'beier', beierSource);
+  const beierFirst = await verifyFrontPreview(page, 'beier', beierSource);
+  framing.push(verifyFraming(beierFirst, 'Beier first frame'));
+  await capture('a72-a73-03-beier-first-390x844');
+  await verifyStillPreview(page, beierFirst, 3000);
   assert.doesNotMatch(await dialog.textContent(), /待收服/);
   assert.match(await panel('信息').textContent(), /Lv\. 8/);
   assert.match(await panel('信息').textContent(), /0 \/ 300/);
@@ -247,14 +345,12 @@ export async function verifyInventory(page, shotsDir) {
   await tab('信息').tap();
   await panel('信息').getByRole('button', { name: '设为出战' }).tap();
   assert.equal(await panel('信息').getByText('当前出战').count(), 1);
-  await capture('a59-a60-02-beier-390x844');
   await swipeRoster(page, roster);
   await page.waitForFunction(() => document.querySelector('.inventory-roster-track').scrollLeft > 60, undefined, frameTimeout);
   assert.equal(await page.evaluate(() => window.scrollY), 0);
 
   await openPetInCodex('贝尔', 'beier');
   await motionFinished(dialog);
-  await capture('a59-a60-03-codex-390x844');
   await page.evaluate(() => window.__seer.inventory.recordScan('coral-forest'));
   assert.equal(await dialog.getByText('珊瑚林', { exact: true }).isVisible(), true);
 
@@ -297,6 +393,17 @@ export async function verifyInventory(page, shotsDir) {
   await page.setViewportSize({ width: 1280, height: 720 });
   await motionFinished(dialog);
   await verifyLayout(dialog, false);
+  await waitForPreviewSize(page, await page.evaluate(() => devicePixelRatio));
+  framing.push(verifyFraming(await page.evaluate(inspectPreview), 'after landscape resize'));
+  const landscape = await canvas.boundingBox();
+  await page.mouse.move(landscape.x + 30, landscape.y + landscape.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(landscape.x + 150, landscape.y + landscape.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await waitForRotation(page, 144 * Math.PI / 180, 0);
+  await canvas.dblclick();
+  await waitForRotation(page, 0, 0);
+  await capture('a72-a73-04-beier-landscape-1280x720');
   await roster.evaluate((track) => { track.scrollLeft = 0; });
   const { x, y, width, height } = await roster.boundingBox();
   await page.mouse.move(x + width - 30, y + height / 2);
@@ -304,11 +411,18 @@ export async function verifyInventory(page, shotsDir) {
   await page.mouse.move(x + width - 290, y + height / 2, { steps: 8 });
   await page.mouse.up();
   assert.ok((await roster.evaluate((track) => track.scrollLeft)) > 60);
+  framing.push(await verifyPreviewDpr(page));
   await page.keyboard.press('b');
   await dialog.waitFor({ state: 'hidden' });
 
   await page.reload({ waitUntil: 'commit' });
   await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
   assert.deepEqual(await page.evaluate(() => window.__seer.inventory.snapshot), saved);
-  return { fireYaw, beierYaw };
+  return {
+    frozenLayout,
+    touchYaw,
+    centerX: Math.max(...framing.map(({ x }) => x)),
+    centerY: Math.max(...framing.map(({ y }) => y)),
+    minMargin: Math.min(...framing.map(({ margin }) => margin)),
+  };
 }
