@@ -20,6 +20,7 @@ import { measurePassVisibility } from '../scripts/instance-lod-metrics.mjs';
 import { verifyDemoSession } from './demo-session.mjs';
 import { verifyInventory } from './inventory.mjs';
 import { verifyOceanStarBattle } from './ocean-star-battle.mjs';
+import { verifyBattleEffects } from './ocean-star-battle-vfx.mjs';
 import { verifyBattleOcclusion } from './ocean-star-battle-occlusion.mjs';
 import { verifyCompanionFollow, verifyOceanStarPets } from './ocean-star-pets.mjs';
 import { verifyQualityControls } from './quality.mjs';
@@ -2214,6 +2215,11 @@ try {
   const petPixelPercent = (fractions) => fractions.map((fraction) => `${(fraction * 100).toFixed(2)}%`).join(' / ');
   step(`A85 pet occlusion ${petPixelPercent(occludedBefore)} → ${petPixelPercent(occluded)}, two camera poses, smooth fades and exact instance/collision restore`);
   step(`A85 instance matrix SHA-256 ${matrixHash}`);
+  const vfx = await verifyBattleEffects(page,
+    process.env.SEER_A87_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a87') : undefined);
+  step(`A87/A88 same dash, ${vfx.scale.toFixed(2)}x fire scale, 3D cast and spray, mesh poses, synchronized hit and cleanup`);
+  await page.reload({ waitUntil: 'commit' });
+  await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
   const battle = await verifyOceanStarBattle(page,
     process.env.SEER_BATTLE_SHOTS ? path.join(ROOT, 'e2e/shots/battle') : undefined,
     process.env.SEER_CAPSULE_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a80') : undefined,

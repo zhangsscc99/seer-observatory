@@ -8,6 +8,7 @@ import { createUnderwaterContactTextures } from './assets/ocean-star/contactShad
 import { loadOceanStarPet } from './assets/ocean-star/glb-loader.ts';
 import { INSTANCE_PASS_LAYER } from './assets/ocean-star/instanceVisibility.ts';
 import type { OceanStarMaterials } from './assets/ocean-star/materials.ts';
+import { BattlePetMaterial, type BattlePetFrame } from './battle-pet-material.ts';
 import { OceanStarPetNames } from './ocean-star-pet-names.ts';
 
 export const OCEAN_STAR_PET_ASSET_COUNT = 2;
@@ -38,7 +39,8 @@ export class OceanStarPets {
   private opponent?: PetBody;
   private wild?: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshToonMaterial>;
   private companionMaterial?: THREE.MeshToonMaterial;
-  private companionBattleMaterial?: THREE.MeshToonMaterial;
+  private companionBattleMaterial?: BattlePetMaterial;
+  private opponentBattleMaterial?: BattlePetMaterial;
   private wildMaterial?: THREE.MeshToonMaterial;
   private wildFade?: THREE.MeshToonMaterial;
   private readonly retired = new Set<string>();
@@ -81,7 +83,7 @@ export class OceanStarPets {
           this.group.add(mesh);
           this.companion = mesh;
           this.companionMaterial = asset.material;
-          this.companionBattleMaterial = copyPetMaterial(asset.material);
+          this.companionBattleMaterial = new BattlePetMaterial(copyPetMaterial(asset.material));
           this.syncCompanion();
         }
         onProgress();
@@ -102,7 +104,8 @@ export class OceanStarPets {
           this.wildFade.transparent = true;
           this.wildFade.depthWrite = false;
           this.wildFade.forceSinglePass = true;
-          this.opponent = new THREE.Mesh(asset.geometry, copyPetMaterial(asset.material));
+          this.opponentBattleMaterial = new BattlePetMaterial(copyPetMaterial(asset.material));
+          this.opponent = new THREE.Mesh(asset.geometry, this.opponentBattleMaterial.material);
           this.opponent.name = 'battle-beier';
           this.opponent.layers.set(INSTANCE_PASS_LAYER.main);
           this.opponent.receiveShadow = true;
@@ -180,7 +183,7 @@ export class OceanStarPets {
   beginEncounter(index: number): boolean {
     if (!this.opponent || !this.companion || this.selected !== undefined || !this.wildIndices.includes(index)) return false;
     this.selected = index;
-    this.companion.material = this.companionBattleMaterial!;
+    this.companion.material = this.companionBattleMaterial!.material;
     this.companion.visible = this.opponent.visible = true;
     this.refreshWild();
     return true;
@@ -201,6 +204,7 @@ export class OceanStarPets {
     staged: number,
     hitSide: BattleSide | undefined,
     flash: number,
+    effects?: BattlePetFrame,
   ): void {
     if (this.selected === undefined) return;
     const { home, pitch, roll, tuck } = this.beier[this.selected];
@@ -211,15 +215,29 @@ export class OceanStarPets {
     opponent.scale.set(home.height, home.height * (1 - 0.16 * tuck * (1 - staged)), home.height);
     companion.position.copy(player);
     companion.rotation.set(this.follow.pitch * (1 - staged), playerHeading, 0, 'YXZ');
+    companion.scale.setScalar(COMPANION.height);
+    const { caster, target } = effects ?? {};
+    if (caster) {
+      companion.rotation.x += caster.pitch;
+      companion.rotation.z += caster.roll;
+      companion.scale.set(COMPANION.height * caster.width, COMPANION.height * caster.height, COMPANION.height * caster.stretch);
+    }
+    if (target) {
+      opponent.rotation.x += target.pitch;
+      opponent.rotation.z += target.roll;
+      opponent.scale.set(home.height * target.width, opponent.scale.y * target.height, home.height * target.stretch);
+    }
     this.flashBody(companion.material, this.companionMaterial!, hitSide === 'player' ? flash : 0);
-    this.flashBody(opponent.material, this.wildMaterial!, hitSide === 'beier' ? flash : 0);
+    this.flashBody(opponent.material, this.wildMaterial!, target?.flash ?? (hitSide === 'beier' ? flash : 0));
+    this.companionBattleMaterial!.update(caster);
+    this.opponentBattleMaterial!.update(target, effects?.time, effects?.contactAge, effects?.contactLights);
 
     const wild = this.wild!;
     this.wildFade!.opacity = otherOpacity;
     wild.material = otherOpacity < 1 ? this.wildFade! : this.wildMaterial!;
     wild.count = otherOpacity > 0 ? this.wildIndices.length : 0;
     wild.visible = wild.count > 0;
-    this.syncContactShadows(otherOpacity);
+    this.syncContactShadows(otherOpacity, target?.dissolve);
   }
 
   endEncounter(): void {
@@ -227,6 +245,9 @@ export class OceanStarPets {
     this.selected = undefined;
     this.opponent!.visible = false;
     this.companion!.material = this.companionMaterial!;
+    this.companion!.scale.setScalar(COMPANION.height);
+    this.companionBattleMaterial!.update();
+    this.opponentBattleMaterial!.update();
     this.wild!.material = this.wildMaterial!;
     this.refreshWild();
     this.syncCompanion();
@@ -345,7 +366,7 @@ export class OceanStarPets {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
-  private syncContactShadows(otherOpacity = 1): void {
+  private syncContactShadows(otherOpacity = 1, dissolve = 0): void {
     if (!this.contact) return;
     let slot = 0;
     if (otherOpacity > 0) {
@@ -354,7 +375,9 @@ export class OceanStarPets {
         this.setContactShadow(slot++, pet.position, pet.home.height * 1.72 * otherOpacity);
       }
     }
-    if (this.opponent?.visible) this.setContactShadow(slot++, this.opponent.position, this.opponent.scale.x * 1.72);
+    if (this.opponent?.visible && dissolve < 1) {
+      this.setContactShadow(slot++, this.opponent.position, this.opponent.scale.x * 1.72 * (1 - dissolve));
+    }
     if (this.companion?.visible) this.setContactShadow(slot++, this.companion.position, 0.98);
     this.contact.count = slot;
     this.contact.instanceMatrix.needsUpdate = true;

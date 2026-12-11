@@ -783,6 +783,7 @@ class OceanStarOutputPass extends OutputPass {
     this.uniforms.uStrength = { value: 0 };
     this.uniforms.uDeepWaterGrade = { value: false };
     this.uniforms.uBattleLens = { value: new THREE.Vector4(1, 0, 0, 0) };
+    this.uniforms.uBattleHeat = { value: 0 };
     this.uniforms.uBattleCenter = { value: new THREE.Vector2(0.5, 0.5) };
     this.material.fragmentShader = this.material.fragmentShader
       .replace('void main() {', /* glsl */ `
@@ -791,6 +792,7 @@ class OceanStarOutputPass extends OutputPass {
     uniform bool uDeepWaterGrade;
     uniform vec4 uBattleLens;
     uniform vec2 uBattleCenter;
+    uniform float uBattleHeat;
 
     vec3 contrastAdaptiveSharpen(vec3 centerColor, vec2 uv) {
       vec4 center = vec4(centerColor, 1.0);
@@ -828,6 +830,12 @@ class OceanStarOutputPass extends OutputPass {
       `)
       .replace('gl_FragColor = sRGBTransferOETF( gl_FragColor );', /* glsl */ `
         gl_FragColor = sRGBTransferOETF(gl_FragColor);
+        if (uBattleHeat > 0.0) {
+          float edge = max(abs(centered.x) * 1.92, abs(centered.y) * 1.85);
+          float warmth = uBattleHeat * smoothstep(0.51, 1.0, edge);
+          vec3 red = min(vec3(1.0), gl_FragColor.rgb * vec3(1.05, 0.57, 0.37) + vec3(0.55, 0.09, 0.02));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, red, warmth);
+        }
         if (uDeepWaterGrade) {
           // Preserve a little red in dark blue after the ACES toe, with a cooler waterline above.
           float luma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
@@ -973,6 +981,14 @@ export class OceanStarPostPipeline {
     const uniforms = this.outputPass.uniforms;
     uniforms.uBattleLens.value.set(lens?.distortion ?? 1, lens?.vignette ?? 0, lens?.flash ?? 0, lens?.shockRadius ?? 0);
     if (center) uniforms.uBattleCenter.value.copy(center);
+  }
+
+  setBattleHeat(strength: number): void {
+    this.outputPass.uniforms.uBattleHeat.value = strength;
+  }
+
+  getBattleHeat(): number {
+    return this.outputPass.uniforms.uBattleHeat.value;
   }
 
   getBattleLens() {

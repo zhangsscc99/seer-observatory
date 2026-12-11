@@ -33,7 +33,7 @@ async function sampleFps(page) {
   }));
 }
 
-async function findTapPoint(page, preferredIndex, touch = true) {
+export async function findTapPoint(page, preferredIndex, touch = true) {
   const target = await page.evaluate(({ preferredIndex, touch }) => {
     const { oceanStar, camera } = window.__seer;
     const game = document.querySelector('#game');
@@ -87,7 +87,7 @@ async function observeIntro(page) {
   });
 }
 
-async function startBattle(page, target, input = 'touch') {
+export async function startBattle(page, target, input = 'touch') {
   if (input === 'press') {
     const input = await page.context().newCDPSession(page);
     try {
@@ -262,6 +262,7 @@ async function verifySkills(page, reasons = ['', '', '', '']) {
       .map((element) => element.textContent),
   })));
   assert.deepEqual(skills.map(({ name }) => name), ['火花', '烈焰冲撞', '撞击', '火焰车']);
+  assert.deepEqual(skills.map(({ label }) => Number(label.match(/威力\s+(\d+)/)?.[1])), [40, 125, 32, 95]);
   assert.deepEqual(skills.map(({ x }) => x), [skills[0].x, skills[1].x, skills[0].x, skills[1].x]);
   assert.deepEqual(skills.map(({ y }) => y), [skills[0].y, skills[0].y, skills[2].y, skills[2].y]);
   assert.ok(skills[0].x < skills[1].x && skills[0].y < skills[2].y);
@@ -429,7 +430,7 @@ async function verifyLandscapeStaging(page) {
   }
 }
 
-async function waitForPlayerOrResult(page) {
+export async function waitForPlayerOrResult(page) {
   const state = await page.waitForFunction(() => {
     const rounds = window.__seer.battle.inspect()?.rounds;
     return rounds?.canChoose || rounds?.outcome ? rounds : undefined;
@@ -514,7 +515,7 @@ async function verifyReturn(page, start, count) {
   return error;
 }
 
-async function leaveResult(page, title) {
+export async function leaveResult(page, title) {
   const result = page.locator('.os-battle-result');
   await result.waitFor({ state: 'visible' });
   assert.equal(await result.locator('h2').innerText(), title);
