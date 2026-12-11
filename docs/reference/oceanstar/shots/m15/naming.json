@@ -1,0 +1,12 @@
+{
+  "ocean-star": {
+    "title": "海洋星浅水区",
+    "destination": "前往海洋星深水区",
+    "forbiddenText": false
+  },
+  "deep": {
+    "title": "海洋星深水区",
+    "destination": "返回海洋星浅水区",
+    "forbiddenText": false
+  }
+}
