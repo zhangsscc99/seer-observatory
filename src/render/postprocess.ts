@@ -12,7 +12,6 @@ import type { BattleIntro } from '../game/ocean-star-battle.ts';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
@@ -20,6 +19,7 @@ import { OCEAN_STAR_COLOR_SPEC } from '../game/ocean-star.ts';
 import { INSTANCE_PASS_LAYER } from './assets/ocean-star/instanceVisibility.ts';
 import { DEFAULT_QUALITY_TIER, OCEAN_STAR_HIGH_BASELINE, QUALITY_PRESETS, type QualityTier } from './quality.ts';
 import { RenderScaleGovernor } from './render-scale.ts';
+import { DEEP_WATER_LOOK, DEEP_WATER_QUALITY, DeepWaterPass, OceanStarBloomPass, deepWaterEmission, type EmissionOcclusion } from './deep-water.ts';
 
 export interface PostProcessHooks {
   onPrepareVolumetrics?: (
@@ -238,7 +238,7 @@ class SceneAndSSAOPass extends Pass {
   aoScale = 1;
 
   constructor(
-    private readonly scene: THREE.Scene,
+    public scene: THREE.Scene,
     private readonly camera: THREE.PerspectiveCamera,
     private readonly sceneRT: THREE.WebGLRenderTarget,
   ) {
@@ -362,7 +362,7 @@ class VolumetricGodRayPass extends Pass {
   renderScale = 1;
 
   constructor(
-    private readonly scene: THREE.Scene,
+    public scene: THREE.Scene,
     private readonly camera: THREE.PerspectiveCamera,
     private readonly sceneRT: THREE.WebGLRenderTarget,
     private readonly hooks: PostProcessHooks,
@@ -781,12 +781,14 @@ class OceanStarOutputPass extends OutputPass {
     super();
     this.uniforms.uTexel = { value: new THREE.Vector2() };
     this.uniforms.uStrength = { value: 0 };
+    this.uniforms.uDeepWaterGrade = { value: false };
     this.uniforms.uBattleLens = { value: new THREE.Vector4(1, 0, 0, 0) };
     this.uniforms.uBattleCenter = { value: new THREE.Vector2(0.5, 0.5) };
     this.material.fragmentShader = this.material.fragmentShader
       .replace('void main() {', /* glsl */ `
     uniform vec2 uTexel;
     uniform float uStrength;
+    uniform bool uDeepWaterGrade;
     uniform vec4 uBattleLens;
     uniform vec2 uBattleCenter;
 
@@ -823,13 +825,22 @@ class OceanStarOutputPass extends OutputPass {
           float light = uBattleLens.z * (0.16 + 0.51 * core + 0.30 * ring);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), light);
         }
+      `)
+      .replace('gl_FragColor = sRGBTransferOETF( gl_FragColor );', /* glsl */ `
+        gl_FragColor = sRGBTransferOETF(gl_FragColor);
+        if (uDeepWaterGrade) {
+          // Preserve a little red in dark blue after the ACES toe, with a cooler waterline above.
+          float luma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+          float body = 1.0 - smoothstep(0.41, 0.81, luma);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(luma), 0.43 * body);
+          gl_FragColor.rgb *= mix(0.80, 1.0, smoothstep(0.0, 0.29, vUv.y));
+        }
       `);
   }
 }
 
 export class OceanStarPostPipeline {
   readonly renderer: THREE.WebGLRenderer;
-  readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
 
   private tier: QualityTier;
@@ -838,9 +849,11 @@ export class OceanStarPostPipeline {
   private sceneRT: THREE.WebGLRenderTarget;
   private composerRT: THREE.WebGLRenderTarget;
   private sceneSsaoPass: SceneAndSSAOPass;
+  private deepWaterPass: DeepWaterPass;
+  private emissionSource?: EmissionOcclusion;
   private godRayPass: VolumetricGodRayPass;
   private outlinePass: DepthAwareOutlinePass;
-  private bloomPass: UnrealBloomPass;
+  private bloomPass: OceanStarBloomPass;
   private colorGradePass: ColorGradeDofVignettePass;
   private smaaPass: SMAAPass;
   private outputPass: OceanStarOutputPass;
@@ -858,7 +871,6 @@ export class OceanStarPostPipeline {
     initialTier: QualityTier = DEFAULT_QUALITY_TIER,
   ) {
     this.renderer = renderer;
-    this.scene = scene;
     this.camera = camera;
     this.tier = initialTier;
 
@@ -889,10 +901,11 @@ export class OceanStarPostPipeline {
     this.composer = new EffectComposer(renderer, this.composerRT);
     this.composer.setPixelRatio(1);
     this.sceneSsaoPass = new SceneAndSSAOPass(scene, camera, this.sceneRT);
+    this.deepWaterPass = new DeepWaterPass(camera, sceneDepthTexture);
     this.godRayPass = new VolumetricGodRayPass(scene, camera, this.sceneRT, this.hooks);
     this.outlinePass = new DepthAwareOutlinePass(camera, this.sceneRT);
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(1, 1),
+    this.bloomPass = new OceanStarBloomPass(
+      scene, camera,
       OCEAN_STAR_COLOR_SPEC.bloom.strengthHigh,
       OCEAN_STAR_COLOR_SPEC.bloom.radius,
       OCEAN_STAR_COLOR_SPEC.bloom.threshold,
@@ -903,6 +916,7 @@ export class OceanStarPostPipeline {
     this.fxaaPass = new ShaderPass(FXAAShader);
 
     this.composer.addPass(this.sceneSsaoPass);
+    this.composer.addPass(this.deepWaterPass);
     this.composer.addPass(this.godRayPass);
     this.composer.addPass(this.outlinePass);
     this.composer.addPass(this.bloomPass);
@@ -911,7 +925,42 @@ export class OceanStarPostPipeline {
     this.composer.addPass(this.outputPass);
     this.composer.addPass(this.fxaaPass);
 
-    this.applyTier(initialTier);
+    this.setScene(scene);
+  }
+
+  get scene(): THREE.Scene {
+    return this.sceneSsaoPass.scene;
+  }
+
+  setScene(scene: THREE.Scene): void {
+    this.sceneSsaoPass.scene = scene;
+    this.godRayPass.scene = scene;
+    this.bloomPass.scene = scene;
+    this.applySceneLook(deepWaterEmission.get(scene));
+  }
+
+  private applySceneLook(emission: EmissionOcclusion | undefined): void {
+    this.emissionSource = emission;
+    this.deepWaterPass.enabled = emission !== undefined;
+    this.outputPass.uniforms.uDeepWaterGrade.value = emission !== undefined;
+    this.bloomPass.setEmissionSource(emission, this.sceneRT.depthTexture!);
+    if (emission) {
+      this.deepWaterPass.visibility = emission.visibility.value;
+      this.deepWaterPass.setTimeSource(emission.time);
+    }
+    this.applyTier(this.tier);
+  }
+
+  getDeepWaterVisibility(): number | null {
+    return this.deepWaterPass.enabled ? this.deepWaterPass.visibility : null;
+  }
+
+  setDeepWaterVisibility(meters: number): void {
+    const emission = deepWaterEmission.get(this.scene);
+    if (emission && Number.isFinite(meters) && meters > 0) {
+      this.deepWaterPass.visibility = meters;
+      emission.visibility.value = meters;
+    }
   }
 
   setHooks(hooks: PostProcessHooks): void {
@@ -980,8 +1029,11 @@ export class OceanStarPostPipeline {
     const preset = QUALITY_PRESETS[tier];
     this.sceneSsaoPass.aoScale = preset.ssaoScale;
     this.outlinePass.enabled = preset.outline;
-    this.bloomPass.enabled = preset.bloomStrength > 0;
-    this.bloomPass.strength = preset.bloomStrength;
+    const deep = this.deepWaterPass.enabled;
+    this.bloomPass.threshold = deep ? DEEP_WATER_LOOK.bloomThreshold : OCEAN_STAR_COLOR_SPEC.bloom.threshold;
+    this.bloomPass.radius = deep ? DEEP_WATER_LOOK.bloomRadius : OCEAN_STAR_COLOR_SPEC.bloom.radius;
+    this.bloomPass.strength = deep ? DEEP_WATER_QUALITY[tier].bloom : preset.bloomStrength;
+    this.bloomPass.enabled = this.bloomPass.strength > 0;
     this.colorGradePass.uniforms.uDofStrength.value = preset.dof.strength;
     this.colorGradePass.uniforms.uDofQuality.value = preset.dof.taps / 4;
     this.colorGradePass.uniforms.uDofMaxRadius.value = preset.dof.maxRadius;
@@ -1014,6 +1066,8 @@ export class OceanStarPostPipeline {
   }
 
   render(): void {
+    const emission = deepWaterEmission.get(this.scene);
+    if (emission !== this.emissionSource) this.applySceneLook(emission);
     this.composer.render();
     this.nameplateInfo = this.hooks.renderNameplates?.(this.renderer, this.camera, this.sceneRT.depthTexture) ?? { calls: 0, triangles: 0 };
   }

@@ -2431,8 +2431,9 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
  * Single scattering integrated along the part of the view ray inside each sunbreak.
  * The proxy faces only bound the interval. Light and shadow are evaluated in its interior.
  */
-function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMaterial {
+export function createGodRayMaterial(shared: GenshinSharedUniforms, deep = false): THREE.ShaderMaterial {
   const mat = new THREE.ShaderMaterial({
+    defines: deep ? { DEEP_WATER: 1 } : {},
     glslVersion: THREE.GLSL3,
     transparent: true,
     depthWrite: false,
@@ -2459,6 +2460,7 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
       uColorCore: { value: new THREE.Color(0xffe0b0) },
       uColorEdge: { value: new THREE.Color(0x9fd8ff) },
       uOpacity: { value: 0.56 },
+      uDeepSamples: { value: 8 },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
@@ -2518,6 +2520,9 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
       uniform vec3 uColorCore;
       uniform vec3 uColorEdge;
       uniform float uOpacity;
+      #ifdef DEEP_WATER
+        uniform int uDeepSamples;
+      #endif
 
       in vec3 vExitWorld;
       in vec3 vExitLocal;
@@ -2589,11 +2594,19 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
         float gapDepth = 0.32 + 0.40 * fract(phase * 0.657) + vEntryWave.z * 0.08;
 
         vec2 energy = vec2(0.0); // focused warm scattering, diffuse blue envelope
-        const int VOL_STEPS = 6;
-        float stepSize = (stop - entry) / float(VOL_STEPS);
+        #ifdef DEEP_WATER
+          const int VOL_STEPS = 8;
+          float stepSize = (stop - entry) / float(uDeepSamples);
+        #else
+          const int VOL_STEPS = 6;
+          float stepSize = (stop - entry) / float(VOL_STEPS);
+        #endif
         vec2 shadowOffset = across * 0.70;
         const mat2 goldenAngle = mat2(-0.73737, 0.67549, -0.67549, -0.73737);
         for (int i = 0; i < VOL_STEPS; ++i) {
+          #ifdef DEEP_WATER
+            if (i >= uDeepSamples) break;
+          #endif
           float t = entry + (float(i) + 0.5) * stepSize;
           vec3 local = vEyeLocal + localRay * t;
           vec3 world = cameraPosition + direction * t;
@@ -2611,6 +2624,12 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
 
           float lensOverlap = smoothstep(-0.83, 0.86, shear.x + 0.46 * shear.y);
           float radius = mix(0.32, 0.70, down) * spread * (0.77 + 0.48 * lensOverlap);
+          #ifdef DEEP_WATER
+            // Moving ripples shear the penumbra into small, irregular threads at the edges.
+            float ripple = sin(local.y * 38.0 + offset.x * 8.0 + phase - uTime * 0.57)
+                         * cos(local.y * 21.0 - offset.y * 9.0 + phase * 1.7);
+            radius *= 0.84 + 0.18 * ripple;
+          #endif
           float halo = ellipseDensity(offset, radius * vec2(1.34, 1.04));
           float core = ellipseDensity(offset, radius * vec2(0.79 + 0.24 * focus, 0.49 + 0.30 * seed));
           vec2 forkCenter = vec2(0.13 + radius * 0.87, radius * (0.33 + 0.68 * shear.y)) * smoothstep(0.03, 0.67, down);
@@ -2646,7 +2665,11 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
         gold = mix(uColorDeep, gold, 0.62 + 0.24 * focus);
         gold *= vec3(3.48 + colorTemp * 0.24, 2.19 + colorTemp * 0.11, 0.0);
         vec3 cool = uColorEdge * vec3(0.42, 0.82, 1.08);
-        fragColor = vec4(focused * gold + diffuse * cool, 1.0);
+        #ifdef DEEP_WATER
+          fragColor = vec4(focused * vec3(0.06, 0.64, 1.0) + diffuse * vec3(0.055, 0.33, 0.59), 1.0);
+        #else
+          fragColor = vec4(focused * gold + diffuse * cool, 1.0);
+        #endif
       }
     `,
   });
@@ -2654,9 +2677,9 @@ function createGodRayMaterial(shared: GenshinSharedUniforms): THREE.ShaderMateri
     blending: 'AdditiveBlending',
     softDepthIntersection: true,
     shadowMapOcclusion: true,
-    volumetricSteps: 6,
-    warmCoreCoolEdge: true,
-    coreColorHex: 0xffe0b0,
+    volumetricSteps: deep ? 8 : 6,
+    warmCoreCoolEdge: !deep,
+    coreColorHex: deep ? 0x45ccff : 0xffe0b0,
     edgeColorHex: 0x9fd8ff,
   };
   return mat;

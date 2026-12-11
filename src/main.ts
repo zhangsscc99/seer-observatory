@@ -27,6 +27,7 @@ declare global {
 }
 
 const bootStart = performance.now();
+const initialScene = new URLSearchParams(window.location.search).get('scene') === 'deep' ? 'deep' : 'ocean-star';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const hudMount = document.getElementById('ocean-star-hud') as HTMLElement;
@@ -327,6 +328,7 @@ async function runAssetLoad(): Promise<void> {
     oceanStar.update(0, 0, camera, controls, cam, sfx);
     await oceanStar.prepareFirstFrame(camera);
     oceanStar.reveal();
+    if (initialScene === 'deep') await oceanStar.switchScene(initialScene);
   } catch (error) {
     loadAttemptRunning = false;
     lastLoadError = error instanceof Error ? error.message : String(error);
@@ -375,7 +377,7 @@ function setQuality(tier: QualityTier): Promise<PostProcessStatus> {
 
 // ── Runtime hooks for e2e & visual verification ─────────────────────────────
 window.__seer = {
-  scene: 'ocean-star',
+  get scene() { return oceanStar.sceneId; },
   oceanStar,
   walker: oceanStar.walker,
   robotView,

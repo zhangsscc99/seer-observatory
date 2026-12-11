@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import {
   analyzeBiomeMetrics,
+  analyzeGodRayLayout,
   analyzeOceanStarWalkability,
   BASELINE_FISH_COUNT,
   BIOME_IDS,
@@ -50,6 +51,7 @@ import {
   sweepCameraTerrainCrest,
   terraceLocalToWorld,
   terrainHeightAt,
+  worldTerrainHeightAt,
   WATER_DEPTH_BANDS,
   WORLD_EXPANSION_SPEC,
   type AlgaeRibbonSpec,
@@ -63,6 +65,7 @@ import {
   type FishSchoolSpec,
   type ForegroundFramingReport,
   type GodRayLayoutStats,
+  type VolumetricGodRayShaftSpec,
   type JellyfishSpec,
   type MaterialColorCategory,
   type OceanStarWorld,
@@ -76,13 +79,14 @@ import {
 import { OCEAN_STAR_SCENES, type OceanStarSceneId } from '../game/ocean-star-scenes.ts';
 import { clamp, mulberry32 } from '../game/rng.ts';
 import type { OceanStarStreamConfig } from '../game/ocean-star-streaming.ts';
-import { DEEP_WATER } from '../game/space.ts';
+import { DEEP_WATER, DEEP_WATER_LIFE, DEEP_WATER_LOOK_VIEWS } from '../game/space.ts';
 import type { Sfx } from '../audio/sfx.ts';
 import type { Controls } from '../input/controls.ts';
 import { OCEAN_STAR_PET_ASSET_COUNT, OceanStarPets } from './ocean-star-pets.ts';
 import { OceanStarBattleCamera } from './ocean-star-battle-camera.ts';
-import { applyDeepWaterPalette, buildDeepWaterScene, type DeepWaterScene } from './ocean-star-deep.ts';
+import { buildDeepWaterScene, type DeepWaterScene } from './ocean-star-deep.ts';
 import { OceanStarShadows } from './ocean-star-shadows.ts';
+import { DEEP_WATER_LOOK, DEEP_WATER_QUALITY, deepWaterEmission, type EmissionOcclusion } from './deep-water.ts';
 import type { PostProcessStatus } from './postprocess.ts';
 import { OCEAN_STAR_HIGH_BASELINE, QUALITY_PRESETS, type QualityPreset, type QualityTier } from './quality.ts';
 import type { HeroAnimationSnapshot, HeroSourceState, RobotView } from './robot.ts';
@@ -94,7 +98,9 @@ import {
   InstanceView,
   StaticInstanceBatch,
 } from './assets/ocean-star/instanceVisibility.ts';
-import { enhanceGlbUnderwaterLighting, WATER_REFLECTION_STRENGTH } from './assets/ocean-star/materials.ts';
+import { createGodRayMaterial, enhanceGlbUnderwaterLighting, WATER_REFLECTION_STRENGTH } from './assets/ocean-star/materials.ts';
+import { lightDeepLandmarks } from './assets/ocean-star/deep-landmarks.ts';
+import { HEIGHT_FOG_DEFAULTS } from './assets/ocean-star/fogRig.ts';
 import { OCEAN_STAR_STARTUP_ASSET_COUNT as SCENE_ASSET_COUNT } from './assets/ocean-star/glb-loader.ts';
 import { registerSceneStreaming } from './assets/ocean-star/scene-stream-manifest.ts';
 import { OceanStarStreaming } from './assets/ocean-star/streaming.ts';
@@ -139,6 +145,8 @@ import {
 } from './assets/ocean-star/index.ts';
 
 export const OCEAN_STAR_STARTUP_ASSET_COUNT = SCENE_ASSET_COUNT + OCEAN_STAR_PET_ASSET_COUNT;
+const SHOAL_HEMISPHERE_INTENSITY = 1.04;
+const DEEP_SUN_POSITION = new THREE.Vector3(...DEEP_WATER_LIFE.sunPosition);
 
 export interface OceanStarCameraPreset {
   name: string;
@@ -275,12 +283,15 @@ function makeGlbMesh(
 }
 
 /** Suspended underwater marine snow / plankton motes drifting across the expanded 86m water volume (§7). */
-function buildMarineParticulates(count: number): { points: THREE.Points; count: number } {
+function buildMarineParticulates(count: number, deep = false): { points: THREE.Points; count: number } {
   const rng = mulberry32(8842);
   const positions = new Float32Array(count * 3);
   const coreCount = Math.min(count, 180);
   for (let i = 0; i < count; i++) {
-    if (i < coreCount) {
+    if (deep) {
+      const { min, max } = DEEP_WATER_LIFE.motes;
+      for (let axis = 0; axis < 3; axis++) positions[i * 3 + axis] = min[axis] + rng() * (max[axis] - min[axis]);
+    } else if (i < coreCount) {
       positions[i * 3] = (rng() - 0.5) * 32;
       positions[i * 3 + 1] = 0.4 + rng() * 11.2;
       positions[i * 3 + 2] = -17 + rng() * 28;
@@ -309,9 +320,9 @@ function buildMarineParticulates(count: number): { points: THREE.Points; count: 
   const mat = new THREE.PointsMaterial({
     color: 0xcce0e8,
     map,
-    size: 0.14,
+    size: deep ? DEEP_WATER_LOOK.moteSize : 0.14,
     transparent: true,
-    opacity: 0.44,
+    opacity: deep ? 0.60 : 0.44,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
@@ -422,6 +433,7 @@ export interface BubbleRuntimeReport {
 function buildBubbleStreams(
   mats: OceanStarMaterials,
   world: OceanStarWorld,
+  deep = false,
 ): {
   group: THREE.Group;
   groups: BubbleGroupRuntime[];
@@ -440,7 +452,7 @@ function buildBubbleStreams(
   // Anchor all world.ecology.bubbleSources (core/north/east/south + 360° outer lagoon) + 3 midground A29 vents
   const vents: BubbleVentSpec[] = [];
   for (const src of world.ecology.bubbleSources) {
-    const floorY = terrainHeightAt(src.x, src.z);
+    const floorY = worldTerrainHeightAt(src.x, src.z, world);
     const isCrevice = src.anchorType === 'reef-crevice';
     const ventY = isCrevice ? Math.max(floorY + 0.08, Math.min(src.y, floorY + 0.55)) : floorY + 0.03;
     vents.push({
@@ -464,7 +476,7 @@ function buildBubbleStreams(
     // Orange-coral reef base crevice (central midground train in both portrait & landscape!)
     { x: -0.35, z: -10.4, spanY: 12.4, count: 14, kind: 'crevice' },
   ];
-  for (const ev of extraVents) {
+  for (const ev of deep ? [] : extraVents) {
     const floorY = terrainHeightAt(ev.x, ev.z);
     vents.push({
       biome: biomeAt(ev.x, ev.z),
@@ -570,12 +582,12 @@ function buildBubbleStreams(
         minY: vent.ventY,
         spanY: vent.spanY,
         tier,
-        speed,
+        speed: deep ? speed * DEEP_WATER_LOOK.bubbleRiseScale : speed,
         phase,
         swayPhase,
         swayFreq,
         swayAmp,
-        radius,
+        radius: deep ? radius * 1.14 : radius,
         oblateY,
         wobbleAmp,
         deformAmp,
@@ -916,13 +928,13 @@ function sunShaftTilt(mats: OceanStarMaterials): THREE.Quaternion {
  *   independent length/startY/intensity/colorTemp/0.2-0.5Hz flicker, warm-core (#ffe0b0) -> cool-edge (#9fd8ff)
  * - 20 clustered 360° mid/far horizon shafts + 196 sparse glittering sunlit dust motes inside the core beams.
  */
-function buildVolumetricGodRays(mats: OceanStarMaterials): {
-  mesh: THREE.InstancedMesh;
+function buildVolumetricGodRays(mats: OceanStarMaterials, deep = false): {
+  mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   dustPoints: THREE.Points;
   totalCount: number;
   stats: GodRayLayoutStats;
 } {
-  const layout = buildVolumetricGodRayLayout(GOD_RAY_A46_SPEC.seed);
+  const layout = deep ? buildDeepShaftLayout() : buildVolumetricGodRayLayout(GOD_RAY_A46_SPEC.seed);
   const specs = layout.shafts;
 
   // Back faces bound the view ray. The shader integrates the beam inside this volume.
@@ -945,15 +957,18 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): {
   geo.setAttribute('aShaftParams', new THREE.InstancedBufferAttribute(shaftParams, 4));
   geo.setAttribute('aShaftStyle', new THREE.InstancedBufferAttribute(shaftStyle, 4));
 
-  const mesh = new THREE.InstancedMesh(geo, mats.godRay, specs.length);
-  mesh.name = 'volumetric-god-rays';
+  const material = deep ? createGodRayMaterial(mats.shared, true) : mats.godRay;
+  const mesh = new THREE.InstancedMesh(geo, material, specs.length);
+  mesh.name = deep ? 'deep-volumetric-god-rays' : 'volumetric-god-rays';
   mesh.renderOrder = 3;
   mesh.frustumCulled = false;
   // Layer 2: rendered in dedicated VolumetricGodRayPass with scene DepthTexture + Sun ShadowMap (#05/A46)
   mesh.layers.set(2);
 
   const dummy = new THREE.Object3D();
-  const sunTilt = sunShaftTilt(mats);
+  const sunTilt = deep
+    ? new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), DEEP_SUN_POSITION.clone().normalize())
+    : sunShaftTilt(mats);
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
     dummy.position.set(s.pos[0], s.pos[1], s.pos[2]);
@@ -994,6 +1009,18 @@ function buildVolumetricGodRays(mats: OceanStarMaterials): {
   dustPoints.layers.set(2);
 
   return { mesh, dustPoints, totalCount: specs.length, stats: layout.stats };
+}
+
+function buildDeepShaftLayout(): ReturnType<typeof buildVolumetricGodRayLayout> {
+  const top = OCEAN_STAR.waterSurfaceY;
+  const shafts = DEEP_WATER_LIFE.shafts.map(({ x, z, bottom, radius, tilt, strength }, i): VolumetricGodRayShaftSpec => ({
+    id: i, scope: 'core', clusterId: i, depthLayer: 'mid', pos: [x, (top + bottom) * 0.5, z],
+    diameterScale: radius, height: top - bottom, startY: top,
+    tiltDeg: THREE.MathUtils.radToDeg(tilt), rotZ: -tilt * 0.51, rotX: tilt,
+    phase: 0.81 + i * 1.33, flickerFreqHz: 0.22 + i * 0.03, depthWeight: 0.97,
+    swayAmp: 0.12, intensity: strength, colorTemp: -0.85, edgeSoftness: 0.27,
+  }));
+  return { shafts, dustMotes: [], stats: analyzeGodRayLayout(shafts, 0) };
 }
 
 /**
@@ -1517,6 +1544,14 @@ export class OceanStarController {
   private readonly shallowStreaming: OceanStarStreaming;
   private deep?: DeepWaterScene;
   private activeDeep?: DeepWaterScene;
+  private deepLook?: {
+    emission: EmissionOcclusion;
+    motes: ReturnType<typeof buildMarineParticulates>;
+    bubbles: ReturnType<typeof buildBubbleStreams>;
+    fish: ReturnType<typeof buildFishSchools>;
+    rays: ReturnType<typeof buildVolumetricGodRays>;
+    updateLandmarks: ReturnType<typeof lightDeepLandmarks>;
+  };
   private switchQueue: Promise<OceanStarSceneId> = Promise.resolve(OCEAN_STAR.id);
 
   get world(): OceanStarWorld {
@@ -1547,6 +1582,7 @@ export class OceanStarController {
   private readonly reflectionClearColor = new THREE.Color();
   private readonly portraitReflectionRotation = new THREE.Matrix4().makeRotationZ(-Math.PI / 2);
   private quality: QualityPreset = OCEAN_STAR_HIGH_BASELINE;
+  private qualityTier: QualityTier = 'high';
   private readonly waterReflectionCamera = new THREE.PerspectiveCamera(40, 16 / 9, 0.12, 320);
   private readonly reflDirTmp = new THREE.Vector3();
   private readonly reflLookTmp = new THREE.Vector3();
@@ -1734,7 +1770,7 @@ export class OceanStarController {
     const hemi = new THREE.HemisphereLight(
       OCEAN_STAR_COLOR_SPEC.lighting.hemiSkyHex,
       OCEAN_STAR_COLOR_SPEC.lighting.hemiGroundHex,
-      1.04,
+      SHOAL_HEMISPHERE_INTENSITY,
     );
     hemi.position.set(0, 32, 0);
     this.group.add(hemi);
@@ -2007,6 +2043,7 @@ export class OceanStarController {
 
   applyQualityTier(tier: QualityTier): void {
     const preset = QUALITY_PRESETS[tier];
+    this.qualityTier = tier;
     this.quality = preset;
     this.mats.shared.uQualityLevel.value = preset.shaderLevel;
     this.godRayCount = Math.min(preset.godRayCount, this.godRayTotalCount);
@@ -2016,6 +2053,7 @@ export class OceanStarController {
       Math.floor(this.godRayDustPoints.geometry.attributes.position.count * preset.density.particles));
     this.shallowStreaming.setRadii(preset.streamRadii, tier !== 'high');
     this.deep?.streaming.setRadii(preset.streamRadii, tier !== 'high');
+    this.applyDeepQuality();
 
     const { reflectionSize } = preset;
     this.waterReflectionRT.setSize(reflectionSize?.[0] ?? 1, reflectionSize?.[1] ?? 1);
@@ -2028,6 +2066,34 @@ export class OceanStarController {
     this.mats.shared.uReflectionStrength.value = reflectionSize ? WATER_REFLECTION_STRENGTH : 0;
 
     if (this.rendererRef) this.sunShadows.configure(this.rendererRef, preset.shadow);
+  }
+
+  private applyDeepQuality(): void {
+    if (!this.deepLook) return;
+    const { rays, motes } = this.deepLook;
+    const tier = DEEP_WATER_QUALITY[this.qualityTier];
+    rays.mesh.count = Math.min(tier.shafts, rays.totalCount);
+    rays.mesh.material.uniforms.uDeepSamples.value = tier.samples;
+    motes.points.geometry.setDrawRange(0, Math.floor(motes.count * this.quality.density.particles));
+  }
+
+  private prepareDeepLook(target: DeepWaterScene): void {
+    const emission: EmissionOcclusion = {
+      depth: { value: null }, size: { value: new THREE.Vector2(1, 1) },
+      near: { value: 0.12 }, far: { value: 480 },
+      time: this.mats.timeUniform,
+      visibility: { value: HEIGHT_FOG_DEFAULTS.fogFarEnd * DEEP_WATER_LOOK.visibilityScale },
+    };
+    const motes = buildMarineParticulates(target.world.atmosphere.moteCount, true);
+    motes.points.name = 'deep-marine-motes';
+    const bubbles = buildBubbleStreams(this.mats, target.world, true);
+    const fish = buildFishSchools(this.mats, target.world);
+    const rays = buildVolumetricGodRays(this.mats, true);
+    const updateLandmarks = lightDeepLandmarks(target.root, emission);
+    target.root.add(motes.points, bubbles.group, fish.group, rays.mesh);
+    this.deepLook = { emission, motes, bubbles, fish, rays, updateLandmarks };
+    this.applyDeepQuality();
+    updateLandmarks(0);
   }
 
   /** Prepare the required material and scene assets while the loading screen is visible. */
@@ -2081,16 +2147,19 @@ export class OceanStarController {
     const result = this.switchQueue.then(async () => {
       const renderer = this.rendererRef;
       const camera = this.lastCameraRef;
-      if (!this.revealed || !camera || !renderer) throw new Error('Ocean Star is still loading');
+      const scene = this.sceneRef;
+      if (!this.revealed || !camera || !renderer || !scene) throw new Error('Ocean Star is still loading');
       const previousId = this.sceneId;
       if (id === previousId) return id;
 
       let target: DeepWaterScene | undefined;
       if (id === DEEP_WATER.id) {
         if (!this.deep) {
-          this.deep = buildDeepWaterScene(this.mats, this.streamConfig);
-          this.deep.root.visible = false;
-          this.group.add(this.deep.root);
+          const deep = buildDeepWaterScene(this.mats, this.streamConfig);
+          this.prepareDeepLook(deep);
+          deep.root.visible = false;
+          this.group.add(deep.root);
+          this.deep = deep;
         }
         target = this.deep;
         target.streaming.setRadii(this.quality.streamRadii, this.quality !== OCEAN_STAR_HIGH_BASELINE);
@@ -2119,6 +2188,8 @@ export class OceanStarController {
       this.activeDeep = target;
       if (this.deep) this.deep.root.visible = Boolean(target);
       this.shallowGroup.visible = !target;
+      this.motes.visible = this.godRayMesh.visible = this.godRayDustPoints.visible = !target;
+      this.applyWaterLook(scene, renderer);
       this.streamedShadowRevision = -1;
       this.sunShadows.invalidateFar();
       this.resetToSpawn(this.cameraStateRef);
@@ -3574,8 +3645,9 @@ export class OceanStarController {
     const d = this.animDummy;
     const bounds = this.tmpSphere;
     const { bubbles, fish, particles } = this.quality.density;
+    const life = this.activeDeep ? this.deepLook : undefined;
     // 1) Update all per-biome A29 Fresnel bubble chain groups (reef crevices & sand vents)
-    for (const grp of this.bubbleGroups) {
+    for (const grp of life?.bubbles.groups ?? this.bubbleGroups) {
       grp.instances.begin();
       if (!this.mainInstanceView.intersectsBox(grp.bounds)) {
         grp.instances.end();
@@ -3626,10 +3698,12 @@ export class OceanStarController {
     }
 
     // Subtle swirling sand-dust / silt disturbance around bubble emission vents
-    this.bubbleSandDust.begin();
-    const puffCount = Math.floor(this.bubbleSandPuffs.length * particles);
+    const sandDust = life?.bubbles.sandDust ?? this.bubbleSandDust;
+    const sandPuffs = life?.bubbles.sandPuffs ?? this.bubbleSandPuffs;
+    sandDust.begin();
+    const puffCount = Math.floor(sandPuffs.length * particles);
     for (let i = 0; i < puffCount; i++) {
-      const p = this.bubbleSandPuffs[Math.floor(i / particles)];
+      const p = sandPuffs[Math.floor(i / particles)];
       const frac = (((time * p.speed + p.phase) % 1) + 1) % 1;
       const spread = Math.pow(frac, 0.75) * p.driftRadius;
       const swirlAng = p.driftAngle + frac * 1.4 + Math.sin(time * 1.2 + p.seed * 6.28) * 0.35;
@@ -3646,16 +3720,16 @@ export class OceanStarController {
       d.rotation.set(0, 0, 0);
       d.scale.setScalar(1);
       d.updateMatrix();
-      this.bubbleSandDust.append(d.matrix, lifeAlpha, p.seed, p.kind === 'crevice' ? 1 : 0, curSize);
+      sandDust.append(d.matrix, lifeAlpha, p.seed, p.kind === 'crevice' ? 1 : 0, curSize);
     }
-    this.bubbleSandDust.end();
+    sandDust.end();
 
     // 2) Update all 3 fixed closed-loop fish schools with smooth player-approach scatter
     const heroRef = this.heroInitialized ? this.heroPos : this.walker;
     const scatterInAlpha = dt > 0 ? expDampAlpha(dt, 0.16) : 1.0;
     const regroupAlpha = dt > 0 ? expDampAlpha(dt, 0.95) : 1.0;
 
-    for (const school of this.fishSchools) {
+    for (const school of life?.fish.schools ?? this.fishSchools) {
       school.instances.main.begin();
       school.instances.reflection.begin();
       const count = Math.floor(school.fish.length * fish);
@@ -3702,6 +3776,7 @@ export class OceanStarController {
       school.instances.main.end();
       school.instances.reflection.end();
     }
+    if (life) return;
 
     // 3) Update schooling small fish / reef fry (one compact buffer per view)
     this.smallFishBuffers.main.begin();
@@ -3792,6 +3867,7 @@ export class OceanStarController {
    * Pure `core` weights reproduce the exact REF5/REF6-calibrated baseline with zero drift.
    */
   private applyBiomeAtmosphere(w: BiomeWeights): void {
+    if (this.activeDeep) return;
     const core = BIOME_SPECS.core;
     const north = BIOME_SPECS.north;
     const east = BIOME_SPECS.east;
@@ -3859,7 +3935,7 @@ export class OceanStarController {
     this.mats.shared.uSunColor.value.copy(this.sunLight.color);
 
     // #09/#10 + A45: Crisp bright 3-tier value hierarchy (1.04 core fill keeps meanLuma 135-155 & darkFrac <= 1.5%)
-    const coreHemiIntensity = 1.04;
+    const coreHemiIntensity = SHOAL_HEMISPHERE_INTENSITY;
     const coreHemiSkyHex = OCEAN_STAR_COLOR_SPEC.lighting.hemiSkyHex;
     const coreHemiGroundHex = OCEAN_STAR_COLOR_SPEC.lighting.hemiGroundHex;
     this.hemiLight.intensity =
@@ -3904,6 +3980,52 @@ export class OceanStarController {
     this.mats.shared.uBiomeGodRayMul.value = godRayBoost;
     this.eastGodRayMat.uniforms.uOpacity.value = we * 0.12;
     this.eastGodRayMesh.visible = we > 0.04;
+  }
+
+  private applyWaterLook(scene: THREE.Scene, renderer: THREE.WebGLRenderer): void {
+    const shared = this.mats.shared;
+    const deep = this.activeDeep && this.deepLook;
+    const distance = deep ? DEEP_WATER_LOOK.visibilityScale : 1;
+    const ambient = deep ? DEEP_WATER_LOOK.ambientScale : 1;
+    scene.environmentIntensity = 0.56 * ambient;
+    shared.uFogNearStart.value = HEIGHT_FOG_DEFAULTS.fogNearStart * distance;
+    shared.uFogMidEnd.value = HEIGHT_FOG_DEFAULTS.fogMidEnd * distance;
+    shared.uFogFarEnd.value = HEIGHT_FOG_DEFAULTS.fogFarEnd * distance;
+    shared.uHeightFogNearClear.value = HEIGHT_FOG_DEFAULTS.nearClearDist * distance;
+    shared.uHeightFogBaseY.value = deep ? DEEP_WATER.seabedMinY : HEIGHT_FOG_DEFAULTS.baseY;
+    shared.uHeightFogTopY.value = deep ? -3.5 : HEIGHT_FOG_DEFAULTS.topY;
+
+    if (deep) {
+      deepWaterEmission.set(scene, deep.emission);
+      this.sunLight.position.copy(DEEP_SUN_POSITION);
+      this.sunLight.intensity = OCEAN_STAR_COLOR_SPEC.lighting.sunIntensityCore * 0.59;
+      this.sunLight.color.setHex(0xb1dcff);
+      this.hemiLight.intensity = SHOAL_HEMISPHERE_INTENSITY * ambient;
+      this.hemiLight.color.setHex(0xc4d9f0);
+      this.hemiLight.groundColor.setHex(0x435774);
+      this.scatterFill.intensity = 0.36 * ambient;
+      this.scatterFill.color.setHex(0x9bbfed);
+      this.eastGodRayMesh.visible = false;
+      shared.uSunColor.value.copy(this.sunLight.color);
+      shared.uBiomeLightMul.value = 0.89;
+      shared.uBiomeWaterTint.value.setHex(0xd3e7ff);
+      shared.uBiomeGodRayMul.value = 1.11;
+      shared.uHeightFogMaxDensity.value = 0.40;
+      shared.uFogMidColor.value.setHex(0x284b6c);
+      shared.uFogFarColor.value.setHex(DEEP_WATER_LOOK.fogColor);
+      shared.uHeightFogColor.value.setHex(0x203b59);
+      (scene.fog as THREE.FogExp2).color.setHex(DEEP_WATER_LOOK.fogColor);
+      (scene.fog as THREE.FogExp2).density = 0.0042 / distance;
+      (scene.background as THREE.Color).setHex(DEEP_WATER_LOOK.fogColor);
+    } else {
+      deepWaterEmission.delete(scene);
+      this.sunLight.position.set(-32.0, 123.7, 38.4);
+      this.scatterFill.color.setHex(OCEAN_STAR_COLOR_SPEC.lighting.scatterFillHex);
+      this.applyBiomeAtmosphere(this.activeBiomeWeights);
+    }
+    shared.uSunDirWorld.value.copy(this.sunLight.position).normalize();
+    this.sunShadows.farLight.position.copy(this.sunLight.position);
+    this.sunShadows.configure(renderer, this.quality.shadow);
   }
 
   private updateLod(camPos: THREE.Vector3): void {
@@ -3980,7 +4102,8 @@ export class OceanStarController {
         this.sunShadows.invalidateFar();
       }
     }
-    if (!this.activeDeep) this.bubbleRipples.select('main', views.main, eye, this.heroPos, scale);
+    const ripples = this.activeDeep && this.deepLook ? this.deepLook.bubbles.ripples : this.bubbleRipples;
+    ripples.select('main', views.main, eye, this.heroPos, scale);
   }
 
   /** Move player directly to a walkable coordinate (used by e2e proximity-LOD & exploration tests). */
@@ -4051,7 +4174,7 @@ export class OceanStarController {
     p.y = y;
     p.z = z;
     p.vx = vx;
-    p.vy = vy;
+    p.vy = this.activeDeep ? vy * DEEP_WATER_LOOK.bubbleRiseScale : vy;
     p.vz = vz;
     p.scale0 = scale0;
     p.scale1 = scale0 * 1.35;
@@ -4444,7 +4567,12 @@ export class OceanStarController {
       this.setCameraMode('free-play');
       return true;
     }
-    if (this.activeDeep) return false;
+    if (this.activeDeep) {
+      if (name !== 'deep-overview') return false;
+      const view = (this.lastCameraRef?.aspect ?? 1) < 1 ? DEEP_WATER_LOOK_VIEWS.portrait : DEEP_WATER_LOOK_VIEWS.landscape;
+      this.setCamera([...view.from], [...view.to], view.fov, opts.showHero ?? false);
+      return true;
+    }
     const p = OCEAN_STAR_CAMERA_PRESETS.find((c) => c.name === name);
     if (!p) return false;
     const matchedBiome = BIOME_IDS.find((id) => BIOME_SPECS[id].camera.name === name);
@@ -5351,12 +5479,13 @@ export class OceanStarController {
 
     this.mats.timeUniform.value = time;
     this.waterSurfaceDome.position.copy(camera.position);
-    this.motes.position.y = Math.sin(time * 0.6) * 0.28;
-    this.motes.rotation.y = time * 0.015;
+    const deepLook = this.activeDeep ? this.deepLook : undefined;
+    const motes = deepLook?.motes.points ?? this.motes;
+    motes.position.y = Math.sin(time * 0.6) * 0.28;
+    motes.rotation.y = time * (deepLook ? 0.007 : 0.015);
     // Smooth per-biome atmosphere transition (instant for explicit biome/REF1 presets; smooth 0.32s blend while walking!)
-    if (this.activeDeep) {
-      applyDeepWaterPalette(this.mats.shared, this.sceneRef, this.sunLight, this.hemiLight, this.scatterFill);
-      this.eastGodRayMesh.visible = false;
+    if (deepLook) {
+      deepLook.updateLandmarks(time);
     } else if (this.camOverride?.biomeOverride) {
       const b = this.camOverride.biomeOverride;
       this.applyBiomeAtmosphere({
@@ -5381,7 +5510,7 @@ export class OceanStarController {
     // Commit all three visibility sets and LODs before either camera renders this frame.
     if (this.assembled) this.updateLod(camera.position);
     this.prepareInstancePasses(camera, now);
-    if (!this.activeDeep) this.animateUnderwaterLife(time, safeDt);
+    this.animateUnderwaterLife(time, safeDt);
     this.updateFootParticles(safeDt, time);
     onZoneChange?.(this.walker.zone);
   }
@@ -5610,6 +5739,7 @@ export class OceanStarController {
     sh.uResolution.value.set(Math.max(1, width), Math.max(1, height));
     sh.uCameraNear.value = camera.near;
     sh.uCameraFar.value = camera.far;
+    if (this.deepLook) this.deepLook.rays.mesh.material.depthTest = !depthTex;
 
     if (depthTex) {
       sh.uSceneDepth.value = depthTex;
@@ -5636,6 +5766,26 @@ export class OceanStarController {
 
   getShadowStatus() {
     return this.sunShadows.getStatus();
+  }
+
+  getDeepLookStatus() {
+    const deep = this.activeDeep ? this.deepLook : undefined;
+    if (!deep) return null;
+    return {
+      ambientRatio: this.hemiLight.intensity / SHOAL_HEMISPHERE_INTENSITY,
+      visibilityM: deep.emission.visibility.value,
+      shallowVisibilityM: HEIGHT_FOG_DEFAULTS.fogFarEnd,
+      shafts: deep.rays.mesh.count,
+      shaftSamples: deep.rays.mesh.material.uniforms.uDeepSamples.value as number,
+      particles: deep.motes.points.geometry.drawRange.count,
+      particleSize: (deep.motes.points.material as THREE.PointsMaterial).size,
+      bubbleRiseSpeed: Math.max(...deep.bubbles.items.map((item) => item.speed)),
+      visibleBubbles: deep.bubbles.groups.reduce((count, group) => count + group.instances.mesh.count, 0),
+      fishSchools: deep.fish.schools.length,
+      fishCount: deep.fish.schools.reduce((count, school) => count + Math.floor(school.fish.length * this.quality.density.fish), 0),
+      visibleFish: deep.fish.schools.reduce((count, school) => count + school.instances.main.mesh.count, 0),
+      fishScaleRange: deep.fish.schools.map(({ spec }) => spec.scaleRange),
+    };
   }
 
   /** Dynamic focus target distance (in meters) for depth-aware DOF (#11). */
@@ -5689,13 +5839,17 @@ export class OceanStarController {
     const scene = this.sceneRef;
     if (!renderer || !scene || !this.revealed || !this.quality.reflectionSize) return;
 
+    const deepLook = this.activeDeep ? this.deepLook : undefined;
+    const motes = deepLook?.motes.points ?? this.motes;
+    const bubbleGroup = deepLook?.bubbles.group ?? this.bubbleGroupRoot;
+
     // Hide dome & tiny atmospheric overlays during reflection pass for speed and crisp landmark silhouettes
     const prevDomeVis = this.waterSurfaceDome.visible;
     const prevGodVis = this.godRayMesh.visible;
     const prevGodDustVis = this.godRayDustPoints.visible;
     const prevEastGodVis = this.eastGodRayMesh.visible;
-    const prevMotesVis = this.motes.visible;
-    const prevBubVis = this.bubbleGroupRoot.visible;
+    const prevMotesVis = motes.visible;
+    const prevBubVis = bubbleGroup.visible;
     const prevDustVis = this.footDustMesh.visible;
     const prevFootBubVis = this.footBubbleMesh.visible;
     const prevShadow = renderer.shadowMap.enabled;
@@ -5710,8 +5864,8 @@ export class OceanStarController {
     this.godRayMesh.visible = false;
     this.godRayDustPoints.visible = false;
     this.eastGodRayMesh.visible = false;
-    this.motes.visible = false;
-    this.bubbleGroupRoot.visible = false;
+    motes.visible = false;
+    bubbleGroup.visible = false;
     this.footDustMesh.visible = false;
     this.footBubbleMesh.visible = false;
     // Swap out RT texture before binding RT as framebuffer to guarantee zero WebGL2 feedback loops!
@@ -5739,8 +5893,8 @@ export class OceanStarController {
       this.godRayMesh.visible = prevGodVis;
       this.godRayDustPoints.visible = prevGodDustVis;
       this.eastGodRayMesh.visible = prevEastGodVis;
-      this.motes.visible = prevMotesVis;
-      this.bubbleGroupRoot.visible = prevBubVis;
+      motes.visible = prevMotesVis;
+      bubbleGroup.visible = prevBubVis;
       this.footDustMesh.visible = prevDustVis;
       this.footBubbleMesh.visible = prevFootBubVis;
       this.mats.shared.uReflectionPass.value = 0.0;
