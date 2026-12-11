@@ -121,7 +121,7 @@ export class BattleHud {
               ${POTIONS.map((id) => {
                 const { name, heal } = BATTLE_POTIONS[id];
                 return `<button type="button" class="${BUTTON}" data-potion="${id}">
-                  <span><strong>${name}</strong><small>${heal === 'full' ? '恢复至满' : `+${heal} HP`}</small></span>
+                  <span><strong>${name}</strong><small>恢复 ${heal} 点体力</small></span>
                   <span data-quantity></span>
                 </button>`;
               }).join('')}

@@ -68,8 +68,8 @@ const FIELD_SUPPLIES = '赛尔号 · 探索补给';
 export const BATTLE_POTIONS = {
   'small-potion': { name: '小型体力药剂', heal: 20, description: '为出战精灵恢复 20 点体力。', source: FIELD_SUPPLIES },
   potion: { name: '体力药剂', heal: 50, description: '为出战精灵恢复 50 点体力。', source: FIELD_SUPPLIES },
-  'full-potion': { name: '全恢复药剂', heal: 'full', description: '为出战精灵恢复全部体力。', source: FIELD_SUPPLIES },
-} as const satisfies Record<string, ItemDefinition & { readonly heal: number | 'full' }>;
+  'full-potion': { name: '超级体力药剂', heal: 150, description: '为出战精灵恢复 150 点体力。', source: FIELD_SUPPLIES },
+} as const satisfies Record<string, ItemDefinition & { readonly heal: number }>;
 
 export type BattlePotionId = keyof typeof BATTLE_POTIONS;
 

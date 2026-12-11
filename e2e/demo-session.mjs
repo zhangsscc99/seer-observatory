@@ -154,7 +154,7 @@ export async function verifyDemoSession(browser, url, shotsDir) {
     await page.locator('#osInventoryBtn').tap();
     await page.getByRole('tab', { name: '道具' }).tap();
     const bag = page.getByRole('tabpanel', { name: '道具' });
-    assert.deepEqual(await bag.locator('.inventory-quantity').allTextContents(), ['×3', '×2']);
+    assert.deepEqual(await bag.locator('.inventory-quantity').allTextContents(), ['×3', '×2', '×2']);
     await shoot(page, '02-starter-inventory');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !window.__seer.controls.suspended);

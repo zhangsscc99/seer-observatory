@@ -4,7 +4,7 @@ import {
   BATTLE_CAPTURE_IMPACT_MS, BATTLE_CAPTURE_TURN_MS, BATTLE_HP, BATTLE_IMPACT_MS, BATTLE_INTRO_MS,
   BATTLE_PUSH_MS, BATTLE_TURN_MS, BeierBattle, battleIntro, captureRate, type BattleCommand,
 } from './ocean-star-battle.ts';
-import { CAPSULES, Inventory, PET_SPECIES, type InventoryItemId } from './inventory.ts';
+import { BATTLE_POTIONS, CAPSULES, INVENTORY_ITEMS, Inventory, PET_SPECIES, type InventoryItemId } from './inventory.ts';
 
 const HEAVY = { kind: 'skill', slot: 1 } as const;
 const TACKLE = { kind: 'skill', slot: 2 } as const;
@@ -155,8 +155,8 @@ test('the ultimate capsule catches at full HP and out-of-stock capsules leave th
   assert.equal(battle.choose(HEAVY, BATTLE_CAPTURE_TURN_MS), false);
 });
 
-test('potions heal 20, 50 or to full on impact and decrement their shared stack', () => {
-  for (const [id, expectedHp] of [['small-potion', 24], ['potion', 54], ['full-potion', 64]] as const) {
+test('potions heal on impact, cap recovery at max HP and decrement their shared stack', () => {
+  for (const [id, heal] of [['small-potion', 20], ['potion', 50], ['full-potion', 150]] as const) {
     const inventory = new Inventory();
     const battle = failedThrows(inventory);
     const potion = { kind: 'item', id } as const;
@@ -170,7 +170,7 @@ test('potions heal 20, 50 or to full on impact and decrement their shared stack'
     assert.equal(stock(inventory, id), quantity - 1);
     assert.equal(battle.snapshot.hp.player, 4);
     assert.ok(battle.advance(now + BATTLE_IMPACT_MS));
-    assert.equal(battle.snapshot.hp.player, expectedHp);
+    assert.equal(battle.snapshot.hp.player - 4, Math.min(heal, BATTLE_HP.player - 4));
   }
 
   const inventory = new Inventory();
@@ -180,6 +180,27 @@ test('potions heal 20, 50 or to full on impact and decrement their shared stack'
   assert.ok(battle.choose({ kind: 'item', id: 'small-potion' }, now));
   assert.ok(battle.advance(now + BATTLE_IMPACT_MS));
   assert.equal(battle.snapshot.hp.player, BATTLE_HP.player);
+});
+
+test('A89 Super HP Potion restores exactly 150 when more HP is missing', (t) => {
+  const potion = { kind: 'item', id: 'full-potion' } as const;
+  const definition = BATTLE_POTIONS[potion.id];
+  assert.deepEqual(Object.values(BATTLE_POTIONS).map(({ name }) => name), ['小型体力药剂', '体力药剂', '超级体力药剂']);
+  assert.match(definition.description, /恢复 150 点体力/);
+  assert.equal(INVENTORY_ITEMS[potion.id], definition);
+
+  const inventory = new Inventory();
+  const battle = new BeierBattle(inventory);
+  const hpBefore = battle.snapshot.hp.player;
+  const quantity = stock(inventory, potion.id);
+  const originalMaxHp = BATTLE_HP.player;
+  Object.defineProperty(BATTLE_HP, 'player', { value: hpBefore + 200 });
+  t.after(() => Object.defineProperty(BATTLE_HP, 'player', { value: originalMaxHp }));
+
+  assert.ok(battle.choose(potion, 0));
+  assert.ok(battle.advance(BATTLE_IMPACT_MS));
+  assert.equal(battle.snapshot.hp.player - hpBefore, 150);
+  assert.equal(stock(inventory, potion.id), quantity - 1);
 });
 
 test('victory, defeat and fleeing all stop subsequent commands', () => {
