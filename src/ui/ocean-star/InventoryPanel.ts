@@ -302,6 +302,11 @@ export class InventoryPanel {
 
   private renderInventory(state: InventoryState): void {
     if (!state.pets.some(({ id }) => id === this.pet)) this.pet = state.equippedPet;
+    for (const count of this.panels.codex.querySelectorAll<HTMLElement>('[data-codex-captures]')) {
+      const captured = state.captures.filter(({ pet }) => pet === count.dataset.codexCaptures).length;
+      count.textContent = captured ? `已收服 ${captured} 只` : '';
+      count.hidden = captured === 0;
+    }
     this.renderRoster(state.pets);
     this.renderPet(state);
     renderTools(this.tabPanels.tools, state.items, this.tool);

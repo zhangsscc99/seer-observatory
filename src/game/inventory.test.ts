@@ -75,6 +75,7 @@ test('inventory preserves trained pets and tools when migrating a legacy save', 
       { id: 'chip', quantity: 2, pickedUpAt: 90 },
     ],
     scans: ['coral-forest'],
+    captures: [],
   };
   const retired = ['shell', 'coral', 'crystal', 'kelp'].map((id) => ({ id, quantity: 4, pickedUpAt: 120 }));
   storage.setItem(legacyStorageKey, JSON.stringify({ ...expected, items: [...retired, ...expected.items], autoRotate: false }));
@@ -93,6 +94,7 @@ test('inventory grants a missing Beier once when migrating a legacy save', () =>
   assert.deepEqual(migrated.snapshot, {
     pets: [savedPet, { id: 'beier', level: 8, xp: 0, xpNext: 300 }],
     equippedPet: 'yanhuohou', items: [], scans: ['coral-forest'],
+    captures: [],
   });
   assert.equal(migrated.removePet('beier'), true);
   assert.deepEqual(new Inventory(storage).snapshot.pets, [savedPet]);
@@ -109,4 +111,22 @@ test('inventory recovers from malformed or inaccessible storage', () => {
   });
   assert.equal(denied.equipPet('beier'), true);
   assert.equal(denied.snapshot.pets.length, 2);
+});
+
+test('individual Beier captures grow the codex once and persist alongside the species roster', () => {
+  const storage = memoryStorage();
+  const inventory = new Inventory(storage);
+  assert.equal(inventory.recordPetCapture('beier', ''), false);
+  assert.equal(inventory.recordPetCapture('beier', 'ocean-star:beier:3'), true);
+  assert.equal(inventory.recordPetCapture('beier', 'ocean-star:beier:3'), false);
+  assert.equal(inventory.snapshot.pets.filter(({ id }) => id === 'beier').length, 1);
+  assert.deepEqual(inventory.snapshot.captures, [{ pet: 'beier', encounterId: 'ocean-star:beier:3' }]);
+
+  const restored = new Inventory(storage);
+  assert.equal(restored.recordPetCapture('beier', 'ocean-star:beier:3'), false);
+  assert.equal(restored.removePet('beier'), true);
+  assert.equal(restored.recordPetCapture('beier', 'ocean-star:beier:8'), true);
+  assert.equal(restored.snapshot.pets.filter(({ id }) => id === 'beier').length, 1);
+  assert.equal(restored.snapshot.captures.length, 2);
+  assert.deepEqual(new Inventory(storage).snapshot, restored.snapshot);
 });

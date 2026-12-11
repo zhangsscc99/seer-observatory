@@ -64,6 +64,13 @@ export interface PostProcessStatus {
   lodScale: number;
 }
 
+export interface BattleLens {
+  distortion: number;
+  vignette: number;
+  flash: number;
+  shockRadius: number;
+}
+
 const VIGNETTE_STRENGTH = 0.08;
 
 // ── 1. Scene Render + 12-Sample Indigo-Tinted Underwater SSAO Pass (#09 + A44) ──
@@ -778,17 +785,27 @@ class OceanStarOutputPass extends OutputPass {
     super();
     this.uniforms.uTexel = { value: new THREE.Vector2() };
     this.uniforms.uStrength = { value: 0 };
+    this.uniforms.uBattleDistortion = { value: 1 };
+    this.uniforms.uBattleVignette = { value: 0 };
+    this.uniforms.uBattleFlash = { value: 0 };
+    this.uniforms.uBattleShockRadius = { value: 0 };
+    this.uniforms.uBattleCenter = { value: new THREE.Vector2(0.5, 0.5) };
     this.material.fragmentShader = this.material.fragmentShader
       .replace('void main() {', /* glsl */ `
     uniform vec2 uTexel;
     uniform float uStrength;
+    uniform float uBattleDistortion;
+    uniform float uBattleVignette;
+    uniform float uBattleFlash;
+    uniform float uBattleShockRadius;
+    uniform vec2 uBattleCenter;
 
-    vec3 contrastAdaptiveSharpen(vec3 centerColor) {
+    vec3 contrastAdaptiveSharpen(vec3 centerColor, vec2 sampleUv) {
       vec4 center = vec4(centerColor, 1.0);
-      vec3 north = texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb;
-      vec3 south = texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
-      vec3 east = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb;
-      vec3 west = texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb;
+      vec3 north = texture2D(tDiffuse, sampleUv + vec2(0.0, uTexel.y)).rgb;
+      vec3 south = texture2D(tDiffuse, sampleUv - vec2(0.0, uTexel.y)).rgb;
+      vec3 east = texture2D(tDiffuse, sampleUv + vec2(uTexel.x, 0.0)).rgb;
+      vec3 west = texture2D(tDiffuse, sampleUv - vec2(uTexel.x, 0.0)).rgb;
       vec3 lo = min(center.rgb, min(min(north, south), min(east, west)));
       vec3 hi = max(center.rgb, max(max(north, south), max(east, west)));
       // CAS cross filter: adapt the negative lobe to the available local contrast headroom.
@@ -800,8 +817,25 @@ class OceanStarOutputPass extends OutputPass {
     }
     void main() {`)
       .replace('gl_FragColor = texture2D( tDiffuse, vUv );', /* glsl */ `
-        gl_FragColor = texture2D(tDiffuse, vUv);
-        if (uStrength > 0.0) gl_FragColor.rgb = contrastAdaptiveSharpen(gl_FragColor.rgb);
+        vec2 radial = vUv * 2.0 - 1.0;
+        float r2 = dot(radial, radial) * 0.5;
+        vec2 sampleUv = vUv;
+        if (uBattleDistortion > 1.0) {
+          sampleUv = 0.5 + (vUv - 0.5) / (1.0 + (uBattleDistortion - 1.0) * r2);
+        }
+        gl_FragColor = texture2D(tDiffuse, sampleUv);
+        if (uStrength > 0.0) gl_FragColor.rgb = contrastAdaptiveSharpen(gl_FragColor.rgb, sampleUv);
+        if (uBattleVignette > 0.0) {
+          gl_FragColor.rgb *= 1.0 - uBattleVignette * smoothstep(0.16, 0.90, r2);
+        }
+        if (uBattleFlash > 0.0) {
+          vec2 delta = (sampleUv - uBattleCenter) * max(vec2(1.0), uTexel.yx / uTexel);
+          float radius = length(delta);
+          float core = exp(-radius * radius * 15.0);
+          float ring = 1.0 - smoothstep(0.008, 0.068, abs(radius - uBattleShockRadius));
+          float beam = exp(-abs(delta.y) * 44.0 - abs(delta.x) * 4.0);
+          gl_FragColor.rgb += vec3(0.88, 0.97, 1.0) * uBattleFlash * (0.12 + core * 1.18 + ring * 0.29 + beam * 0.48);
+        }
       `);
   }
 }
@@ -897,6 +931,23 @@ export class OceanStarPostPipeline {
     this.hooks.onPrepareVolumetrics = hooks.onPrepareVolumetrics;
     this.hooks.getFocusDistance = hooks.getFocusDistance;
     this.hooks.renderNameplates = hooks.renderNameplates;
+  }
+
+  setBattleLens(lens?: BattleLens, center?: THREE.Vector2): void {
+    const uniforms = this.outputPass.uniforms;
+    uniforms.uBattleDistortion.value = lens?.distortion ?? 1;
+    uniforms.uBattleVignette.value = lens?.vignette ?? 0;
+    uniforms.uBattleFlash.value = lens?.flash ?? 0;
+    uniforms.uBattleShockRadius.value = lens?.shockRadius ?? 0;
+    if (center) uniforms.uBattleCenter.value.copy(center);
+  }
+
+  getBattleLens(): BattleLens {
+    const { uBattleDistortion, uBattleVignette, uBattleFlash, uBattleShockRadius } = this.outputPass.uniforms;
+    return {
+      distortion: uBattleDistortion.value, vignette: uBattleVignette.value,
+      flash: uBattleFlash.value, shockRadius: uBattleShockRadius.value,
+    };
   }
 
   getTier(): QualityTier {

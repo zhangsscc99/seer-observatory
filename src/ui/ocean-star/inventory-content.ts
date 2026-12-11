@@ -113,6 +113,7 @@ export function renderCodex(panel: HTMLElement, thumbnails: Record<PetId, string
             <p class="inventory-codex-meta"><strong>${species.element}</strong><span>${species.role}</span></p>
             <p>${species.habits}</p>
             <dl><div><dt>栖息地</dt><dd>${species.habitat}</dd></div></dl>
+            <p data-codex-captures="${id}" hidden></p>
           </div>
         </li>`;
       }).join('')}

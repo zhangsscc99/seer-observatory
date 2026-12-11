@@ -11,6 +11,7 @@ import { Sfx } from './audio/sfx.ts';
 import { Inventory } from './game/inventory.ts';
 import { OCEAN_STAR_CAMERAS, type CameraMode } from './game/ocean-star.ts';
 import { Controls } from './input/controls.ts';
+import { OceanStarBattle } from './ocean-star-battle.ts';
 import { OCEAN_STAR_STARTUP_ASSET_COUNT, OceanStarController, type OceanStarCameraState } from './render/ocean-star.ts';
 import { OceanStarPostPipeline, type PostProcessStatus } from './render/postprocess.ts';
 import { OCEAN_STAR_HIGH_BASELINE, readQualityTier, saveQualityTier, type QualityTier } from './render/quality.ts';
@@ -85,7 +86,7 @@ post.setHooks({
     oceanStar.syncVolumetricUniforms(camRef, depthTex, w, h);
   },
   getFocusDistance: (camRef) => oceanStar.getFocusTargetDistance(camRef),
-  renderNameplates: (rendererRef, camRef, depth) => oceanStar.pets.nameplates?.render(rendererRef, camRef, depth),
+  renderNameplates: (rendererRef, camRef, depth) => battle.active ? undefined : oceanStar.pets.nameplates?.render(rendererRef, camRef, depth),
 });
 oceanStar.applyQualityTier(initialQuality);
 
@@ -106,6 +107,7 @@ const hud = new OceanStarHud({
     return sfx.muted;
   },
   onReset() {
+    if (battle.active) return;
     sfx.unlock();
     oceanStar.resetToSpawn(cam);
     sfx.play('confirm');
@@ -125,7 +127,11 @@ const hud = new OceanStarHud({
   },
 });
 const inventory = new Inventory();
-const inventoryPanel = new InventoryPanel(inventory, hud.touchPad.bottomCluster, (open) => controls.setSuspended(open));
+const inventoryPanel = new InventoryPanel(inventory, hud.touchPad.bottomCluster, (open) => controls.setSuspended(open || battle.active));
+const battle = new OceanStarBattle({
+  mount: hudMount, canvas, camera, hero: robotView.group, oceanStar, post, inventory, controls, sfx,
+  canStart: () => isReady && !inventoryPanel.isOpen && !controls.suspended,
+});
 
 // ── WebGL context loss/restore wiring (unified glassmorphism overlays) ─────
 canvas.addEventListener('webglcontextlost', (e) => {
@@ -144,12 +150,13 @@ controls.onAnyGesture = () => {
   sfx.unlock();
 };
 controls.onReset = () => {
-  if (!isReady) return;
+  if (!isReady || battle.active) return;
   oceanStar.resetToSpawn(cam);
   sfx.play('confirm');
   hud.showToast('已回到起点');
 };
 window.addEventListener('keydown', (e) => {
+  if (battle.active) return;
   if ((isReady && inventoryPanel.handleShortcut(e)) || inventoryPanel.isOpen) return;
   if (e.code === 'KeyM') {
     sfx.unlock();
@@ -260,7 +267,8 @@ function renderOneFrame(now: number): void {
   }
 
   controls.poll();
-  oceanStar.update(time, dt, camera, controls, cam, sfx, (zone) => hud.setZone(zone), now);
+  const battleFrame = battle.prepareFrame(now);
+  oceanStar.update(time, dt, camera, controls, cam, sfx, (zone) => hud.setZone(zone), now, battleFrame);
   oceanStar.renderWaterReflection();
   hud.setMoveState({
     running: controls.run,
@@ -272,6 +280,7 @@ function renderOneFrame(now: number): void {
   });
 
   post.render();
+  battle.finishFrame();
   inventoryPanel.renderPreview(now);
   window.__frames++;
   if (isReady) hud.quality?.recordFrame(now);
@@ -373,6 +382,7 @@ window.__seer = {
   hud,
   inventory,
   inventoryPanel,
+  battle,
   loadingScreen,
   post,
   cam,
