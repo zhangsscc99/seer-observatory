@@ -9,6 +9,7 @@ const PRESETS = {
 const FPS_WINDOW_MS = 1000;
 
 export class QualityControls {
+  readonly toolbar = document.createElement('div');
   readonly settings = document.createElement('button');
   readonly panel = document.createElement('section');
   readonly fps = document.createElement('button');
@@ -94,6 +95,9 @@ export class QualityControls {
       this.setFpsMode(this.fpsMode === 'fps' ? 'detailed' : 'hidden');
       if (this.fps.hidden) this.settings.focus({ preventScroll: true });
     });
+    this.toolbar.className = 'os-quality-toolbar';
+    this.toolbar.append(this.fps, this.settings);
+
     this.restoreFps.type = 'button';
     this.restoreFps.className = 'os-btn os-restore-fps os-glass';
     this.restoreFps.append(iconPulse(), '显示帧率');

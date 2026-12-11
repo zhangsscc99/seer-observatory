@@ -20,8 +20,11 @@
 }
 
 #ocean-star-hud {
-  --os-pad-size: calc(var(--os-grid) * 5);
-  --os-location-width: calc(100% - var(--os-sl) - var(--os-sr) - 3 * var(--os-touch-min) - 5 * var(--os-grid));
+  --os-control-gap: 8px;
+  --os-top-button-size: calc(var(--os-touch-min) + 4px);
+  --os-pad-size: clamp(var(--os-touch-min), 15.4vw, var(--os-grid) * 5);
+  --os-location-width: calc(100% - var(--os-sl) - var(--os-sr) - 2 * var(--os-top-button-size) - 3 * var(--os-grid) - var(--os-control-gap));
+  --os-quality-toolbar-top: calc(var(--os-grid) + var(--os-st) + var(--os-top-button-size) + var(--os-control-gap));
   position: fixed;
   inset: 0;
   z-index: 10;
@@ -61,35 +64,43 @@
   flex: none;
 }
 
-.os-zone-banner {
+.os-location {
   position: absolute;
   inset: calc(var(--os-grid) + var(--os-st)) auto auto calc(var(--os-grid) + var(--os-sl));
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--os-grid);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
   max-width: var(--os-location-width);
-  min-height: calc(var(--os-grid) * 6);
-  padding: var(--os-grid);
 }
 
-.os-zone-mark,
+.os-zone-banner {
+  max-width: 100%;
+  padding: 9px clamp(8px, 3.6vw, 14px);
+}
+
 .os-fps .os-icon {
   color: var(--os-indicator);
 }
 
-.os-zone-heading {
+.os-zone-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   margin: 0;
-  font-size: 22px;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 .os-zone-sub {
   display: flex;
   align-items: center;
   gap: 6px;
+  margin-top: 4px;
   color: var(--os-text-secondary);
+  font-size: clamp(10px, 3.1vw, 12px);
+  line-height: 1.3;
 }
 
 .os-zone-heading,
@@ -102,27 +113,56 @@
 .os-zone-dot,
 .os-move-status-dot {
   flex: none;
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--os-indicator);
 }
 
 .os-top-actions,
+.os-quality-toolbar,
 .os-bottom-actions {
-  position: absolute;
-  right: calc(var(--os-grid) + var(--os-sr));
   display: flex;
   align-items: center;
-  gap: var(--os-grid);
+  gap: var(--os-control-gap);
+}
+
+.os-top-actions,
+.os-quality-toolbar {
+  position: absolute;
+  right: calc(var(--os-grid) + var(--os-sr));
 }
 
 .os-top-actions {
   top: calc(var(--os-grid) + var(--os-st));
 }
 
+.os-quality-toolbar {
+  top: var(--os-quality-toolbar-top);
+}
+
+.os-bottom-row {
+  position: absolute;
+  inset: auto calc(var(--os-grid) + var(--os-sr)) calc(var(--os-grid) + 4px + var(--os-sb)) calc(var(--os-grid) + var(--os-sl));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--os-control-gap);
+}
+
 .os-bottom-actions {
-  bottom: calc(var(--os-grid) + var(--os-sb));
+  position: relative;
+  margin-inline-start: auto;
+}
+
+.os-controls-hint {
+  margin-bottom: 6px;
+  padding: 7px clamp(8px, 3vw, 12px);
+  border-radius: 999px;
+  font-size: clamp(10px, 3.1vw, 12px);
+  letter-spacing: 0;
+  white-space: nowrap;
 }
 
 .os-inventory-trigger {
@@ -160,6 +200,17 @@
   padding: 0;
 }
 
+.os-top-actions .os-btn-icon,
+.os-quality-toolbar .os-btn-icon,
+.os-action-pad-btn:not(.os-inventory-trigger) {
+  border-radius: 50%;
+}
+
+.os-top-actions .os-btn-icon {
+  width: var(--os-top-button-size);
+  height: var(--os-top-button-size);
+}
+
 @media (hover: hover) {
   .os-btn:hover {
     background-color: var(--os-glass-bg-hover);
@@ -185,9 +236,9 @@
 }
 
 .os-fps {
-  position: absolute;
-  top: calc(var(--os-grid) * 2 + var(--os-st) + var(--os-touch-min));
-  right: calc(var(--os-grid) + var(--os-sr));
+  padding-inline: 10px;
+  border-radius: 999px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -201,7 +252,7 @@
 }
 
 .os-quality-panel {
-  --os-quality-top: calc(var(--os-grid) * 3 + var(--os-st) + var(--os-touch-min) * 2);
+  --os-quality-top: calc(var(--os-quality-toolbar-top) + var(--os-touch-min) + var(--os-grid));
   position: fixed;
   inset: var(--os-quality-top) calc(var(--os-grid) + var(--os-sr)) auto auto;
   width: min(360px, calc(100vw - var(--os-grid) * 2 - var(--os-sl) - var(--os-sr)));
@@ -313,6 +364,8 @@
   flex-direction: column;
   gap: 3px;
   padding: 0;
+  font-size: 12px;
+  font-weight: 600;
   line-height: 1.15;
   touch-action: none;
 }
@@ -322,17 +375,22 @@
 }
 
 .os-move-status {
-  position: absolute;
-  top: calc(var(--os-grid) * 8 + var(--os-st));
-  left: calc(var(--os-grid) + var(--os-sl));
   display: flex;
   align-items: center;
   gap: 6px;
-  width: min(168px, var(--os-location-width));
-  min-height: calc(var(--os-grid) * 3);
-  padding: 6px var(--os-grid);
+  max-width: 100%;
+  min-height: 28px;
+  padding: 4px var(--os-grid);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
   transition: opacity 160ms ease, transform 160ms ease, visibility 160ms ease;
+}
+
+.os-move-status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .os-move-status.is-hidden {
@@ -466,9 +524,58 @@
   transform: translate(-50%, -50%);
 }
 
-/* Keep the existing HUD backdrop behind the bag and the loading reveal. */
+/* Use a compact halo for white text over the brighter gameplay glass. */
+body:not(:has(> #osInventory[open], #osLoadingScreen:not([hidden]))) {
+  #ocean-star-hud > :not(#osLoadingOverlay) {
+    --os-text-primary: #fff;
+    --os-text-secondary: #fff;
+    --os-indicator: #fff;
+    --os-hud-halo: 0 0 1px rgb(8 18 32 / 0.78);
+    --os-text-shadow: 0 1px 2px rgb(8 18 32 / 0.42), var(--os-hud-halo), var(--os-hud-halo),
+      0 0 6px rgb(0 0 0 / 0.25);
+    color: var(--os-text-primary);
+    text-shadow: var(--os-text-shadow);
+  }
+
+  #ocean-star-hud .os-glass:not(:where(#osLoadingOverlay *)) {
+    --os-hud-glass-alpha: 0.08;
+    --os-hud-backdrop: var(--os-hud-filter, blur(16px) saturate(1.05) brightness(0.82));
+    background-color: rgb(255 255 255 / var(--os-hud-glass-alpha));
+    background-image: var(--os-hud-shade, none);
+    border-color: var(--os-border);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+    -webkit-backdrop-filter: var(--os-hud-backdrop);
+    backdrop-filter: var(--os-hud-backdrop);
+  }
+
+  #ocean-star-hud :is(.os-action-pad-btn, .os-zone-banner, .os-quality-panel, .os-quality-option[aria-pressed='true']) {
+    --os-hud-glass-alpha: 0.14;
+  }
+
+  #osQualityPanel .os-glass {
+    --os-hud-filter: none;
+    --os-hud-shade: none;
+  }
+
+  #ocean-star-hud .os-icon:not(#osLoadingOverlay *) {
+    filter: drop-shadow(0 1px 1px rgb(8 18 32 / 0.42));
+  }
+
+  #ocean-star-hud .os-btn:not(#osLoadingOverlay *) {
+    transition-property: transform;
+  }
+}
+
+:root[data-os-glass='fallback'] #ocean-star-hud {
+  --os-hud-filter: none;
+  --os-hud-shade: linear-gradient(rgb(0 0 0 / 0.62), rgb(0 0 0 / 0.62));
+
+  #osQualityPanel {
+    --os-hud-shade: linear-gradient(rgb(0 0 0 / 0.72), rgb(0 0 0 / 0.72));
+  }
+}
+
 :root[data-os-glass='blur'] body:not(:has(> #osInventory[open], #osLoadingScreen:not([hidden]))) {
-  #ocean-star-hud .os-glass:not(.os-overlay *),
   .os-stick,
   .os-stick-knob {
     --os-hud-glass-alpha: 0.08;
@@ -477,38 +584,16 @@
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
     -webkit-backdrop-filter: blur(16px) saturate(1.05);
     backdrop-filter: blur(16px) saturate(1.05);
-    color: #fff;
-    -webkit-text-stroke: 2px rgb(0 0 0 / 0.72);
-    paint-order: stroke fill;
-    text-shadow: none;
   }
 
-  #ocean-star-hud :is(.os-action-pad-btn, .os-zone-banner, .os-quality-panel, .os-quality-option[aria-pressed='true']),
   .os-stick-knob {
     --os-hud-glass-alpha: 0.14;
-  }
-
-  #ocean-star-hud .os-glass:not(.os-overlay *) > .os-icon {
-    filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.55));
-  }
-
-  #ocean-star-hud :is(.os-zone-sub, .os-btn.is-muted, .os-quality-summary, .os-quality-detail):not(.os-overlay *) {
-    color: rgb(255 255 255 / 0.92);
-  }
-
-  #ocean-star-hud .os-btn:not(.os-overlay *) {
-    transition-property: transform;
   }
 }
 
 @media (orientation: portrait) and (max-width: 375px) {
-  #ocean-star-hud {
-    --os-pad-size: var(--os-touch-min);
-  }
-
-  .os-move-status {
-    top: calc(var(--os-grid) * 11 + var(--os-st));
-    width: 168px;
+  #ocean-star-hud:has(#osFps[data-detailed]) {
+    --os-quality-toolbar-top: calc(var(--os-grid) * 6 + var(--os-st) + var(--os-touch-min));
   }
 
   .os-quality-panel {
@@ -516,25 +601,8 @@
   }
 }
 
-@media (orientation: portrait) {
-  .os-zone-heading {
-    font-size: 20px;
-  }
-}
-
-@media (orientation: portrait) and (max-width: 350px) {
-  .os-zone-banner {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .os-zone-mark {
-    display: none;
-  }
-}
-
 @media (orientation: landscape) and (max-height: 480px) {
   .os-quality-panel {
-    --os-quality-top: calc(var(--os-grid) * 2 + var(--os-st) + var(--os-touch-min));
     padding: var(--os-grid);
   }
 

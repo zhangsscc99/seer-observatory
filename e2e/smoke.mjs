@@ -21,7 +21,8 @@ import { verifyInventory } from './inventory.mjs';
 import { verifyCompanionFollow, verifyOceanStarPets } from './ocean-star-pets.mjs';
 import { verifyQualityControls } from './quality.mjs';
 import {
-  captureLoadingCompletion, installLoadingProbe, verifyLoadingProgress, verifyLoadingReveal, verifyNoUiEmoji, verifyPortraitHud, verifySettingsUi,
+  captureLoadingCompletion, installLoadingProbe, verifyHudForeground, verifyLoadingProgress, verifyLoadingReveal,
+  verifyNoUiEmoji, verifyPortraitHud, verifySettingsUi,
 } from './ui.mjs';
 
 const { chromium } = await import('playwright');
@@ -2184,10 +2185,14 @@ try {
   await verifyPerformance(page);
   const follow = await verifyCompanionFollow(page);
   step(`A61 10s follow: distance σ=${follow.deviation.toFixed(3)}m, peak speed=${(follow.petSpeed / follow.playerSpeed).toFixed(3)}× hero, max step=${follow.maxStep.toFixed(3)}m, clearance ≥${follow.closest.toFixed(3)}m, zero cropped portrait frames at full zoom-out`);
-  const hudContrast = await verifyPortraitHud(page, uiShotsDir);
-  step(`A62 portrait HUD white glass, no controls hint, custom icons, press scale and tabular numbers verified, contrast >= ${hudContrast.toFixed(2)}:1`);
-  const settingsContrast = await verifySettingsUi(page, uiShotsDir);
-  step(`A62 portrait settings white glass, controls and safe area verified, contrast >= ${settingsContrast.toFixed(2)}:1`);
+  await verifyPortraitHud(page, uiShotsDir);
+  step('A65 portrait HUD: location, reset/sound, help and three round action buttons in reference positions');
+  await verifySettingsUi(page, uiShotsDir);
+  step('A62 portrait settings white glass, controls and safe area verified');
+  const foreground = await verifyHudForeground(page);
+  for (const [state, { count, sceneContrast, whiteContrast }] of Object.entries(foreground)) {
+    step(`A64 ${state}: ${count}/${count} visible text nodes white, contrast ≥${sceneContrast.toFixed(2)}:1 in game and ≥${whiteContrast.toFixed(2)}:1 over white`);
+  }
   await verifyQualityControls(page, shotsDir);
   step('A50/A51 medium default, saved tier, once-per-second FPS, 3 real rendering profiles, textured next frame and stable player/camera');
   await page.keyboard.press('Escape');

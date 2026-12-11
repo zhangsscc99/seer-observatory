@@ -1,5 +1,3 @@
-import type { ZoneId } from '../../game/ocean-star.ts';
-
 export const OCEAN_STAR_THEME = {
   surface: 'rgba(255, 255, 255, 0.14)',
   surfaceHover: 'rgba(255, 255, 255, 0.16)',
@@ -62,17 +60,6 @@ export const OCEAN_STAR_CSS_VARS: Readonly<Record<string, string>> = {
   '--os-indicator': OCEAN_STAR_THEME.indicator,
   '--os-scrim': OCEAN_STAR_THEME.overlayScrim,
   '--os-touch-min': OCEAN_STAR_THEME.touchMin,
-};
-
-export interface ZoneVisual {
-  shortName: string;
-  markerOpacity: number;
-}
-
-export const ZONE_VISUALS: Record<ZoneId, ZoneVisual> = {
-  'left-cliff': { shortName: '左岩壁区', markerOpacity: 0.92 },
-  'center-path': { shortName: '中央沙路', markerOpacity: 0.84 },
-  'right-terrace': { shortName: '右台地区', markerOpacity: 0.92 },
 };
 
 /** Select the glass fallback for constrained devices or reduced transparency. */

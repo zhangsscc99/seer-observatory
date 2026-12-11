@@ -129,9 +129,9 @@ export async function verifyQualityControls(page, shotsDir) {
     const action = document.getElementById('osQualityBtn').getBoundingClientRect();
     css.removeProperty('--os-st');
     css.removeProperty('--os-sr');
-    return { top: rect.top, height: rect.height, rightInset: innerWidth - rect.right, actionBottom: action.bottom };
+    return { top: rect.top, height: rect.height, right: rect.right, actionTop: action.top, actionLeft: action.left, rightInset: innerWidth - action.right };
   });
-  assert.ok(bounds.top > bounds.actionBottom && bounds.rightInset >= 30 && bounds.height >= 48);
+  assert.ok(bounds.top === bounds.actionTop && bounds.right < bounds.actionLeft && bounds.rightInset >= 30 && bounds.height >= 48);
   await screenshot('fps');
   await fps.click();
   assert.equal(await fps.isVisible(), false);

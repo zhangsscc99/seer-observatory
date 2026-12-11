@@ -60,9 +60,7 @@ export function iconClose(size = 20): SVGSVGElement {
 
 export function iconQualityLayers(count: number, size = 24): SVGSVGElement {
   const paths = ['M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z', 'm3 12 9 4.5 9-4.5', 'm3 16.5 9 4.5 9-4.5'];
-  return createIcon(size, paths.map((d, index) => ({
-    tag: 'path', attrs: { d, 'stroke-opacity': index < count ? '1' : '.26' },
-  })));
+  return createIcon(size, paths.slice(0, count).map((d) => ({ tag: 'path', attrs: { d } })));
 }
 
 export function iconCheck(size = 14): SVGSVGElement {
@@ -89,7 +87,7 @@ export function iconVolumeMuted(size = 20): SVGSVGElement {
 
 export function iconCompass(size = 14): SVGSVGElement {
   return createIcon(size, [
-    { tag: 'circle', attrs: { cx: '12', cy: '12', r: '8', 'stroke-opacity': '.6' } },
+    { tag: 'circle', attrs: { cx: '12', cy: '12', r: '8' } },
     { tag: 'path', attrs: { d: 'M12 2v4m0 12v4M2 12h4m12 0h4' } },
     { tag: 'path', attrs: { d: 'm15.9 8.1-2.2 5.6-5.6 2.2 2.2-5.6 5.6-2.2Z', fill: 'currentColor', stroke: 'none' } },
   ]);
@@ -98,7 +96,7 @@ export function iconCompass(size = 14): SVGSVGElement {
 export function iconSprint(size = 15): SVGSVGElement {
   return createIcon(size, [
     { tag: 'path', attrs: { d: 'm5 7 5 5-5 5m6-11 6 6-6 6' } },
-    { tag: 'path', attrs: { d: 'M17 12h3', 'stroke-opacity': '.55' } },
+    { tag: 'path', attrs: { d: 'M17 12h3' } },
   ]);
 }
 
