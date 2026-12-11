@@ -1403,6 +1403,17 @@ export class OceanStarGlbBank {
 
 export const oceanStarGlbBank = new OceanStarGlbBank();
 
+/** Reuse a loaded GLB's geometry and maps with scene-specific color calibration. */
+export function createOceanStarGlbVariant(
+  asset: LoadedGlbAsset, mats: OceanStarMaterials, calibration: Partial<GlbCalibration>, name: string,
+): THREE.MeshToonMaterial {
+  const material = createCalibratedToonMaterial(
+    asset.material, { ...SPEC_BY_ID.get(asset.id)!.calibration, ...calibration }, mats, asset.id, asset.material.aoMap,
+  );
+  material.name = name;
+  return material;
+}
+
 let cc0ShellPromise: Promise<LoadedGlbAsset> | undefined;
 
 /** Real Poly Haven CC0 shell used by the first visible frame. */

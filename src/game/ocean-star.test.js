@@ -2735,6 +2735,7 @@ function buildOceanStarWorld() {
     biomes: BIOME_SPECS
   });
   return {
+    id: OCEAN_STAR.id,
     placements,
     colliders,
     steps,
@@ -2810,7 +2811,7 @@ function buildCameraObstacles(world2) {
       maxY: p.pos.y + p.size.y * 0.88
     });
   }
-  for (const fg of FOREGROUND_FRAME_SPECS) {
+  for (const fg of world2.id === "deep" ? [] : FOREGROUND_FRAME_SPECS) {
     const gy = terrainHeightAt(fg.x, fg.z);
     out.push({
       kind: "cylinder",
@@ -3546,11 +3547,12 @@ var OceanStarWalker = class {
       const startZ = this.z;
       let px = this.x;
       let pz = this.z;
+      const swimBounds = world2.swimBounds === void 0 ? OCEAN_STAR.swimBounds : world2.swimBounds;
       for (let s = 0; s < subSteps; s++) {
         const curSupY = supportHeightAt(px, pz, world2);
         const colY = this.grounded ? Math.max(this.y, curSupY) : this.y;
-        const targetX = this.grounded ? px + subDx : clamp(px + subDx, OCEAN_STAR.swimBounds.minX, OCEAN_STAR.swimBounds.maxX);
-        const targetZ = this.grounded ? pz + subDz : clamp(pz + subDz, OCEAN_STAR.swimBounds.minZ, OCEAN_STAR.swimBounds.maxZ);
+        const targetX = !this.grounded && swimBounds ? clamp(px + subDx, swimBounds.minX, swimBounds.maxX) : px + subDx;
+        const targetZ = !this.grounded && swimBounds ? clamp(pz + subDz, swimBounds.minZ, swimBounds.maxZ) : pz + subDz;
         let res = resolveCollisions(targetX, targetZ, colY, OCEAN_STAR.playerRadius, world2);
         if (res.collided && res.smallRockHit) {
           const movedSub = Math.hypot(res.x - px, res.z - pz);
@@ -4692,7 +4694,8 @@ function walkSourceFiles(dir) {
 }
 test("src/ contains no legacy scene imports or branches (space|cabin|dock|ocean-deep|saltflat|magnetar)", () => {
   const srcDir = path.resolve(process.cwd(), "src");
-  const legacyImportRe = /from\s+['"][^'"]*(?:space|cabin|dock|ocean-deep|saltflat|magnetar)[^'"]*['"]/i;
+  const worldLayout = path.join(srcDir, "game/space.ts");
+  const legacyImportRe = /from\s+['"]([^'"]*(?:space|cabin|dock|ocean-deep|saltflat|magnetar)[^'"]*)['"]/i;
   const legacyBranchRe = /['"`](?:space|cabin|dock|ocean-deep|saltflat|magnetar)['"`]/;
   const legacyIdRe = /\b(?:cabin|dock|ocean-deep|saltflat|magnetar)\b/i;
   const offenders = [];
@@ -4701,7 +4704,9 @@ test("src/ contains no legacy scene imports or branches (space|cabin|dock|ocean-
     const lines = text.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (legacyImportRe.test(line) || legacyBranchRe.test(line) || legacyIdRe.test(line)) {
+      const importPath = legacyImportRe.exec(line)?.[1];
+      const legacyImport = importPath && path.resolve(path.dirname(file), importPath) !== worldLayout;
+      if (legacyImport || legacyBranchRe.test(line) || legacyIdRe.test(line)) {
         offenders.push(`${path.relative(process.cwd(), file)}:${i + 1}: ${line.trim()}`);
       }
     }

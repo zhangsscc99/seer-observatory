@@ -1612,15 +1612,16 @@ function createSeabedTerrainMaterial(
   shared: GenshinSharedUniforms,
   causticMap: THREE.Texture,
   pbr: TerrainPbrTextures,
+  deep = false,
 ): THREE.MeshToonMaterial {
   const mat = new THREE.MeshToonMaterial({
     map: createWetSandBaseTexture(),
     gradientMap: grad,
     vertexColors: true,
   });
-  mat.name = 'ocean-star:seabed-pbr';
+  mat.name = deep ? 'ocean-star:deep-seabed-pbr' : 'ocean-star:seabed-pbr';
 
-  const uCausticStrength = { value: 0.58 };
+  const uCausticStrength = { value: deep ? 0.14 : 0.58 };
   const uCausticMap = { value: causticMap };
   const uSandDiff = { value: pbr.sandDiff };
   const uSandNor = { value: pbr.sandNor };
@@ -1670,7 +1671,7 @@ function createSeabedTerrainMaterial(
     uRockNor,
   };
 
-  mat.customProgramCacheKey = () => 'os-seabed-4layer-terrain-v9-multiscale-ripples-voronoi-caustics';
+  mat.customProgramCacheKey = () => `os-seabed-4layer-terrain-v9-multiscale-ripples-voronoi-caustics${deep ? '-deep' : ''}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
     shader.uniforms.uSunDirWorld = shared.uSunDirWorld;
@@ -1832,8 +1833,12 @@ function createSeabedTerrainMaterial(
            vec2 uvSand2  = mat2(0.8, -0.6, 0.6, 0.8) * vOsWorldPos.xz * 0.075 + vec2(0.31, 0.67);
            vec2 uvWet1   = vOsWorldPos.xz * 0.22;
            vec2 uvWet2   = mat2(0.6, 0.8, -0.8, 0.6) * vOsWorldPos.xz * 0.09 + vec2(0.52, 0.19);
-           vec2 uvStone1 = vOsWorldPos.xz * 0.18;
-           vec2 uvRock1  = vOsWorldPos.xz * 0.16;
+           vec3 rockPos = ${deep ? /* glsl */ `vOsWorldPos + 2.8 * vec3(
+               tFbm(vOsWorldPos.yz * 0.123),
+               tFbm(vOsWorldPos.xz * 0.109),
+               tFbm(vOsWorldPos.xy * 0.133))` : 'vOsWorldPos'};
+           vec2 uvStone1 = rockPos.xz * 0.18;
+           vec2 uvRock1  = rockPos.xz * 0.16;
 
            // Sample CC0 diffuse textures & extract painterly micro-value detail (triplanar on steep slopes -> zero vertical stretching!)
            vec3 rawSand  = mix(texture2D(uSandDiff, uvSand1).rgb, texture2D(uSandDiff, uvSand2).rgb, 0.38);
@@ -1841,13 +1846,13 @@ function createSeabedTerrainMaterial(
            vec3 rawStoneFlat = texture2D(uStoneDiff, uvStone1).rgb;
            vec3 rawRockFlat  = texture2D(uRockDiff, uvRock1).rgb;
            vec3 rawStoneTri =
-             texture2D(uStoneDiff, vOsWorldPos.zy * 0.22).rgb * trTriW.x +
+             texture2D(uStoneDiff, rockPos.zy * 0.22).rgb * trTriW.x +
              rawStoneFlat * trTriW.y +
-             texture2D(uStoneDiff, vOsWorldPos.xy * 0.22).rgb * trTriW.z;
+             texture2D(uStoneDiff, rockPos.xy * 0.22).rgb * trTriW.z;
            vec3 rawRockTri =
-             texture2D(uRockDiff, vOsWorldPos.zy * 0.22).rgb * trTriW.x +
+             texture2D(uRockDiff, rockPos.zy * 0.22).rgb * trTriW.x +
              rawRockFlat * trTriW.y +
-             texture2D(uRockDiff, vOsWorldPos.xy * 0.22).rgb * trTriW.z;
+             texture2D(uRockDiff, rockPos.xy * 0.22).rgb * trTriW.z;
            vec3 rawStone = mix(rawStoneFlat, rawStoneTri, trSteep);
            vec3 rawRock  = mix(rawRockFlat, rawRockTri, trSteep);
 
@@ -1874,6 +1879,13 @@ function createSeabedTerrainMaterial(
            vec3 colRock = mix(vec3(0.22, 0.30, 0.48), vec3(0.40, 0.50, 0.70), clamp(rockVal * 1.28 + 0.14, 0.0, 1.0));
            colRock = mix(colRock, rawRock * vec3(0.68, 0.78, 0.98), 0.20);
 
+           ${deep ? /* glsl */ `
+             // Keep the four texture signals and use the deep canyon's slate and sediment palette.
+             colSand = vec3(0.37, 0.44, 0.51) * (0.55 + sandVal * 0.85);
+             colWet = vec3(0.22, 0.33, 0.41) * (0.56 + wetVal * 1.05);
+             colStone = vec3(0.33, 0.45, 0.59) * (0.48 + stoneVal * 1.35);
+             colRock = vec3(0.105, 0.19, 0.30) * (0.43 + rockVal * 1.65);
+           ` : ''}
            vec3 blendedAlbedo = colSand * w.x + colWet * w.y + colStone * w.z + colRock * w.w;
 
            // ── 4-Biome Ecological Ground Palette & Contrast (low-saturation calm harmony, A40) ──
@@ -1934,7 +1946,7 @@ function createSeabedTerrainMaterial(
            blendedAlbedo *= mix(1.0, 1.0 + 0.055 * biomeRipBoost, crestMask);
            // Steep rocky terrain bedding strata & weathering break-up (eliminates flat smeared ramp walls!)
            if (w.w + w.z > 0.05) {
-             float trStrata = 0.5 + 0.5 * sin((vOsWorldPos.y * 1.45 + macroA * 1.8) * 3.14159);
+             float trStrata = ${deep ? 'tFbm(rockPos.zy * vec2(0.36, 0.87) + rockPos.x * 0.14)' : '0.5 + 0.5 * sin((vOsWorldPos.y * 1.45 + macroA * 1.8) * 3.14159)'};
              float trRockMask = clamp(w.w + w.z * 0.45, 0.0, 1.0) * (0.35 + 0.65 * trSteep);
              blendedAlbedo *= mix(1.0, 0.86 + 0.28 * trStrata, trRockMask * 0.65);
            }
@@ -2059,7 +2071,7 @@ function createSeabedTerrainMaterial(
              vec3(0.86, 0.74, 0.88) * bwN.y +
              vec3(0.56, 0.68, 0.88) * bwN.z +
              vec3(1.02, 0.88, 0.62) * bwN.w;
-           vec3 causticCol = mix(baseCausticCol, biomeCausticTint, 0.55);
+           vec3 causticCol = ${deep ? 'vec3(0.31, 0.61, 0.79)' : 'mix(baseCausticCol, biomeCausticTint, 0.55)'};
            float bedPoolDist = length((bedSurfHit - uSnellCenterXZ) * vec2(0.088, 0.072));
            float bedShaftPool = exp(-bedPoolDist * bedPoolDist * 0.85);
            float bedWaveMod = uQualityLevel >= 0.5
@@ -2074,7 +2086,7 @@ function createSeabedTerrainMaterial(
            bedAtten = clamp(bedAtten - fgDepthShade - sideShade, 0.122, 0.82);
            gl_FragColor.rgb *= mix(1.0, bedAtten, clamp(uDepthAtten * 0.94, 0.0, 1.0));
            // Warm sunlit coral-sand balance (bright golden REF6 sand, never dull grey mud!)
-           float warmSandWeight = sandMaskN * clamp(bwN.x + bwN.w, 0.0, 1.0) * (0.52 + 0.48 * sunLit);
+           float warmSandWeight = ${deep ? '0.0' : 'sandMaskN * clamp(bwN.x + bwN.w, 0.0, 1.0) * (0.52 + 0.48 * sunLit)'};
            gl_FragColor.rgb *= mix(vec3(1.0), vec3(1.26, 1.08, 0.76), warmSandWeight);
 
            float biomeCausticStr = bwN.x * 0.95 + bwN.y * 0.72 + bwN.z * 0.48 + bwN.w * 0.98;
@@ -2198,7 +2210,7 @@ function createSeabedTerrainMaterial(
              );
              vec2 bedWp = vOsWorldPos.xz + (bedWarpV - 0.5) * 6.0;
              float bedDune = sin((bedWp.x * 0.30 + bedWp.y * 0.24) * 3.14159);
-             float bedShelf = sin((vOsWorldPos.y * 1.05 + bedWarpV.x * 2.2) * 3.14159) * (0.45 + 0.55 * steepN);
+             float bedShelf = ${deep ? '(tFbm(vOsWorldPos.xy * vec2(0.31, 0.78) + bedWarpV * 1.4) - 0.5)' : 'sin((vOsWorldPos.y * 1.05 + bedWarpV.x * 2.2) * 3.14159) * (0.45 + 0.55 * steepN)'};
              float bedGravel = (tFbm(bedWp * 0.58 + vec2(3.1, -2.4)) - 0.5) * 2.0;
              float bedMicro = (tFbm(bedWp * 1.55 - vec2(1.7, 2.8)) - 0.5) * 2.0;
              float bedRidge = (1.0 - abs((tFbm(bedWp * 0.36 + vec2(-4.2, 1.8)) - 0.5) * 2.0)) * 2.0 - 1.0;
@@ -2209,6 +2221,10 @@ function createSeabedTerrainMaterial(
         );
   };
   return mat;
+}
+
+export function createDeepTerrainMaterial(mats: OceanStarMaterials): THREE.MeshToonMaterial {
+  return createSeabedTerrainMaterial(mats.gradientMap, mats.shared, mats.causticMap, mats.terrainTextures, true);
 }
 
 /**

@@ -13,7 +13,6 @@ import {
   biomeAt,
   biomeWeightsAt,
   buildCameraObstacles,
-  buildOceanStarWorld,
   buildVolumetricGodRayLayout,
   CAMERA_COLLISION,
   clampRgbHexSaturation,
@@ -74,12 +73,15 @@ import {
   type WalkabilityReport,
   type ZoneId,
 } from '../game/ocean-star.ts';
+import { OCEAN_STAR_SCENES, type OceanStarSceneId } from '../game/ocean-star-scenes.ts';
 import { clamp, mulberry32 } from '../game/rng.ts';
 import type { OceanStarStreamConfig } from '../game/ocean-star-streaming.ts';
+import { DEEP_WATER } from '../game/space.ts';
 import type { Sfx } from '../audio/sfx.ts';
 import type { Controls } from '../input/controls.ts';
 import { OCEAN_STAR_PET_ASSET_COUNT, OceanStarPets } from './ocean-star-pets.ts';
 import { OceanStarBattleCamera } from './ocean-star-battle-camera.ts';
+import { applyDeepWaterPalette, buildDeepWaterScene, type DeepWaterScene } from './ocean-star-deep.ts';
 import { OceanStarShadows } from './ocean-star-shadows.ts';
 import type { PostProcessStatus } from './postprocess.ts';
 import { OCEAN_STAR_HIGH_BASELINE, QUALITY_PRESETS, type QualityPreset, type QualityTier } from './quality.ts';
@@ -1502,12 +1504,36 @@ export interface OceanStarRuntimeReport {
 export class OceanStarController {
   active = false;
   revealed = false;
-  readonly world: OceanStarWorld;
   readonly group: THREE.Group;
   readonly mats: OceanStarMaterials;
   readonly walker: OceanStarWalker;
   readonly pets: OceanStarPets;
   readonly presets = OCEAN_STAR_CAMERA_PRESETS;
+  readonly scenes = OCEAN_STAR_SCENES;
+
+  private readonly shallowWorld = OCEAN_STAR_SCENES[OCEAN_STAR.id].buildWorld();
+  private readonly shallowGroup = new THREE.Group();
+  private readonly shallowTerrain: ChunkedTerrainSystem;
+  private readonly shallowStreaming: OceanStarStreaming;
+  private deep?: DeepWaterScene;
+  private activeDeep?: DeepWaterScene;
+  private switchQueue: Promise<OceanStarSceneId> = Promise.resolve(OCEAN_STAR.id);
+
+  get world(): OceanStarWorld {
+    return this.activeDeep?.world ?? this.shallowWorld;
+  }
+
+  get sceneId(): OceanStarSceneId {
+    return this.activeDeep ? DEEP_WATER.id : OCEAN_STAR.id;
+  }
+
+  private get terrainSystem(): ChunkedTerrainSystem {
+    return this.activeDeep?.terrain ?? this.shallowTerrain;
+  }
+
+  private get streaming(): OceanStarStreaming {
+    return this.activeDeep?.streaming ?? this.shallowStreaming;
+  }
 
   private battleFocusDistance?: number;
 
@@ -1530,9 +1556,6 @@ export class OceanStarController {
     OCEAN_STAR.waterSurfaceY + 0.15,
   );
   private waterReflectionFrames = 0;
-  private readonly terrainSystem: ChunkedTerrainSystem;
-  private readonly streaming: OceanStarStreaming;
-  private readonly groundMesh: THREE.Mesh;
   private readonly motes: THREE.Points;
   private readonly moteCount: number;
   private readonly godRayMesh: THREE.InstancedMesh;
@@ -1620,6 +1643,7 @@ export class OceanStarController {
   private rendererRef: THREE.WebGLRenderer | null = null;
   private robotView: RobotView | null = null;
   private lastCameraRef: THREE.PerspectiveCamera | null = null;
+  private cameraStateRef?: OceanStarCameraState;
   private getRenderInfo: (() => { calls: number; triangles: number }) | null = null;
   private getPostStatus: (() => PostProcessStatus) | null = null;
   private cameraMode: CameraMode = 'free-play';
@@ -1642,8 +1666,11 @@ export class OceanStarController {
   private readonly tmpSphere = new THREE.Sphere();
 
   // Damped protagonist input, visual transform, and third-person spring-arm camera state
-  private readonly camObstacles: CameraObstacleVolume[];
+  private readonly shallowCamObstacles: CameraObstacleVolume[];
   private readonly camOccluderEntries: Array<{ mesh: THREE.Object3D; box: THREE.Box3 }> = [];
+  private get camObstacles(): CameraObstacleVolume[] {
+    return this.activeDeep?.cameraObstacles ?? this.shallowCamObstacles;
+  }
   private readonly camRaycaster = new THREE.Raycaster();
   private readonly camRayOrigin = new THREE.Vector3();
   private readonly camRayDir = new THREE.Vector3();
@@ -1689,18 +1716,19 @@ export class OceanStarController {
     minClearanceSource: 'none',
   };
 
-  constructor(streamConfig?: OceanStarStreamConfig) {
-    this.world = buildOceanStarWorld();
-    this.camObstacles = buildCameraObstacles(this.world);
+  constructor(private readonly streamConfig?: OceanStarStreamConfig) {
+    this.shallowCamObstacles = buildCameraObstacles(this.shallowWorld);
     this.walker = new OceanStarWalker(this.world.spawn);
     this.mats = getOceanStarMaterials();
 
     this.group = new THREE.Group();
     this.group.name = 'ocean-star-scene';
     this.group.visible = false;
+    this.shallowGroup.name = 'coral-shoal';
+    this.group.add(this.shallowGroup);
     this.pets = new OceanStarPets(this.world, this.mats, this.camObstacles);
-    this.group.add(this.pets.group);
-    this.streaming = new OceanStarStreaming(this.group, streamConfig);
+    this.shallowGroup.add(this.pets.group);
+    this.shallowStreaming = new OceanStarStreaming(this.group, streamConfig);
 
     // ── #09 + A45: Luminous 3-tier underwater lighting (+25% prominent warm-gold key + clean azure fill, zero grey wash!) ──
     const hemi = new THREE.HemisphereLight(
@@ -1760,9 +1788,8 @@ export class OceanStarController {
     this.mats.shared.uReflectionSize.value.set(this.waterReflectionRT.width, this.waterReflectionRT.height);
     this.waterReflectionCamera.layers.enable(INSTANCE_PASS_LAYER.reflection);
 
-    this.terrainSystem = buildChunkedTerrainSystem(this.mats, this.world);
-    this.groundMesh = this.terrainSystem.primaryMesh;
-    this.group.add(this.terrainSystem.group);
+    this.shallowTerrain = buildChunkedTerrainSystem(this.mats, this.shallowWorld);
+    this.shallowGroup.add(this.shallowTerrain.group);
 
     const marineMotes = buildMarineParticulates(this.world.atmosphere.moteCount);
     this.motes = marineMotes.points;
@@ -1779,17 +1806,17 @@ export class OceanStarController {
     this.bubbleTotalCount = bubbles.totalBubbles;
     this.bubbleSandDust = bubbles.sandDust;
     this.bubbleSandPuffs = bubbles.sandPuffs;
-    this.group.add(this.bubbleGroupRoot);
+    this.shallowGroup.add(this.bubbleGroupRoot);
 
     const fish = buildFishSchools(this.mats, this.world);
     this.fishGroupRoot = fish.group;
     this.fishSchools = fish.schools;
     this.fishTotalCount = fish.totalFish;
     this.fishCountByLayer = fish.countByLayer;
-    this.group.add(this.fishGroupRoot);
+    this.shallowGroup.add(this.fishGroupRoot);
 
     const smallFish = buildSmallFishShoals(this.mats, this.world);
-    this.smallFishBuffers = buildFishPassBuffers(smallFish.mesh, this.group, 'aFryParams');
+    this.smallFishBuffers = buildFishPassBuffers(smallFish.mesh, this.shallowGroup, 'aFryParams');
     this.smallFishItems = smallFish.items;
     this.smallFishCount = smallFish.totalCount;
 
@@ -1800,7 +1827,7 @@ export class OceanStarController {
     const bell = jellies.mesh.geometry.boundingSphere!;
     this.jellyfishRadius = (bell.center.length() + bell.radius) * 1.16 + 0.28;
     this.jellyfishSpecs = jellies.specs;
-    this.group.add(jellies.mesh);
+    this.shallowGroup.add(jellies.mesh);
 
     const algae = buildAlgaeRibbonsGroup(this.mats, this.world);
     this.algaeRibbonInstances = new AnimatedInstanceBuffer(algae.mesh, 'main', 'aRibbonParams');
@@ -1809,7 +1836,7 @@ export class OceanStarController {
     const ribbon = algae.mesh.geometry.boundingSphere!;
     this.algaeRibbonRadius = ribbon.center.length() + ribbon.radius + 0.25;
     this.algaeRibbonSpecs = algae.specs;
-    this.group.add(algae.mesh);
+    this.shallowGroup.add(algae.mesh);
 
     // Foreground sculpted rock + coral framing elements (A38 ⑥) framing lower-left & lower-right viewport corners
     const fgFrameGroup = new THREE.Group();
@@ -1850,7 +1877,7 @@ export class OceanStarController {
 
       fgFrameGroup.add(cluster);
     }
-    this.group.add(fgFrameGroup);
+    this.shallowGroup.add(fgFrameGroup);
 
     // A46 Organic multi-layer clustered underwater volumetric god rays + sparse shaft-interior dust motes
     const rays = buildVolumetricGodRays(this.mats);
@@ -1987,7 +2014,8 @@ export class OceanStarController {
     this.motes.geometry.setDrawRange(0, Math.floor(this.moteCount * preset.density.particles));
     this.godRayDustPoints.geometry.setDrawRange(0,
       Math.floor(this.godRayDustPoints.geometry.attributes.position.count * preset.density.particles));
-    this.streaming.setRadii(preset.streamRadii, tier !== 'high');
+    this.shallowStreaming.setRadii(preset.streamRadii, tier !== 'high');
+    this.deep?.streaming.setRadii(preset.streamRadii, tier !== 'high');
 
     const { reflectionSize } = preset;
     this.waterReflectionRT.setSize(reflectionSize?.[0] ?? 1, reflectionSize?.[1] ?? 1);
@@ -2047,6 +2075,72 @@ export class OceanStarController {
     await this.streaming.prepareFirstFrame(this.walker, camera, views, this.sunLight, -2, renderer);
   }
 
+  /** Switch in place after the target's spawn terrain is ready. Safe to retry after a load error. */
+  switchScene(id: OceanStarSceneId): Promise<OceanStarSceneId> {
+    if (!Object.hasOwn(this.scenes, id)) return Promise.reject(new RangeError(`Unknown Ocean Star scene ${id}`));
+    const result = this.switchQueue.then(async () => {
+      const renderer = this.rendererRef;
+      const camera = this.lastCameraRef;
+      if (!this.revealed || !camera || !renderer) throw new Error('Ocean Star is still loading');
+      const previousId = this.sceneId;
+      if (id === previousId) return id;
+
+      let target: DeepWaterScene | undefined;
+      if (id === DEEP_WATER.id) {
+        if (!this.deep) {
+          this.deep = buildDeepWaterScene(this.mats, this.streamConfig);
+          this.deep.root.visible = false;
+          this.group.add(this.deep.root);
+        }
+        target = this.deep;
+        target.streaming.setRadii(this.quality.streamRadii, this.quality !== OCEAN_STAR_HIGH_BASELINE);
+        if (!target.streaming.firstFrameReady) {
+          const preview = camera.clone();
+          const { x, y, z } = target.world.spawn;
+          const { freePlay } = OCEAN_STAR_CAMERAS;
+          const portrait = preview.aspect < 1;
+          const distance = portrait ? freePlay.distPortrait : freePlay.distLandscape;
+          preview.position.set(x, y + freePlay.eyeHeightOffset + distance * Math.sin(freePlay.defaultPitch),
+            z + distance * Math.cos(freePlay.defaultPitch));
+          preview.fov = portrait ? freePlay.fovPortrait : freePlay.fovLandscape;
+          preview.filmOffset = 0;
+          preview.lookAt(x, y + freePlay.lookHeightOffset, z - freePlay.lookAheadDist);
+          preview.updateProjectionMatrix();
+          preview.updateMatrixWorld();
+          const view = new InstanceView();
+          const size = renderer.getDrawingBufferSize(this.drawingBufferSize);
+          view.set(preview, size.x, size.y);
+          target.terrain.updateLod(preview.position, this.quality.lodScale);
+          await target.streaming.prepareFirstFrame(target.world.spawn, preview, { main: view },
+            this.sunLight, DEEP_WATER.seabedMinY, renderer);
+        }
+      }
+
+      this.activeDeep = target;
+      if (this.deep) this.deep.root.visible = Boolean(target);
+      this.shallowGroup.visible = !target;
+      this.streamedShadowRevision = -1;
+      this.sunShadows.invalidateFar();
+      this.resetToSpawn(this.cameraStateRef);
+      window.dispatchEvent(new CustomEvent('ocean-star:scene-change', { detail: { id, previousId } }));
+      return id;
+    });
+    this.switchQueue = result.catch(() => this.sceneId);
+    return result;
+  }
+
+  getDeepWaterReport() {
+    const deep = this.activeDeep;
+    if (!deep) return null;
+    return {
+      spawn: deep.world.spawn,
+      horizon: deep.measureHorizon(),
+      terrain: deep.terrain.getStats(),
+      terrainLayers: Number((deep.terrain.primaryMesh.material as THREE.Material).userData.terrainLayers),
+      renderInfo: this.getRenderInfo?.() ?? null,
+    };
+  }
+
   getStreamingStatus() {
     return this.streaming.getStatus();
   }
@@ -2074,7 +2168,7 @@ export class OceanStarController {
     cc0Shell: LoadedGlbAsset,
   ): void {
     if (this.assembledGroup) {
-      this.group.remove(this.assembledGroup);
+      this.shallowGroup.remove(this.assembledGroup);
     }
     this.lodBatches.length = 0;
     this.proximityLodEntries.length = 0;
@@ -3431,7 +3525,7 @@ export class OceanStarController {
       this.contactShadowCount = cs.totalCount;
     }
 
-    this.group.add(root);
+    this.shallowGroup.add(root);
 
     // Cache static hero-landmark & solid outer proximity-landmark meshes with world AABBs for fast secondary raycast occlusion
     this.group.updateMatrixWorld(true);
@@ -3815,6 +3909,7 @@ export class OceanStarController {
   private updateLod(camPos: THREE.Vector3): void {
     const scale = this.quality.lodScale;
     this.terrainSystem.updateLod(camPos, scale);
+    if (this.activeDeep) return;
 
     const hyst = 2.0;
     for (let i = 0; i < this.proximityLodEntries.length; i++) {
@@ -3867,7 +3962,8 @@ export class OceanStarController {
     if (!renderer) return;
     const views = this.prepareInstanceViews(camera, renderer);
     if (now !== undefined) {
-      this.streaming.update(now, this.walker, camera, views, this.sunLight, -2, renderer);
+      this.streaming.update(now, this.walker, camera, views, this.sunLight,
+        this.activeDeep ? DEEP_WATER.seabedMinY : -2, renderer);
     }
     if (this.streamedShadowRevision !== this.streaming.shadowRevision) {
       this.streamedShadowRevision = this.streaming.shadowRevision;
@@ -3875,7 +3971,7 @@ export class OceanStarController {
     }
     const eye = views.main.position;
     const scale = this.quality.lodScale;
-    for (const batch of this.lodBatches) {
+    for (const batch of this.activeDeep?.lodBatches ?? this.lodBatches) {
       batch.select('main', views.main, eye, this.heroPos, scale);
       batch.select('reflection', this.reflectionInstanceView, eye, this.heroPos, scale, Boolean(views.reflection));
       batch.select('shadow', this.sunShadows.nearView, eye, this.heroPos, scale, Boolean(views.shadow));
@@ -3884,7 +3980,7 @@ export class OceanStarController {
         this.sunShadows.invalidateFar();
       }
     }
-    this.bubbleRipples.select('main', views.main, eye, this.heroPos, scale);
+    if (!this.activeDeep) this.bubbleRipples.select('main', views.main, eye, this.heroPos, scale);
   }
 
   /** Move player directly to a walkable coordinate (used by e2e proximity-LOD & exploration tests). */
@@ -3893,7 +3989,7 @@ export class OceanStarController {
     this.walker.reset({ x, y, z }, heading);
     this.heroPos.set(x, y, z);
     this.heroHeading = heading;
-    this.pets.resetCompanion(this.heroPos, heading);
+    if (!this.activeDeep) this.pets.resetCompanion(this.heroPos, heading);
     this.heroInitialized = true;
     this.camInitialized = false;
     if (this.robotView) {
@@ -4157,7 +4253,8 @@ export class OceanStarController {
     tz: number,
     nearSkip = 0.68,
   ): { hit: boolean; dist: number; name: string } {
-    if (!this.camOccluderEntries.length) return { hit: false, dist: Infinity, name: '' };
+    const entries = this.activeDeep?.cameraMeshes ?? this.camOccluderEntries;
+    if (!entries.length) return { hit: false, dist: Infinity, name: '' };
     this.camRayOrigin.set(ox, oy, oz);
     this.camRayDir.set(tx - ox, ty - oy, tz - oz);
     const len = this.camRayDir.length();
@@ -4169,8 +4266,7 @@ export class OceanStarController {
 
     let bestDist = Infinity;
     let bestName = '';
-    for (let i = 0; i < this.camOccluderEntries.length; i++) {
-      const entry = this.camOccluderEntries[i];
+    for (const entry of entries) {
       if (!this.camRaycaster.ray.intersectsBox(entry.box)) continue;
       const hits = this.camRaycaster.intersectObject(entry.mesh, false);
       if (hits.length > 0 && hits[0].distance < bestDist) {
@@ -4185,8 +4281,7 @@ export class OceanStarController {
     this.camRaycaster.set(this.camRayOrigin, this.camRayDir);
     this.camRaycaster.near = 0.05;
     this.camRaycaster.far = Math.max(0.06, len - nearSkip);
-    for (let i = 0; i < this.camOccluderEntries.length; i++) {
-      const entry = this.camOccluderEntries[i];
+    for (const entry of entries) {
       if (!this.camRaycaster.ray.intersectsBox(entry.box)) continue;
       const hits = this.camRaycaster.intersectObject(entry.mesh, false);
       if (hits.length > 0) {
@@ -4206,6 +4301,7 @@ export class OceanStarController {
   }
 
   pickBeier(camera: THREE.PerspectiveCamera, ndc: THREE.Vector2, height: number, touch: boolean): number | undefined {
+    if (this.activeDeep) return undefined;
     return this.pets.pickBeier(camera, ndc, height, touch, (from, to) => {
       const steps = Math.min(160, Math.max(16, Math.ceil(from.distanceTo(to) / 0.4)));
       return sweepCameraTerrainCrest(from.x, from.y, from.z, to.x, to.y, to.z, this.world, 0.04, steps) > 0 ||
@@ -4230,7 +4326,7 @@ export class OceanStarController {
     this.clearFootParticles();
     this.heroPos.set(this.walker.x, this.walker.y, this.walker.z);
     this.heroHeading = this.walker.heading;
-    this.pets.resetCompanion(this.heroPos, this.heroHeading);
+    if (!this.activeDeep) this.pets.resetCompanion(this.heroPos, this.heroHeading);
     this.heroInitialized = true;
     this.camInitialized = false;
     this.resetCameraSprings();
@@ -4241,7 +4337,7 @@ export class OceanStarController {
       this.robotView.resetAnim();
     }
     if (camState) {
-      camState.yaw = 0.0;
+      camState.yaw = Math.PI - this.world.spawn.heading;
       camState.pitch = OCEAN_STAR_CAMERAS.freePlay.defaultPitch;
       camState.zoom = 1.0;
       this.camYawSmooth = camState.yaw;
@@ -4254,6 +4350,11 @@ export class OceanStarController {
     const wasOverridden = this.camOverride !== null;
     this.cameraMode = mode;
     if (mode === 'ref1-replica') {
+      if (this.activeDeep) {
+        const view = (this.lastCameraRef?.aspect ?? 1) < 1 ? DEEP_WATER.views.portrait : DEEP_WATER.views.landscape;
+        this.setCamera([...view.from], [...view.to], view.fov, opts.showHero ?? true);
+        return this.cameraMode;
+      }
       const c = OCEAN_STAR_CAMERAS.ref1Replica;
       this.camOverride = {
         pos: new THREE.Vector3(c.pos.x, c.pos.y, c.pos.z),
@@ -4343,6 +4444,7 @@ export class OceanStarController {
       this.setCameraMode('free-play');
       return true;
     }
+    if (this.activeDeep) return false;
     const p = OCEAN_STAR_CAMERA_PRESETS.find((c) => c.name === name);
     if (!p) return false;
     const matchedBiome = BIOME_IDS.find((id) => BIOME_SPECS[id].camera.name === name);
@@ -4421,6 +4523,7 @@ export class OceanStarController {
   ): void {
     if (!this.active) return;
     this.lastCameraRef = camera;
+    this.cameraStateRef = camState;
     this.battleFocusDistance = battleFocusDistance;
     const inBattle = battleFocusDistance !== undefined;
 
@@ -4432,7 +4535,7 @@ export class OceanStarController {
     if (this.heroInitialized && Math.hypot(x - this.heroPos.x, y - this.heroPos.y, z - this.heroPos.z) > 0.65) {
       this.heroPos.set(x, y, z);
       this.heroHeading = heading;
-      this.pets.resetCompanion(this.heroPos, heading);
+      if (!this.activeDeep) this.pets.resetCompanion(this.heroPos, heading);
       this.camInitialized = false;
     }
 
@@ -4607,7 +4710,7 @@ export class OceanStarController {
     this.heroHeading = wrapAngleRad(this.heroHeading + clamp(rawHeadStep, -maxHeadStep, maxHeadStep));
 
     let constrainedHero: ReturnType<OceanStarPets['update']>;
-    if (!inBattle) {
+    if (!inBattle && !this.activeDeep) {
       this.pets.showCompanion(!this.camOverride || this.camOverride.showHero);
       constrainedHero = this.pets.update(this.heroPos, this.heroHeading, safeDt, this.walker.grounded);
     }
@@ -5214,7 +5317,7 @@ export class OceanStarController {
       camera.position.copy(this.camCurPos);
       camera.lookAt(this.tmpLook);
       const companionFraming = clamp((camState.zoom - 1) / 0.20, 0, 1);
-      if (portrait && companionFraming > 0) {
+      if (portrait && companionFraming > 0 && !this.activeDeep) {
         const framed = this.frameZoomedCompanion(camera, wantFov, wantNear, companionFraming);
         wantFov += (framed.fov - wantFov) * companionFraming;
         filmOffset = framed.filmOffset * companionFraming;
@@ -5251,7 +5354,10 @@ export class OceanStarController {
     this.motes.position.y = Math.sin(time * 0.6) * 0.28;
     this.motes.rotation.y = time * 0.015;
     // Smooth per-biome atmosphere transition (instant for explicit biome/REF1 presets; smooth 0.32s blend while walking!)
-    if (this.camOverride?.biomeOverride) {
+    if (this.activeDeep) {
+      applyDeepWaterPalette(this.mats.shared, this.sceneRef, this.sunLight, this.hemiLight, this.scatterFill);
+      this.eastGodRayMesh.visible = false;
+    } else if (this.camOverride?.biomeOverride) {
       const b = this.camOverride.biomeOverride;
       this.applyBiomeAtmosphere({
         core: b === 'core' ? 1 : 0,
@@ -5275,7 +5381,7 @@ export class OceanStarController {
     // Commit all three visibility sets and LODs before either camera renders this frame.
     if (this.assembled) this.updateLod(camera.position);
     this.prepareInstancePasses(camera, now);
-    this.animateUnderwaterLife(time, safeDt);
+    if (!this.activeDeep) this.animateUnderwaterLife(time, safeDt);
     this.updateFootParticles(safeDt, time);
     onZoneChange?.(this.walker.zone);
   }
@@ -5803,6 +5909,7 @@ export class OceanStarController {
   }
 
   getInstanceLodReport() {
+    if (this.activeDeep) return { batches: this.activeDeep.lodBatches.map((batch) => batch.audit()), animated: [] };
     const animated = [
       ...this.bubbleGroups.map(({ instances }) => instances),
       this.bubbleSandDust,
@@ -5831,7 +5938,7 @@ export class OceanStarController {
       });
       anchors[name] = count;
     }
-    const walkability = this.cachedWalkability ?? (this.cachedWalkability = analyzeOceanStarWalkability(this.world, 0.5));
+    const walkability = this.cachedWalkability ?? (this.cachedWalkability = analyzeOceanStarWalkability(this.shallowWorld, 0.5));
     const terrainChunks = this.terrainSystem.getStats();
     const tiers = { near: 0, mid: 0, far: 0 };
     for (const p of this.world.placements) {
@@ -5852,7 +5959,7 @@ export class OceanStarController {
       };
     });
     const info = this.getRenderInfo?.() ?? null;
-    const gMat = this.groundMesh.material as THREE.MeshToonMaterial;
+    const gMat = this.terrainSystem.primaryMesh.material as THREE.MeshToonMaterial;
     const cStr = (gMat.userData?.uCausticStrength as { value: number } | undefined)?.value ?? 0;
 
     let visibleInstances = 0;

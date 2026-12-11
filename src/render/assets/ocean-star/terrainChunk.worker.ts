@@ -8,8 +8,7 @@ self.onmessage = (event: MessageEvent<TerrainRecipe | readonly TerrainOccluder[]
     return;
   }
   try {
-    const { x, z, size, segments, ao } = event.data;
-    const data = buildTerrainChunkData(x, z, size, segments, occluders, ao);
+    const data = buildTerrainChunkData(event.data, occluders);
     self.postMessage(data, {
       transfer: [data.positions, data.normals, data.uvs, data.colors, data.weights, data.biomeWeights, data.indices]
         .map((array) => array.buffer),

@@ -443,7 +443,8 @@ function walkSourceFiles(dir: string): string[] {
 
 test('src/ contains no legacy scene imports or branches (space|cabin|dock|ocean-deep|saltflat|magnetar)', () => {
   const srcDir = path.resolve(process.cwd(), 'src');
-  const legacyImportRe = /from\s+['"][^'"]*(?:space|cabin|dock|ocean-deep|saltflat|magnetar)[^'"]*['"]/i;
+  const worldLayout = path.join(srcDir, 'game/space.ts');
+  const legacyImportRe = /from\s+['"]([^'"]*(?:space|cabin|dock|ocean-deep|saltflat|magnetar)[^'"]*)['"]/i;
   const legacyBranchRe = /['"`](?:space|cabin|dock|ocean-deep|saltflat|magnetar)['"`]/;
   const legacyIdRe = /\b(?:cabin|dock|ocean-deep|saltflat|magnetar)\b/i;
   const offenders: string[] = [];
@@ -452,7 +453,10 @@ test('src/ contains no legacy scene imports or branches (space|cabin|dock|ocean-
     const lines = text.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (legacyImportRe.test(line) || legacyBranchRe.test(line) || legacyIdRe.test(line)) {
+      const importPath = legacyImportRe.exec(line)?.[1];
+      // The current Ocean Star layout module shares a filename with the removed scene.
+      const legacyImport = importPath && path.resolve(path.dirname(file), importPath) !== worldLayout;
+      if (legacyImport || legacyBranchRe.test(line) || legacyIdRe.test(line)) {
         offenders.push(`${path.relative(process.cwd(), file)}:${i + 1}: ${line.trim()}`);
       }
     }

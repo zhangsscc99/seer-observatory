@@ -20,10 +20,10 @@ const compiledGeometryBytes = (geometry: THREE.BufferGeometry) => {
 export function registerSceneStreaming(
   streaming: OceanStarStreaming,
   root: THREE.Group,
-  dome: THREE.Mesh,
+  dome: THREE.Mesh | null,
   world: OceanStarWorld,
   assets: ReadonlyMap<OceanStarGlbId, LoadedGlbAsset>,
-  shell: LoadedGlbAsset,
+  shell: LoadedGlbAsset | null,
   lodBatches: ReadonlyMap<THREE.InstancedMesh, StaticInstanceBatch>,
   occluders: ReadonlySet<THREE.Object3D>,
 ): void {
@@ -32,8 +32,8 @@ export function registerSceneStreaming(
   for (const [id, asset] of assets) {
     sources.set(asset.geometry, { ...catalog.glbs[id], url: `${base}models/oceanstar/${id}.glb` });
   }
-  sources.set(shell.geometry, { ...catalog.shell, url: `${base}models/cc0/lambis_shell.glb` });
-  const cave = assets.get(STREAMED_CAVE_ID)!;
+  if (shell) sources.set(shell.geometry, { ...catalog.shell, url: `${base}models/cc0/lambis_shell.glb` });
+  const cave = assets.get(STREAMED_CAVE_ID);
   const source = caveCrystalStreamSource();
   const proxyUrl = `${base}models/oceanstar-stream/${catalog.caveCrystal.coarse.file}`;
   const colliders = world.colliders.map((collision) => collision.kind === 'cylinder'
@@ -92,7 +92,7 @@ export function registerSceneStreaming(
         matWorld.multiplyMatrices(mesh.matrixWorld, instanceMatrix);
         streaming.addResident({ ...describe(`${id}:${i}`, matWorld), levels: [asset] });
       }
-    } else if (geometry === cave.geometry && mat === cave.material) {
+    } else if (cave && geometry === cave.geometry && mat === cave.material) {
       const lod = kind === 'landmark' ? 0 : 1;
       const info = describe(id, mesh.matrixWorld);
       streaming.register({ ...info, collision: occluders.has(mesh) ? 'solid' : 'none' }, mesh as THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>, {
@@ -103,12 +103,12 @@ export function registerSceneStreaming(
     }
   };
 
-  register(dome, 'backdrop');
+  if (dome) register(dome, 'backdrop');
   root.traverse((object) => {
     if (!(object instanceof THREE.Mesh) || object.userData.instancePassCopy) return;
     let kind: 'landmark' | 'prop' | 'backdrop' = 'prop';
     for (let parent = object.parent; parent && parent !== root; parent = parent.parent) {
-      if (parent.name === 'ocean-star-proximity-landmarks') kind = 'landmark';
+      if (parent.name === 'ocean-star-proximity-landmarks' || parent.name === 'deep-water-landmarks') kind = 'landmark';
       if (parent.name.includes('horizon')) kind = 'backdrop';
     }
     register(object, kind);

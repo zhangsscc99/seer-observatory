@@ -1,10 +1,12 @@
-import { biomeWeightsAt, terrainHeightAt, terrainMaterialWeightsAt } from '../../../game/ocean-star.ts';
+import { biomeWeightsAt, terrainHeightAt, terrainMaterialWeightsAt, type OceanStarSceneId } from '../../../game/ocean-star.ts';
 import { clamp } from '../../../game/rng.ts';
 import type { Bounds3 } from '../../../game/ocean-star-streaming.ts';
+import { DEEP_WATER, deepTerrainHeightAt, deepTerrainMaterialWeightsAt } from '../../../game/space.ts';
 
 export type TerrainOccluder = readonly [x: number, z: number, radius: number];
 
 export interface TerrainRecipe {
+  scene: OceanStarSceneId;
   x: number;
   z: number;
   size: number;
@@ -34,13 +36,12 @@ export function terrainGeometryBytes(segments: number): number {
 }
 
 export function buildTerrainChunkData(
-  originX: number,
-  originZ: number,
-  size: number,
-  segs: number,
+  { scene, x: originX, z: originZ, size, segments: segs, ao: computeAo }: TerrainRecipe,
   rockOccl: readonly TerrainOccluder[],
-  computeAo: boolean,
 ): TerrainChunkData {
+  const deep = scene === DEEP_WATER.id;
+  const heightAt = deep ? deepTerrainHeightAt : terrainHeightAt;
+  const materialAt = deep ? deepTerrainMaterialWeightsAt : terrainMaterialWeightsAt;
   const cols = segs + 1;
   const rows = segs + 1;
   const gridVerts = cols * rows;
@@ -56,7 +57,7 @@ export function buildTerrainChunkData(
   const biomeWeights = new Float32Array(totalVerts * 4);
 
   const half = size * 0.5;
-  const eps = Math.max(0.45, size / segs);
+  const eps = deep ? 0.35 : Math.max(0.45, size / segs);
 
   for (let r = 0; r < rows; r++) {
     const vf = r / segs;
@@ -65,17 +66,17 @@ export function buildTerrainChunkData(
       const uf = c / segs;
       const wx = originX - half + uf * size;
       const i = r * cols + c;
-      const wy = terrainHeightAt(wx, wz);
+      const wy = heightAt(wx, wz);
 
       positions[i * 3] = wx;
       positions[i * 3 + 1] = wy;
       positions[i * 3 + 2] = wz;
 
       // Analytical world-space heightfield normal so normals match seamlessly across chunk borders!
-      const hL = terrainHeightAt(wx - eps, wz);
-      const hR = terrainHeightAt(wx + eps, wz);
-      const hD = terrainHeightAt(wx, wz - eps);
-      const hU = terrainHeightAt(wx, wz + eps);
+      const hL = heightAt(wx - eps, wz);
+      const hR = heightAt(wx + eps, wz);
+      const hD = heightAt(wx, wz - eps);
+      const hU = heightAt(wx, wz + eps);
       const nx = hL - hR;
       const ny = 2 * eps;
       const nz = hD - hU;
@@ -87,17 +88,21 @@ export function buildTerrainChunkData(
       uvs[i * 2] = uf;
       uvs[i * 2 + 1] = vf;
 
-      const w = terrainMaterialWeightsAt(wx, wz);
+      const w = materialAt(wx, wz);
       weights[i * 4] = w.sand;
       weights[i * 4 + 1] = w.wetSand;
       weights[i * 4 + 2] = w.sandstone;
       weights[i * 4 + 3] = w.rock;
 
-      const bw = biomeWeightsAt(wx, wz);
-      biomeWeights[i * 4] = bw.core;
-      biomeWeights[i * 4 + 1] = bw.north;
-      biomeWeights[i * 4 + 2] = bw.east;
-      biomeWeights[i * 4 + 3] = bw.south;
+      if (deep) {
+        biomeWeights[i * 4] = 1;
+      } else {
+        const bw = biomeWeightsAt(wx, wz);
+        biomeWeights[i * 4] = bw.core;
+        biomeWeights[i * 4 + 1] = bw.north;
+        biomeWeights[i * 4 + 2] = bw.east;
+        biomeWeights[i * 4 + 3] = bw.south;
+      }
 
       let ao = 1.0;
       if (computeAo) {
@@ -142,8 +147,8 @@ export function buildTerrainChunkData(
     }
   }
 
-  // Append downward skirt along all 4 outer borders (drop = 1.6m)
-  const skirtDrop = 1.6;
+  // Canyon cliffs need deeper skirts to cover coarse samples along steep seams.
+  const skirtDrop = deep ? DEEP_WATER.skirtDepthM : 1.6;
   let sv = gridVerts;
   const copySkirtVert = (srcIdx: number): number => {
     const dst = sv++;
