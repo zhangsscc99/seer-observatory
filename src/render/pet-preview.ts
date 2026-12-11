@@ -23,17 +23,15 @@ function projectModel(root: THREE.Object3D, camera: THREE.Camera) {
   const bounds = new THREE.Box2();
   const vertex = new THREE.Vector3();
   const point = new THREE.Vector2();
-  let floor = Infinity;
   root.traverseVisible((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     for (let i = 0; i < object.geometry.attributes.position.count; i++) {
       object.getVertexPosition(i, vertex).applyMatrix4(object.matrixWorld);
-      floor = Math.min(floor, vertex.y);
       vertex.project(camera);
       bounds.expandByPoint(point.set(vertex.x, vertex.y));
     }
   });
-  return { bounds, floor };
+  return bounds;
 }
 
 export class PetPreview {
@@ -41,7 +39,6 @@ export class PetPreview {
   private readonly camera = new THREE.PerspectiveCamera(32, 1, 0.1, 20);
   private readonly renderer: THREE.WebGLRenderer;
   private readonly pivot = new THREE.Group();
-  private readonly platform = new THREE.Group();
   private readonly loader = new GLTFLoader();
   private readonly models = new Map<PetId, Promise<PreviewModel>>();
   private readonly drawingSize = new THREE.Vector2();
@@ -62,8 +59,6 @@ export class PetPreview {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.04;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     const canvas = this.renderer.domElement;
     canvas.className = 'inventory-stage-canvas';
     canvas.setAttribute('aria-hidden', 'true');
@@ -77,35 +72,12 @@ export class PetPreview {
 
     const key = new THREE.DirectionalLight(0xffebd3, 2.75);
     key.position.set(-2.3, 4.2, 3.6);
-    key.castShadow = true;
-    key.shadow.mapSize.set(512, 512);
-    key.shadow.camera.left = key.shadow.camera.bottom = -1.75;
-    key.shadow.camera.right = key.shadow.camera.top = 1.75;
-    key.shadow.camera.near = 1;
-    key.shadow.camera.far = 9;
-    key.shadow.normalBias = 0.018;
-    key.shadow.radius = 4;
     const fill = new THREE.DirectionalLight(0xbcdcff, 1.7);
     fill.position.set(3, 2.1, 1.8);
     const rim = new THREE.DirectionalLight(0xffd4a0, 2.2);
     rim.position.set(0.7, 2.3, -3.1);
     const ambient = new THREE.HemisphereLight(0xe2efff, 0x9a7c67, 1.9);
-
-    const pedestal = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.06, 1.12, 0.11, 64),
-      new THREE.MeshStandardMaterial({ color: 0x283c45, roughness: 0.78, metalness: 0.24 }),
-    );
-    pedestal.position.y = -0.055;
-    pedestal.receiveShadow = true;
-    const inlay = new THREE.Mesh(
-      new THREE.RingGeometry(1.005, 1.017, 64),
-      new THREE.MeshBasicMaterial({ color: 0xc5c7b6, transparent: true, opacity: 0.62 }),
-    );
-    inlay.rotation.x = -Math.PI / 2;
-    inlay.position.y = 0.002;
-    this.platform.add(pedestal, inlay);
-    this.platform.scale.set(0.82, 1, 0.5);
-    this.scene.add(this.pivot, this.platform, key, fill, rim, ambient);
+    this.scene.add(this.pivot, key, fill, rim, ambient);
   }
 
   select(id: PetId): void {
@@ -176,13 +148,21 @@ export class PetPreview {
 
   inspect() {
     if (!this.model || !this.pet || this.host.dataset.preview !== 'ready') return null;
-    const { min, max } = projectModel(this.model.root, this.camera).bounds;
+    const { glb, root, triangles } = this.model;
+    const { min, max } = projectModel(root, this.camera);
+    const meshes: { name: string; fromModel: boolean }[] = [];
+    this.scene.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        meshes.push({ name: object.name, fromModel: Boolean(glb.getObjectById(object.id)) });
+      }
+    });
     return {
       id: this.pet,
       source: modelUrls[this.pet],
-      node: this.scene.getObjectById(this.model.glb.id)?.name,
-      triangles: this.model.triangles,
-      matrix: this.model.root.matrixWorld.toArray(),
+      node: this.scene.getObjectById(glb.id)?.name,
+      triangles,
+      meshes,
+      matrix: root.matrixWorld.toArray(),
       cameraDirection: this.camera.getWorldDirection(new THREE.Vector3()).toArray(),
       yaw: this.pivot.rotation.y,
       pitch: this.pivot.rotation.x,
@@ -248,21 +228,19 @@ export class PetPreview {
     const camera = this.camera;
     camera.aspect = width / height;
     camera.clearViewOffset();
-    this.platform.visible = stage;
     if (stage) {
       this.pivot.position.set(0, 0, 0);
       this.pivot.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
       this.pivot.updateMatrixWorld(true);
       camera.position.set(0, 0, 4.1);
       camera.updateMatrixWorld();
-      const { bounds, floor } = projectModel(model.root, camera);
+      const bounds = projectModel(model.root, camera);
       const center = bounds.getCenter(new THREE.Vector2());
       const size = bounds.getSize(new THREE.Vector2());
       const span = Math.max(size.x, size.y) / (2 * (1 - 2 * frameMargin));
       // Fit the perspective projection around the silhouette at the current angle.
       camera.setViewOffset(width, height, width * (1 + center.x - span) / 2,
         height * (1 - center.y - span) / 2, width * span, height * span);
-      this.platform.position.y = floor;
     } else {
       this.pivot.position.copy(model.thumbnailOffset);
       this.pivot.rotation.set(0, 0, 0);
@@ -298,7 +276,6 @@ export class PetPreview {
     let triangles = 0;
     root.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
-      object.castShadow = true;
       triangles += (object.geometry.index?.count ?? object.geometry.attributes.position.count) / 3;
     });
     if (!(size.y > 0) || !triangles) throw new Error('Pet GLB contains no visible mesh');

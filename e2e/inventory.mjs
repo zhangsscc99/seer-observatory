@@ -105,8 +105,23 @@ async function watchFirstPreview(page) {
     window.__firstInventoryPreview = null;
     const observer = new MutationObserver(() => {
       if (stage.dataset.preview !== 'ready') return;
-      window.__firstInventoryPreview = window.__seer.inventoryPanel.inspectPreview();
       observer.disconnect();
+      const preview = window.__seer.inventoryPanel.inspectPreview();
+      const canvas = stage.querySelector('canvas');
+      const frame = document.createElement('canvas');
+      frame.width = canvas.width;
+      frame.height = canvas.height;
+      const context = frame.getContext('2d');
+      context.drawImage(canvas, 0, 0);
+      const pixels = context.getImageData(0, 0, frame.width, frame.height).data;
+      // Allow two device pixels at the antialiased silhouette edge.
+      const belowModel = 4 * frame.width * (Math.ceil(preview.bounds.bottom * frame.height) + 2);
+      const visibleAlpha = (value, index) => index % 4 === 3 && value > 0;
+      window.__firstInventoryPreview = {
+        ...preview,
+        hasModelPixels: pixels.subarray(0, belowModel).some(visibleAlpha),
+        hasPixelsBelowModel: pixels.subarray(belowModel).some(visibleAlpha),
+      };
     });
     observer.observe(stage, { attributeFilter: ['data-preview'] });
   });
@@ -150,6 +165,13 @@ async function verifyFrontPreview(page, id, source) {
   assert.equal(preview.source, source);
   assert.equal(preview.node, `inventory-preview-${id}`);
   assert.ok(preview.triangles > 10000);
+  assert.ok(preview.meshes.length, `${id} preview scene must contain model meshes`);
+  for (const { name, fromModel } of preview.meshes) {
+    assert.doesNotMatch(name, /disc|plate|pedestal|platform|ring/i, `${id} preview has a base mesh`);
+    assert.ok(fromModel, `${id} unexpected scene mesh ${JSON.stringify(name)}`);
+  }
+  assert.ok(preview.hasModelPixels, `${id} first preview frame is blank`);
+  assert.equal(preview.hasPixelsBelowModel, false, `${id} first preview frame draws below the model`);
   assert.ok(Math.hypot(preview.cameraDirection[0], preview.cameraDirection[1]) < 1e-6 && preview.cameraDirection[2] < -0.99999);
   assert.equal(preview.yaw, 0);
   assert.equal(preview.pitch, 0);
@@ -256,7 +278,7 @@ export async function verifyInventory(page, shotsDir) {
   assert.ok(await motionMs() >= 180 && await motionMs() <= 240);
   const fireFirst = await verifyFrontPreview(page, 'yanhuohou', await fireDownload);
   framing.push(verifyFraming(fireFirst, 'Yanhuohou first frame'));
-  await capture('a72-a73-01-yanhuohou-first-390x844');
+  await capture('a75-01-yanhuohou-first-390x844');
   await verifyStillPreview(page, fireFirst, 3000);
   await motionFinished(dialog);
   await verifyLayout(dialog, true);
@@ -334,7 +356,7 @@ export async function verifyInventory(page, shotsDir) {
   await roster.getByRole('button', { name: /贝尔/ }).tap();
   const beierFirst = await verifyFrontPreview(page, 'beier', beierSource);
   framing.push(verifyFraming(beierFirst, 'Beier first frame'));
-  await capture('a72-a73-03-beier-first-390x844');
+  await capture('a75-02-beier-first-390x844');
   await verifyStillPreview(page, beierFirst, 3000);
   assert.doesNotMatch(await dialog.textContent(), /待收服/);
   assert.match(await panel('信息').textContent(), /Lv\. 8/);
