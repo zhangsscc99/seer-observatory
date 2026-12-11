@@ -19,12 +19,12 @@ const CAPSULE_IDS = Object.keys(CAPSULES) as CapsuleId[];
 const BUTTON = 'os-btn os-battle-choice';
 const BACK = `<button type="button" class="${BUTTON} os-battle-back" data-back>返回</button>`;
 const COMMANDS = [
-  { id: 'fight', name: '战斗', panel: 'skills', icon: () => iconPulse(24) },
   { id: 'item', name: '道具', panel: 'items', icon: () => inventoryIcon('potion', 18) },
   { id: 'capture', name: '捕捉', panel: 'capture', icon: () => iconCompass(18) },
   { id: 'flee', name: '逃跑', panel: 'flee', icon: () => iconExit(17) },
 ] as const;
-type Panel = 'commands' | (typeof COMMANDS)[number]['panel'];
+type CommandPanel = (typeof COMMANDS)[number]['panel'];
+type Panel = 'commands' | CommandPanel;
 
 function combatant(side: BattleSide): string {
   const { name, starter, portrait } = SIDES[side];
@@ -47,6 +47,7 @@ export class BattleHud {
   private readonly status: HTMLElement;
   private readonly round: HTMLElement;
   private readonly panels: HTMLElement;
+  private readonly moves: HTMLElement;
   private readonly result: HTMLElement;
   private readonly damage: HTMLElement;
   private readonly sections: Record<Panel, HTMLElement>;
@@ -62,6 +63,7 @@ export class BattleHud {
   private readonly flight: HTMLCanvasElement;
   private readonly flash: HTMLElement;
   private readonly capsuleModel: CaptureCapsule;
+  private movesHighlight?: Animation;
   private paintedCapsules = false;
   private state?: BeierBattle['snapshot'];
   private panel: Panel = 'commands';
@@ -88,21 +90,24 @@ export class BattleHud {
           </div>
           <ol class="os-battle-log" role="log" aria-label="回合记录" tabindex="0"></ol>
         </section>
-        <section id="os-battle-skills" class="os-battle-moves" data-battle-panel="skills" aria-labelledby="osBattleSkillsTitle">
+        <section id="os-battle-skills" class="os-battle-moves" data-battle-panel="skills"
+          aria-labelledby="osBattleSkillsTitle" tabindex="-1">
           <h2 class="os-battle-column-title" id="osBattleSkillsTitle">招式</h2>
           <div class="os-battle-skills">
             ${SKILLS.map(({ name, power, pp }, slot) => `
               <button type="button" class="${BUTTON}" data-skill="${slot}" disabled>
-                <strong>${name}</strong><small><span>威力 ${power}</span><span data-pp>PP ${pp}/${pp}</span></small>
+                <strong>${name}</strong>
+                <small><span>威力 ${power}</span><span data-pp>PP ${pp}/${pp}</span><span data-skill-reason hidden></span></small>
               </button>`).join('')}
           </div>
         </section>
         <div class="os-battle-controls">
           <section class="os-battle-commands" data-battle-panel="commands" aria-labelledby="osBattleCommandsTitle">
             <h2 class="os-battle-column-title" id="osBattleCommandsTitle">指令</h2>
+            <button type="button" class="${BUTTON}" data-command="fight" aria-controls="os-battle-skills">战斗</button>
             ${COMMANDS.map(({ id, name, panel }) => `
               <button type="button" class="${BUTTON}" data-command="${id}"
-                aria-controls="os-battle-${panel}" ${id === 'fight' ? 'aria-pressed' : 'aria-expanded'}="false">${name}</button>`).join('')}
+                aria-controls="os-battle-${panel}" aria-expanded="false">${name}</button>`).join('')}
           </section>
           <section id="os-battle-items" data-battle-panel="items" aria-labelledby="osBattleItemsTitle" hidden>
             <header class="os-battle-section-heading"><h2 id="osBattleItemsTitle">恢复体力</h2>${BACK}</header>
@@ -158,9 +163,10 @@ export class BattleHud {
     this.status = find('.os-battle-status');
     this.damage = find('.os-battle-damage');
     this.panels = find('.os-battle-panels');
+    this.moves = find('#os-battle-skills');
     this.result = find('.os-battle-result');
     this.sections = {
-      commands: find('.os-battle-commands'), skills: find('#os-battle-skills'), items: find('#os-battle-items'),
+      commands: find('.os-battle-commands'), items: find('#os-battle-items'),
       capture: find('#os-battle-capture'), flee: find('#os-battle-flee'),
     };
     this.capsuleName = find('[data-capsule-name]');
@@ -172,6 +178,9 @@ export class BattleHud {
     this.flash = find('.os-battle-capsule-flash');
     this.capsuleModel = new CaptureCapsule(this.flight);
 
+    const fight = find<HTMLButtonElement>('[data-command="fight"]');
+    fight.prepend(iconPulse(24));
+    fight.addEventListener('click', () => this.highlightMoves());
     this.commands = COMMANDS.map(({ id, icon, panel }) => {
       const button = find<HTMLButtonElement>(`[data-command="${id}"]`);
       button.prepend(icon());
@@ -180,9 +189,7 @@ export class BattleHud {
     });
     this.skills = SKILLS.map((_, slot) => {
       const button = find<HTMLButtonElement>(`[data-skill="${slot}"]`);
-      button.addEventListener('click', () => {
-        if (choose({ kind: 'skill', slot })) this.back();
-      });
+      button.addEventListener('click', () => choose({ kind: 'skill', slot }));
       return button;
     });
     this.potions = POTIONS.map((id) => {
@@ -216,21 +223,30 @@ export class BattleHud {
   private showPanel(panel: Panel): void {
     const atEnd = this.logAtEnd;
     this.panel = panel;
-    const showColumns = panel === 'commands' || panel === 'skills';
+    const showColumns = panel === 'commands';
     this.panels.classList.toggle('os-battle-panels--auxiliary', !showColumns);
     this.sections.commands.hidden = !showColumns;
-    this.sections.skills.hidden = !showColumns;
-    for (const id of ['items', 'capture', 'flee'] as const) this.sections[id].hidden = id !== panel;
+    this.moves.hidden = !showColumns;
     this.commands.forEach((button, index) => {
       const target = COMMANDS[index].panel;
-      button.setAttribute(target === 'skills' ? 'aria-pressed' : 'aria-expanded', String(target === panel));
+      this.sections[target].hidden = target !== panel;
+      button.setAttribute('aria-expanded', String(target === panel));
     });
-    this.updateSkillAvailability();
     this.logPanel.inert = panel === 'flee';
     if (atEnd) this.log.scrollTop = this.log.scrollHeight;
   }
 
-  private open(panel: Panel, trigger: HTMLButtonElement): void {
+  private highlightMoves(): void {
+    this.moves.focus({ preventScroll: true });
+    this.movesHighlight?.cancel();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.movesHighlight = this.moves.animate([
+      { boxShadow: 'inset 0 0 0 2px rgb(255 255 255 / 0.85), inset 0 0 28px rgb(255 255 255 / 0.32)' },
+      { boxShadow: 'inset 0 0 0 2px transparent, inset 0 0 28px transparent' },
+    ], { duration: 560, easing: 'ease-out' });
+  }
+
+  private open(panel: CommandPanel, trigger: HTMLButtonElement): void {
     if (!this.state?.canChoose) return;
     if (panel === this.panel) {
       this.back();
@@ -250,9 +266,15 @@ export class BattleHud {
     (this.trigger && !this.trigger.disabled ? this.trigger : this.root).focus({ preventScroll: true });
   }
 
-  private updateSkillAvailability(): void {
+  private updateSkills({ canChoose, action, pp }: BeierBattle['snapshot']): void {
+    const turnReason = canChoose ? '' : action?.actor === 'beier' ? '敌方回合' : '动画播放中';
     this.skills.forEach((button, slot) => {
-      button.disabled = this.panel !== 'skills' || !this.state?.canChoose || this.state.pp[slot] === 0;
+      const reason = turnReason || (pp[slot] === 0 ? 'PP 为 0' : '');
+      const note = button.querySelector<HTMLElement>('[data-skill-reason]')!;
+      button.disabled = Boolean(reason);
+      button.querySelector('[data-pp]')!.textContent = `PP ${pp[slot]}/${SKILLS[slot].pp}`;
+      note.textContent = reason;
+      note.hidden = !reason;
     });
   }
 
@@ -303,10 +325,7 @@ export class BattleHud {
     }
 
     this.commands.forEach((button) => { button.disabled = !state.canChoose; });
-    this.updateSkillAvailability();
-    this.skills.forEach((button, slot) => {
-      button.querySelector('[data-pp]')!.textContent = `PP ${state.pp[slot]}/${SKILLS[slot].pp}`;
-    });
+    this.updateSkills(state);
     const canHeal = state.canChoose && state.hp.player < BATTLE_HP.player;
     this.potions.forEach((button, index) => {
       const available = this.quantity(POTIONS[index]);
@@ -392,6 +411,7 @@ export class BattleHud {
   }
 
   hide(): void {
+    this.movesHighlight?.cancel();
     this.clearDamage();
     this.captureFx.hidden = true;
     this.root.remove();
