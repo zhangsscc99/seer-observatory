@@ -124,3 +124,15 @@ SEER_REGIONS_REFERENCE=/tmp/seer-a77-before node scripts/measure-regions.mjs
 旧构建触发区域门禁时仍输出采样结果。新构建开启对比后逐区域逐档断言同机位、同画布尺寸、P99 ≤ 3/255、差值 >8/255 的像素比例 ≤ 0.5%。
 
 Mac 上 TypeScript 检查、测试构建、67 项单测、生产构建、冒烟、快速和完整 `measure-look`、区域门禁均通过。既有相机 LOD 对比门禁实测 P99 为 1/255，差值 >8/255 的像素比例为 0.282%。
+
+## M11 主分支验收
+
+用 Apple M5 Max 与 Chrome 158 ANGLE Metal 对照合并前的 `36a3f9b` 和合并后的 `0d6cb1e`。竖屏视口为 390×844，设备 DPR 为 2。最终一轮 13 个区域、3 个档位的平均帧率为 59.86–60.07 FPS，各档最快与最慢区域的比值均低于 1.004。39 组同机位固定时钟对照的最大 P99 为 0/255，差值超过 8/255 的像素占比为 0%。
+
+右台地区中档平均帧率由 **7.28 提升到 60.03 FPS**，P95 帧时间由 **138.0 降到 19.5 ms**，相机射线 CPU 中位数由 **130.2 降到 0.4 ms**。
+
+| 合并前 · HUD 7 FPS | 合并后 · HUD 60 FPS |
+| --- | --- |
+| ![合并前，右台地区中档 HUD 显示 7 FPS](reference/oceanstar/shots/m11/terrace-cave-before-390x844.png) | ![合并后，右台地区中档 HUD 显示 60 FPS](reference/oceanstar/shots/m11/terrace-cave-after-390x844.png) |
+
+[M11 区域采样报告](reference/oceanstar/shots/m11/regions.json)
