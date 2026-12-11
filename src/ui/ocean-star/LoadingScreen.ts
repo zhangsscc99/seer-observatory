@@ -1,7 +1,13 @@
-// Full-screen production-grade Ocean Star loading screen.
-// Shown while the hero and required spawn scene load; hides only once
-// the first view is ready and has rendered. On a startup load error,
-// stays visible with an error message and a retry button (zero placeholders).
+import './loading.css';
+import { OCEAN_STAR } from '../../game/ocean-star.ts';
+import reefEmblem from './reef-emblem.svg?raw';
+
+const TIPS = [
+  '拖动右侧画面可以环顾珊瑚礁。',
+  '按住上浮，可从高处看清浅滩地形。',
+  '按住冲刺，可以快速穿过开阔水域。',
+];
+
 export interface LoadingScreenOptions {
   mount: HTMLElement;
   onRetry: () => void;
@@ -9,104 +15,141 @@ export interface LoadingScreenOptions {
 
 export class LoadingScreen {
   readonly el: HTMLElement;
-  private readonly barFill: HTMLElement;
-  private readonly pctEl: HTMLElement;
+  private readonly track: HTMLElement;
+  private readonly statusEl: HTMLElement;
   private readonly detailEl: HTMLElement;
+  private readonly digits: NodeListOf<HTMLElement>;
+  private readonly tips: NodeListOf<HTMLElement>;
+  private readonly content: HTMLElement;
+  private readonly failure: HTMLElement;
   private readonly errorEl: HTMLElement;
   private readonly retryBtn: HTMLButtonElement;
-  private visible = true;
+  private readonly tipTimer: number;
+  private tipIndex = 0;
+  private exit: Promise<void> | null = null;
 
   constructor(opts: LoadingScreenOptions) {
-    this.el = document.createElement('div');
+    this.el = document.createElement('section');
     this.el.id = 'osLoadingScreen';
     this.el.className = 'os-loading';
-    this.el.setAttribute('role', 'status');
-    this.el.setAttribute('aria-live', 'polite');
+    this.el.setAttribute('aria-labelledby', 'osLoadingTitle');
 
     this.el.innerHTML = `
       <div class="os-loading-bg" aria-hidden="true">
         <div class="os-loading-rays"></div>
-        <div class="os-loading-bubble os-b1"></div>
-        <div class="os-loading-bubble os-b2"></div>
-        <div class="os-loading-bubble os-b3"></div>
+        <div class="os-loading-floor"></div>
+        <div class="os-loading-motes"></div>
+        <div class="os-loading-motes os-loading-motes-near"></div>
       </div>
       <div class="os-loading-card">
-        <div class="os-loading-emblem" aria-hidden="true">
-          <svg viewBox="0 0 64 64" width="52" height="52" fill="none">
-            <circle cx="32" cy="32" r="28" fill="url(#osEmblemBg)" stroke="rgba(255,250,240,0.9)" stroke-width="2.5"/>
-            <path d="M32 48V18M32 16C36 22 36 27 32 31C28 27 28 22 32 16Z" stroke="#62f4ec" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M32 34C24 31 20 25 23 22C26 21 29 26 32 34Z" stroke="#62f4ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M32 34C40 31 44 25 41 22C38 21 35 26 32 34Z" stroke="#62f4ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M32 42C25 40 21 35 24 32" stroke="#ffd88e" stroke-width="2.2" stroke-linecap="round"/>
-            <path d="M32 42C39 40 43 35 40 32" stroke="#ffd88e" stroke-width="2.2" stroke-linecap="round"/>
-            <defs>
-              <linearGradient id="osEmblemBg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#3c8ad6"/>
-                <stop offset="1" stop-color="#5a56a6"/>
-              </linearGradient>
-            </defs>
-          </svg>
+        <div class="os-load-identity">
+          <div class="os-loading-emblem" aria-hidden="true">${reefEmblem}</div>
+          <h1 id="osLoadingTitle" class="os-loading-title">${OCEAN_STAR.title}</h1>
         </div>
-        <h1 class="os-loading-title">海洋星 · 珊瑚浅滩</h1>
-        <p class="os-loading-sub">浅滩暖阳与珊瑚生态正在就绪</p>
-        <div class="os-load-bar-row">
-          <div class="os-load-bar-track">
-            <div class="os-load-bar-fill" id="osLoadBarFill"></div>
+        <div class="os-load-stage">
+          <div class="os-load-content">
+            <div class="os-load-heading">
+              <span class="os-load-status" role="status">载入场景资源</span>
+              <span class="os-load-pct" id="osLoadPct" aria-hidden="true">
+                <span class="os-load-digit" data-empty></span><span class="os-load-digit" data-empty></span><span class="os-load-digit"></span><span class="os-load-unit">%</span>
+              </span>
+            </div>
+            <div class="os-load-bar-track" role="progressbar" aria-label="载入场景资源" aria-valuenow="0">
+              <div class="os-load-bar-fill"></div>
+            </div>
+            <p class="os-load-detail" id="osLoadDetail">正在连接浅滩…</p>
+            <div class="os-load-tips">
+              <svg viewBox="0 0 24 24" fill="none" width="20" height="20" aria-hidden="true">
+                <path d="M12 2.5 21.5 12 12 21.5 2.5 12 12 2.5Z" stroke="currentColor" stroke-opacity=".55"/>
+                <path d="m12 7.5 1.1 3.4 3.4 1.1-3.4 1.1-1.1 3.4-1.1-3.4L7.5 12l3.4-1.1L12 7.5Z" fill="currentColor"/>
+              </svg>
+              <div class="os-load-tip-copy">
+                ${TIPS.map((tip, i) => `<p class="os-load-tip" aria-hidden="${i !== 0}">${tip}</p>`).join('')}
+              </div>
+            </div>
           </div>
-          <span class="os-load-pct" id="osLoadPct">0%</span>
+          <div class="os-load-failure" hidden>
+            <div class="os-load-error-copy" role="alert">
+              <p>场景资源载入中断</p>
+              <p class="os-load-error" id="osLoadError" tabindex="0"></p>
+            </div>
+            <button type="button" class="os-load-retry" id="osRetryBtn" hidden>重试加载</button>
+          </div>
         </div>
-        <div class="os-load-detail" id="osLoadDetail">正在载入主角与场景资源…</div>
-        <div class="os-load-error" id="osLoadError" hidden></div>
-        <button type="button" class="os-load-retry" id="osRetryBtn" hidden>重试加载</button>
       </div>
     `;
 
-    this.barFill = this.el.querySelector('#osLoadBarFill') as HTMLElement;
-    this.pctEl = this.el.querySelector('#osLoadPct') as HTMLElement;
-    this.detailEl = this.el.querySelector('#osLoadDetail') as HTMLElement;
-    this.errorEl = this.el.querySelector('#osLoadError') as HTMLElement;
-    this.retryBtn = this.el.querySelector('#osRetryBtn') as HTMLButtonElement;
-
-    this.retryBtn.addEventListener('click', () => {
-      this.clearError();
-      opts.onRetry();
-    });
+    this.track = this.el.querySelector('.os-load-bar-track')!;
+    this.statusEl = this.el.querySelector('.os-load-status')!;
+    this.detailEl = this.el.querySelector('#osLoadDetail')!;
+    this.digits = this.el.querySelectorAll('.os-load-digit');
+    this.tips = this.el.querySelectorAll('.os-load-tip');
+    this.content = this.el.querySelector('.os-load-content')!;
+    this.failure = this.el.querySelector('.os-load-failure')!;
+    this.errorEl = this.el.querySelector('#osLoadError')!;
+    this.retryBtn = this.el.querySelector('#osRetryBtn')!;
+    this.retryBtn.addEventListener('click', opts.onRetry);
 
     opts.mount.appendChild(this.el);
+    this.tipTimer = window.setInterval(() => {
+      this.tips[this.tipIndex].setAttribute('aria-hidden', 'true');
+      this.tipIndex = (this.tipIndex + 1) % this.tips.length;
+      this.tips[this.tipIndex].setAttribute('aria-hidden', 'false');
+    }, 3000);
   }
 
-  setProgress(loaded: number, total: number, label?: string): void {
+  setProgress(loaded: number, total: number): void {
     const ratio = total > 0 ? Math.max(0, Math.min(1, loaded / total)) : 0;
-    const pct = Math.round(ratio * 100);
-    this.barFill.style.width = `${pct}%`;
-    this.pctEl.textContent = `${pct}%`;
-    this.detailEl.textContent =
-      label ?? (pct >= 100 ? '资源已全部就绪，正在点亮珊瑚浅滩…' : `正在载入主角与场景资源 (${Math.floor(loaded)} / ${total})…`);
+    this.showPercent(Math.min(99, Math.round(ratio * 100)));
+    this.detailEl.textContent = ratio === 1
+      ? '正在准备出生点画面…'
+      : `已载入 ${Math.floor(loaded)} / ${total} 项资源`;
   }
 
   setError(message: string): void {
     this.el.classList.add('is-error');
+    this.failure.hidden = false;
     this.errorEl.textContent = message;
-    this.errorEl.hidden = false;
+    this.errorEl.scrollTop = 0;
     this.retryBtn.hidden = false;
-    this.detailEl.textContent = '部分资源加载失败，已停止展示半成品画面';
   }
 
   clearError(): void {
     this.el.classList.remove('is-error');
-    this.errorEl.hidden = true;
+    this.failure.hidden = true;
     this.errorEl.textContent = '';
     this.retryBtn.hidden = true;
-    this.detailEl.textContent = '正在重新连接海洋星资源…';
   }
 
-  hide(): void {
-    this.visible = false;
-    this.el.classList.add('is-hidden');
-    this.el.setAttribute('aria-hidden', 'true');
+  hide(): Promise<void> {
+    return this.exit ??= this.finish();
   }
 
   isVisible(): boolean {
-    return this.visible && !this.el.classList.contains('is-hidden');
+    return !this.el.hidden;
+  }
+
+  private showPercent(percent: number): void {
+    const value = String(percent);
+    if (this.track.getAttribute('aria-valuenow') === value) return;
+    this.track.setAttribute('aria-valuenow', value);
+    this.track.style.setProperty('--os-loaded', `${percent - 100}%`);
+    const figures = value.padStart(this.digits.length);
+    this.digits.forEach((digit, i) => {
+      const figure = figures[i].trim();
+      digit.toggleAttribute('data-empty', !figure);
+      digit.style.setProperty('--os-digit', figure || '0');
+    });
+  }
+
+  private async finish(): Promise<void> {
+    window.clearInterval(this.tipTimer);
+    this.showPercent(100);
+    this.statusEl.textContent = '场景已就绪';
+    this.detailEl.textContent = '正在进入珊瑚浅滩…';
+    this.el.classList.add('is-complete');
+    const [animation] = this.el.getAnimations();
+    await animation?.finished.catch(() => {});
+    this.el.hidden = true;
   }
 }

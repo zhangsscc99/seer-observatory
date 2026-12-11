@@ -53,7 +53,9 @@ export class InventoryPanel {
     this.trigger.setAttribute('aria-expanded', 'false');
     this.trigger.setAttribute('aria-keyshortcuts', 'B Tab');
     this.trigger.title = '精灵背包（B / Tab）';
-    this.trigger.append(inventoryIcon('backpack', 22), '背包');
+    const triggerLabel = document.createElement('span');
+    triggerLabel.textContent = '背包';
+    this.trigger.append(inventoryIcon('backpack', 22), triggerLabel);
     actions.append(this.trigger);
 
     this.dialog = document.createElement('dialog');

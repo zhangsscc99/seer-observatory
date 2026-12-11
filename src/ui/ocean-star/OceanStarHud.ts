@@ -1,5 +1,3 @@
-// Standalone HUD root for Ocean Star · Coral Shoal.
-// Unified white semi-transparent glassmorphism (DIRECTIVES C5 / GOAL-QUALITY §5.5).
 import './styles.css';
 import type { SwimState, ZoneId } from '../../game/ocean-star.ts';
 import type { QualityTier } from '../../render/quality.ts';

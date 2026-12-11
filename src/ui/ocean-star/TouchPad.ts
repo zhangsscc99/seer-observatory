@@ -1,4 +1,3 @@
-// Mobile-friendly >=48px white glassmorphism buttons: reset, mute, sprint ("冲刺"), ascend ("上浮"), descend ("下沉").
 import {
   iconAscend,
   iconDescend,
@@ -59,7 +58,7 @@ export class TouchPad {
     const sprintLabel = document.createElement('span');
     sprintLabel.className = 'os-sprint-label';
     sprintLabel.textContent = '冲刺';
-    this.sprintBtn.append(iconSprint(16), sprintLabel);
+    this.sprintBtn.append(iconSprint(21), sprintLabel);
 
     this.ascendBtn = document.createElement('button');
     this.ascendBtn.type = 'button';
@@ -70,7 +69,7 @@ export class TouchPad {
     const ascendLabel = document.createElement('span');
     ascendLabel.className = 'os-ascend-label';
     ascendLabel.textContent = '上浮';
-    this.ascendBtn.append(iconAscend(16), ascendLabel);
+    this.ascendBtn.append(iconAscend(21), ascendLabel);
 
     this.descendBtn = document.createElement('button');
     this.descendBtn.type = 'button';
@@ -81,7 +80,7 @@ export class TouchPad {
     const descendLabel = document.createElement('span');
     descendLabel.className = 'os-descend-label';
     descendLabel.textContent = '下沉';
-    this.descendBtn.append(iconDescend(16), descendLabel);
+    this.descendBtn.append(iconDescend(21), descendLabel);
 
     this.bottomCluster.append(this.sprintBtn, this.ascendBtn, this.descendBtn);
 
@@ -90,6 +89,12 @@ export class TouchPad {
         e.preventDefault();
         e.stopPropagation();
         fn();
+      });
+      btn.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') e.stopPropagation();
+      });
+      btn.addEventListener('click', (e) => {
+        if (e.detail === 0) fn();
       });
     };
 

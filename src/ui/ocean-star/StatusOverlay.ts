@@ -1,7 +1,5 @@
-// Unified white glassmorphism overlays: loading screen, transient toast bar, and error alert.
-// All surfaces consume the exact same design tokens from ./theme.ts via CSS custom properties.
 import { OCEAN_STAR } from '../../game/ocean-star.ts';
-import { iconAlert, iconReset } from './icons.ts';
+import { iconAlert, iconLoading, iconReset } from './icons.ts';
 
 export interface ErrorAlertOptions {
   title: string;
@@ -33,9 +31,8 @@ export class LoadingOverlay {
     const header = document.createElement('div');
     header.className = 'os-loading-header';
 
-    const spinner = document.createElement('span');
-    spinner.className = 'os-spinner';
-    spinner.setAttribute('aria-hidden', 'true');
+    const spinner = iconLoading();
+    spinner.classList.add('os-spinner');
 
     const title = document.createElement('div');
     title.className = 'os-loading-title';
