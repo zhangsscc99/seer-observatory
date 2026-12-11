@@ -1563,7 +1563,10 @@ export function worldToTerraceLocal(wx: number, wz: number): { u: number; s: num
   return { u: loc.lx, s: SANDSTONE_TERRACE_SPEC.localZOrigin - loc.lz };
 }
 
+export type OceanStarSceneId = typeof OCEAN_STAR.id | 'deep';
+
 export interface OceanStarWorld {
+  id?: OceanStarSceneId;
   placements: Placement[];
   colliders: Collider[];
   steps: WalkStep[];
@@ -1575,6 +1578,8 @@ export interface OceanStarWorld {
   biomes: Record<BiomeId, BiomeSpec>;
   /** Optional custom continuous heightfield override (used by analytical 50°/55° slope tests). */
   terrainHeight?: (x: number, z: number) => number;
+  /** Null when the terrain itself contains swimmers. */
+  swimBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
 }
 
 /** Evaluate terrain heightfield for a given world (uses custom override if supplied, else `terrainHeightAt`). */
@@ -3487,6 +3492,7 @@ export function buildOceanStarWorld(): OceanStarWorld {
   });
 
   return {
+    id: OCEAN_STAR.id,
     placements,
     colliders,
     steps,
@@ -3594,7 +3600,7 @@ export function buildCameraObstacles(world: OceanStarWorld): CameraObstacleVolum
   }
   // Include A38 ⑥ foreground framing rock bases (solid rock body, excluding sparse upper coral tips)
   // so the camera never clips into the rock while never falsely triggering occlusion pull-ins during lateral clearing walks
-  for (const fg of FOREGROUND_FRAME_SPECS) {
+  for (const fg of world.id === 'deep' ? [] : FOREGROUND_FRAME_SPECS) {
     const gy = terrainHeightAt(fg.x, fg.z);
     out.push({
       kind: 'cylinder',
@@ -4616,18 +4622,15 @@ export class OceanStarWalker {
       const startZ = this.z;
       let px = this.x;
       let pz = this.z;
+      const swimBounds = world.swimBounds === undefined ? OCEAN_STAR.swimBounds : world.swimBounds;
 
       for (let s = 0; s < subSteps; s++) {
         const curSupY = supportHeightAt(px, pz, world);
         const colY = this.grounded ? Math.max(this.y, curSupY) : this.y;
 
         // First resolve 3D capsule against solid colliders (natural tangential wall sliding!)
-        const targetX = this.grounded
-          ? px + subDx
-          : clamp(px + subDx, OCEAN_STAR.swimBounds.minX, OCEAN_STAR.swimBounds.maxX);
-        const targetZ = this.grounded
-          ? pz + subDz
-          : clamp(pz + subDz, OCEAN_STAR.swimBounds.minZ, OCEAN_STAR.swimBounds.maxZ);
+        const targetX = !this.grounded && swimBounds ? clamp(px + subDx, swimBounds.minX, swimBounds.maxX) : px + subDx;
+        const targetZ = !this.grounded && swimBounds ? clamp(pz + subDz, swimBounds.minZ, swimBounds.maxZ) : pz + subDz;
         let res = resolveCollisions(targetX, targetZ, colY, OCEAN_STAR.playerRadius, world);
 
         // Anti-snag around small standalone rocks/corals: if hitting dead-center, add gentle tangential slide

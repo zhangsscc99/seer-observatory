@@ -1,11 +1,8 @@
 // Chunked Heightfield Terrain with 3-Level Distance LOD & Crack-Free Skirts
 // for Expanded Ocean Star · Coral Shoal (240m x 240m = 5x5 chunks of 48m x 48m).
 import * as THREE from 'three';
-import {
-  OCEAN_STAR,
-  WORLD_EXPANSION_SPEC,
-  type OceanStarWorld,
-} from '../../../game/ocean-star.ts';
+import { OCEAN_STAR, WORLD_EXPANSION_SPEC, type OceanStarWorld } from '../../../game/ocean-star.ts';
+import { DEEP_WATER } from '../../../game/space.ts';
 import type { StreamLod } from '../../../game/ocean-star-streaming.ts';
 import { decodeOceanStarAsset } from './asset-queue.ts';
 import { TERRAIN_TEXTURE_FILES, type OceanStarMaterials } from './materials.ts';
@@ -24,7 +21,7 @@ interface TerrainChunkNode {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>;
   centerX: number;
   centerZ: number;
-  isCenter: boolean;
+  isSpawn: boolean;
   recipes: readonly TerrainRecipe[];
   currentLod: StreamLod;
 }
@@ -70,10 +67,14 @@ function assembleGeometry(data: TerrainChunkData): THREE.BufferGeometry {
 export function buildChunkedTerrainSystem(
   mats: OceanStarMaterials,
   world: OceanStarWorld,
+  ground = mats.ground,
 ): ChunkedTerrainSystem {
-  const grid = WORLD_EXPANSION_SPEC.chunkGrid; // 5
-  const chunkSize = WORLD_EXPANSION_SPEC.chunkSizeM; // 48
-  const halfGrid = Math.floor(grid / 2); // 2
+  const scene = world.id ?? OCEAN_STAR.id;
+  const deep = scene === DEEP_WATER.id;
+  const config = deep ? DEEP_WATER : WORLD_EXPANSION_SPEC;
+  const { chunkSizeM: chunkSize, chunkGrid: grid, terrainSizeM } = config;
+  const halfGrid = Math.floor(grid / 2);
+  const name = deep ? 'deep-water' : 'coral-shoal';
 
   const rockOccl: TerrainOccluder[] = [];
   for (const col of world.colliders) {
@@ -85,7 +86,7 @@ export function buildChunkedTerrainSystem(
   }
 
   const group = new THREE.Group();
-  group.name = 'coral-shoal-chunked-terrain';
+  group.name = `${name}-chunked-terrain`;
   const chunks: TerrainChunkNode[] = [];
   let primaryMesh: THREE.Mesh | null = null;
   let worker: Worker | undefined;
@@ -113,22 +114,18 @@ export function buildChunkedTerrainSystem(
       const cz = gz * chunkSize;
       const isCenter = gx === 0 && gz === 0;
       const isInnerRing = Math.abs(gx) <= 1 && Math.abs(gz) <= 1;
+      const isSpawn = Math.abs(world.spawn.x - cx) < chunkSize / 2 && Math.abs(world.spawn.z - cz) < chunkSize / 2;
 
       // Center chunk uses higher LOD0 resolution (76x76) for razor-sharp REF1 sand ripples;
       // outer chunks use 44/32/20 segs across LOD0/LOD1/LOD2 so outer reef rims never facet into low-poly craters!
-      const s0 = isCenter ? 76 : isInnerRing ? 44 : 32;
-      const s1 = isCenter ? 36 : 32;
-      const s2 = isCenter ? 20 : 20;
-
-      const recipes = [
-        { x: cx, z: cz, size: chunkSize, segments: s0, ao: isInnerRing },
-        { x: cx, z: cz, size: chunkSize, segments: s1, ao: isCenter },
-        { x: cx, z: cz, size: chunkSize, segments: s2, ao: false },
-      ];
+      const segments = deep ? DEEP_WATER.segments : [isCenter ? 76 : isInnerRing ? 44 : 32, isCenter ? 36 : 32, 20];
+      const recipes = segments.map((count, lod): TerrainRecipe => ({
+        scene, x: cx, z: cz, size: chunkSize, segments: count, ao: lod === 0 ? isInnerRing : lod === 1 && isCenter,
+      }));
       const initialLod: StreamLod = isCenter ? 0 : isInnerRing ? 1 : 2;
-      const base = assembleGeometry(buildTerrainChunkData(cx, cz, chunkSize, 12, rockOccl, isInnerRing));
-      const mesh = new THREE.Mesh(base, mats.ground);
-      mesh.name = isCenter ? 'coral-shoal-ground' : `coral-shoal-chunk-${gx + halfGrid}-${gz + halfGrid}`;
+      const base = assembleGeometry(buildTerrainChunkData({ ...recipes[0], segments: 12 }, rockOccl));
+      const mesh = new THREE.Mesh(base, ground);
+      mesh.name = isCenter ? `${name}-ground` : `${name}-chunk-${gx + halfGrid}-${gz + halfGrid}`;
       // #18: Enable shadow reception across ALL 25 terrain chunks (entire 240x240m world!)
       mesh.receiveShadow = true;
       mesh.frustumCulled = true;
@@ -139,7 +136,7 @@ export function buildChunkedTerrainSystem(
         mesh,
         centerX: cx,
         centerZ: cz,
-        isCenter,
+        isSpawn,
         recipes,
         currentLod: initialLod,
       });
@@ -147,8 +144,9 @@ export function buildChunkedTerrainSystem(
   }
 
   const updateLod = (camPos: THREE.Vector3, lodScale = 1.0) => {
-    const d0 = 56 * lodScale;
-    const d1 = 108 * lodScale;
+    const distanceScale = chunkSize / WORLD_EXPANSION_SPEC.chunkSizeM * lodScale;
+    const d0 = 56 * distanceScale;
+    const d1 = 108 * distanceScale;
     const hyst = 5.0;
 
     for (let i = 0; i < chunks.length; i++) {
@@ -186,7 +184,7 @@ export function buildChunkedTerrainSystem(
     }
     return {
       chunkCount: chunks.length,
-      terrainSizeM: WORLD_EXPANSION_SPEC.terrainSizeM,
+      terrainSizeM,
       chunkSizeM: chunkSize,
       lod0Count,
       lod1Count,
@@ -202,11 +200,11 @@ export function buildChunkedTerrainSystem(
 
   const registerStreaming = (streaming: OceanStarStreaming): void => {
     const material = {
-      name: mats.ground.name,
+      name: ground.name,
       textures: TERRAIN_TEXTURE_FILES.map((file) => `${import.meta.env.BASE_URL}textures/oceanstar/${file}`),
     };
     const textures = [
-      ...materialTextureBindings(mats.ground),
+      ...materialTextureBindings(ground),
       ...Object.values(mats.terrainTextures).filter((value): value is THREE.Texture => value instanceof THREE.Texture),
       mats.causticMap,
     ];
@@ -227,7 +225,7 @@ export function buildChunkedTerrainSystem(
         bytes: terrainGeometryBytes(12),
         material,
       }, chunk.recipes.map((recipe, index) => {
-        const pinned = chunk.isCenter && index === 0;
+        const pinned = chunk.isSpawn && index === 0;
         return {
           lod: index as StreamLod,
           pinned,
@@ -239,7 +237,7 @@ export function buildChunkedTerrainSystem(
             // The larger spawn mesh is generated locally behind the loading screen.
             load: (signal) => pinned
               ? Promise.resolve({
-                assemble: () => assembleGeometry(buildTerrainChunkData(x, z, chunkSize, recipe.segments, rockOccl, recipe.ao)),
+                assemble: () => assembleGeometry(buildTerrainChunkData(recipe, rockOccl)),
               })
               : loadChunk(recipe, signal),
           },
