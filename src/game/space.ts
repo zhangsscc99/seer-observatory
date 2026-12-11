@@ -1,3 +1,4 @@
+import { DEEP_WATER_TITLE } from './ocean-star-names.ts';
 import {
   BIOME_SPECS,
   CORAL_PULSE_SPEC,
@@ -19,7 +20,7 @@ import { clamp, mulberry32 } from './rng.ts';
 
 export const DEEP_WATER = {
   id: 'deep',
-  title: '海洋星 · 深水区',
+  title: DEEP_WATER_TITLE,
   terrainSizeM: 120,
   chunkGrid: 5,
   chunkSizeM: 24,

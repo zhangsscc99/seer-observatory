@@ -3,11 +3,13 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
 const readyTimeout = { timeout: 120000 };
+const shallowTitle = '海洋星浅水区';
+const deepTitle = '海洋星深水区';
 
-async function verifyLocationCopy(page) {
-  assert.equal(await page.title(), '海洋星');
-  assert.equal(await page.locator('.os-zone-heading').textContent(), '海洋星');
-  assert.doesNotMatch(await page.locator('#osZoneText').innerText(), /浅滩|珊瑚/);
+async function verifyLocationCopy(page, title, destination) {
+  assert.equal(await page.title(), title);
+  assert.equal(await page.locator('.os-zone-heading').textContent(), title);
+  assert.equal(await page.locator('#osSceneSwitch').textContent(), destination);
   assert.doesNotMatch(await page.locator('body').innerText(), /浅滩/);
 }
 
@@ -30,8 +32,7 @@ export async function verifySceneSwitch(page, shotsDir) {
     const { x, y, z } = window.__seer.walker;
     return { x, y, z };
   });
-  await verifyLocationCopy(page);
-  assert.equal(await button.textContent(), '前往深水区');
+  await verifyLocationCopy(page, shallowTitle, `前往${deepTitle}`);
   assert.equal(await button.isEnabled(), true);
   const { width, height } = await button.boundingBox();
   assert.ok(width >= 48 && height >= 48);
@@ -49,16 +50,22 @@ export async function verifySceneSwitch(page, shotsDir) {
 
   const snapshot = await page.evaluate((capture) => {
     const { robotView, inventory, loadingScreen, sfx, quality } = window.__seer;
-    const probe = window.__osSceneSwitchProbe = { shows: [], ready: [], animation: null };
+    const probe = window.__osSceneSwitchProbe = { shows: [], enters: [], ready: [], animation: null };
     const observer = new MutationObserver((records) => {
       for (const record of records) {
-        if (record.oldValue !== null) probe.shows.push(loadingScreen.el.innerText);
+        if (record.oldValue === null) continue;
+        probe.shows.push({
+          title: document.querySelector('#osLoadingTitle').textContent,
+          text: document.body.innerText,
+        });
       }
     });
     observer.observe(loadingScreen.el, { attributes: true, attributeFilter: ['hidden'], attributeOldValue: true });
     const onReady = (event) => probe.ready.push(event.detail.scene);
     const onAnimation = (event) => {
-      if (!capture || probe.animation || event.animationName !== 'os-loading-reveal') return;
+      if (event.animationName !== 'os-loading-reveal') return;
+      probe.enters.push(document.querySelector('#osLoadDetail').textContent);
+      if (!capture || probe.animation) return;
       probe.animation = loadingScreen.el.getAnimations().find(({ animationName }) => animationName === event.animationName);
       probe.animation.pause();
       probe.animation.currentTime = 24;
@@ -81,16 +88,15 @@ export async function verifySceneSwitch(page, shotsDir) {
     await page.waitForFunction(() => window.__osSceneSwitchProbe?.animation?.playState === 'paused', undefined, readyTimeout);
     try {
       assert.equal(await loading.isVisible(), true);
-      assert.doesNotMatch(await loading.innerText(), /浅滩|珊瑚/);
+      assert.doesNotMatch(await loading.innerText(), /浅滩/);
       await page.screenshot({ path: path.join(shotsDir, '02-switch-loading-390x844.png'), scale: 'css' });
     } finally {
       await page.evaluate(() => window.__osSceneSwitchProbe.animation.finish());
     }
   }
   await page.waitForFunction(() => window.__seer.isReady && window.__seer.scene === 'deep', undefined, readyTimeout);
-  await verifyLocationCopy(page);
-  assert.equal(await page.locator('#osZoneText').textContent(), '深水区');
-  assert.equal(await button.textContent(), '返回海洋星');
+  await verifyLocationCopy(page, deepTitle, `返回${shallowTitle}`);
+  assert.equal(await page.locator('#osZoneText').textContent(), '海底峡谷');
   assert.equal(await loading.isVisible(), false);
   assert.equal(await page.evaluate(() => window.__osSceneSwitchProbe.shows.length), 1);
   const deepSpawn = await position();
@@ -108,20 +114,21 @@ export async function verifySceneSwitch(page, shotsDir) {
   await page.waitForFunction(() => window.__seer.isReady && window.__seer.scene === 'ocean-star', undefined, readyTimeout);
   const returned = await position();
   assert.ok(Math.hypot(returned.x - spawn.x, returned.y - spawn.y, returned.z - spawn.z) < 0.05, 'return must reset to the scene spawn');
-  assert.equal(await button.textContent(), '前往深水区');
   assert.equal(await loading.isVisible(), false);
-  await verifyLocationCopy(page);
+  await verifyLocationCopy(page, shallowTitle, `前往${deepTitle}`);
+  assert.equal(await page.locator('#osZoneText').textContent(), '中央沙路');
 
   const result = await page.evaluate(() => {
     const probe = window.__osSceneSwitchProbe;
     const { inventory, sfx, quality } = window.__seer;
-    return { shows: probe.shows, ready: probe.ready, sameRuntime: probe.finish(),
+    return { shows: probe.shows, enters: probe.enters, ready: probe.ready, sameRuntime: probe.finish(),
       state: { inventory: inventory.snapshot, muted: sfx.muted, tier: quality.tier } };
   });
   assert.equal(result.sameRuntime, true, 'switches must retain the same document and player session');
   assert.deepEqual(result.ready, ['deep', 'ocean-star']);
-  assert.equal(result.shows.length, 2, 'the loader must appear once on each switch');
-  assert.ok(result.shows.every((content) => content.includes('海洋星') && !/浅滩|珊瑚/.test(content)));
+  assert.deepEqual(result.shows.map(({ title }) => title), [deepTitle, shallowTitle]);
+  assert.deepEqual(result.enters, [`正在进入${deepTitle}…`, `正在进入${shallowTitle}…`]);
+  for (const { text } of result.shows) assert.doesNotMatch(text, /浅滩/);
   assert.deepEqual(result.state, snapshot);
   await walkFrom(page, returned);
 }

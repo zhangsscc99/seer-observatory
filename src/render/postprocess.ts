@@ -1,4 +1,4 @@
-// Post-processing pipeline for Ocean Star · Coral Shoal (海洋星 · 珊瑚浅滩):
+// Post-processing pipeline for Ocean Star shallow water (海洋星浅水区):
 // Dedicated Scene HDR + DepthTexture RT (zero WebGL2 feedback loops!)
 // -> UnderwaterSSAOPass (12-sample indigo-tinted hemisphere SSAO, #09/A44)
 // -> VolumetricGodRayPass (Layer 2 AdditiveBlending + depth soft fade + 6-step shadowMap occlusion, #05/A44)

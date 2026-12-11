@@ -37,6 +37,8 @@ window.addEventListener('pageshow', (event) => {
 const deepSceneId = OCEAN_STAR_SCENES.deep.id;
 let requestedScene: OceanStarSceneId = new URLSearchParams(window.location.search).get('scene') === deepSceneId
   ? deepSceneId : OCEAN_STAR.id;
+const initialSceneTitle = OCEAN_STAR_SCENES[requestedScene].title;
+document.title = initialSceneTitle;
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const hudMount = document.getElementById('ocean-star-hud') as HTMLElement;
@@ -56,6 +58,7 @@ try {
   hudMount.classList.add('is-ready');
   const fallbackHud = new OceanStarHud({
     mount: hudMount,
+    sceneTitle: initialSceneTitle,
     muted: sfx.muted,
     onToggleMute: () => sfx.muted,
     onReset: () => {},
@@ -106,6 +109,7 @@ oceanStar.applyQualityTier(initialQuality);
 
 const hud = new OceanStarHud({
   mount: hudMount,
+  sceneTitle: initialSceneTitle,
   muted: sfx.muted,
   quality: {
     tier: initialQuality,
@@ -194,7 +198,7 @@ canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
   hud.showError({
     title: '画面渲染已中断',
-    detail: '图形上下文丢失，请重新加载页面以恢复海洋星场景。',
+    detail: `图形上下文丢失，请重新加载页面以恢复${OCEAN_STAR_SCENES[requestedScene].title}。`,
   });
 });
 canvas.addEventListener('webglcontextrestored', () => {
@@ -278,6 +282,7 @@ let loadStartedAt = bootStart;
 
 const loadingScreen = new LoadingScreen({
   mount: loadingRoot,
+  sceneTitle: initialSceneTitle,
   onRetry: () => {
     void runAssetLoad();
   },
@@ -366,7 +371,9 @@ function switchScene(): void {
   hud.quality?.panel.hidePopover();
   canvas.classList.remove('is-ready');
   hudMount.classList.remove('is-ready');
-  loadingScreen.show();
+  const sceneTitle = OCEAN_STAR_SCENES[requestedScene].title;
+  document.title = sceneTitle;
+  loadingScreen.show(sceneTitle);
   void runAssetLoad();
 }
 
@@ -407,8 +414,9 @@ async function runAssetLoad(): Promise<void> {
     // Render the prepared first view behind the loading screen.
     loadingScreen.setProgress(1, 1);
     const inDeepWater = oceanStar.sceneId === deepSceneId;
-    hud.setSceneDestination(inDeepWater ? '返回海洋星' : '前往深水区');
-    if (inDeepWater) hud.banner.setSubtitle('深水区');
+    hud.setSceneTitle(OCEAN_STAR_SCENES[oceanStar.sceneId].title);
+    hud.setSceneDestination(inDeepWater ? `返回${OCEAN_STAR.title}` : `前往${OCEAN_STAR_SCENES.deep.title}`);
+    if (inDeepWater) hud.banner.setSubtitle('海底峡谷');
     hud.hideLoading(true);
     last = performance.now();
     renderOneFrame(last);

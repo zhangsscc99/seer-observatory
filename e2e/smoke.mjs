@@ -2201,7 +2201,7 @@ try {
   step('A50/A51 medium default, saved tier, once-per-second FPS, 3 real rendering profiles, textured next frame and stable player/camera');
   await page.keyboard.press('Escape');
   await verifySceneSwitch(page, process.env.SEER_SCENE_SHOTS ? path.join(ROOT, 'e2e/shots/scene-switch') : undefined);
-  step('A68 Ocean Star HUD and mobile scene switch: two scene IDs, one loading screen per trip, same player, spawn reset and walking');
+  step('A68/A86 Ocean Star HUD and mobile scene switch: exact scene names, one loading screen per trip, same player, spawn reset and walking');
   const { frozenLayout, touchYaw, centerX, centerY, minMargin } = await verifyInventory(page,
     process.env.SEER_INVENTORY_SHOTS ? path.join(ROOT, 'e2e/shots/inventory') : undefined);
   step('A59/A60 two bag categories and owned pets, GLB codex thumbnails and links, still front poses and input isolation');

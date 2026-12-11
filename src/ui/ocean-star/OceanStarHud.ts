@@ -10,6 +10,7 @@ import { ZoneBanner } from './ZoneBanner.ts';
 
 export interface OceanStarHudOptions extends TouchPadHandlers {
   mount: HTMLElement;
+  sceneTitle: string;
   muted: boolean;
   glassFallback?: boolean;
   quality?: { tier: QualityTier; onSelect: (tier: QualityTier) => void };
@@ -42,7 +43,7 @@ export class OceanStarHud {
     this.mount = opts.mount;
     applyOceanStarTheme(document.documentElement, opts.glassFallback);
 
-    this.banner = new ZoneBanner();
+    this.banner = new ZoneBanner(opts.sceneTitle);
     this.touchPad = new TouchPad(
       {
         onToggleMute: opts.onToggleMute,
@@ -54,7 +55,7 @@ export class OceanStarHud {
       opts.muted,
     );
     this.toast = new ToastBar();
-    this.loading = new LoadingOverlay();
+    this.loading = new LoadingOverlay(opts.sceneTitle);
     this.errorAlert = new ErrorAlert();
     if (opts.quality) {
       this.quality = new QualityControls(opts.quality.tier, opts.quality.onSelect);
@@ -108,6 +109,11 @@ export class OceanStarHud {
 
   setZone(zone: ZoneId): void {
     this.banner.setZone(zone);
+  }
+
+  setSceneTitle(title: string): void {
+    this.banner.setTitle(title);
+    this.loading.setSceneTitle(title);
   }
 
   setSceneDestination(label: string): void {

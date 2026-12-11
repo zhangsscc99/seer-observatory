@@ -1,3 +1,5 @@
+import { DEEP_WATER_TITLE, SHALLOW_WATER_TITLE } from './ocean-star-names.ts';
+
 export interface PetSkill {
   readonly name: string;
   readonly power: number | null;
@@ -41,7 +43,7 @@ export const PET_SPECIES = {
   },
   beier: {
     name: '贝尔', number: '019', element: '水系', temperament: '沉着',
-    role: '野生精灵', habitat: '海洋星', habits: '常在珊瑚间缓游，遇到动静会缩进壳里。',
+    role: '野生精灵', habitat: SHALLOW_WATER_TITLE, habits: '常在珊瑚间缓游，遇到动静会缩进壳里。',
     starter: { level: 8, xp: 0, xpNext: 300 },
     skills: [
       { name: '水枪', power: 40, pp: 25 },
@@ -81,9 +83,9 @@ export const CAPSULES = {
 export type CapsuleId = keyof typeof CAPSULES;
 
 export const DEEP_SAMPLES = {
-  'canyon-shard': { name: '潮光晶片', description: '峡谷入口的蓝晶碎片，断面仍透出青光。', source: '海洋星 · 深水区' },
-  'luminous-spore': { name: '幽光菌孢', description: '发光菌落释放的孢子，在水中散着柔和绿光。', source: '海洋星 · 深水区' },
-  'abyssal-gold': { name: '裂隙金晶', description: '深渊裂隙边的金色结晶，晶棱保留着细密的沉积纹。', source: '海洋星 · 深水区' },
+  'canyon-shard': { name: '潮光晶片', description: '峡谷入口的蓝晶碎片，断面仍透出青光。', source: DEEP_WATER_TITLE },
+  'luminous-spore': { name: '幽光菌孢', description: '发光菌落释放的孢子，在水中散着柔和绿光。', source: DEEP_WATER_TITLE },
+  'abyssal-gold': { name: '裂隙金晶', description: '深渊裂隙边的金色结晶，晶棱保留着细密的沉积纹。', source: DEEP_WATER_TITLE },
 } as const satisfies Record<string, ItemDefinition>;
 
 export type DeepSampleId = keyof typeof DEEP_SAMPLES;

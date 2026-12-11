@@ -2,6 +2,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+// src/game/ocean-star-names.ts
+var SHALLOW_WATER_TITLE = "\u6D77\u6D0B\u661F\u6D45\u6C34\u533A";
+var DEEP_WATER_TITLE = "\u6D77\u6D0B\u661F\u6DF1\u6C34\u533A";
+
 // src/game/inventory.ts
 var BASIC_ATTACK_POWER = 32;
 var PET_SPECIES = {
@@ -28,7 +32,7 @@ var PET_SPECIES = {
     element: "\u6C34\u7CFB",
     temperament: "\u6C89\u7740",
     role: "\u91CE\u751F\u7CBE\u7075",
-    habitat: "\u6D77\u6D0B\u661F",
+    habitat: SHALLOW_WATER_TITLE,
     habits: "\u5E38\u5728\u73CA\u745A\u95F4\u7F13\u6E38\uFF0C\u9047\u5230\u52A8\u9759\u4F1A\u7F29\u8FDB\u58F3\u91CC\u3002",
     starter: { level: 8, xp: 0, xpNext: 300 },
     skills: [
@@ -53,9 +57,9 @@ var CAPSULES = {
   "ultimate-capsule": { name: "\u65E0\u654C\u80F6\u56CA", bonus: 100, description: "\u6355\u6349\u91CE\u5916\u7CBE\u7075\u7684\u6210\u529F\u7387\u4E3A 100%\u3002", source: FIELD_SUPPLIES }
 };
 var DEEP_SAMPLES = {
-  "canyon-shard": { name: "\u6F6E\u5149\u6676\u7247", description: "\u5CE1\u8C37\u5165\u53E3\u7684\u84DD\u6676\u788E\u7247\uFF0C\u65AD\u9762\u4ECD\u900F\u51FA\u9752\u5149\u3002", source: "\u6D77\u6D0B\u661F \xB7 \u6DF1\u6C34\u533A" },
-  "luminous-spore": { name: "\u5E7D\u5149\u83CC\u5B62", description: "\u53D1\u5149\u83CC\u843D\u91CA\u653E\u7684\u5B62\u5B50\uFF0C\u5728\u6C34\u4E2D\u6563\u7740\u67D4\u548C\u7EFF\u5149\u3002", source: "\u6D77\u6D0B\u661F \xB7 \u6DF1\u6C34\u533A" },
-  "abyssal-gold": { name: "\u88C2\u9699\u91D1\u6676", description: "\u6DF1\u6E0A\u88C2\u9699\u8FB9\u7684\u91D1\u8272\u7ED3\u6676\uFF0C\u6676\u68F1\u4FDD\u7559\u7740\u7EC6\u5BC6\u7684\u6C89\u79EF\u7EB9\u3002", source: "\u6D77\u6D0B\u661F \xB7 \u6DF1\u6C34\u533A" }
+  "canyon-shard": { name: "\u6F6E\u5149\u6676\u7247", description: "\u5CE1\u8C37\u5165\u53E3\u7684\u84DD\u6676\u788E\u7247\uFF0C\u65AD\u9762\u4ECD\u900F\u51FA\u9752\u5149\u3002", source: DEEP_WATER_TITLE },
+  "luminous-spore": { name: "\u5E7D\u5149\u83CC\u5B62", description: "\u53D1\u5149\u83CC\u843D\u91CA\u653E\u7684\u5B62\u5B50\uFF0C\u5728\u6C34\u4E2D\u6563\u7740\u67D4\u548C\u7EFF\u5149\u3002", source: DEEP_WATER_TITLE },
+  "abyssal-gold": { name: "\u88C2\u9699\u91D1\u6676", description: "\u6DF1\u6E0A\u88C2\u9699\u8FB9\u7684\u91D1\u8272\u7ED3\u6676\uFF0C\u6676\u68F1\u4FDD\u7559\u7740\u7EC6\u5BC6\u7684\u6C89\u79EF\u7EB9\u3002", source: DEEP_WATER_TITLE }
 };
 var INVENTORY_ITEMS = {
   ...DEEP_SAMPLES,

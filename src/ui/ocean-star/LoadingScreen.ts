@@ -1,5 +1,4 @@
 import './loading.css';
-import { OCEAN_STAR } from '../../game/ocean-star.ts';
 import reefEmblem from './reef-emblem.svg?raw';
 
 const TIPS = [
@@ -10,11 +9,13 @@ const TIPS = [
 
 export interface LoadingScreenOptions {
   mount: HTMLElement;
+  sceneTitle: string;
   onRetry: () => void;
 }
 
 export class LoadingScreen {
   readonly el: HTMLElement;
+  private readonly titleEl: HTMLElement;
   private readonly track: HTMLElement;
   private readonly statusEl: HTMLElement;
   private readonly detailEl: HTMLElement;
@@ -44,7 +45,7 @@ export class LoadingScreen {
       <div class="os-loading-card os-glass">
         <div class="os-load-identity">
           <div class="os-loading-emblem" aria-hidden="true">${reefEmblem}</div>
-          <h1 id="osLoadingTitle" class="os-loading-title">${OCEAN_STAR.title}</h1>
+          <h1 id="osLoadingTitle" class="os-loading-title"></h1>
         </div>
         <div class="os-load-stage">
           <div class="os-load-content">
@@ -79,6 +80,7 @@ export class LoadingScreen {
       </div>
     `;
 
+    this.titleEl = this.el.querySelector('#osLoadingTitle')!;
     this.track = this.el.querySelector('.os-load-bar-track')!;
     this.statusEl = this.el.querySelector('.os-load-status')!;
     this.detailEl = this.el.querySelector('#osLoadDetail')!;
@@ -92,17 +94,18 @@ export class LoadingScreen {
 
     this.el.hidden = true;
     opts.mount.appendChild(this.el);
-    this.show();
+    this.show(opts.sceneTitle);
   }
 
-  show(): void {
+  show(sceneTitle: string): void {
     if (!this.el.hidden) return;
     this.exit = null;
     this.el.classList.remove('is-complete');
     this.clearError();
     this.showPercent(0);
+    this.titleEl.textContent = sceneTitle;
     this.statusEl.textContent = '载入场景资源';
-    this.detailEl.textContent = '正在连接海洋星…';
+    this.detailEl.textContent = `正在连接${sceneTitle}…`;
     this.tips[this.tipIndex].setAttribute('aria-hidden', 'true');
     this.tipIndex = 0;
     this.tips[0].setAttribute('aria-hidden', 'false');
@@ -162,7 +165,7 @@ export class LoadingScreen {
     window.clearInterval(this.tipTimer);
     this.showPercent(100);
     this.statusEl.textContent = '场景已就绪';
-    this.detailEl.textContent = '正在进入海洋星…';
+    this.detailEl.textContent = `正在进入${this.titleEl.textContent}…`;
     this.el.classList.add('is-complete');
     const [animation] = this.el.getAnimations();
     await animation?.finished.catch(() => {});

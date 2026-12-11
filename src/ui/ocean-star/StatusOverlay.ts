@@ -1,4 +1,3 @@
-import { OCEAN_STAR } from '../../game/ocean-star.ts';
 import { iconAlert, iconLoading, iconReset } from './icons.ts';
 
 export interface ErrorAlertOptions {
@@ -12,12 +11,13 @@ export interface ErrorAlertOptions {
 
 export class LoadingOverlay {
   readonly el: HTMLDivElement;
+  private readonly titleEl: HTMLDivElement;
   private readonly statusEl: HTMLDivElement;
   private readonly detailEl: HTMLDivElement;
   private readonly fillEl: HTMLDivElement;
   private hideTimer: number | null = null;
 
-  constructor() {
+  constructor(sceneTitle: string) {
     this.el = document.createElement('div');
     this.el.id = 'osLoadingOverlay';
     this.el.className = 'os-overlay is-hidden';
@@ -34,16 +34,15 @@ export class LoadingOverlay {
     const spinner = iconLoading();
     spinner.classList.add('os-spinner');
 
-    const title = document.createElement('div');
-    title.className = 'os-loading-title';
-    title.textContent = OCEAN_STAR.title;
+    this.titleEl = document.createElement('div');
+    this.titleEl.className = 'os-loading-title';
 
-    header.append(spinner, title);
+    header.append(spinner, this.titleEl);
 
     this.statusEl = document.createElement('div');
     this.statusEl.id = 'osLoadingText';
     this.statusEl.className = 'os-loading-status';
-    this.statusEl.textContent = '正在准备海洋星…';
+    this.setSceneTitle(sceneTitle);
 
     const track = document.createElement('div');
     track.className = 'os-progress-track';
@@ -58,6 +57,11 @@ export class LoadingOverlay {
 
     card.append(header, this.statusEl, track, this.detailEl);
     this.el.appendChild(card);
+  }
+
+  setSceneTitle(title: string): void {
+    this.titleEl.textContent = title;
+    this.statusEl.textContent = `正在准备${title}…`;
   }
 
   show(progress: number, status?: string, detail?: string): void {

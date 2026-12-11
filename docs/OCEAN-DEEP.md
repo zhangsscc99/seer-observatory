@@ -1,7 +1,7 @@
-# 海洋星 · 深水区（Ocean Deep）可玩 3D 场景技术与地编文档
+# 海洋星深水区（旧版 `ocean-deep`）场景技术与地编文档
 
 > 参考图：[ocean-deep-master.jpg](reference/ocean-deep-master.jpg)  
-> 入口：星图面板内「海洋星 · 深水区（着陆探索）」或直接访问 `?scene=ocean-deep`（零外部模型、零外链贴图，不影响既有瞭望舱与太空飞行流程）。
+> 当前场景可从「前往海洋星深水区」按钮进入，也可用 `?scene=deep` 直达。下文记录的是旧版场景。
 
 ## 1. 识别要素与场景布局（数据真相：`src/game/ocean-deep.ts`）
 

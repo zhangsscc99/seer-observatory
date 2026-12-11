@@ -15,6 +15,11 @@ const world = OCEAN_STAR_SCENES.deep.buildWorld();
 const dt = 1 / 60;
 const input = { moveX: 0, moveY: 0, camYaw: 0, run: false };
 
+test('A86 both scenes expose their full display names under the existing IDs', () => {
+  assert.equal(OCEAN_STAR_SCENES['ocean-star'].title, '海洋星浅水区');
+  assert.equal(OCEAN_STAR_SCENES.deep.title, '海洋星深水区');
+});
+
 function walk(x: number, z: number, dx: number, dz: number, seconds: number) {
   const walker = new OceanStarWalker({ x, z, y: supportHeightAt(x, z, world), heading: Math.PI });
   const speed = OCEAN_STAR.walkSpeed / Math.hypot(dx, dz);

@@ -1,4 +1,4 @@
-// Underwater Seabed Height Fog Rig for Ocean Star · Coral Shoal (海洋星 · 海底珊瑚浅滩).
+// Underwater seabed height fog for Ocean Star shallow water (海洋星浅水区).
 // Adapted from internal reference `web3A/fogRig.ts` (`patchNearClearFogChunk`, A24):
 //   1. Patches Three.js global `ShaderChunk.fog_*` once so built-in FogExp2 materials obey
 //      near-clear onset (foreground crisp, zero muddy wash) + seabed height density (denser

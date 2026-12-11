@@ -8,8 +8,8 @@
 
 ## 项目是什么（当前形态）
 
-赛尔号大世界 · **海洋星珊瑚浅滩**（`ocean-star`）单人第三人称可玩 3D 场景。
-仓库只保留这一个场景（旧的多星球/太空/瞭望舱已按用户指令删除）。
+赛尔号大世界有两个单人第三人称 3D 场景，分别是**海洋星浅水区**（`ocean-star`）和**海洋星深水区**（`deep`）。
+默认进入海洋星浅水区，可用左上按钮往返两个场景。
 线上：`https://openfolio.uk/seer/`（pm2 `seer-observatory` @ `127.0.0.1:3029`，base `/seer/`）。
 主线：`main`；开发分支：`ocean-star`。开发/验收在 Mac，服务器只部署。
 
@@ -59,6 +59,6 @@ bash scripts/ci-deploy.sh      # 部署（服务器侧）
 
 ## 历史文档（不再是权威，仅供追溯）
 
-- `docs/OCEAN-DEEP.md` — 海洋星深水区（场景已按用户指令删除）
+- `docs/OCEAN-DEEP.md` — 海洋星深水区的旧版 `ocean-deep` 场景记录
 - `docs/PLANETS.md` — 旧多星球台账（只剩 ocean-star 行有效）
 - `docs/ART-SPEC.md`、`docs/SPEC.md` — 早期美术/功能规格，已被 REFERENCE + DIRECTIVES 取代

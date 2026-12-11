@@ -1,4 +1,4 @@
-// Playable Ocean Star · Underwater Coral Seabed (海洋星 · 海底珊瑚浅滩) scene builder & controller.
+// Playable Ocean Star shallow water (海洋星浅水区) scene builder & controller.
 // The real spawn scene, hero, and PBR textures load before reveal.
 // True noise+smoothed heightfield terrain (<=50° walkable slope, 4 height+slope blended CC0 PBR layers,
 // macro variation, detail normals, organic flowing caustics & wet-edge specular), 150+ on-screen
@@ -199,7 +199,7 @@ export const OCEAN_STAR_CAMERA_PRESETS: readonly OceanStarCameraPreset[] = [
   },
   {
     name: 'overview',
-    label: '浅滩高空俯瞰',
+    label: '浅水区高空俯瞰',
     pos: [0.0, 16.0, 17.0],
     lookAt: [0.0, 1.0, -4.0],
     fov: 54,
