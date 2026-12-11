@@ -132,7 +132,8 @@
   --os-battle-divider: 1px solid rgb(255 255 255 / 0.22);
   bottom: calc(var(--os-grid) + var(--os-sb));
   display: grid;
-  grid-template-columns: minmax(0, 3.5fr) minmax(0, 3fr) minmax(0, 3.5fr);
+  /* Keep the feed at 35% while widening the moves into the command column. */
+  grid-template-columns: minmax(0, 3.5fr) minmax(0, 3.85fr) minmax(0, 2.65fr);
   max-width: 870px;
   max-height: calc(100% - var(--os-st) - var(--os-sb) - 92px);
   overflow-y: auto;
@@ -244,6 +245,8 @@
 }
 
 .os-battle-commands {
+  --os-command-gap: 5px;
+  --os-command-padding: 7px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-template-areas:
@@ -252,8 +255,8 @@
     "item item capture capture"
     ". flee flee .";
   align-items: center;
-  gap: 5px;
-  padding: 9px 7px;
+  gap: var(--os-command-gap);
+  padding: 9px var(--os-command-padding);
 }
 
 .os-battle-commands .os-battle-column-title { grid-area: title; }
@@ -334,6 +337,31 @@
 .os-battle-commands [data-command='capture'] { grid-area: capture; }
 .os-battle-commands [data-command='flee'] { grid-area: flee; }
 
+@media (max-width: 679px) and (orientation: portrait) {
+  /* Use the surrounding space for touch targets on the narrower command column. */
+  .os-battle-commands .os-battle-choice:not([data-command='fight']) {
+    position: relative;
+  }
+
+  .os-battle-commands .os-battle-choice:not([data-command='fight'])::after {
+    content: '';
+    position: absolute;
+    inset-block: -1px;
+  }
+
+  .os-battle-commands [data-command='item']::after {
+    inset-inline: calc(-1px - var(--os-command-padding)) calc(-1px - var(--os-command-gap) / 2);
+  }
+
+  .os-battle-commands [data-command='capture']::after {
+    inset-inline: calc(-1px - var(--os-command-gap) / 2) calc(-1px - var(--os-command-padding));
+  }
+
+  .os-battle-commands [data-command='flee']::after {
+    inset-inline: calc(-1px - var(--os-command-gap));
+  }
+}
+
 #osBattle .os-battle-back {
   min-width: 68px;
 }
@@ -353,6 +381,7 @@
   font-size: clamp(10px, 2.8vw, 14px);
   line-height: 1.15;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 #osBattle .os-battle-skills .os-battle-choice:where(:not(:disabled)) {
@@ -364,17 +393,20 @@
   background: rgb(70 70 70 / 0.52);
 }
 
+.os-battle-skills strong,
+.os-battle-skills small {
+  max-inline-size: 100%;
+}
+
 .os-battle-skills small {
   display: flex;
   flex-direction: column;
   gap: 2px;
   font-size: clamp(9px, 2.55vw, 12px);
-  white-space: nowrap;
 }
 
 .os-battle-skills [data-skill-reason] {
-  font-size: clamp(8px, 2.1vw, 11px);
-  white-space: normal;
+  font-size: clamp(9px, 2.3vw, 11px);
 }
 
 .os-battle-items small,
@@ -579,7 +611,7 @@
 
 @media (max-width: 355px) {
   .os-battle-panels--auxiliary { padding: 8px; }
-  .os-battle-commands { padding-inline: 5px; }
+  .os-battle-commands { --os-command-padding: 5px; }
   .os-battle-name { flex-wrap: wrap; gap: 0 3px; }
 }
 
@@ -590,6 +622,18 @@
       "title title title"
       "item fight capture"
       ". flee .";
+  }
+
+  .os-battle-skills small {
+    display: grid;
+    grid-template-rows: repeat(2, auto);
+    grid-auto-flow: column;
+  }
+
+  .os-battle-skills [data-skill-reason] {
+    grid-area: 1 / 2 / -1;
+    align-self: center;
+    margin-inline-start: 4px;
   }
 }
 

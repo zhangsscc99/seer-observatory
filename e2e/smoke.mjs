@@ -2212,6 +2212,7 @@ try {
   step(`A66/A67 touch and mouse pick, ${battle.introMs.toFixed(0)}ms intro, portrait and landscape combat HUD, PP/damage/log, capture/victory persistence, defeat return, camera return ${battle.cameraError.toFixed(3)}m, ${battle.battleFps.toFixed(1)} battle / ${battle.explorationFps.toFixed(1)} exploration FPS`);
   step('A69/A70 four commands, Tackle and PP, potion stock and healing, flee confirmation, swipeable capsules, all four HP rates, throw effects and shared inventory');
   step('A78 direct moves, focus-only fight button, and disabled moves during animation, enemy turns and at zero PP');
+  step(`A79 unchanged battle frame and feed width, no move text overflow. Portrait columns ${battle.columnWidths.map((width) => width.toFixed(2)).join(' / ')} px`);
   step(`A71 shared 3D capsule thumbnail/flight materials, three palettes, zero requests, ${battle.capsuleTriangles} tris and ${battle.capsuleFps.toFixed(1)} flight FPS`);
 } finally {
   await s2.browser.close().catch(() => {});

@@ -156,6 +156,11 @@ async function verifyPanelFits(page, panel) {
 
 async function verifyBattleColumns(page) {
   const panel = page.locator('.os-battle-panels.os-glass');
+  const { width, height } = page.viewportSize();
+  const baseline = {
+    '390x844': { x: 12, y: 632.61, width: 366, height: 199.39, feedWidth: 127.39 },
+    '844x390': { x: 8, y: 245.23, width: 828, height: 136.77, feedWidth: 289.09 },
+  }[`${width}x${height}`];
   const columns = await panel.evaluate((element) => Array.from(element.children, (column) => {
     const { x, y, width, height } = column.getBoundingClientRect();
     const style = getComputedStyle(column);
@@ -166,14 +171,22 @@ async function verifyBattleColumns(page) {
   assert.deepEqual(columns.map(({ divider }) => divider), ['1px', '1px', '0px']);
   const first = columns[0];
   const total = columns.reduce((width, column) => width + column.width, 0);
-  for (const [index, share] of [0.35, 0.30, 0.35].entries()) {
+  for (const [index, share] of [0.34, 0.39, 0.27].entries()) {
     const { x, y, width, height } = columns[index];
-    assert.ok(Math.abs(width / total - share) <= share * 0.05, `column ${index + 1} is ${width / total * 100}% wide`);
+    assert.ok(Math.abs(width / total - share) <= share * 0.03, `column ${index + 1} is ${width / total * 100}% wide`);
     assert.equal(y, first.y, 'columns must share a row');
     assert.equal(height, first.height, 'dividers must run the full height of the row');
     if (index > 0) assert.ok(Math.abs(x - columns[index - 1].x - columns[index - 1].width) < 1);
   }
+  if (baseline) {
+    const bounds = await panel.boundingBox();
+    for (const edge of ['x', 'y', 'width', 'height']) {
+      assert.ok(Math.abs(bounds[edge] - baseline[edge]) < 0.5, `battle frame ${edge} changed: ${bounds[edge]} vs ${baseline[edge]}`);
+    }
+    assert.ok(Math.abs(first.width - baseline.feedWidth) < 0.5, 'battle feed width changed');
+  }
   await verifyPanelFits(page, panel);
+  return columns.map(({ width }) => width);
 }
 
 async function verifyHud(page) {
@@ -209,10 +222,19 @@ async function verifyHud(page) {
     assert.ok(await button.isEnabled(), command);
     const bounds = await button.boundingBox();
     assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.y >= 0 && bounds.y + bounds.height <= height);
-    if (height > width) assert.ok(bounds.width >= 48 && bounds.height >= 48, `touch target too small for ${command}`);
+    if (height > width) {
+      const position = command === 'item' ? 0.25 : command === 'capture' ? 0.75 : 0.5;
+      const spansTouchWidth = await button.evaluate((element, center) => {
+        const { y, width, height } = element.getBoundingClientRect();
+        const targetWidth = parseFloat(getComputedStyle(element, '::after').width) || width;
+        return targetWidth >= 48 && [-23, 23]
+          .every((offset) => element.contains(document.elementFromPoint(center + offset, y + height / 2)));
+      }, commandArea.x + commandArea.width * position);
+      assert.ok(spansTouchWidth && bounds.height >= 48, `touch target too small for ${command}`);
+    }
     if (command !== 'fight') assert.ok(primary.height > bounds.height, `primary command must be larger than ${command}`);
   }
-  await verifyBattleColumns(page);
+  return verifyBattleColumns(page);
 }
 
 async function verifySkills(page, reasons = ['', '', '', '']) {
@@ -224,11 +246,17 @@ async function verifySkills(page, reasons = ['', '', '', '']) {
     reason: button.querySelector('[data-skill-reason]:not([hidden])')?.textContent ?? '',
     x: button.offsetLeft,
     y: button.offsetTop,
+    height: button.getBoundingClientRect().height,
+    overflow: [button, ...button.querySelectorAll('strong, small, small > span:not([hidden])')]
+      .filter((element) => element.scrollWidth > element.clientWidth)
+      .map((element) => element.textContent),
   })));
   assert.deepEqual(skills.map(({ name }) => name), ['火花', '烈焰冲撞', '撞击', '火焰车']);
   assert.deepEqual(skills.map(({ x }) => x), [skills[0].x, skills[1].x, skills[0].x, skills[1].x]);
   assert.deepEqual(skills.map(({ y }) => y), [skills[0].y, skills[0].y, skills[2].y, skills[2].y]);
   assert.ok(skills[0].x < skills[1].x && skills[0].y < skills[2].y);
+  assert.ok(skills.every(({ height }) => Math.abs(height - skills[0].height) < 0.05), 'all four moves must have equal height');
+  assert.deepEqual(skills.flatMap(({ overflow }) => overflow), [], 'move text must fit in each tile');
   assert.ok(skills.every(({ label }) => /威力\s+\d+[\s\S]*PP\s+\d+\/\d+/.test(label)));
   assert.deepEqual(skills.map(({ reason, enabled }) => [reason, enabled]), reasons.map((reason) => [reason, !reason]));
   await verifyPanelFits(page, panel);
@@ -457,7 +485,7 @@ export async function verifyOceanStarBattle(page, shotsDir) {
   assert.ok(staging.focus.every(([x, y, z]) => Math.abs(x) < 0.96 && Math.abs(y) < 0.85 && Math.abs(z) < 1));
   assert.ok(staging.focus[0][0] < staging.focus[1][0]);
   assert.deepEqual(staging.lens, [1, 0, 0]);
-  await verifyHud(page);
+  const columnWidths = await verifyHud(page);
   await shoot('a69-a70-01-commands');
   await page.keyboard.down('w');
   await page.keyboard.down('Space');
@@ -718,6 +746,6 @@ export async function verifyOceanStarBattle(page, shotsDir) {
     ['potion', 'chip']);
   return {
     introMs: encounter.introMs, explorationFps, battleFps, cameraError, textVerified: true,
-    capsuleTriangles: models.icons[0].triangles, capsuleFps: animation.fps,
+    capsuleTriangles: models.icons[0].triangles, capsuleFps: animation.fps, columnWidths,
   };
 }
