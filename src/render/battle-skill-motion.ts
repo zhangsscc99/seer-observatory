@@ -42,7 +42,7 @@ export function sampleFireMotion(effect: FireSkillEffect, elapsed: number, impac
     const strain = smoothstep(elapsed / timing.windupMs);
     caster.travel = -0.10 * strain;
     caster.lift = -0.075 * strain;
-    caster.height -= 0.25 * strain;
+    caster.height -= (dash ? 0.32 : 0.25) * strain;
     caster.width += 0.15 * strain;
     caster.pitch = 0.27 * strain;
     caster.bend = -0.21 * strain;
@@ -52,9 +52,9 @@ export function sampleFireMotion(effect: FireSkillEffect, elapsed: number, impac
     const t = Math.min(1, progress);
     const extend = smoothstep(t / 0.45);
     caster.travel = rushDistance(t, dash ? travel : 0.14);
-    caster.height = dash ? 0.75 + 0.15 * extend : 0.75 + 0.36 * extend;
-    caster.stretch = 1 + (dash ? 0.41 : 0.14) * extend;
-    caster.width = 1.15 - 0.27 * extend;
+    caster.height = dash ? 0.68 + 0.16 * extend : 0.75 + 0.36 * extend;
+    caster.stretch = 1 + (dash ? 0.57 : 0.14) * extend;
+    caster.width = 1.15 - (dash ? 0.36 : 0.27) * extend;
     caster.lift = -0.075 * (1 - extend) + Math.sin(t * Math.PI) * 0.16;
     caster.pitch = 0.27 + (dash ? 0.49 : 0.18) * extend;
     caster.bend = -0.21 + 0.45 * extend;
@@ -77,15 +77,18 @@ export function sampleFireMotion(effect: FireSkillEffect, elapsed: number, impac
     const recoil = (1 - smoothstep(reactionAge / 315)) * strength;
     const rebound = Math.sin(reactionAge * 0.030) * recoil;
     const burn = smoothstep(impactAge / 95) * (1 - smoothstep((impactAge - burnMs * 0.64) / (burnMs * 0.36 || 1)));
-    const twitch = burn > 0 ? Math.sin(reactionAge * 0.036) * Math.sin(reactionAge * 0.013) * burn : 0;
+    // Two short spasms per cycle with a quiet interval. Rebound follows the initial squash.
+    const pulse = Math.max(0, Math.sin(reactionAge * 0.023)) ** 3;
+    const twitch = burn * pulse * Math.sin(reactionAge * 0.089);
+    const squash = dash ? strength * (1 - smoothstep(reactionAge / 98)) : 0;
     target.travel = recoil * 0.12 + rebound * 0.24;
     target.lift = Math.max(0, rebound * 0.12);
-    target.pitch = -0.92 * recoil - 0.26 * rebound + 0.11 * twitch;
-    target.roll = 0.26 * rebound + 0.13 * twitch;
-    target.height += -0.31 * recoil + 0.06 * twitch;
-    target.width += 0.18 * recoil;
-    target.bend = -0.38 * recoil + 0.13 * twitch;
-    target.twist = 0.29 * rebound + 0.19 * twitch;
+    target.pitch = -0.92 * recoil - (dash ? 0.51 : 0.26) * rebound + 0.18 * twitch;
+    target.roll = 0.26 * rebound + 0.22 * twitch;
+    target.height += -0.31 * recoil - 0.11 * squash + 0.12 * twitch;
+    target.width += 0.18 * recoil + 0.10 * squash - 0.05 * twitch;
+    target.bend = -0.38 * recoil + 0.22 * twitch;
+    target.twist = 0.29 * rebound + 0.32 * twitch;
     target.flash = (0.18 + 0.12 * strength) * (1 - smoothstep(impactAge / 116));
     target.scorch = burn * (0.77 + 0.23 * strength);
   }

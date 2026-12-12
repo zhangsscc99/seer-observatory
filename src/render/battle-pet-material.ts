@@ -56,6 +56,10 @@ export class BattlePetMaterial {
           float cut = battleNoise(flow + vec3(charNoise));
           float vein = 1.0 - smoothstep(0.01, 0.13, abs(cut - 0.53));
           float hot = smoothstep(0.39, 0.74, cut) * uPetSurface.x;
+          float facing = dot(normalize(vOsWorldNormal), normalize(cameraPosition - vOsWorldPos));
+          float rim = pow(max(0.0, 1.0 - abs(facing)), 2.4);
+          float flicker = 0.68 + 0.23 * sin(uPetSurface.z * 32.0) + 0.09 * sin(uPetSurface.z * 57.0);
+          gl_FragColor.rgb += vec3(2.2, 0.62, 0.045) * rim * flicker * uPetSurface.x;
           vec3 burnt = gl_FragColor.rgb * vec3(0.58, 0.31, 0.20);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, burnt, hot * 0.75);
           gl_FragColor.rgb += vec3(1.43, 0.22, 0.020) * (vein * uPetSurface.x * 0.55 + dissolveEdge);

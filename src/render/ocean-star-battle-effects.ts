@@ -14,9 +14,6 @@ export const BATTLE_EFFECT_QUALITY = {
   low: { density: 0.42, life: 0.68, ribbon: 9, history: 0.59, wheelMs: 1040, blazeMs: 1130 },
 } as const satisfies Record<QualityTier, Record<string, number>>;
 
-const FLAME_RADIUS = 0.37;
-const FLAME_HEIGHT = 1.22;
-const BLAZE_SCALE = 2.75;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
 export function battleBurnMs(effect: FireSkillEffect, tier: QualityTier): number {
@@ -27,6 +24,7 @@ export function battleBurnMs(effect: FireSkillEffect, tier: QualityTier): number
 export interface BattleEffectFrame {
   effect: FireSkillEffect | 'tackle';
   tier: QualityTier;
+  camera: THREE.PerspectiveCamera;
   elapsed: number;
   impactAge: number;
   player: THREE.Vector3;
@@ -46,7 +44,7 @@ export class OceanStarBattleEffects {
   private readonly particles = new BattleSkillParticles();
   private readonly ribbon = new BattleSkillRibbon();
   private readonly flame = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.07, 0.51, 1, 9, 8, true).translate(0, 0.5, 0), createFlameMaterial(), 21);
+    new THREE.PlaneGeometry(1, 1, 4, 40).translate(0, 0.5, 0), createFlameMaterial(), 32);
   private readonly shell = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 22), createShockMaterial());
   private readonly ring = new THREE.Mesh(new THREE.RingGeometry(0.52, 1, 64).rotateX(-Math.PI / 2),
     createImpactMaterial(0xff631f));
@@ -59,11 +57,12 @@ export class OceanStarBattleEffects {
   private elapsed = 0;
   private emitAt = 0;
   private released = false;
-  private flareScale = 0;
+  private flameHeight = 0;
+  private flameRadius = 0;
   private move?: BattleEffectFrame['effect'];
   private tier?: QualityTier;
 
-  constructor(private readonly parent: THREE.Object3D) {
+  constructor(private readonly parent: THREE.Object3D, private readonly light: THREE.Vector4) {
     this.group.name = 'battle-skill-effects';
     this.flame.count = 0;
     this.flame.frustumCulled = false;
@@ -80,7 +79,7 @@ export class OceanStarBattleEffects {
     this.group.removeFromParent();
     this.flame.visible = this.shell.visible = this.ring.visible = false;
     this.flame.count = 0;
-    this.flareScale = 0;
+    this.flameHeight = this.flameRadius = this.light.w = 0;
     this.particles.reset(0);
     this.ribbon.hide();
     for (const light of this.tackleLights) light.set(0, 0, 0, 0);
@@ -102,7 +101,7 @@ export class OceanStarBattleEffects {
     return {
       move: this.move ?? null, tier: this.tier ?? null, attached: this.group.parent !== null, particles: this.particles.count,
       bounces: this.particles.bounces, ribbonSegments: this.ribbon.segments,
-      flames: this.flame.count, flameRadius: this.flareScale * FLAME_RADIUS, flameHeight: this.flareScale * FLAME_HEIGHT,
+      flames: this.flame.count, flameRadius: this.flameRadius, flameHeight: this.flameHeight, light: this.light.w,
       burstRadius: this.shell.visible && this.move !== 'spark' ? this.shell.scale.x : 0,
       shockRadius: this.shell.visible && this.move === 'spark' ? Math.max(this.shell.scale.x, this.shell.scale.y, this.shell.scale.z) : 0,
       ringRadius: this.ring.visible ? this.ring.scale.x : 0,
@@ -185,14 +184,13 @@ export class OceanStarBattleEffects {
     const { life, history, ribbon, density } = BATTLE_EFFECT_QUALITY[tier];
     const rush = (elapsed - timing.windupMs) / (timing.impactMs - timing.windupMs);
     const seconds = elapsed / 1000;
-    const scale = blaze ? BLAZE_SCALE : 1;
     const burn = battleBurnMs(blaze ? 'blazing-charge' : 'flame-wheel', tier);
-    const trailMs = 155 * life;
+    const trailMs = (blaze ? 218 : 192) * life;
     if (rush > 0 && impactAge < trailMs) {
       const alpha = smoothstep(rush / 0.52) * (1 - smoothstep(impactAge / trailMs));
       const end = Math.min(1, rush);
       const tail = Math.min(end, history);
-      this.ribbon.update(ribbon, blaze ? 3 : 2, blaze ? 0.32 : 0.24, alpha, seconds, false, sideways, (t, point) => {
+      this.ribbon.update(ribbon, 3, blaze ? 0.38 : 0.31, alpha, seconds, false, sideways, (t, point) => {
         const offset = rushDistance(end - (1 - t) * tail, travel);
         point.copy(playerStart).addScaledVector(axis, -offset);
         point.y = THREE.MathUtils.lerp(playerStart.y, player.y, t) + 0.27 + Math.sin(t * Math.PI) * 0.16;
@@ -202,8 +200,8 @@ export class OceanStarBattleEffects {
         this.air.y = 0.35;
         this.tip.copy(player).addScaledVector(axis, 0.17);
         this.tip.y += 0.30;
-        this.emit('flame', blaze ? 4 : 2, this.tip, 0.10, 0.48, frame, this.air);
-        this.emit('ember', blaze ? 6 : 4, this.tip, 0.15, 0.82, frame, this.air);
+        this.emit('flame', blaze ? 5 : 4, this.tip, 0.10, 0.48, frame, this.air);
+        this.emit('ember', blaze ? 7 : 6, this.tip, 0.15, 0.82, frame, this.air);
         this.emitAt = elapsed + 29;
       }
     } else this.ribbon.hide();
@@ -214,49 +212,55 @@ export class OceanStarBattleEffects {
     this.shell.visible = burst < 1;
     this.shell.position.copy(this.center).addScaledVector(axis, frame.height * 0.48);
     if (this.shell.visible) {
-      this.shell.scale.setScalar((blaze ? 1.13 : 0.78) * (0.66 + 0.34 * smoothstep(burst)));
+      this.shell.scale.setScalar((blaze ? 1.24 : 1.05) * (0.66 + 0.34 * smoothstep(burst)));
       const uniforms = this.shell.material.uniforms;
       uniforms.uBurst.value = blaze ? 2 : 1;
       uniforms.uOpacity.value = 1 - smoothstep(burst);
     }
     if (!this.released) {
       this.tip.copy(this.shell.position);
-      this.emit('spark', blaze ? 94 : 38, this.tip, 0.09 * scale, 0.64 + 0.23 * scale, frame);
-      this.emit('smoke', blaze ? 10 : 5, this.tip, 0.28 * scale, 0.8, frame);
+      this.emit('spark', blaze ? 116 : 94, this.tip, 0.23, blaze ? 1.44 : 1.27, frame);
+      this.emit('smoke', blaze ? 12 : 10, this.tip, 0.71, 0.8, frame);
       this.released = true;
     }
-    this.updateRing(frame, 1.12 * scale, 505 * life, blaze ? 0xff5833 : 0xffa44b);
+    this.updateRing(frame, blaze ? 2.55 : 2.87, (blaze ? 710 : 548) * life, blaze ? 0xff5833 : 0xffa44b);
     if (impactAge >= burn) {
       this.flame.visible = false;
       this.flame.count = 0;
-      this.flareScale = 0;
+      this.flameHeight = this.flameRadius = this.light.w = 0;
       this.particles.reset(0);
       return;
     }
 
-    const opacity = smoothstep(impactAge / timing.hitStopMs) * (1 - smoothstep((impactAge - burn * 0.64) / (burn * 0.36)));
-    const outward = smoothstep(impactAge / (blaze ? 340 : 235));
-    const core = frame.enemy;
+    const opacity = smoothstep((impactAge + 33) / timing.hitStopMs) *
+      (1 - smoothstep((impactAge - burn * 0.64) / (burn * 0.36)));
+    const outward = smoothstep(impactAge / 250);
+    const core = frame.enemyStart;
+    const cool = smoothstep((impactAge - (blaze ? 550 : 310)) / (burn * 0.52));
+    const strength = opacity * (1 - 0.78 * cool);
+    const flicker = 0.91 + 0.06 * Math.sin(seconds * 26) + 0.03 * Math.sin(seconds * 49);
+    this.light.set(core.x, core.y + 0.92, core.z, (blaze ? 6.8 : 4.6) * flicker * strength);
     this.flame.visible = opacity > 0;
-    const localColumns = Math.ceil(8 * density);
-    this.flame.count = blaze ? Math.ceil(localColumns * 2.625) : localColumns;
-    this.flareScale = scale;
-    this.flame.material.uniforms.uCenter.value.copy(core);
-    this.flame.material.uniforms.uTime.value = seconds;
-    this.flame.material.uniforms.uOpacity.value = opacity;
+    this.flame.count = Math.ceil((blaze ? 32 : 21) * density);
+    const distance = frame.camera.position.distanceTo(core);
+    this.flameHeight = blaze ? Math.max(4.5, distance * 1.36) : 3.46;
+    this.flameRadius = blaze ? 0.54 : 1.02;
+    const uniforms = this.flame.material.uniforms;
+    uniforms.uCenter.value.copy(core);
+    uniforms.uTime.value = seconds;
+    uniforms.uOpacity.value = opacity;
+    uniforms.uColumn.value = Number(blaze);
+    uniforms.uCool.value = cool;
     for (let i = 0; i < this.flame.count; i++) {
-      const angle = i * GOLDEN_ANGLE;
-      const band = i === 0 ? 0 : 0.54 + (i % 5) * 0.19;
-      const radius = FLAME_RADIUS * scale * band * (0.43 + 0.57 * outward);
-      const tongue = FLAME_HEIGHT * scale * (i === 0 ? 1 : 0.46 + (i % 6) * 0.10);
-      const rise = smoothstep((impactAge - (i % 4) * 29) / 146);
-      const flicker = 0.86 + 0.14 * Math.sin(seconds * 17 + i * 3.6);
-      const lean = 0.11 + outward * band * (blaze ? 0.55 : 0.27);
-      const width = (i === 0 ? 0.42 : 0.21 + (i % 3) * 0.055) * scale;
-      this.stamp.position.set(core.x + radius * Math.cos(angle), core.y - 0.05 + 0.035 * (i % 4),
-        core.z + radius * Math.sin(angle));
-      this.stamp.rotation.set(lean * Math.sin(angle), i * 1.73, -lean * Math.cos(angle), 'XYZ');
-      this.stamp.scale.set(width, tongue * (0.12 + 0.88 * rise) * flicker, width * 0.85);
+      const angle = i * GOLDEN_ANGLE + seconds * (blaze ? 0.54 : 0.15);
+      const band = i === 0 ? 0 : 0.26 + (i % 5) * 0.18;
+      const radius = this.flameRadius * band * (0.34 + 0.66 * outward) * (1 - 0.57 * cool);
+      const rise = smoothstep((impactAge + 36 - (i % 4) * 22) / (blaze ? 222 : 159));
+      const surge = 0.93 + 0.07 * Math.sin(seconds * 13 + i * 3.6);
+      const height = this.flameHeight * (i === 0 ? 1 : 0.45 + ((i * 5) % 9) * 0.065);
+      const width = (i === 0 ? 1.32 : 0.56 + (i % 3) * 0.15) * (1 - 0.36 * cool);
+      this.stamp.position.set(core.x + radius * Math.cos(angle), core.y - 0.04, core.z + radius * Math.sin(angle));
+      this.stamp.scale.set(width, height * (0.2 + 0.8 * rise) * surge * (1 - 0.78 * cool), width);
       this.stamp.updateMatrix();
       this.flame.setMatrixAt(i, this.stamp.matrix);
     }
@@ -264,10 +268,17 @@ export class OceanStarBattleEffects {
 
     if (impactAge >= timing.hitStopMs && impactAge < burn - 260 && elapsed >= this.emitAt) {
       this.tip.copy(core);
-      this.tip.y = Math.max(floor(core.x, core.z), core.y) + 0.34 * scale;
-      this.emit('ember', blaze ? 13 : 6, this.tip, 0.34 * scale, 0.72 + 0.18 * scale, frame);
-      this.emit('flame', blaze ? 7 : 4, this.tip, 0.32 * scale, 0.71, frame);
-      this.emit('smoke', blaze ? 3 : 2, this.tip, 0.23 * scale, 0.80, frame);
+      this.tip.y = Math.max(floor(core.x, core.z), core.y) + 0.45;
+      this.emit('ember', blaze ? 15 : 13, this.tip, 0.78, 1.23, frame);
+      this.emit('flame', blaze ? 9 : 7, this.tip, 0.76, 0.88, frame);
+      const loft = this.flameHeight * (1 - 0.78 * cool) * outward;
+      this.tip.y += loft * 0.53;
+      this.emit('smoke', blaze ? 5 : 3, this.tip, 0.62, 1.12, frame);
+      if (blaze) {
+        this.tip.y += loft * 0.08;
+        this.air.set(0, -0.64, 0);
+        this.emit('cinder', 12, this.tip, 0.96, 1.18, frame, this.air);
+      }
       this.emitAt = elapsed + 82;
     }
   }

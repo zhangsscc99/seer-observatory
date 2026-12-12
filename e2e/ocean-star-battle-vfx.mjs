@@ -73,12 +73,54 @@ export function at(page, elapsed) {
   }, { elapsed, step: STEP });
 }
 
+// Difference the same scene twice without advancing the clock. Exclude the ring, sparks and rock light.
+export async function measureFlame(page) {
+  return page.evaluate(() => {
+    const { post } = window.__seer;
+    const fire = post.scene.getObjectByName('battle-skill-effects').children.find(m => m.isInstancedMesh);
+    const canvas = post.renderer.domElement;
+    const { width, height } = canvas;
+    const copy = document.createElement('canvas');
+    copy.width = width;
+    copy.height = height;
+    const ctx = copy.getContext('2d', { willReadFrequently: true });
+    const read = () => {
+      post.render();
+      ctx.drawImage(canvas, 0, 0);
+      return ctx.getImageData(0, 0, width, height).data;
+    };
+    const visible = fire.visible;
+    const lit = read();
+    let dark;
+    try {
+      fire.visible = false;
+      dark = read();
+    } finally {
+      fire.visible = visible;
+      post.render();
+    }
+    let rows = 0;
+    let area = 0;
+    for (let y = 0; y < height; y++) {
+      let count = 0;
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        if (lit[i] > lit[i + 2] + 36 && lit[i] - dark[i] + dark[i + 2] - lit[i + 2] >= 24) count++;
+      }
+      if (count >= width * 0.01) rows++;
+      area += count;
+    }
+    return { rows, height, coverage: rows / height, meanWidth: area / (width * Math.max(1, rows)) };
+  });
+}
+
 async function clearState(page) {
   assert.deepEqual(await page.evaluate(() => {
     const { battle, post } = window.__seer;
     const fx = battle.inspectEffects();
-    return [post.scene.getObjectByName('battle-skill-effects') !== undefined, fx.particles ?? 0, fx.ribbonSegments ?? 0, fx.heat];
-  }), [false, 0, 0, 0]);
+    return [post.scene.getObjectByName('battle-skill-effects') !== undefined, fx.particles ?? 0, fx.ribbonSegments ?? 0, fx.heat,
+      window.__seer.oceanStar.mats.shared.uFireLight.value.w, post.colorGradePass.uniforms.uFireView.value.w];
+  }), [false, 0, 0, 0, 0, 0]);
 }
 
 export async function verifyBattleEffects(page, shotsDir) {
@@ -135,7 +177,11 @@ export async function verifyBattleEffects(page, shotsDir) {
       assert.ok(frozen.fx.burstRadius > contact.fx.burstRadius);
       const release = await at(page, 523);
       assert.equal(release.fx.motion.hitstop, slot === 1);
-      const burn = await at(page, slot === 3 ? 770 : 688);
+      const crest = await at(page, 688);
+      const shape = await measureFlame(page);
+      assert.ok(crest.fx.light > 0 && crest.fx.ringRadius > 0);
+      assert.ok(shape.coverage >= (slot === 3 ? 0.8 * 475 / 844 : 0.95), JSON.stringify(shape));
+      const burn = slot === 3 ? await at(page, 770) : crest;
       assert.ok(burn.fx.flames > 0 && burn.fx.particles > 0 && burn.meshes <= 4);
       assert.equal(burn.fx.burstRadius, 0);
       assert.equal(burn.fx.ribbonSegments, 0);
@@ -143,10 +189,11 @@ export async function verifyBattleEffects(page, shotsDir) {
       assert.equal(burn.fx.heat > 0.1, slot === 1);
       await shoot(slot === 3 ? '02-flame-wheel-burn' : '03-blazing-charge');
       charges.push({ route: [...dash.map(({ player }) => player.position), contact.player.position],
-        fire: burn.fx, shake: Math.abs(frozen.fx.motion.shake), reaction: Math.abs(contact.enemy.rotation[0]) });
+        shape, fire: burn.fx, shake: Math.abs(frozen.fx.motion.shake), reaction: Math.abs(contact.enemy.rotation[0]) });
       if (slot === 3) {
         const before = await at(page, 801);
         assert.notEqual(before.enemy.twist, burn.enemy.twist, 'burn animates the target mesh continuously');
+        assert.ok((await at(page, 1040)).fx.bounces > 0);
         await at(page, 1420);
         const idle = await at(page, 1720);
         assert.equal(idle.fov, rest.fov);
@@ -178,8 +225,11 @@ export async function verifyBattleEffects(page, shotsDir) {
   const [wheel, blaze] = charges;
   assert.deepEqual(blaze.route, wheel.route);
   assert.ok(blaze.shake > wheel.shake * 1.5 && blaze.reaction > wheel.reaction * 1.25);
-  const scale = blaze.fire.flameRadius / wheel.fire.flameRadius;
-  assert.ok(scale >= 2.5 && blaze.fire.flameHeight / wheel.fire.flameHeight >= 2.5 && blaze.fire.flames / wheel.fire.flames >= 2.5);
+  // A96 replaces the old uniform 2.5x scaling with a broad fan and a narrower, taller column.
+  assert.ok(wheel.fire.flames >= 21 && wheel.fire.flameHeight >= 3.355 * 0.8);
+  assert.ok(blaze.fire.flames > wheel.fire.flames && blaze.fire.flameRadius < wheel.fire.flameRadius);
+  assert.ok(blaze.shape.meanWidth < wheel.shape.meanWidth);
+  const scale = blaze.shape.coverage / wheel.shape.coverage;
   await leaveResult(page, '战斗胜利');
   await clearState(page);
   const disposed = await page.evaluate(() => {

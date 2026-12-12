@@ -108,6 +108,7 @@ export class OceanStarBattle {
     if (this.effectAction) this.effects?.clear();
     this.effectAction = this.skillPhase = undefined;
     this.options.post.setBattleHeat(0);
+    this.options.post.setFireRefraction();
   }
 
   start(index: number): void {
@@ -240,6 +241,7 @@ export class OceanStarBattle {
     let meshFrame: BattlePetFrame | undefined;
     let cameraShake = 0;
     let skillZoom = 0;
+    let lift = 0;
     const { player } = session.rounds;
     const move = !returning && action?.actor === 'player' && action.command.kind === 'skill'
       ? action.effect ?? (player.species === 'yanhuohou' ? 'tackle' : undefined) : undefined;
@@ -247,7 +249,7 @@ export class OceanStarBattle {
       if (this.effectAction !== action) {
         this.clearEffects();
         this.effectAction = action;
-        this.effects ??= new OceanStarBattleEffects(oceanStar.pets.group);
+        this.effects ??= new OceanStarBattleEffects(oceanStar.pets.group, oceanStar.mats.shared.uFireLight.value);
       }
       const moveAge = now - action.startedAt;
       const impactAge = impactAt === null ? -1 : now - impactAt;
@@ -275,6 +277,11 @@ export class OceanStarBattle {
         if (!this.reducedMotion.matches) {
           cameraShake = motion.shake;
           skillZoom = motion.zoom;
+          if (move === 'blazing-charge') {
+            lift = smoothstep((impactAge - 36) / 218) * (1 - smoothstep((impactAge - 552) / 450));
+          } else if (move === 'flame-wheel') {
+            lift = 0.29 * smoothstep(impactAge / 188) * (1 - smoothstep((impactAge - 280) / 354));
+          }
         }
         meshFrame = { caster, target, time: moveAge / 1000, contactAge: Infinity };
         this.skillPhase = {
@@ -282,7 +289,7 @@ export class OceanStarBattle {
         };
       }
       this.effects!.update({
-        effect: move, tier, elapsed: moveAge, impactAge,
+        effect: move, tier, elapsed: moveAge, impactAge, camera,
         player: this.playerPosition, playerStart: session.shot.player, enemy: this.enemyPosition, enemyStart: session.enemyStart,
         axis: session.axis, sideways: session.sideways, travel, height, heading: facing, floor: this.floor,
       });
@@ -291,12 +298,13 @@ export class OceanStarBattle {
       }
       post.setBattleHeat(move === 'blazing-charge' ? battleHeat(impactAge) : 0);
     } else if (this.effectAction) this.clearEffects();
-    const focusDistance = session.shot.apply(push, pair, returning ? 0 : opening.shake + cameraShake, skillZoom);
+    const focusDistance = session.shot.apply(push, pair, returning ? 0 : opening.shake + cameraShake, skillZoom, lift);
 
     oceanStar.pets.showBattleFrame(opacity, this.playerPosition, playerHeading, this.enemyPosition, enemyHeading, staged,
       hit?.target, flash, meshFrame);
 
     camera.updateMatrixWorld();
+    if (move) post.setFireRefraction(oceanStar.mats.shared.uFireLight.value, meshFrame?.time);
     if (session.introMs === undefined) {
       this.projected.copy(session.shot.target).project(camera);
       this.flashCenter.set(this.projected.x * 0.5 + 0.5, this.projected.y * 0.5 + 0.5);

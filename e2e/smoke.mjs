@@ -2218,7 +2218,7 @@ try {
   step(`A85 instance matrix SHA-256 ${matrixHash}`);
   const vfx = await verifyBattleEffects(page,
     process.env.SEER_A87_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a87') : undefined);
-  step(`A87/A88 same dash, ${vfx.scale.toFixed(2)}x fire scale, 3D cast and spray, mesh poses, synchronized hit and cleanup`);
+  step(`A96 same dash, ${vfx.scale.toFixed(2)}x visible flame height, 3D cast and spray, mesh poses, synchronized hit and cleanup`);
   await page.reload({ waitUntil: 'commit' });
   await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
   const battle = await verifyOceanStarBattle(page,

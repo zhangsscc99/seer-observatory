@@ -79,6 +79,7 @@ export interface GenshinSharedUniforms extends UnderwaterHeightFogUniforms {
   uQualityLevel: { value: number };
   uSnellCenterXZ: { value: THREE.Vector2 };
   uCurrentDir: { value: THREE.Vector2 };
+  uFireLight: { value: THREE.Vector4 };
   uBiomeLightMul: { value: number };
   uBiomeWaterTint: { value: THREE.Color };
   uBiomeGodRayMul: { value: number };
@@ -467,6 +468,17 @@ export interface GlbUnderwaterLightingOptions {
   coralBreath?: boolean;
 }
 
+// Only active during a fire charge. Use the receiver normal and preserve the underlying surface relief.
+const fireLight = (gain = 1) => /* glsl */ `
+  if (uFireLight.w > 0.0) {
+    vec3 toFire = uFireLight.xyz - vOsWorldPos;
+    float d2 = max(0.01, dot(toFire, toFire));
+    float diffuse = max(0.0, dot(normalize(vOsWorldNormal), toFire * inversesqrt(d2)));
+    float flux = ${gain.toFixed(2)} * uFireLight.w * (0.09 + 0.91 * diffuse) * (1.0 - smoothstep(9.0, 36.0, d2)) / (1.0 + d2);
+    gl_FragColor.rgb += vec3(1.0, 0.245, 0.026) * (0.23 + gl_FragColor.rgb) * flux;
+  }
+`;
+
 /**
  * Wraps an already-configured GLB MeshToonMaterial's onBeforeCompile hook (without editing glb-loader.ts)
  * to inject cohesive top-down underwater lighting:
@@ -501,6 +513,7 @@ export function enhanceGlbUnderwaterLighting(
   const prevCompile = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     prevCompile(shader, renderer);
+    shader.uniforms.uFireLight = shared.uFireLight;
     shader.uniforms.uWaterSurfaceY = shared.uWaterSurfaceY;
     shader.uniforms.uSunColor = shared.uSunColor;
     shader.uniforms.uCausticMap = shared.uCausticMap;
@@ -528,6 +541,7 @@ export function enhanceGlbUnderwaterLighting(
       ${needSatClampFn ? OS_SAT_CLAMP_GLSL : ''}
       ${needCausticFunction ? ProjectedCaustics : ''}
       uniform vec3 uSunColor;
+      uniform vec4 uFireLight;
       uniform float uDepthAtten;
       uniform float uQualityLevel;
       uniform vec2 uSnellCenterXZ;
@@ -625,6 +639,7 @@ export function enhanceGlbUnderwaterLighting(
         gl_FragColor.rgb *= mix(1.0, uBiomeLightMul, 0.42);
         // Material-layer per-category saturation ceiling enforced prior to distance fog (A40)
         gl_FragColor.rgb = osClampSrgbSaturation(gl_FragColor.rgb, uUwMaxSat);
+        ${fireLight()}
       }
     `;
 
@@ -1184,6 +1199,7 @@ export function createStratifiedRockMaterial(
     `os-stratified-rock-v3-${hasRockInfo ? 'info' : 'ss'}-${hasCaustics ? 'c' : 'n'}-${opts.vertexColors !== false ? 'vc' : 'nc'}${opts.deepFaceLift ? '-deep-face' : ''}`;
 
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uFireLight = shared.uFireLight;
     shader.uniforms.uTime = shared.uTime;
     shader.uniforms.uSunDirWorld = shared.uSunDirWorld;
     shader.uniforms.uWaterSurfaceY = shared.uWaterSurfaceY;
@@ -1287,6 +1303,7 @@ export function createStratifiedRockMaterial(
       `uniform float uTime;
        uniform vec3 uSunDirWorld;
        uniform float uWaterSurfaceY;
+       uniform vec4 uFireLight;
        uniform float uDepthAtten;
        uniform float uQualityLevel;
        uniform vec2 uSnellCenterXZ;
@@ -1617,6 +1634,7 @@ export function createStratifiedRockMaterial(
                gl_FragColor.rgb += vec3(0.14, 0.089, 0.039) * lip * visible * deposits;
              ` : 'gl_FragColor.rgb *= clamp(1.0 + rkAtmoRelief, 0.48, 1.52);'}
            }
+           ${fireLight()}
            #include <dithering_fragment>`,
         );
   };
@@ -1705,6 +1723,7 @@ function createSeabedTerrainMaterial(
 
   mat.customProgramCacheKey = () => `os-seabed-4layer-terrain-v9-multiscale-ripples-voronoi-caustics${deep ? '-deep' : ''}`;
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uFireLight = shared.uFireLight;
     shader.uniforms.uTime = shared.uTime;
     shader.uniforms.uSunDirWorld = shared.uSunDirWorld;
     shader.uniforms.uWaterSurfaceY = shared.uWaterSurfaceY;
@@ -1772,6 +1791,7 @@ function createSeabedTerrainMaterial(
       `uniform float uTime;
        uniform vec3 uSunDirWorld;
        uniform float uWaterSurfaceY;
+       uniform vec4 uFireLight;
        uniform float uDepthAtten;
        uniform float uQualityLevel;
        ${ReflectionUv}
@@ -2273,6 +2293,7 @@ function createSeabedTerrainMaterial(
                gl_FragColor.rgb *= mix(vec3(1.0), silt, sand);
              ` : ''}
            }
+           ${fireLight(0.46)}
            #include <dithering_fragment>`,
         );
   };
@@ -3582,6 +3603,7 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     uQualityLevel: { value: 2.0 },
     uSnellCenterXZ: { value: new THREE.Vector2(-1.6, -2.8) },
     uCurrentDir: { value: new THREE.Vector2(SEABED_CURRENT_DIR.x, SEABED_CURRENT_DIR.z) },
+    uFireLight: { value: new THREE.Vector4(0, 0, 0, 0) },
     uBiomeLightMul: { value: 1.0 },
     uBiomeWaterTint: { value: new THREE.Color(0xffffff) },
     uBiomeGodRayMul: { value: 1.0 },

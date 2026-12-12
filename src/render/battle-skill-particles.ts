@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { mulberry32 } from '../game/rng.ts';
 import { BATTLE_NOISE_GLSL } from './battle-skill-shaders.ts';
 
-type ParticleKind = 'spark' | 'ember' | 'smoke' | 'flame';
+type ParticleKind = 'spark' | 'ember' | 'smoke' | 'flame' | 'cinder';
 
 export const BATTLE_PARTICLE_PHYSICS = {
   spark: { speed: 4.8, acceleration: -7.8, drag: 1.55, turbulence: 1.8, restitution: 0.36, lifetime: 0.84 },
   ember: { speed: 1.35, acceleration: 1.9, drag: 1.15, turbulence: 2.05, restitution: 0, lifetime: 0.72 },
-  smoke: { speed: 0.55, acceleration: 0.58, drag: 1.4, turbulence: 0.96, restitution: 0, lifetime: 0.96 },
-  flame: { speed: 1.55, acceleration: 3.6, drag: 2.8, turbulence: 2.05, restitution: 0, lifetime: 0.48 },
+  smoke: { speed: 0.55, acceleration: 2.4, drag: 0.95, turbulence: 1.8, restitution: 0, lifetime: 0.96 },
+  flame: { speed: 1.55, acceleration: 8.4, drag: 1.8, turbulence: 4.2, restitution: 0, lifetime: 0.48 },
+  cinder: { speed: 2.45, acceleration: -8.2, drag: 0.85, turbulence: 2.6, restitution: 0, lifetime: 1.25 },
 } as const;
 
 const KINDS = Object.keys(BATTLE_PARTICLE_PHYSICS) as ParticleKind[];
@@ -26,12 +27,13 @@ interface Particle {
   floor: number;
   bounces: number;
   floorCheck: number;
+  landedAt: number;
 }
 
 export class BattleSkillParticles {
   private readonly states: Particle[] = Array.from({ length: CAPACITY }, () => ({
     position: new THREE.Vector3(), velocity: new THREE.Vector3(), kind: 'spark',
-    size: 0, phase: 0, age: 0, life: 0, floor: 0, bounces: 0, floorCheck: 0,
+    size: 0, phase: 0, age: 0, life: 0, floor: 0, bounces: 0, floorCheck: 0, landedAt: 0,
   }));
   private readonly geometry = new THREE.InstancedBufferGeometry();
   private readonly position = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3);
@@ -53,7 +55,7 @@ export class BattleSkillParticles {
         vec2 side = vec2(dir.y, -dir.x);
         float elongation = aLife.z < 0.5 ? 1.0 + min(6.0, speed * 1.24)
                          : aLife.z > 2.5 ? 1.55 + speed * 0.34 : 1.0;
-        float size = aLife.x * (aLife.z > 1.5 && aLife.z < 2.5 ? (0.65 + aLife.y * 1.04) : 1.0);
+        float size = aLife.x * (aLife.z > 1.5 && aLife.z < 2.5 ? (0.68 + aLife.y * 1.92) : 1.0);
         center.xy += (position.x * side + position.y * dir * elongation) * size;
         vParticle = position.xy;
         vLife = aLife;
@@ -72,7 +74,7 @@ export class BattleSkillParticles {
         if (vLife.z > 1.5 && vLife.z < 2.5) {
           float curl = battleNoise(vec3(vParticle * 2.1 + vLife.w, uTime * 1.9));
           float density = halo * smoothstep(0.22, 0.63, curl) * fade;
-          gl_FragColor = vec4(mix(vec3(0.043, 0.026, 0.024), vec3(0.41, 0.18, 0.07), 0.4 * fade), density * 0.42);
+          gl_FragColor = vec4(mix(vec3(0.043, 0.026, 0.024), vec3(0.41, 0.18, 0.07), 0.4 * fade), density * 0.52);
         } else {
           float core = exp(-13.0 * r);
           if (vLife.z < 0.5) {
@@ -83,10 +85,12 @@ export class BattleSkillParticles {
           vec3 orange = vec3(2.0, 0.21, 0.014);
           vec3 hot = mix(vec3(2.1, 0.68, 0.09), vec3(3.7, 2.40, 0.88), max(core, 0.28 * fade));
           float spark = 0.84 + 0.16 * cos(uTime * 39.0 + vLife.w);
-          if (vLife.z > 2.5) {
+          if (vLife.z > 2.5 && vLife.z < 3.5) {
             float swirl = battleNoise(vec3(vParticle * vec2(1.9, 3.3) + vLife.w, uTime * 5.0));
+            hot = mix(vec3(0.86, 0.022, 0.002), hot, (1.0 - vLife.y) * (1.0 - vLife.y));
             halo *= smoothstep(0.17, 0.64, swirl);
           }
+          if (vLife.z > 3.5) hot = vec3(3.3, 1.22, 0.13);
           gl_FragColor = vec4(mix(orange, hot, clamp(core + fade * 0.62, 0.0, 1.0)), max(halo * 0.56, core) * fade * spark);
         }
       }
@@ -135,6 +139,7 @@ export class BattleSkillParticles {
       particle.life = motion.lifetime * lifeScale * (0.52 + random() * 0.48);
       particle.phase = random() * Math.PI * 2;
       particle.age = particle.bounces = particle.floorCheck = 0;
+      particle.landedAt = 0;
       particle.floor = kind === 'spark' ? floor(particle.position.x, particle.position.z) : -Infinity;
       const size = 0.37 + random() * 0.63;
       particle.size = kind === 'smoke' ? (0.13 + spread * 0.58) * size
@@ -151,10 +156,12 @@ export class BattleSkillParticles {
         p.age += STEP;
         const { drag, acceleration, turbulence, restitution } = BATTLE_PARTICLE_PHYSICS[p.kind];
         const { velocity, position } = p;
-        const flow = p.age * 11.2 + p.phase;
+        const temperature = 1 - p.age / p.life;
+        const buoyancy = p.kind === 'flame' || p.kind === 'smoke' ? temperature * temperature : 1;
+        const flow = p.age * 11.2 + p.phase + (p.kind === 'flame' ? position.y * 3.1 : 0);
         velocity.x += Math.sin(flow + position.z * 0.86) * turbulence * STEP;
         velocity.z += Math.cos(flow * 0.78 - position.x * 0.92) * turbulence * STEP;
-        velocity.y += (acceleration + Math.sin(flow * 1.23) * turbulence * 0.38) * STEP;
+        velocity.y += (acceleration * buoyancy + Math.sin(flow * 1.23) * turbulence * 0.38) * STEP;
         velocity.multiplyScalar(1 - STEP * drag);
         position.addScaledVector(velocity, STEP);
         if (p.kind === 'spark' && velocity.y < 0 && position.y < p.floor + 0.21) {
@@ -165,11 +172,13 @@ export class BattleSkillParticles {
           if (position.y < p.floor + 0.016) {
             position.y = p.floor + 0.016;
             velocity.y *= -restitution;
+            p.size *= p.bounces === 0 ? 1.42 : 0.57;
             velocity.x *= 0.59;
             velocity.z *= 0.59;
+            if (!p.bounces) p.landedAt = p.age;
             p.bounces++;
             this.bounces++;
-            p.life = Math.min(p.life, p.age + (p.bounces === 1 ? 0.16 : 0.035));
+            p.life = Math.min(p.life, p.age + (p.bounces === 1 ? 0.205 : 0.035));
           }
         }
         if (p.age >= p.life) {
@@ -186,10 +195,12 @@ export class BattleSkillParticles {
     if (!this.count) return;
     this.material.uniforms.uTime.value = time;
     for (let i = 0; i < this.count; i++) {
-      const { position, velocity, size, age, life, kind, phase } = this.states[i];
+      const { position, velocity, size, age, life, kind, phase, landedAt } = this.states[i];
       this.position.setXYZ(i, position.x, position.y, position.z);
       this.velocity.setXYZ(i, velocity.x, velocity.y, velocity.z);
-      this.life.setXYZW(i, size, age / life, KINDS.indexOf(kind), phase);
+      // Re-ignite briefly on contact, then cool over the remaining bounce.
+      const progress = landedAt ? (age - landedAt) / (life - landedAt) : age / life;
+      this.life.setXYZW(i, size, progress, KINDS.indexOf(kind), phase);
     }
     for (const attribute of [this.position, this.velocity, this.life]) {
       attribute.clearUpdateRanges();
