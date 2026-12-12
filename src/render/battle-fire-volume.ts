@@ -29,7 +29,7 @@ export function createFireVolume(vortexSpeed: number) {
   const spine = createFireSpine(vortexSpeed);
   const material = new THREE.ShaderMaterial({
     uniforms: {
-      uSpine: { value: spine }, uSpineTime: { value: 0 },
+      uSpine: { value: spine }, uSpineTime: { value: 0 }, uSpineMix: { value: 0 },
       uFlow: { value: flow }, uSceneDepth: { value: null }, uClip: { value: new THREE.Vector2() },
       uCenter: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector3() },
       uTime: { value: 0 }, uOpacity: { value: 0 }, uColumn: { value: 0 },
@@ -49,7 +49,7 @@ export function createFireVolume(vortexSpeed: number) {
       varying vec3 vRay;
       uniform sampler3D uFlow;
       uniform sampler2D uSpine;
-      uniform float uSpineTime;
+      uniform float uSpineTime, uSpineMix;
       vec4 spineAt(float h, float offset) {
         float at = h + (0.5 - h) / float(textureSize(uSpine, 0).x);
         return textureLod(uSpine, vec2(at, uSpineTime + offset), 0.0);
@@ -69,19 +69,22 @@ export function createFireVolume(vortexSpeed: number) {
         float crown = smoothstep(0.62, 0.98, h);
         float fan = 0.50 + h * 0.71;
         vec3 q = p;
-        vec3 tongue = vec3(0.0);
+        vec3 tongue = vec3(1.0, 0.0, 0.0);
         float crest = 0.0, tail = 0.0, wall = 0.0, wake = 0.0, edge = 0.0, strand = 0.0;
         q.y = h * mix(2.35, 7.3, uColumn) - uTime * 3.1;
         if (uColumn > 0.5) {
           // Fire Pro's vortex separates lift from spin. Backtrace in a
           // co-rotating frame, +X towards +Z. Negative pitch reads as rising.
           if (h < 0.0 || h > 1.0) return vec4(0.0);
-          vec4 spine = spineAt(h, 0.0);
-          vec4 joint = spineAt(h, 0.5);
+          vec4 spine = vec4(0.0, 0.0, 0.445 + 0.135 * exp(-10.0 * h) + 0.49 * crown * crown, 0.0);
+          if (uSpineMix > 0.0) {
+            spine = mix(spine, spineAt(h, 0.0), uSpineMix);
+            vec4 joint = spineAt(h, 0.5);
+            tongue = vec3(length(joint.xy - (p.xz - spine.xy)), joint.z * uSpineMix, joint.w);
+          }
           p.xz -= spine.xy;
           fan = spine.z;
           wall = length(p.xz) / fan;
-          tongue = vec3(length(joint.xy - p.xz), joint.zw);
           if (wall > 1.62 && tongue.x > tongue.y * 1.55) return vec4(0.0);
           edge = smoothstep(0.51, 1.12, wall);
           float angle = uSpin - h * 11.6 + 1.06 * crown - uShear * edge + spine.w;
@@ -142,6 +145,12 @@ export function createFireVolume(vortexSpeed: number) {
             heat = mix(heat, tongue.z + filament * 0.47 + tear * 0.95, smoothstep(0.04, 0.47, filament));
             fuel = max(fuel, jetFuel);
           }
+          // The gaps ride the same rising flow as the gold ribbons. Break
+          // their necks before the tips cool, leaving the hottest knots aloft.
+          float seam = fract(q.y * 0.78 + 0.24 * q.x + gust.y * 0.21);
+          float gap = (1.0 - crown * crown) * (1.0 - smoothstep(0.04, 0.24, abs(seam - 0.5)));
+          fuel -= uCool * (0.20 + 0.20 * h + 0.63 * (1.0 - split) + 1.55 * uCool * gap);
+          heat -= uCool * h * 0.18;
         } else {
           vec2 cell = fract(detail.xz * 2.25 + 0.5 + roll.xz * 0.40 + lace.xy * 0.12) - 0.5;
           float ridge = 1.0 - length(cell) * 2.5;
@@ -150,7 +159,10 @@ export function createFireVolume(vortexSpeed: number) {
           fuel += 0.11 * thread;
         }
         float density = smoothstep(0.09 + 0.17 * uColumn, 0.39 + 0.20 * uColumn, fuel);
-        density *= smoothstep(0.0, 0.016, h) * (1.0 - smoothstep(0.88 + gust.y * 0.14, 1.0, h));
+        density *= 1.0 - uColumn * uCool * h * 0.55;
+        // Stretch the last torn tips into the space above the old crest.
+        float tip = mix(0.88 + gust.y * 0.14, 0.965, uColumn * uCool);
+        density *= smoothstep(0.0, 0.016, h) * (1.0 - smoothstep(tip, 1.0, h));
         density *= 1.0 - smoothstep(0.78 + 0.10 * uColumn, 1.0, r);
         float root = 1.0 - smoothstep(0.13, 0.52, h * 2.0 * uSize.y + 0.39 * roll.x + 0.18 * lace.z);
         root *= smoothstep(-0.16, 0.07, gust.y + 0.38 * roll.z - 0.23 * uColumn);
