@@ -48,7 +48,7 @@ var FIELD_SUPPLIES = "\u8D5B\u5C14\u53F7 \xB7 \u63A2\u7D22\u8865\u7ED9";
 var BATTLE_POTIONS = {
   "small-potion": { name: "\u5C0F\u578B\u4F53\u529B\u836F\u5242", heal: 20, description: "\u4E3A\u51FA\u6218\u7CBE\u7075\u6062\u590D 20 \u70B9\u4F53\u529B\u3002", source: FIELD_SUPPLIES },
   potion: { name: "\u4F53\u529B\u836F\u5242", heal: 50, description: "\u4E3A\u51FA\u6218\u7CBE\u7075\u6062\u590D 50 \u70B9\u4F53\u529B\u3002", source: FIELD_SUPPLIES },
-  "full-potion": { name: "\u5168\u6062\u590D\u836F\u5242", heal: "full", description: "\u4E3A\u51FA\u6218\u7CBE\u7075\u6062\u590D\u5168\u90E8\u4F53\u529B\u3002", source: FIELD_SUPPLIES }
+  "full-potion": { name: "\u8D85\u7EA7\u4F53\u529B\u836F\u5242", heal: 150, description: "\u4E3A\u51FA\u6218\u7CBE\u7075\u6062\u590D 150 \u70B9\u4F53\u529B\u3002", source: FIELD_SUPPLIES }
 };
 var CAPSULES = {
   "basic-capsule": { name: "\u666E\u901A\u80F6\u56CA", bonus: 0, description: "\u7528\u4E8E\u6355\u6349\u91CE\u5916\u7CBE\u7075\u3002\u76EE\u6807\u4F53\u529B\u8D8A\u4F4E\uFF0C\u6210\u529F\u7387\u8D8A\u9AD8\u3002", source: FIELD_SUPPLIES },
@@ -386,7 +386,7 @@ var BeierBattle = class {
     if (command.kind === "item") {
       const missing = BATTLE_HP.player - this.hp.player;
       const { heal } = BATTLE_POTIONS[command.id];
-      const restored = heal === "full" ? missing : Math.min(heal, missing);
+      const restored = Math.min(heal, missing);
       this.hp.player += restored;
       this.pendingLog = `\u4F7F\u7528${name}\uFF0C${actorName}\u6062\u590D ${restored} HP\u3002`;
       return;
@@ -564,8 +564,8 @@ test("the ultimate capsule catches at full HP and out-of-stock capsules leave th
   assert.equal(battle.snapshot.action, null);
   assert.equal(battle.choose(HEAVY, BATTLE_CAPTURE_TURN_MS), false);
 });
-test("potions heal 20, 50 or to full on impact and decrement their shared stack", () => {
-  for (const [id, expectedHp] of [["small-potion", 24], ["potion", 54], ["full-potion", 64]]) {
+test("potions heal on impact, cap recovery at max HP and decrement their shared stack", () => {
+  for (const [id, heal] of [["small-potion", 20], ["potion", 50], ["full-potion", 150]]) {
     const inventory2 = new Inventory();
     const battle2 = failedThrows(inventory2);
     const potion = { kind: "item", id };
@@ -579,7 +579,7 @@ test("potions heal 20, 50 or to full on impact and decrement their shared stack"
     assert.equal(stock(inventory2, id), quantity - 1);
     assert.equal(battle2.snapshot.hp.player, 4);
     assert.ok(battle2.advance(now2 + BATTLE_IMPACT_MS));
-    assert.equal(battle2.snapshot.hp.player, expectedHp);
+    assert.equal(battle2.snapshot.hp.player - 4, Math.min(heal, BATTLE_HP.player - 4));
   }
   const inventory = new Inventory();
   const battle = new BeierBattle(inventory, () => 0);
@@ -588,6 +588,24 @@ test("potions heal 20, 50 or to full on impact and decrement their shared stack"
   assert.ok(battle.choose({ kind: "item", id: "small-potion" }, now));
   assert.ok(battle.advance(now + BATTLE_IMPACT_MS));
   assert.equal(battle.snapshot.hp.player, BATTLE_HP.player);
+});
+test("A89 Super HP Potion restores exactly 150 when more HP is missing", (t) => {
+  const potion = { kind: "item", id: "full-potion" };
+  const definition = BATTLE_POTIONS[potion.id];
+  assert.deepEqual(Object.values(BATTLE_POTIONS).map(({ name }) => name), ["\u5C0F\u578B\u4F53\u529B\u836F\u5242", "\u4F53\u529B\u836F\u5242", "\u8D85\u7EA7\u4F53\u529B\u836F\u5242"]);
+  assert.match(definition.description, /恢复 150 点体力/);
+  assert.equal(INVENTORY_ITEMS[potion.id], definition);
+  const inventory = new Inventory();
+  const battle = new BeierBattle(inventory);
+  const hpBefore = battle.snapshot.hp.player;
+  const quantity = stock(inventory, potion.id);
+  const originalMaxHp = BATTLE_HP.player;
+  Object.defineProperty(BATTLE_HP, "player", { value: hpBefore + 200 });
+  t.after(() => Object.defineProperty(BATTLE_HP, "player", { value: originalMaxHp }));
+  assert.ok(battle.choose(potion, 0));
+  assert.ok(battle.advance(BATTLE_IMPACT_MS));
+  assert.equal(battle.snapshot.hp.player - hpBefore, 150);
+  assert.equal(stock(inventory, potion.id), quantity - 1);
 });
 test("victory, defeat and fleeing all stop subsequent commands", () => {
   const victor = new BeierBattle(new Inventory(), () => 0);

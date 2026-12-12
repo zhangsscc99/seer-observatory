@@ -242,7 +242,7 @@ export class BeierBattle {
     if (command.kind === 'item') {
       const missing = BATTLE_HP.player - this.hp.player;
       const { heal } = BATTLE_POTIONS[command.id];
-      const restored = heal === 'full' ? missing : Math.min(heal, missing);
+      const restored = Math.min(heal, missing);
       this.hp.player += restored;
       this.pendingLog = `使用${name}，${actorName}恢复 ${restored} HP。`;
       return;

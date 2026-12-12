@@ -294,7 +294,7 @@ export class InventoryPanel {
     const id = card.dataset.item as InventoryItemId;
     this.tool = this.tool === id ? null : id;
     const panel = this.tabPanels.tools;
-    renderTools(panel, this.inventory.snapshot.items, this.tool);
+    renderTools(panel, this.inventory.snapshot, this.tool);
     panel.querySelector<HTMLButtonElement>(`[data-item="${id}"]`)?.focus({ preventScroll: true });
   }
 
@@ -308,7 +308,7 @@ export class InventoryPanel {
     }
     this.renderRoster(state.pets);
     this.renderPet(state);
-    renderTools(this.tabPanels.tools, state.items, this.tool);
+    renderTools(this.tabPanels.tools, state, this.tool);
     renderScans(this.scanPanel, state.scans);
   }
 

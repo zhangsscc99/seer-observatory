@@ -1,6 +1,6 @@
 import {
   INVENTORY_ITEMS, PET_SPECIES, SCAN_SITES,
-  type InventoryItemId, type InventoryStack, type OwnedPet, type PetId, type ScanId,
+  type InventoryItemId, type InventoryState, type OwnedPet, type PetId, type ScanId,
 } from '../../game/inventory.ts';
 import { inventoryIcon } from './icons.ts';
 
@@ -57,7 +57,8 @@ export function renderEmpty(panel: HTMLElement, glyph: Parameters<typeof invento
   panel.replaceChildren(empty);
 }
 
-export function renderTools(panel: HTMLElement, items: readonly InventoryStack[], selected: InventoryItemId | null): void {
+export function renderTools(panel: HTMLElement, state: InventoryState, selected: InventoryItemId | null): void {
+  const items = [...state.items, ...state.battleItems.filter(({ id }) => id === 'full-potion')];
   if (!items.length) {
     renderEmpty(panel, 'backpack', '暂无道具', '获得的补给和训练道具会收录在这里。');
     return;

@@ -547,7 +547,7 @@ async function shootCaptureThrow(page, throwButton, shoot) {
   }
 }
 
-export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, actionShotsDir) {
+export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, actionShotsDir, potionShotsDir) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(async () => {
     const { oceanStar, cam, setQuality } = window.__seer;
@@ -558,6 +558,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   if (shotsDir) mkdirSync(shotsDir, { recursive: true });
   if (capsuleShotsDir) mkdirSync(capsuleShotsDir, { recursive: true });
   if (actionShotsDir) mkdirSync(actionShotsDir, { recursive: true });
+  if (potionShotsDir) mkdirSync(potionShotsDir, { recursive: true });
   const shoot = async (name, directory = shotsDir) => {
     if (!directory) return;
     const { width, height } = page.viewportSize();
@@ -685,14 +686,21 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   await page.locator(selector('item')).tap();
   await verifyActionHudRestored(page);
   await verifyPanelFits(page, items);
-  assert.deepEqual(await items.locator('[data-potion] strong').allTextContents(), ['小型体力药剂', '体力药剂', '全恢复药剂']);
-  assert.deepEqual(await items.locator('[data-potion] small').allTextContents(), ['+20 HP', '+50 HP', '恢复至满']);
-  const potion = items.locator('[data-potion="small-potion"]');
-  const potionsBefore = await potion.locator('[data-quantity]').innerText();
+  assert.deepEqual(await items.locator('[data-potion] strong').allTextContents(), ['小型体力药剂', '体力药剂', '超级体力药剂']);
+  assert.deepEqual(await items.locator('[data-potion] small').allTextContents(), ['恢复 20 点体力', '恢复 50 点体力', '恢复 150 点体力']);
+  const potion = items.locator('[data-potion="full-potion"]');
+  const potionIcon = await potion.locator('svg path').getAttribute('d');
+  const quantity = potion.locator('[data-quantity]');
+  const stockAfterUse = Number((await quantity.innerText()).slice(1)) - 1;
+  const hpBeforeUse = round.hp.player;
+  const maxHp = Number(await page.locator('#osBattle [data-side="player"] [role="progressbar"]').getAttribute('aria-valuemax'));
+  const expectedRecovery = Math.min(150, maxHp - hpBeforeUse);
   await shoot('a69-a70-03-items');
+  if (potionShotsDir) await shoot('01-battle-items', potionShotsDir);
+  // Let Beier guard so the recovered HP is still visible when the HUD returns.
+  await setRolls(page, [0.30], 0.90);
   await potion.tap();
-  assert.equal(await potion.locator('[data-quantity]').innerText(), `×${Number(potionsBefore.slice(1)) - 1}`);
-  await page.waitForFunction(() => document.querySelector('#osBattle [data-side="player"] [data-hp]').textContent === '64 / 64');
+  assert.equal(await quantity.innerText(), `×${stockAfterUse}`);
   const backPoint = await verifyActionHudHidden(page, 'item');
   if (actionShotsDir) await shoot('03-item', actionShotsDir);
   await page.waitForFunction(() => document.querySelector('.os-battle-header').getAnimations()[0]?.currentTime >= 950,
@@ -700,8 +708,10 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   await page.touchscreen.tap(backPoint.x, backPoint.y);
   await verifyActionHudRestored(page);
   assert.ok(await items.isVisible(), 'the tap that restores the HUD must leave the current panel open');
-  await waitForPlayerOrResult(page);
-  assert.match(await page.locator('#osBattle [role="log"]').innerText(), /使用小型体力药剂.*恢复 12 HP/);
+  const healed = await waitForPlayerOrResult(page);
+  assert.equal(healed.hp.player - hpBeforeUse, expectedRecovery);
+  assert.match(await page.locator('#osBattle [role="log"]').innerText(), new RegExp(`使用超级体力药剂.*恢复 ${expectedRecovery} HP`));
+  if (potionShotsDir) await shoot('02-after-healing', potionShotsDir);
   await items.getByRole('button', { name: '返回' }).tap();
 
   const capsules = page.locator('[data-battle-panel="capture"]');
@@ -767,7 +777,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   assert.equal(await throwButton.isEnabled(), true);
   await capsules.getByRole('button', { name: '返回' }).tap();
 
-  for (const [slot, hp, rate] of [[0, 19, 35], [2, 11, 60], [2, 3, 85]]) {
+  for (const [slot, hp, rate] of [[1, 21, 35], [2, 13, 60], [2, 5, 85]]) {
     await tapSkill(page, slot);
     round = await waitForPlayerOrResult(page);
     assert.equal(round.hp.beier, hp);
@@ -873,9 +883,21 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   ));
   assert.equal(stock['basic-capsule'], ordinaryCount - 7);
   assert.equal(stock['ultimate-capsule'] ?? 0, ultimateCount - 1);
-  assert.equal(stock['small-potion'], Number(potionsBefore.slice(1)) - 1);
+  assert.equal(stock['full-potion'], stockAfterUse);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#osInventoryBtn').tap();
+  await page.getByRole('tab', { name: '道具' }).tap();
+  const bag = page.getByRole('tabpanel', { name: '道具' });
+  const bagPotion = bag.locator('[data-item="full-potion"]');
+  assert.deepEqual(await bag.locator('[data-item] strong').allTextContents(), ['体力药剂', '经验芯片', '超级体力药剂']);
+  assert.equal(await bagPotion.locator('.inventory-quantity').innerText(), `×${stockAfterUse}`);
+  assert.ok(potionIcon);
+  assert.equal(await bagPotion.locator('svg path').getAttribute('d'), potionIcon);
+  await bagPotion.tap();
+  const potionDetail = bag.locator('[data-item-detail="full-potion"]');
+  assert.equal(await potionDetail.locator('h3').innerText(), '超级体力药剂');
+  assert.match(await potionDetail.locator('p').innerText(), /恢复 150 点体力/);
+  if (potionShotsDir) await shoot('03-inventory-items', potionShotsDir);
   await page.locator('#osInventory [data-category="codex"]').tap();
   assert.equal(await page.locator('[data-codex-captures="beier"]').innerText(), '对战记录 · 击败 1 · 捕捉 1');
   await page.keyboard.press('Escape');
@@ -897,9 +919,8 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   assert.ok(await page.locator('[data-codex-captures="beier"]').isHidden());
   await page.locator('#osInventory [data-category="pets"]').tap();
   await page.getByRole('tab', { name: '道具' }).tap();
-  const bag = page.getByRole('tabpanel', { name: '道具' });
   assert.deepEqual(await bag.locator('[data-item]').evaluateAll((buttons) => buttons.map((button) => button.dataset.item)),
-    ['potion', 'chip']);
+    ['potion', 'chip', 'full-potion']);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !window.__seer.controls.suspended);
   await startBattle(page, await findTapPoint(page));
