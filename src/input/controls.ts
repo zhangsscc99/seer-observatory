@@ -191,8 +191,9 @@ export class Controls {
     this.surfaceTargets?.highlight(target, pressed);
   }
 
-  private key(...codes: string[]): boolean {
-    return codes.some((c) => this.keys.has(c));
+  private key(primary: string, secondary?: string, tertiary?: string): boolean {
+    return this.keys.has(primary) || (secondary !== undefined && this.keys.has(secondary)) ||
+      (tertiary !== undefined && this.keys.has(tertiary));
   }
 
   /** Call once per frame before reading movement state. */
@@ -213,8 +214,9 @@ export class Controls {
   }
 
   /** Accumulated look drag in CSS px since the last call. */
-  consumeLook(): { dx: number; dy: number } {
-    const out = { dx: this.lookDX, dy: this.lookDY };
+  consumeLook(out = { dx: 0, dy: 0 }): { dx: number; dy: number } {
+    out.dx = this.lookDX;
+    out.dy = this.lookDY;
     this.lookDX = this.lookDY = 0;
     return out;
   }

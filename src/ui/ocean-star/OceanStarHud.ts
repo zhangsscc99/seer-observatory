@@ -117,29 +117,29 @@ export class OceanStarHud {
     this.touchPad.setRunning(sprinting);
     this.touchPad.setVerticalState(state.ascendHeld, state.descendHeld);
 
-    const alt = Math.max(0, state.altitudeM).toFixed(1);
-    const mult = (1 + 0.9 * Math.max(0, Math.min(1, state.sprintBlend))).toFixed(1);
-
-    if (state.swimState === 'ascending') {
-      this.moveStatusEl.classList.remove('is-hidden');
-      this.moveStatusEl.dataset.mode = 'ascend';
-      this.moveStatusText.textContent = sprinting ? `冲刺上浮 · +${alt}m` : `上浮中 · +${alt}m`;
-    } else if (state.swimState === 'descending') {
-      this.moveStatusEl.classList.remove('is-hidden');
-      this.moveStatusEl.dataset.mode = 'descend';
-      this.moveStatusText.textContent = `下沉中 · +${alt}m`;
-    } else if (state.swimState === 'hovering') {
-      this.moveStatusEl.classList.remove('is-hidden');
-      this.moveStatusEl.dataset.mode = 'hover';
-      this.moveStatusText.textContent = sprinting ? `冲刺游动 · ${mult}×` : `水中悬浮 · +${alt}m`;
-    } else if (sprinting) {
-      this.moveStatusEl.classList.remove('is-hidden');
-      this.moveStatusEl.dataset.mode = 'sprint';
-      this.moveStatusText.textContent = `冲刺中 · ${mult}×`;
-    } else {
-      this.moveStatusEl.classList.add('is-hidden');
-      this.moveStatusEl.dataset.mode = 'idle';
+    const { swimState } = state;
+    if (swimState === 'ground' && !sprinting) {
+      this.updateMoveStatus('idle');
+      return;
     }
+    if (sprinting && (swimState === 'hovering' || swimState === 'ground')) {
+      const mult = (1 + 0.9 * Math.max(0, Math.min(1, state.sprintBlend))).toFixed(1);
+      if (swimState === 'hovering') this.updateMoveStatus('hover', `冲刺游动 · ${mult}×`);
+      else this.updateMoveStatus('sprint', `冲刺中 · ${mult}×`);
+      return;
+    }
+    const alt = Math.max(0, state.altitudeM).toFixed(1);
+    if (swimState === 'ascending') this.updateMoveStatus('ascend', `${sprinting ? '冲刺上浮' : '上浮中'} · +${alt}m`);
+    else if (swimState === 'descending') this.updateMoveStatus('descend', `下沉中 · +${alt}m`);
+    else this.updateMoveStatus('hover', `水中悬浮 · +${alt}m`);
+  }
+
+  private updateMoveStatus(mode: string, label?: string): void {
+    if (this.moveStatusEl.dataset.mode !== mode) {
+      this.moveStatusEl.dataset.mode = mode;
+      this.moveStatusEl.classList.toggle('is-hidden', mode === 'idle');
+    }
+    if (label !== undefined && this.moveStatusText.textContent !== label) this.moveStatusText.textContent = label;
   }
 
   setLoading(progress: number, status?: string, detail?: string): void {

@@ -23,6 +23,7 @@ import {
   buildOceanStarWorld,
   buildVolumetricGodRayLayout,
   CAMERA_COLLISION,
+  cameraVolumeSignedDist,
   circularHueDiffDeg,
   clampRgb01Saturation,
   clampRgbHexSaturation,
@@ -64,6 +65,7 @@ import {
   SEAGRASS_ZONE_IDS,
   solveCameraArmOcclusion,
   supportHeightAt,
+  sweepCameraRayObstacles,
   terraceLocalToWorld,
   terrainHeightAt,
   terrainMaterialWeightsAt,
@@ -73,6 +75,7 @@ import {
   worldToTerraceLocal,
   type OceanStarWorld,
 } from './ocean-star.ts';
+import { mulberry32 } from './rng.ts';
 
 const world = buildOceanStarWorld();
 const report = analyzeOceanStarWalkability(world, 0.5);
@@ -709,6 +712,51 @@ test('A29 realistic bubble shader, multi-tier streams, emission disturbance, and
   ]) {
     assert.ok(smokeSrc.includes(tok), `e2e/smoke.mjs missing A29 bubble assertion "${tok}"`);
   }
+});
+
+test('camera sweep broad phase preserves sampled hits, ties and refinement', () => {
+  const volumes = buildCameraObstacles(world);
+  // Add a duplicate before the original to exercise ties in the input order.
+  volumes.unshift({ ...volumes[0], id: 'first-in-order' });
+  const rng = mulberry32(107);
+  let hits = 0;
+  let ties = 0;
+  for (let ray = 0; ray < 512; ray++) {
+    const target = ray % 4 === 0 ? volumes[0] : volumes[Math.floor(rng() * volumes.length)];
+    const ax = target.x + rng() * 12 - 6;
+    const az = target.z + rng() * 12 - 6;
+    const ay = target.minY + rng() * (target.maxY - target.minY + 2) - 1;
+    const bx = target.x + rng() * 2 - 1;
+    const bz = target.z + rng() * 2 - 1;
+    const by = target.minY + rng() * (target.maxY - target.minY);
+    const steps = ray % 2 === 0 ? 20 : 36;
+    const radius = 0.16 + rng() * 0.12;
+    const includeProps = ray % 3 !== 0;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const start = Math.min(0.45, 0.45 / Math.hypot(dx, dy, dz));
+    const sampleT = (step: number) => start + ((1 - start) * step) / steps;
+    const distance = (t: number, volume: typeof target) => cameraVolumeSignedDist(ax + dx * t, ay + dy * t, az + dz * t, volume);
+    let expected: ReturnType<typeof sweepCameraRayObstacles> = { hit: false, t: 1, volume: null };
+    for (let step = 1; step <= steps; step++) {
+      let hi = sampleT(step);
+      const volume = volumes.find((entry) => (includeProps || entry.isCollider) && distance(hi, entry) < radius);
+      if (!volume) continue;
+      let lo = sampleT(step - 1);
+      for (let i = 0; i < 5; i++) {
+        const mid = (lo + hi) * 0.5;
+        if (distance(mid, volume) < radius) hi = mid;
+        else lo = mid;
+      }
+      expected = { hit: true, t: lo, volume };
+      hits++;
+      if (volume === volumes[0]) ties++;
+      break;
+    }
+    assert.deepEqual(sweepCameraRayObstacles(ax, ay, az, bx, by, bz, volumes, { steps, radius, includeProps }), expected);
+  }
+  assert.ok(hits > 100 && ties > 0);
 });
 
 test('ocean-star camera collision & occlusion solver enforces >= 0.35m clearance and portrait/landscape framing', () => {

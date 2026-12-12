@@ -262,6 +262,10 @@ var BIOME_SPECS = {
     targetDensityMax: 0.85
   }
 };
+var TERRAIN_CACHE_SIZE = 2048;
+var terrainCache = new Float64Array(TERRAIN_CACHE_SIZE * 3);
+var terrainQuery = new Float64Array(2);
+var terrainQueryBits = new Uint32Array(terrainQuery.buffer);
 var SANDSTONE_TERRACE_SPEC = {
   pos: { x: 7.4, y: 0, z: -9.8 },
   rotY: -0.44,
@@ -354,6 +358,10 @@ function buildSandstoneTerraceTiers() {
   return tiers;
 }
 var SANDSTONE_TERRACE_TIERS = buildSandstoneTerraceTiers();
+var CLEARANCE_FOOTPRINT = Array.from({ length: 8 }, (_, i) => {
+  const angle = i / 8 * Math.PI * 2;
+  return [Math.cos(angle), Math.sin(angle)];
+});
 
 // src/game/ocean-star-streaming.ts
 var OCEAN_STAR_STREAM_DEFAULTS = {

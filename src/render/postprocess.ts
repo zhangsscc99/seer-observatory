@@ -88,15 +88,24 @@ const AoDepth = /* glsl */ `
 
 `;
 
+const aoSpiral = Array.from({ length: 12 }, (_, i) => {
+  const angle = Math.fround(i * Math.fround(2.3999632));
+  const radius = Math.sqrt((i + 0.5) / 12);
+  return `vec2(${(radius * Math.cos(angle)).toFixed(9)}, ${(radius * Math.sin(angle)).toFixed(9)})`;
+}).join(', ');
+
 const AoKernel = /* glsl */ `
     uniform vec2 uResolution;
+    uniform vec2 uTexel;
     uniform vec2 uProjScale;
+    uniform vec2 uInvProjScale;
     uniform float uAoStrength;
     uniform float uAoRadius;
+    const vec2 spiral[12] = vec2[12](${aoSpiral});
 
     vec3 reconstructViewPos(vec2 uv, float viewZ) {
       vec2 ndc = uv * 2.0 - 1.0;
-      return vec3(ndc.x * viewZ / max(uProjScale.x, 1e-4), ndc.y * viewZ / max(uProjScale.y, 1e-4), -viewZ);
+      return vec3(ndc * viewZ * uInvProjScale, -viewZ);
     }
 
     float ign(vec2 p) {
@@ -111,11 +120,10 @@ const AoKernel = /* glsl */ `
       }
 
       vec3 pC = reconstructViewPos(uv, zC);
-      vec2 texel = 1.0 / max(uResolution, vec2(1.0));
-      float zR = sampleViewZ(uv + vec2(texel.x, 0.0));
-      float zU = sampleViewZ(uv + vec2(0.0, texel.y));
-      vec3 pR = reconstructViewPos(uv + vec2(texel.x, 0.0), zR);
-      vec3 pU = reconstructViewPos(uv + vec2(0.0, texel.y), zU);
+      float zR = sampleViewZ(uv + vec2(uTexel.x, 0.0));
+      float zU = sampleViewZ(uv + vec2(0.0, uTexel.y));
+      vec3 pR = reconstructViewPos(uv + vec2(uTexel.x, 0.0), zR);
+      vec3 pU = reconstructViewPos(uv + vec2(0.0, uTexel.y), zU);
       vec3 nV = normalize(cross(pR - pC, pU - pC));
 
       // 12 rotated spiral Poisson samples in screen space with world-radius scaling
@@ -124,23 +132,18 @@ const AoKernel = /* glsl */ `
       float sa = sin(angle);
       mat2 rot = mat2(ca, -sa, sa, ca);
 
-      float screenRadX = clamp((uAoRadius * uProjScale.x) / max(zC, 0.6), 2.5 * texel.x, 0.042);
-      float screenRadY = clamp((uAoRadius * uProjScale.y) / max(zC, 0.6), 2.5 * texel.y, 0.056);
-      vec2 screenRad = vec2(screenRadX, screenRadY);
+      vec2 screenRad = clamp((uAoRadius * uProjScale) / max(zC, 0.6), 2.5 * uTexel, vec2(0.042, 0.056));
+      float maxDist = uAoRadius * 2.2;
 
       float occ = 0.0;
-      const float GOLDEN = 2.3999632;
       for (int i = 0; i < 12; i++) {
-        float fi = (float(i) + 0.5) / 12.0;
-        float r = sqrt(fi);
-        float th = float(i) * GOLDEN;
-        vec2 dir = rot * vec2(cos(th), sin(th));
-        vec2 suv = clamp(uv + dir * r * screenRad, vec2(0.002), vec2(0.998));
+        vec2 suv = clamp(uv + (rot * spiral[i]) * screenRad, vec2(0.002), vec2(0.998));
         float zS = sampleViewZ(suv);
+        if (abs(zS - zC) >= maxDist) continue;
         vec3 pS = reconstructViewPos(suv, zS);
         vec3 diff = pS - pC;
         float dLen = length(diff);
-        if (dLen > 0.015 && dLen < uAoRadius * 2.2) {
+        if (dLen > 0.015 && dLen < maxDist) {
           float nDot = dot(nV, diff / dLen);
           float rangeAtten = 1.0 - smoothstep(uAoRadius * 0.45, uAoRadius * 2.1, dLen);
           occ += max(0.0, nDot - 0.14) * rangeAtten;
@@ -251,9 +254,11 @@ class SceneAndSSAOPass extends Pass {
         tOcclusion: { value: this.aoTarget.texture },
         uAoSize: { value: new THREE.Vector2(1, 1) },
         uResolution: { value: new THREE.Vector2() },
+        uTexel: { value: new THREE.Vector2() },
         uCameraNear: { value: camera.near },
         uCameraFar: { value: camera.far },
         uProjScale: { value: new THREE.Vector2() },
+        uInvProjScale: { value: new THREE.Vector2() },
         uAoEnabled: { value: 1 },
         uAoStrength: { value: 0.56 },
         uAoRadius: { value: 0.82 },
@@ -299,10 +304,14 @@ class SceneAndSSAOPass extends Pass {
     }
 
     const { uniforms } = this.composite;
-    uniforms.uResolution.value.set(this.sceneRT.width, this.sceneRT.height);
+    const { width, height } = this.sceneRT;
+    uniforms.uResolution.value.set(width, height);
+    uniforms.uTexel.value.set(1 / width, 1 / height);
     uniforms.uCameraNear.value = this.camera.near;
     uniforms.uCameraFar.value = this.camera.far;
-    uniforms.uProjScale.value.set(this.camera.projectionMatrix.elements[0], this.camera.projectionMatrix.elements[5]);
+    const projection = this.camera.projectionMatrix.elements;
+    uniforms.uProjScale.value.set(projection[0], projection[5]);
+    uniforms.uInvProjScale.value.set(1 / Math.max(projection[0], 1e-4), 1 / Math.max(projection[5], 1e-4));
     uniforms.uAoEnabled.value = Number(this.aoScale > 0);
 
     this.fsQuad.material = this.composite;
@@ -656,14 +665,16 @@ const OceanStarColorGradeShader = {
         float z = dot(ray, uFireView.xyz) / dot(ray, ray);
         vec3 delta = (ray * z - uFireView.xyz) * vec3(0.69, 1.28, 0.69);
         float weight = 1.0 - smoothstep(0.08, 1.0, dot(delta, delta));
-        weight *= smoothstep(0.0, 0.25, z) * smoothstep(-0.42, 0.08, getViewZ(vUv) - z);
-        float phase = delta.y * 12.0 - uFireProjection.z * 18.0;
-        vec2 ripple = sin(vec2(delta.x * 23.0, delta.x * 15.0) + phase + sin(delta.x * 37.0 - phase * 0.62));
-        if (weight > 0.0) {
-          float eddy = dot(delta.xy, vec2(78.0, 51.0)) - uFireProjection.z * 42.0;
-          ripple += 0.44 * sin(vec2(eddy, eddy * 1.32) + ripple.yx * 2.8);
+        if (weight > 0.0 && z > 0.0) {
+          weight *= smoothstep(0.0, 0.25, z) * smoothstep(-0.42, 0.08, getViewZ(vUv) - z);
+          if (weight > 0.0) {
+            float phase = delta.y * 12.0 - uFireProjection.z * 18.0;
+            vec2 ripple = sin(vec2(delta.x * 23.0, delta.x * 15.0) + phase + sin(delta.x * 37.0 - phase * 0.62));
+            float eddy = dot(delta.xy, vec2(78.0, 51.0)) - uFireProjection.z * 42.0;
+            ripple += 0.44 * sin(vec2(eddy, eddy * 1.32) + ripple.yx * 2.8);
+            uv += ripple * vec2(0.005, 0.002) * weight * uFireView.w / (uFireProjection.xy * max(1.0, z));
+          }
         }
-        uv += ripple * vec2(0.005, 0.002) * weight * uFireView.w / (uFireProjection.xy * max(1.0, z));
       }
       vec4 base = texture2D(tDiffuse, uv);
       vec3 col = max(base.rgb, vec3(0.0));
@@ -901,9 +912,11 @@ export class OceanStarPostPipeline {
   private fxaaPass: ShaderPass;
   private readonly governor = new RenderScaleGovernor();
   private adaptiveScale = 1;
+  private frameTarget: 60 | 90 = 60;
   private width = 1280;
   private height = 720;
   private overlayInfo = { calls: 0, triangles: 0 };
+  private readonly emptyOverlayInfo = { calls: 0, triangles: 0 };
 
   constructor(
     renderer: THREE.WebGLRenderer,
@@ -1060,11 +1073,17 @@ export class OceanStarPostPipeline {
     this.governor.resetSamples();
   }
 
+  setFrameTarget(fps: 60 | 90): void {
+    this.frameTarget = fps;
+    this.governor.setTarget(fps);
+  }
+
   getPerformanceStatus() {
     const size = ({ width, height }: THREE.WebGLRenderTarget) => ({ width, height });
     const ao = this.sceneSsaoPass.getAoSize();
     return {
       renderScale: this.adaptiveScale,
+      targetFps: this.tier === 'medium' ? this.frameTarget : undefined,
       frameTime: this.governor.getStatus(),
       scene: size(this.sceneRT),
       ssao: ao ? { width: ao[0], height: ao[1] } : null,
@@ -1085,7 +1104,8 @@ export class OceanStarPostPipeline {
     const casScale = Math.min(preset.renderScale, this.godRayPass.renderScale);
     this.outputPass.uniforms.uStrength.value = (1 - casScale) * 0.10;
     if (this.bloomPass.enabled) {
-      const bloomScale = this.adaptiveScale;
+      // Deep emission is drawn into its own source. Preserve its thin bright contours through the blur chain.
+      const bloomScale = this.deepWaterPass.enabled ? Math.max(this.adaptiveScale, DEEP_WATER_LOOK.minBloomScale) : this.adaptiveScale;
       this.bloomPass.setSize(Math.max(2, Math.floor(width * bloomScale)), Math.max(2, Math.floor(height * bloomScale)));
     }
   }
@@ -1135,7 +1155,7 @@ export class OceanStarPostPipeline {
     const emission = deepWaterEmission.get(this.scene);
     if (emission !== this.emissionSource) this.applySceneLook(emission);
     this.composer.render();
-    this.overlayInfo = this.hooks.renderOverlay?.(this.renderer, this.camera, this.sceneRT.depthTexture) ?? { calls: 0, triangles: 0 };
+    this.overlayInfo = this.hooks.renderOverlay?.(this.renderer, this.camera, this.sceneRT.depthTexture) ?? this.emptyOverlayInfo;
   }
 
   getSceneRenderInfo(): { calls: number; triangles: number } {

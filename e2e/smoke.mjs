@@ -163,13 +163,19 @@ async function verifyPerformance(page) {
     const percentile = new post.governor.constructor();
     for (let i = 0; i < 60; i++) percentile.record(i >= 56 ? 27 : 16);
     const p95 = percentile.getStatus();
+    const fastDisplay = new post.governor.constructor();
+    fastDisplay.setTarget(90);
+    for (let i = 0; i < 360; i++) fastDisplay.record(1000 / 60);
+    const missedTarget = fastDisplay.scale;
+    for (let i = 0; i < 960; i++) fastDisplay.record(1000 / 120);
     const current = post.getPerformanceStatus();
     const reflection = oceanStar.waterReflectionRT;
     for (let i = 0; i < 360; i++) post.recordFrameTime(32);
     const scaled = post.getPerformanceStatus();
     for (let i = 0; i < 960; i++) post.recordFrameTime(16);
     return {
-      current, scaled, min, max, transitions, p95, recovered: post.getPerformanceStatus(),
+      current, scaled, min, max, transitions, p95, missedTarget, recoveredFastDisplay: fastDisplay.scale,
+      recovered: post.getPerformanceStatus(),
       finalScale: governor.scale,
       reflection: [reflection.width, reflection.height],
       shadows: oceanStar.getShadowStatus(),
@@ -181,6 +187,8 @@ async function verifyPerformance(page) {
   assert.equal(performance.min, 0.75);
   assert.equal(performance.max, 1);
   assert.equal(performance.finalScale, 1);
+  assert.equal(performance.missedTarget, 0.75);
+  assert.equal(performance.recoveredFastDisplay, 1);
   assert.deepEqual(performance.p95, { p95Ms: 27, samples: 60, switches: 1 });
   assert.equal(performance.transitions.filter((frame) => frame > 360 && frame <= 720).length, 0, 'hysteresis band must hold scale');
   for (const frame of performance.transitions) {

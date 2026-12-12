@@ -639,12 +639,12 @@ function rawTerrainHeightAt(x, z) {
   const coreDist = Math.hypot(x, z - 1);
   const coreMask = 1 - smoothstep(8, 19, coreDist);
   const pathMask = (1 - smoothstep(1.2, 5.4, pathDist)) * (0.35 + 0.65 * coreMask);
-  const coreMacroDune = fbm2D(x * 0.082 + 3.1, z * 0.082 - 1.7, 3) * 0.34;
-  const outerLagoonDune = 0.1 + fbm2D(x * 0.034 + 2.1, z * 0.034 - 3.4, 3) * 0.58 + fbm2D(x * 0.074 - 4.2, z * 0.074 + 1.9, 2) * 0.16;
+  const coreMacroDune = coreMask === 0 ? 0 : fbm2D(x * 0.082 + 3.1, z * 0.082 - 1.7, 3) * 0.34;
+  const outerLagoonDune = coreMask === 1 ? 0 : 0.1 + fbm2D(x * 0.034 + 2.1, z * 0.034 - 3.4, 3) * 0.58 + fbm2D(x * 0.074 - 4.2, z * 0.074 + 1.9, 2) * 0.16;
   const macroDune = coreMacroDune * coreMask + outerLagoonDune * (1 - coreMask);
   const channelBank = smoothstep(1.6, 5.8, pathDist) * (1 - smoothstep(7.5, 13, pathDist)) * 0.16 * coreMask;
   const mesoDrift = fbm2D(x * 0.23 - 5.4, z * 0.21 + 2.8, 3) * (0.115 * coreMask + 0.08 * (1 - coreMask));
-  const scourPocket = fbm2D(x * 0.42 + 8.1, z * 0.38 - 4.6, 2) * 0.045 * coreMask;
+  const scourPocket = coreMask === 0 ? 0 : fbm2D(x * 0.42 + 8.1, z * 0.38 - 4.6, 2) * 0.045 * coreMask;
   const southPlainMask = smoothstep(6.2, 10.2, z);
   const flowPhase = ((x - pathCenter * 0.32 * coreMask) * SEABED_CURRENT_DIR.x + z * SEABED_CURRENT_DIR.z) * 2.45 + fbm2D(x * 0.26 + 1.5, z * 0.26 - 2.3, 2) * 1.45;
   const sandRipple = (Math.sin(flowPhase) + 0.28 * Math.sin(flowPhase * 2 - 0.55)) * 0.026 * (0.45 + 0.55 * pathMask + 1.05 * southPlainMask * (0.35 + 0.65 * coreMask)) * (0.55 + 0.45 * coreMask);
@@ -655,15 +655,29 @@ function rawTerrainHeightAt(x, z) {
   const nwGate = (1 - smoothstep(-16.5, -10.5, x)) * (1 - smoothstep(-16.5, -10.5, z));
   const nwShoulder = nwGate * 1.38;
   const uLagoon = lagoonNormalizedRadius(x, z);
-  const northArchValley = (1 - smoothstep(-58, -14, z)) * (1 - smoothstep(14, 34, Math.abs(x)));
-  const mWarpX = x + fbm2D(x * 0.022 + 4.3, z * 0.022 - 2.9, 2) * 14;
-  const mWarpZ = z + fbm2D(x * 0.022 - 6.1, z * 0.022 + 5.2, 2) * 14;
-  const mRidged = 1 - Math.abs(fbm2D(mWarpX * 0.036 + 1.8, mWarpZ * 0.036 - 3.2, 3)) * 1.45;
-  const mPeaks = clamp(mRidged, 0, 1);
-  const mTerrace = Math.sin(mPeaks * Math.PI * 5) * 0.04;
-  const outerRimRise = smoothstep(1.06, 1.68, uLagoon) * (3.2 + fbm2D(x * 0.045 + 9.2, z * 0.045 - 4.1, 3) * 1.5 + mPeaks * 1.6) * (1 - northArchValley * 0.8);
-  const farAmphitheater = smoothstep(1.48, 2.75, uLagoon) * (5.2 + (mPeaks + mTerrace) * 3.8 + fbm2D(x * 0.026 - 3.7, z * 0.026 + 6.4, 3) * 2.2) * (1 - northArchValley * 0.72);
-  const farNorthRise = (1 - smoothstep(-72, -32, z)) * (2 + Math.max(0, fbm2D(x * 0.048, z * 0.048, 3)) * 1.6 + mPeaks * 1.2) * (1 - northArchValley * 0.75);
+  const rimMask = smoothstep(1.06, 1.68, uLagoon);
+  const amphitheaterMask = smoothstep(1.48, 2.75, uLagoon);
+  const northMask = 1 - smoothstep(-72, -32, z);
+  let outerRimRise = 0;
+  let farAmphitheater = 0;
+  let farNorthRise = 0;
+  if (rimMask !== 0 || amphitheaterMask !== 0 || northMask !== 0) {
+    const northArchValley = (1 - smoothstep(-58, -14, z)) * (1 - smoothstep(14, 34, Math.abs(x)));
+    const mWarpX = x + fbm2D(x * 0.022 + 4.3, z * 0.022 - 2.9, 2) * 14;
+    const mWarpZ = z + fbm2D(x * 0.022 - 6.1, z * 0.022 + 5.2, 2) * 14;
+    const mRidged = 1 - Math.abs(fbm2D(mWarpX * 0.036 + 1.8, mWarpZ * 0.036 - 3.2, 3)) * 1.45;
+    const mPeaks = clamp(mRidged, 0, 1);
+    if (rimMask !== 0) {
+      outerRimRise = rimMask * (3.2 + fbm2D(x * 0.045 + 9.2, z * 0.045 - 4.1, 3) * 1.5 + mPeaks * 1.6) * (1 - northArchValley * 0.8);
+    }
+    if (amphitheaterMask !== 0) {
+      const mTerrace = Math.sin(mPeaks * Math.PI * 5) * 0.04;
+      farAmphitheater = amphitheaterMask * (5.2 + (mPeaks + mTerrace) * 3.8 + fbm2D(x * 0.026 - 3.7, z * 0.026 + 6.4, 3) * 2.2) * (1 - northArchValley * 0.72);
+    }
+    if (northMask !== 0) {
+      farNorthRise = northMask * (2 + Math.max(0, fbm2D(x * 0.048, z * 0.048, 3)) * 1.6 + mPeaks * 1.2) * (1 - northArchValley * 0.75);
+    }
+  }
   const playableCore = 0.16 + (macroDune + mesoDrift + scourPocket) * (1 - 0.34 * pathMask) + channelBank + sandRipple + swaleDip + northIncline + eastIncline * 0.78 + westShelf * 0.72;
   let totalH = Math.min(14.8, Math.max(0.01, playableCore + nwShoulder + outerRimRise + farAmphitheater + farNorthRise));
   if (x > 1 && x < 42 && z < -4 && z > -46) {
@@ -688,14 +702,28 @@ function rawTerrainHeightAt(x, z) {
   }
   return Math.max(0.01, totalH);
 }
+var TERRAIN_CACHE_SIZE = 2048;
+var terrainCache = new Float64Array(TERRAIN_CACHE_SIZE * 3);
+var terrainQuery = new Float64Array(2);
+var terrainQueryBits = new Uint32Array(terrainQuery.buffer);
 function terrainHeightAt(x, z) {
+  terrainQuery[0] = x;
+  terrainQuery[1] = z;
+  const hash = Math.imul(terrainQueryBits[0] ^ terrainQueryBits[1], 2246822519) ^ Math.imul(terrainQueryBits[2] ^ terrainQueryBits[3], 3266489917);
+  const slot = ((hash ^ hash >>> 16) & TERRAIN_CACHE_SIZE - 1) * 3;
+  const cached = terrainCache[slot + 2];
+  if (cached > 0 && Object.is(x, terrainCache[slot]) && Object.is(z, terrainCache[slot + 1])) return cached;
   const e = 0.55;
   const c = rawTerrainHeightAt(x, z);
   const n1 = rawTerrainHeightAt(x + e, z);
   const n2 = rawTerrainHeightAt(x - e, z);
   const n3 = rawTerrainHeightAt(x, z + e);
   const n4 = rawTerrainHeightAt(x, z - e);
-  return Math.max(0.01, c * 0.44 + (n1 + n2 + n3 + n4) * 0.14);
+  const height = Math.max(0.01, c * 0.44 + (n1 + n2 + n3 + n4) * 0.14);
+  terrainCache[slot] = x;
+  terrainCache[slot + 1] = z;
+  terrainCache[slot + 2] = height;
+  return height;
 }
 function terrainSlopeAt(x, z) {
   const d = 0.35;
@@ -963,9 +991,7 @@ function pointInOrientedBox(x, z, cx, cz, halfX, halfZ, rotY, pad = 0) {
 function supportHeightAt(x, z, world2) {
   let y = worldTerrainHeightAt(x, z, world2);
   for (const st of world2.steps) {
-    if (pointInOrientedBox(x, z, st.cx, st.cz, st.halfX, st.halfZ, st.rotY, 0.03)) {
-      if (st.topY > y) y = st.topY;
-    }
+    if (st.topY > y && pointInOrientedBox(x, z, st.cx, st.cz, st.halfX, st.halfZ, st.rotY, 0.03)) y = st.topY;
   }
   return y;
 }
@@ -2849,11 +2875,18 @@ function cameraVolumeSignedDist(px, py, pz, vol) {
   if (horizDist > 0 && vertDist > 0) return Math.hypot(horizDist, vertDist);
   return Math.max(horizDist, vertDist);
 }
+var CLEARANCE_FOOTPRINT = Array.from({ length: 8 }, (_, i) => {
+  const angle = i / 8 * Math.PI * 2;
+  return [Math.cos(angle), Math.sin(angle)];
+});
+function obstacleExtent(vol) {
+  return vol.kind === "box" ? vol.halfX + vol.halfZ : vol.radius;
+}
 function maxSupportHeightAround(px, pz, radius, world2) {
   let maxY = supportHeightAt(px, pz, world2);
-  for (let i = 0; i < 8; i++) {
-    const a = i / 8 * Math.PI * 2;
-    const sy = supportHeightAt(px + Math.cos(a) * radius, pz + Math.sin(a) * radius, world2);
+  for (let i = 0; i < CLEARANCE_FOOTPRINT.length; i++) {
+    const offset = CLEARANCE_FOOTPRINT[i];
+    const sy = supportHeightAt(px + offset[0] * radius, pz + offset[1] * radius, world2);
     if (sy > maxY) maxY = sy;
   }
   return maxY;
@@ -2864,10 +2897,14 @@ function evaluateCameraClearance(px, py, pz, world2, obstacles) {
   let obstacleClearance = Infinity;
   let obsId = "";
   for (let i = 0; i < obstacles.length; i++) {
-    const d = cameraVolumeSignedDist(px, py, pz, obstacles[i]);
+    const volume = obstacles[i];
+    const extent = obstacleExtent(volume);
+    const margin = Math.max(0, obstacleClearance) + 1e-9;
+    if (Math.abs(px - volume.x) > extent + margin || Math.abs(pz - volume.z) > extent + margin || py < volume.minY - margin || py > volume.maxY + margin) continue;
+    const d = cameraVolumeSignedDist(px, py, pz, volume);
     if (d < obstacleClearance) {
       obstacleClearance = d;
-      obsId = obstacles[i].id;
+      obsId = volume.id;
     }
   }
   if (terrainClearance <= obstacleClearance) {
@@ -2885,43 +2922,69 @@ function sweepCameraRayObstacles(ax, ay, az, bx, by, bz, obstacles, opts = {}) {
   const len = Math.hypot(dx, dy, dz);
   if (len < 1e-4) return { hit: false, t: 1, volume: null };
   const startT = Math.min(0.45, 0.45 / len);
-  for (let i = 1; i <= steps; i++) {
-    const t = startT + (1 - startT) * i / steps;
-    const px = ax + dx * t;
-    const py = ay + dy * t;
-    const pz = az + dz * t;
-    for (let j = 0; j < obstacles.length; j++) {
-      const vol = obstacles[j];
-      if (!includeProps && !vol.isCollider) continue;
+  const span = 1 - startT;
+  const margin = Math.max(0, r) + 1e-9;
+  const minX = Math.min(ax, bx) - margin;
+  const maxX = Math.max(ax, bx) + margin;
+  const minY = Math.min(ay, by) - margin;
+  const maxY = Math.max(ay, by) + margin;
+  const minZ = Math.min(az, bz) - margin;
+  const maxZ = Math.max(az, bz) + margin;
+  let firstStep = steps + 1;
+  let hitVolume = null;
+  for (const vol of obstacles) {
+    if (!includeProps && !vol.isCollider) continue;
+    if (vol.minY > maxY || vol.maxY < minY) continue;
+    const extent = obstacleExtent(vol);
+    if (vol.x - extent > maxX || vol.x + extent < minX || vol.z - extent > maxZ || vol.z + extent < minZ) continue;
+    for (let i = 1; i <= steps && i < firstStep; i++) {
+      const t = startT + span * i / steps;
+      const py = ay + dy * t;
+      if (py < vol.minY - margin || py > vol.maxY + margin) continue;
+      const px = ax + dx * t;
+      const pz = az + dz * t;
+      if (Math.abs(px - vol.x) > extent + margin || Math.abs(pz - vol.z) > extent + margin) continue;
       if (cameraVolumeSignedDist(px, py, pz, vol) < r) {
-        let lo = startT + (1 - startT) * (i - 1) / steps;
-        let hi = t;
-        for (let k = 0; k < 5; k++) {
-          const mid = (lo + hi) * 0.5;
-          const mx = ax + dx * mid;
-          const my = ay + dy * mid;
-          const mz = az + dz * mid;
-          if (cameraVolumeSignedDist(mx, my, mz, vol) < r) hi = mid;
-          else lo = mid;
-        }
-        return { hit: true, t: lo, volume: vol };
+        firstStep = i;
+        hitVolume = vol;
+        break;
       }
     }
   }
-  return { hit: false, t: 1, volume: null };
+  if (!hitVolume) return { hit: false, t: 1, volume: null };
+  let lo = startT + span * (firstStep - 1) / steps;
+  let hi = startT + span * firstStep / steps;
+  for (let k = 0; k < 5; k++) {
+    const mid = (lo + hi) * 0.5;
+    if (cameraVolumeSignedDist(ax + dx * mid, ay + dy * mid, az + dz * mid, hitVolume) < r) hi = mid;
+    else lo = mid;
+  }
+  return { hit: true, t: lo, volume: hitVolume };
 }
 function enforceCameraClearance(pos, heroPos, world2, obstacles, minClear = CAMERA_COLLISION.safeClearance) {
   let px = pos.x;
   let py = pos.y;
   let pz = pos.z;
+  const radius = Math.max(0.36, minClear * 0.9);
+  const margin = Math.max(0, minClear) + 1e-9;
+  let supportX = px;
+  let supportZ = pz;
+  let surfY = maxSupportHeightAround(px, pz, radius, world2);
   for (let pass = 0; pass < 4; pass++) {
-    const surfY = maxSupportHeightAround(px, pz, Math.max(0.36, minClear * 0.9), world2);
+    if (px !== supportX || pz !== supportZ) {
+      supportX = px;
+      supportZ = pz;
+      surfY = maxSupportHeightAround(px, pz, radius, world2);
+    }
     if (py < surfY + minClear) {
       py = surfY + minClear;
     }
     let moved = false;
     for (let i = 0; i < obstacles.length; i++) {
       const vol = obstacles[i];
+      if (py < vol.minY - margin || py > vol.maxY + margin) continue;
+      const extent = obstacleExtent(vol) + margin;
+      if (Math.abs(px - vol.x) > extent || Math.abs(pz - vol.z) > extent) continue;
       let horizDist;
       let hDirX = 0;
       let hDirZ = 0;
@@ -2984,7 +3047,7 @@ function enforceCameraClearance(pos, heroPos, world2, obstacles, minClear = CAME
     }
     if (!moved) break;
   }
-  const finalSurfY = maxSupportHeightAround(px, pz, Math.max(0.36, minClear * 0.9), world2);
+  const finalSurfY = px === supportX && pz === supportZ ? surfY : maxSupportHeightAround(px, pz, radius, world2);
   if (py < finalSurfY + minClear) {
     py = finalSurfY + minClear;
   }
@@ -4937,6 +5000,49 @@ test("A29 realistic bubble shader, multi-tier streams, emission disturbance, and
   ]) {
     assert.ok(smokeSrc.includes(tok), `e2e/smoke.mjs missing A29 bubble assertion "${tok}"`);
   }
+});
+test("camera sweep broad phase preserves sampled hits, ties and refinement", () => {
+  const volumes = buildCameraObstacles(world);
+  volumes.unshift({ ...volumes[0], id: "first-in-order" });
+  const rng = mulberry32(107);
+  let hits = 0;
+  let ties = 0;
+  for (let ray = 0; ray < 512; ray++) {
+    const target = ray % 4 === 0 ? volumes[0] : volumes[Math.floor(rng() * volumes.length)];
+    const ax = target.x + rng() * 12 - 6;
+    const az = target.z + rng() * 12 - 6;
+    const ay = target.minY + rng() * (target.maxY - target.minY + 2) - 1;
+    const bx = target.x + rng() * 2 - 1;
+    const bz = target.z + rng() * 2 - 1;
+    const by = target.minY + rng() * (target.maxY - target.minY);
+    const steps = ray % 2 === 0 ? 20 : 36;
+    const radius = 0.16 + rng() * 0.12;
+    const includeProps = ray % 3 !== 0;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const start = Math.min(0.45, 0.45 / Math.hypot(dx, dy, dz));
+    const sampleT = (step) => start + (1 - start) * step / steps;
+    const distance = (t, volume) => cameraVolumeSignedDist(ax + dx * t, ay + dy * t, az + dz * t, volume);
+    let expected = { hit: false, t: 1, volume: null };
+    for (let step = 1; step <= steps; step++) {
+      let hi = sampleT(step);
+      const volume = volumes.find((entry) => (includeProps || entry.isCollider) && distance(hi, entry) < radius);
+      if (!volume) continue;
+      let lo = sampleT(step - 1);
+      for (let i = 0; i < 5; i++) {
+        const mid = (lo + hi) * 0.5;
+        if (distance(mid, volume) < radius) hi = mid;
+        else lo = mid;
+      }
+      expected = { hit: true, t: lo, volume };
+      hits++;
+      if (volume === volumes[0]) ties++;
+      break;
+    }
+    assert.deepEqual(sweepCameraRayObstacles(ax, ay, az, bx, by, bz, volumes, { steps, radius, includeProps }), expected);
+  }
+  assert.ok(hits > 100 && ties > 0);
 });
 test("ocean-star camera collision & occlusion solver enforces >= 0.35m clearance and portrait/landscape framing", () => {
   const obstacles = buildCameraObstacles(world);

@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { Sfx } from './audio/sfx.ts';
 import { DEEP_SAMPLES, Inventory } from './game/inventory.ts';
-import { OCEAN_STAR, OCEAN_STAR_CAMERAS, type CameraMode } from './game/ocean-star.ts';
+import { OCEAN_STAR, OCEAN_STAR_CAMERAS, type CameraMode, type ZoneId } from './game/ocean-star.ts';
 import { OCEAN_STAR_SCENES, type OceanStarSceneId } from './game/ocean-star-scenes.ts';
 import { Controls } from './input/controls.ts';
 import { OceanStarBattle } from './ocean-star-battle.ts';
@@ -20,6 +20,7 @@ import { OCEAN_STAR_HIGH_BASELINE, readQualityTier, saveQualityTier, type Qualit
 import { buildRobot } from './render/robot.ts';
 import { LoadingScreen, OceanStarHud } from './ui/ocean-star/index.ts';
 import { InventoryPanel } from './ui/ocean-star/InventoryPanel.ts';
+import type { HudMoveState } from './ui/ocean-star/OceanStarHud.ts';
 
 declare global {
   interface Window {
@@ -53,7 +54,8 @@ let renderer: THREE.WebGLRenderer;
 try {
   renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    // The canvas is a fullscreen composite. The selected post AA operates on the scene image.
+    antialias: false,
     powerPreference: 'high-performance',
   });
 } catch {
@@ -242,6 +244,7 @@ window.addEventListener('keydown', (e) => {
 let lastViewportW = 0;
 let lastViewportH = 0;
 let lastDeviceDpr = 0;
+const observesCanvas = typeof ResizeObserver !== 'undefined';
 
 function readViewportSize(): { w: number; h: number; dpr: number } {
   const w = Math.max(1, Math.round(canvas.clientWidth || window.innerWidth || 1));
@@ -252,6 +255,7 @@ function readViewportSize(): { w: number; h: number; dpr: number } {
 
 function resize(): void {
   const { w, h, dpr } = readViewportSize();
+  if (w === lastViewportW && h === lastViewportH && dpr === lastDeviceDpr) return;
   lastViewportW = w;
   lastViewportH = h;
   lastDeviceDpr = dpr;
@@ -270,7 +274,7 @@ window.addEventListener('orientationchange', () => {
   window.setTimeout(resize, 120);
 });
 window.visualViewport?.addEventListener('resize', resize);
-if (typeof ResizeObserver !== 'undefined') {
+if (observesCanvas) {
   new ResizeObserver(resize).observe(canvas);
 }
 resize();
@@ -301,12 +305,34 @@ let time = 0;
 let rafStarted = false;
 let lastVisibleFrame = 0;
 let pendingQuality: { tier: QualityTier; resolve: Array<(status: PostProcessStatus) => void> } | undefined;
+const updateHudZone = (zone: ZoneId) => hud.setZone(zone);
+const hudMoveState: HudMoveState = {
+  running: false, sprintBlend: 0, swimState: 'ground', ascendHeld: false, descendHeld: false, altitudeM: 0,
+};
 window.__frames = 0;
+
+let cadenceProbe = 0;
+function measureDisplayCadence(): void {
+  const revision = ++cadenceProbe;
+  let previous = 0;
+  let frames = 0;
+  let fast = 0;
+  function observe(now: number): void {
+    if (revision !== cadenceProbe || document.hidden) return;
+    if (previous > 0 && now - previous >= 4 && now - previous <= 12.5) fast++;
+    previous = now;
+    if (++frames < 24) requestAnimationFrame(observe);
+    else post.setFrameTarget(fast >= 5 ? 90 : 60);
+  }
+  requestAnimationFrame(observe);
+}
 
 document.addEventListener('visibilitychange', () => {
   lastVisibleFrame = 0;
   post.resetFrameTimes();
+  if (!document.hidden) measureDisplayCadence();
 });
+measureDisplayCadence();
 
 function renderOneFrame(now: number): void {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
@@ -314,8 +340,7 @@ function renderOneFrame(now: number): void {
   time += dt;
 
   // Guard against silent canvas size or DPR changes (e.g. monitor switch / mobile URL bar collapse)
-  const vp = readViewportSize();
-  if (vp.w !== lastViewportW || vp.h !== lastViewportH || vp.dpr !== lastDeviceDpr) {
+  if (!observesCanvas || (window.devicePixelRatio || 1) !== lastDeviceDpr) {
     resize();
   }
 
@@ -330,19 +355,27 @@ function renderOneFrame(now: number): void {
 
   controls.poll();
   const battleFrame = battle.prepareFrame(now);
-  oceanStar.update(time, dt, camera, controls, cam, sfx,
-    oceanStar.sceneId === deepSceneId ? undefined : (zone) => hud.setZone(zone), now, battleFrame);
-  oceanStar.renderWaterReflection();
-  hud.setMoveState({
-    running: controls.run,
-    sprintBlend: oceanStar.walker.sprintBlend,
-    swimState: oceanStar.walker.swimState,
-    ascendHeld: controls.ascend,
-    descendHeld: controls.descend,
-    altitudeM: oceanStar.walker.altitude,
-  });
+  const inDeepWater = oceanStar.sceneId === deepSceneId;
+  oceanStar.update(time, dt, camera, controls, cam, sfx, inDeepWater ? undefined : updateHudZone, now, battleFrame);
 
-  post.render();
+  // Reflection, scene, shafts and emission passes see the same settled transforms.
+  scene.updateMatrixWorld();
+  const autoUpdate = scene.matrixWorldAutoUpdate;
+  scene.matrixWorldAutoUpdate = false;
+  try {
+    oceanStar.renderWaterReflection();
+    post.render();
+  } finally {
+    scene.matrixWorldAutoUpdate = autoUpdate;
+  }
+
+  hudMoveState.running = controls.run;
+  hudMoveState.sprintBlend = oceanStar.walker.sprintBlend;
+  hudMoveState.swimState = oceanStar.walker.swimState;
+  hudMoveState.ascendHeld = controls.ascend;
+  hudMoveState.descendHeld = controls.descend;
+  hudMoveState.altitudeM = oceanStar.walker.altitude;
+  hud.setMoveState(hudMoveState);
   battle.finishFrame();
   inventoryPanel.renderPreview();
   window.__frames++;
