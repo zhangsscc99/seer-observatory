@@ -118,6 +118,12 @@ export function createFireVolume() {
                - wake * (0.33 * (1.0 - split) + 0.14 * crown);
           heat = jet * 0.44 + lip * (0.11 + crest * 0.79 + tail * 0.13) + fray * 0.54 + tear * 0.77 + roll.z * 0.36
                - 0.11 - h * h * 0.14 - wake * (0.20 - 0.14 * split);
+          // The gaps ride the same rising flow as the gold ribbons. Break
+          // their necks before the tips cool, leaving the hottest knots aloft.
+          float seam = fract(q.y * 0.78 + 0.24 * q.x + gust.y * 0.21);
+          float gap = (1.0 - crown * crown) * (1.0 - smoothstep(0.04, 0.24, abs(seam - 0.5)));
+          fuel -= uCool * (0.20 + 0.20 * h + 0.63 * (1.0 - split) + 1.55 * uCool * gap);
+          heat -= uCool * h * 0.18;
         } else {
           vec2 cell = fract(detail.xz * 2.25 + 0.5 + roll.xz * 0.40 + lace.xy * 0.12) - 0.5;
           float ridge = 1.0 - length(cell) * 2.5;
@@ -126,7 +132,10 @@ export function createFireVolume() {
           fuel += 0.11 * thread;
         }
         float density = smoothstep(0.09 + 0.17 * uColumn, 0.39 + 0.20 * uColumn, fuel);
-        density *= smoothstep(0.0, 0.016, h) * (1.0 - smoothstep(0.88 + gust.y * 0.14, 1.0, h));
+        density *= 1.0 - uColumn * uCool * h * 0.55;
+        // Stretch the last torn tips into the space above the old crest.
+        float tip = mix(0.88 + gust.y * 0.14, 0.965, uColumn * uCool);
+        density *= smoothstep(0.0, 0.016, h) * (1.0 - smoothstep(tip, 1.0, h));
         density *= 1.0 - smoothstep(0.78 + 0.10 * uColumn, 1.0, r);
         float root = 1.0 - smoothstep(0.13, 0.52, h * 2.0 * uSize.y + 0.39 * roll.x + 0.18 * lace.z);
         root *= smoothstep(-0.16, 0.07, gust.y + 0.38 * roll.z - 0.23 * uColumn);

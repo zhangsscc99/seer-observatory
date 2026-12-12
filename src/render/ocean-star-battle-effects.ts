@@ -17,6 +17,7 @@ export const BATTLE_EFFECT_QUALITY = {
 
 const FIRE_LAYER = 8;
 const FIRE_STEPS = { low: 10, medium: 16, high: 28 };
+const CREST_MS = 186; // The 222 ms rise starts 36 ms before contact.
 
 export function battleBurnMs(effect: FireSkillEffect, tier: QualityTier): number {
   const quality = BATTLE_EFFECT_QUALITY[tier];
@@ -260,31 +261,33 @@ export class OceanStarBattleEffects {
       return;
     }
 
-    const opacity = smoothstep((impactAge + 33) / timing.hitStopMs) *
-      (1 - smoothstep((impactAge - burn * 0.64) / (burn * 0.36)));
+    const release = Math.max(0, impactAge - CREST_MS);
+    // Let the column run out of fuel in place. The last few cohorts at the
+    // impact point outlive the volume, including on the shortest tier.
+    const volumeEnd = Math.min(890, burn - CREST_MS - 120);
+    const fade = blaze
+      ? Math.exp(-0.0022 * Math.max(0, release - 90)) * (1 - smoothstep((release - 680) / (volumeEnd - 680)))
+      : 1 - smoothstep((impactAge - burn * 0.64) / (burn * 0.36));
+    const opacity = smoothstep((impactAge + 33) / timing.hitStopMs) * fade;
     const outward = smoothstep(impactAge / 250);
     const core = frame.enemyStart;
-    const cool = smoothstep((impactAge - (blaze ? 550 : 310)) / (burn * 0.52));
-    const strength = opacity * (1 - 0.78 * cool);
-    const flicker = 0.91 + 0.06 * Math.sin(seconds * 26) + 0.03 * Math.sin(seconds * 49);
+    const cool = blaze ? smoothstep(release / 820) : smoothstep((impactAge - 310) / (burn * 0.52));
+    const glow = blaze ? 0.045 * cool * smoothstep((burn - impactAge - 35) / 300) : 0;
+    const strength = opacity * (1 - 0.78 * cool) + glow;
+    const flicker = 0.91 + (0.06 * Math.sin(seconds * 26) + 0.03 * Math.sin(seconds * 49))
+      * (blaze ? 1 - smoothstep(release / 180) : 1);
     this.light.set(core.x, core.y + 0.92, core.z, (blaze ? 7.8 : 5.2) * flicker * strength);
     this.flame.visible = opacity > 0;
-    const distance = frame.camera.position.distanceTo(core);
-    this.flameHeight = blaze ? Math.max(4.5, distance * 1.36) : 3.46;
+    if (!this.flameHeight) this.flameHeight = blaze ? Math.max(4.5, frame.camera.position.distanceTo(core) * 1.36) : 3.46;
     this.flameRadius = blaze ? 0.54 : 1.02;
     const uniforms = this.flame.material.uniforms;
-    const rise = smoothstep((impactAge + 36) / (blaze ? 222 : 159));
-    // Fold the summit outwards after the first crest, inside the existing two-shot.
-    // Cross-fade the descent curves so the crown keeps falling through cooldown.
-    const open = blaze ? smoothstep((impactAge - 425) / 342) : 0;
-    const crownHeight = frame.camera.aspect < 1 ? 0.545 : 0.49;
-    const fall = THREE.MathUtils.lerp(1 - 0.78 * cool, crownHeight * (1 - 0.69 * cool), open);
-    const height = this.flameHeight * (0.2 + 0.8 * rise) * fall;
-    const radius = this.flameRadius * (blaze ? 2.06 : 2.18) * (0.42 + 0.58 * outward) * (1 - 0.5 * cool) * (1 - 0.06 * open);
+    const rise = smoothstep((impactAge + 36) / (blaze ? CREST_MS + 36 : 159));
+    const height = this.flameHeight * (0.2 + 0.8 * rise) * (blaze ? 1 + release * 0.00009 : 1 - 0.78 * cool);
+    const radius = this.flameRadius * (0.42 + 0.58 * outward) * (blaze ? 2.06 : 2.18 * (1 - 0.5 * cool));
     this.flame.position.copy(core);
     this.flame.position.y += height * 0.5 - 0.08;
     this.flame.scale.set(radius, height * 0.5, radius);
-    uniforms.uSteps.value = FIRE_STEPS[tier] + (blaze ? 4 : 0);
+    uniforms.uSteps.value = this.flame.visible ? FIRE_STEPS[tier] + (blaze ? 4 : 0) : 0;
     uniforms.uCenter.value.copy(this.flame.position);
     uniforms.uSize.value.copy(this.flame.scale);
     uniforms.uTime.value = seconds;
@@ -309,7 +312,9 @@ export class OceanStarBattleEffects {
       }
       this.tip.y = ground + 0.28;
       this.emit('ember', blaze ? 12 : 13, this.tip, blaze ? 1.09 : 0.78, 1.23, frame, undefined, vortex);
-      this.emit('flame', blaze ? 5 : 7, this.tip, 0.76, 0.88, frame, undefined, vortex);
+      if (blaze) this.tip.y = ground + 0.09;
+      this.emit('flame', blaze ? 5 : 7, this.tip, 0.76, blaze ? 0.88 - 0.72 * cool : 0.88, frame, undefined, vortex);
+      this.tip.y = ground + 0.28;
       this.emit('ash', 5, this.tip, 1.08, 1.08, frame, undefined, vortex);
       this.tip.y = ground + height * 0.55;
       this.air.set(0, 1.46, 0);
@@ -341,7 +346,10 @@ export class OceanStarBattleEffects {
     const budget = BATTLE_EFFECT_QUALITY[frame.tier];
     const remaining = frame.effect === 'blazing-charge' && frame.impactAge >= 0
       ? (budget.blazeMs - frame.impactAge) / 1000 : Infinity;
-    this.particles.emit(kind, Math.max(1, Math.round(count * budget.density)), point, spread, energy, budget.life,
+    // Keep a few low tongues burning even on low, where the last emission
+    // precedes the end of the volume. The per-particle reserve still applies.
+    const life = vortex && kind === 'flame' ? 1 : budget.life;
+    this.particles.emit(kind, Math.max(1, Math.round(count * budget.density)), point, spread, energy, life,
       frame.floor, bias, vortex, remaining, frame.waterY);
   }
 }

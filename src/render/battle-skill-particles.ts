@@ -250,8 +250,10 @@ export class BattleSkillParticles {
           const z = this.axis.z + Math.sin(p.angle) * p.radius;
           velocity.x = (x - position.x) / STEP;
           velocity.z = (z - position.z) / STEP;
-          const lift = sand ? -3.7 : ash ? 4.6 * temperature - 1.6 : p.kind === 'ember' ? 6.5 * temperature - 4.3
-            : p.kind === 'cinder' ? 3.3 * temperature : 0;
+          // In the column the updraft still carries flakes after their glow
+          // dies. Free sparks outside the vortex retain their ballistic path.
+          const lift = sand ? -3.7 : ash ? 2.5 + 2.1 * temperature : p.kind === 'ember' ? 4.3 * temperature
+            : p.kind === 'cinder' ? 8.2 + 1.8 * temperature : 0;
           velocity.y += (lift + acceleration * buoyancy + Math.sin(flow * 1.23) * turbulence * 0.58
             - velocity.y * (drag + (ash ? 1.2 : 0))) * STEP;
         } else {

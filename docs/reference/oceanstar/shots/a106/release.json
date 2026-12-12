@@ -1,0 +1,3914 @@
+{
+  "settings": {
+    "width": 192,
+    "height": 620,
+    "span": 2.4,
+    "vertical": 9.92,
+    "bottom": -0.16,
+    "impact": 426,
+    "crest": 186
+  },
+  "chrome": "158.0.8127.108",
+  "tiers": {
+    "high": {
+      "before": {
+        "frames": [
+          {
+            "ms": 0,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.31708419,
+            "light": 0.23616303,
+            "minVy": 1.35717253,
+            "source": 6.7715561
+          },
+          {
+            "ms": 17,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.33006249,
+            "light": 0.24591187,
+            "minVy": 1.34627801,
+            "source": 6.68510675
+          },
+          {
+            "ms": 33,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.33969066,
+            "light": 0.2527986,
+            "minVy": 1.33496747,
+            "source": 6.73325255
+          },
+          {
+            "ms": 50,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.34549487,
+            "light": 0.25706963,
+            "minVy": 1.28001953,
+            "source": 6.83068929
+          },
+          {
+            "ms": 67,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.34673437,
+            "light": 0.2586571,
+            "minVy": 1.2439062,
+            "source": 6.88717198
+          },
+          {
+            "ms": 83,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.34696968,
+            "light": 0.25908352,
+            "minVy": 1.21013071,
+            "source": 6.88171556
+          },
+          {
+            "ms": 100,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.34760285,
+            "light": 0.25973026,
+            "minVy": 1.157378,
+            "source": 6.86707436
+          },
+          {
+            "ms": 117,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.34854967,
+            "light": 0.26181649,
+            "minVy": 1.10561182,
+            "source": 6.93193512
+          },
+          {
+            "ms": 133,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35011902,
+            "light": 0.26324149,
+            "minVy": 1.05673778,
+            "source": 7.11312614
+          },
+          {
+            "ms": 150,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35179874,
+            "light": 0.26600042,
+            "minVy": 1.01132533,
+            "source": 7.3993609
+          },
+          {
+            "ms": 167,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35363931,
+            "light": 0.26752701,
+            "minVy": 0.96970691,
+            "source": 7.66590854
+          },
+          {
+            "ms": 183,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35538906,
+            "light": 0.26930042,
+            "minVy": 0.93196224,
+            "source": 7.77398478
+          },
+          {
+            "ms": 200,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35722591,
+            "light": 0.27092452,
+            "minVy": 0.89791581,
+            "source": 7.66174296
+          },
+          {
+            "ms": 217,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35837089,
+            "light": 0.27247852,
+            "minVy": 0.86714774,
+            "source": 7.34712975
+          },
+          {
+            "ms": 233,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35892015,
+            "light": 0.27379059,
+            "minVy": 0.8390174,
+            "source": 6.98274876
+          },
+          {
+            "ms": 250,
+            "bottom": -0.08,
+            "top": 8.67575143,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.35806761,
+            "light": 0.27453076,
+            "minVy": 0.7641561,
+            "source": 6.67631751
+          },
+          {
+            "ms": 267,
+            "bottom": -0.08,
+            "top": 8.61202418,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.592,
+            "density": 0.35471033,
+            "light": 0.27250975,
+            "minVy": 0.62982512,
+            "source": 6.55753046
+          },
+          {
+            "ms": 283,
+            "bottom": -0.08,
+            "top": 8.50676007,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.48,
+            "density": 0.34993589,
+            "light": 0.2690424,
+            "minVy": 0.49425691,
+            "source": 6.62009584
+          },
+          {
+            "ms": 300,
+            "bottom": -0.08,
+            "top": 8.35239595,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.336,
+            "density": 0.34251614,
+            "light": 0.26310695,
+            "minVy": 0.3587407,
+            "source": 6.78702413
+          },
+          {
+            "ms": 317,
+            "bottom": -0.08,
+            "top": 8.15998672,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.144,
+            "density": 0.33374127,
+            "light": 0.25703906,
+            "minVy": 0.22458779,
+            "source": 6.94353518
+          },
+          {
+            "ms": 333,
+            "bottom": -0.08,
+            "top": 7.94940743,
+            "visibleBottom": -0.08,
+            "visibleTop": 7.92,
+            "density": 0.32365578,
+            "light": 0.24984161,
+            "minVy": 0.09306238,
+            "source": 7.01922964
+          },
+          {
+            "ms": 350,
+            "bottom": -0.08,
+            "top": 7.69993054,
+            "visibleBottom": -0.08,
+            "visibleTop": 7.68,
+            "density": 0.31147006,
+            "light": 0.24120243,
+            "minVy": -0.03468512,
+            "source": 7.03832863
+          },
+          {
+            "ms": 367,
+            "bottom": -0.08,
+            "top": 7.42941518,
+            "visibleBottom": -0.08,
+            "visibleTop": 7.408,
+            "density": 0.29835201,
+            "light": 0.23166733,
+            "minVy": -0.15767884,
+            "source": 7.07014741
+          },
+          {
+            "ms": 383,
+            "bottom": -0.08,
+            "top": 7.15082081,
+            "visibleBottom": -0.08,
+            "visibleTop": 7.136,
+            "density": 0.28445653,
+            "light": 0.22158009,
+            "minVy": -0.27516895,
+            "source": 7.16795763
+          },
+          {
+            "ms": 400,
+            "bottom": -0.08,
+            "top": 6.83141092,
+            "visibleBottom": -0.08,
+            "visibleTop": 6.816,
+            "density": 0.26829387,
+            "light": 0.21003321,
+            "minVy": -0.3866714,
+            "source": 7.3436133
+          },
+          {
+            "ms": 417,
+            "bottom": -0.08,
+            "top": 6.49676942,
+            "visibleBottom": -0.08,
+            "visibleTop": 6.48,
+            "density": 0.25159482,
+            "light": 0.19758921,
+            "minVy": -0.49199361,
+            "source": 7.51318201
+          },
+          {
+            "ms": 433,
+            "bottom": -0.08,
+            "top": 6.17580543,
+            "visibleBottom": -0.08,
+            "visibleTop": 6.16,
+            "density": 0.2361093,
+            "light": 0.1850871,
+            "minVy": -0.59124494,
+            "source": 7.55524613
+          },
+          {
+            "ms": 450,
+            "bottom": -0.08,
+            "top": 5.83644092,
+            "visibleBottom": -0.08,
+            "visibleTop": 5.824,
+            "density": 0.21971777,
+            "light": 0.17181715,
+            "minVy": -0.68483123,
+            "source": 7.38907105
+          },
+          {
+            "ms": 467,
+            "bottom": -0.08,
+            "top": 5.5065759,
+            "visibleBottom": -0.08,
+            "visibleTop": 5.488,
+            "density": 0.20446358,
+            "light": 0.15917642,
+            "minVy": -0.77343382,
+            "source": 7.01343813
+          },
+          {
+            "ms": 483,
+            "bottom": -0.08,
+            "top": 5.21136085,
+            "visibleBottom": -0.08,
+            "visibleTop": 5.2,
+            "density": 0.19065758,
+            "light": 0.14747892,
+            "minVy": -0.85797412,
+            "source": 6.56756542
+          },
+          {
+            "ms": 500,
+            "bottom": -0.08,
+            "top": 4.92018843,
+            "visibleBottom": -0.08,
+            "visibleTop": 4.912,
+            "density": 0.17754757,
+            "light": 0.13628176,
+            "minVy": -0.93956552,
+            "source": 6.14634179
+          },
+          {
+            "ms": 517,
+            "bottom": -0.08,
+            "top": 4.65788775,
+            "visibleBottom": -0.08,
+            "visibleTop": 4.656,
+            "density": 0.16564315,
+            "light": 0.12542339,
+            "minVy": -1.01945529,
+            "source": 5.89785229
+          },
+          {
+            "ms": 533,
+            "bottom": -0.08,
+            "top": 4.44182341,
+            "visibleBottom": -0.08,
+            "visibleTop": 4.432,
+            "density": 0.15600467,
+            "light": 0.11679277,
+            "minVy": -1.09895938,
+            "source": 5.84371377
+          },
+          {
+            "ms": 550,
+            "bottom": -0.08,
+            "top": 4.2488134,
+            "visibleBottom": -0.08,
+            "visibleTop": 4.24,
+            "density": 0.14729819,
+            "light": 0.10875,
+            "minVy": -1.17939366,
+            "source": 5.90539275
+          },
+          {
+            "ms": 567,
+            "bottom": -0.08,
+            "top": 4.09646123,
+            "visibleBottom": -0.08,
+            "visibleTop": 4.096,
+            "density": 0.14020708,
+            "light": 0.10176378,
+            "minVy": -1.26200514,
+            "source": 5.97175308
+          },
+          {
+            "ms": 583,
+            "bottom": -0.08,
+            "top": 3.99173447,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.984,
+            "density": 0.13523538,
+            "light": 0.09738154,
+            "minVy": -1.3479068,
+            "source": 5.95578196
+          },
+          {
+            "ms": 600,
+            "bottom": -0.08,
+            "top": 3.89359227,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.888,
+            "density": 0.1302699,
+            "light": 0.09269186,
+            "minVy": -1.43801947,
+            "source": 5.83919364
+          },
+          {
+            "ms": 617,
+            "bottom": -0.08,
+            "top": 3.79166133,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.776,
+            "density": 0.12543867,
+            "light": 0.08742568,
+            "minVy": -1.53302376,
+            "source": 5.67065216
+          },
+          {
+            "ms": 633,
+            "bottom": -0.08,
+            "top": 3.69270702,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.68,
+            "density": 0.12070308,
+            "light": 0.08300904,
+            "minVy": -1.63332459,
+            "source": 5.52757277
+          },
+          {
+            "ms": 650,
+            "bottom": -0.08,
+            "top": 3.58482933,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.584,
+            "density": 0.11549405,
+            "light": 0.07792721,
+            "minVy": -1.73903026,
+            "source": 5.42299523
+          },
+          {
+            "ms": 667,
+            "bottom": -0.08,
+            "top": 3.47461341,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.472,
+            "density": 0.11019941,
+            "light": 0.07246073,
+            "minVy": -1.84994697,
+            "source": 5.3369923
+          },
+          {
+            "ms": 683,
+            "bottom": -0.08,
+            "top": 3.3691865,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.36,
+            "density": 0.10502817,
+            "light": 0.06794737,
+            "minVy": -1.96558929,
+            "source": 5.20831771
+          },
+          {
+            "ms": 700,
+            "bottom": -0.08,
+            "top": 3.25583953,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.248,
+            "density": 0.0996674,
+            "light": 0.06280703,
+            "minVy": -2.0852059,
+            "source": 4.96154229
+          }
+        ],
+        "tail": [
+          [
+            -250,
+            355,
+            20,
+            0.48877152,
+            0.96566276,
+            90160
+          ],
+          [
+            -240,
+            350,
+            20,
+            0.45926005,
+            0.85446812,
+            90125
+          ],
+          [
+            -224,
+            341,
+            16,
+            0.41234322,
+            0.69924079,
+            87743
+          ],
+          [
+            -207,
+            324,
+            13,
+            0.36326961,
+            0.57241152,
+            80942
+          ],
+          [
+            -190,
+            301,
+            11,
+            0.31543697,
+            0.48198038,
+            65269
+          ],
+          [
+            -174,
+            286,
+            11,
+            0.27195534,
+            0.41875318,
+            43052
+          ],
+          [
+            -157,
+            262,
+            10,
+            0.22781846,
+            0.36093531,
+            18219
+          ],
+          [
+            -140,
+            238,
+            10,
+            0.18624837,
+            0.30352697,
+            14378
+          ],
+          [
+            -124,
+            220,
+            10,
+            0.14987203,
+            0.24803882,
+            12886
+          ],
+          [
+            -107,
+            211,
+            9,
+            0.11457134,
+            0.18925251,
+            10171
+          ],
+          [
+            -90,
+            194,
+            8,
+            0.08316326,
+            0.13546326,
+            7089
+          ],
+          [
+            -74,
+            137,
+            6,
+            0.0575623,
+            0.09265737,
+            4136
+          ],
+          [
+            -57,
+            86,
+            6,
+            0.03499727,
+            0.05611984,
+            239
+          ],
+          [
+            -40,
+            34,
+            1,
+            0.01765067,
+            0.02835248,
+            0
+          ],
+          [
+            -24,
+            0,
+            0,
+            0.00649517,
+            0.0103958,
+            0
+          ],
+          [
+            -17,
+            0,
+            0,
+            0.0032898,
+            0.00523558,
+            0
+          ],
+          [
+            -7,
+            0,
+            0,
+            0.00056528,
+            0.00088744,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            10,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            26,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            43,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            50,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "cameraSamples": 119,
+        "cameraHash": "748fb7c6c5afff49dc0ae463992ff83935df2bdb434b1693d649c8785ae7a695"
+      },
+      "after": {
+        "frames": [
+          {
+            "ms": 0,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.31708419,
+            "light": 0.23616303,
+            "minVy": 1.42688803,
+            "source": 6.7715561
+          },
+          {
+            "ms": 17,
+            "bottom": -0.08,
+            "top": 8.7012819,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.33026338,
+            "light": 0.2461658,
+            "minVy": 1.44476361,
+            "source": 6.68920211
+          },
+          {
+            "ms": 33,
+            "bottom": -0.08,
+            "top": 8.71390763,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.688,
+            "density": 0.33954443,
+            "light": 0.25288899,
+            "minVy": 1.46270454,
+            "source": 6.74202351
+          },
+          {
+            "ms": 50,
+            "bottom": -0.08,
+            "top": 8.72732247,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.704,
+            "density": 0.34439974,
+            "light": 0.25668037,
+            "minVy": 1.28001953,
+            "source": 6.82698818
+          },
+          {
+            "ms": 67,
+            "bottom": -0.08,
+            "top": 8.7407373,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.72,
+            "density": 0.34419401,
+            "light": 0.25733186,
+            "minVy": 1.27135701,
+            "source": 6.85627802
+          },
+          {
+            "ms": 83,
+            "bottom": -0.08,
+            "top": 8.75336303,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.72,
+            "density": 0.34256921,
+            "light": 0.25680872,
+            "minVy": 1.26549342,
+            "source": 6.83027903
+          },
+          {
+            "ms": 100,
+            "bottom": -0.08,
+            "top": 8.76677787,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.736,
+            "density": 0.33358166,
+            "light": 0.25045435,
+            "minVy": 1.26296675,
+            "source": 6.64327796
+          },
+          {
+            "ms": 117,
+            "bottom": -0.08,
+            "top": 8.78019271,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.752,
+            "density": 0.3196175,
+            "light": 0.24145675,
+            "minVy": 1.26407426,
+            "source": 6.37567351
+          },
+          {
+            "ms": 133,
+            "bottom": -0.08,
+            "top": 8.79281844,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.768,
+            "density": 0.30717982,
+            "light": 0.23275933,
+            "minVy": 1.2334633,
+            "source": 6.127476
+          },
+          {
+            "ms": 150,
+            "bottom": -0.08,
+            "top": 8.80623327,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.784,
+            "density": 0.29417889,
+            "light": 0.22436683,
+            "minVy": 1.26076342,
+            "source": 5.83906893
+          },
+          {
+            "ms": 167,
+            "bottom": -0.08,
+            "top": 8.81964811,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.8,
+            "density": 0.28120536,
+            "light": 0.21510515,
+            "minVy": 1.28377709,
+            "source": 5.53026556
+          },
+          {
+            "ms": 183,
+            "bottom": -0.08,
+            "top": 8.83227384,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.816,
+            "density": 0.26926704,
+            "light": 0.20671002,
+            "minVy": 1.28940211,
+            "source": 5.25143736
+          },
+          {
+            "ms": 200,
+            "bottom": -0.08,
+            "top": 8.84568867,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.832,
+            "density": 0.25610456,
+            "light": 0.19770293,
+            "minVy": 1.28917909,
+            "source": 4.97050686
+          },
+          {
+            "ms": 217,
+            "bottom": -0.08,
+            "top": 8.85910351,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.832,
+            "density": 0.24284933,
+            "light": 0.18864827,
+            "minVy": 1.08194313,
+            "source": 4.6985936
+          },
+          {
+            "ms": 233,
+            "bottom": -0.08,
+            "top": 8.87172924,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.848,
+            "density": 0.22986816,
+            "light": 0.17979074,
+            "minVy": 1.09309827,
+            "source": 4.45123342
+          },
+          {
+            "ms": 250,
+            "bottom": -0.08,
+            "top": 8.88514408,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.864,
+            "density": 0.21603841,
+            "light": 0.17071105,
+            "minVy": 1.09852888,
+            "source": 4.19777269
+          },
+          {
+            "ms": 267,
+            "bottom": -0.08,
+            "top": 8.89855891,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.88,
+            "density": 0.20225559,
+            "light": 0.16097446,
+            "minVy": 1.09878254,
+            "source": 3.95415964
+          },
+          {
+            "ms": 283,
+            "bottom": -0.08,
+            "top": 8.91118464,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.88,
+            "density": 0.18996663,
+            "light": 0.15163781,
+            "minVy": 1.09461726,
+            "source": 3.73400233
+          },
+          {
+            "ms": 300,
+            "bottom": -0.08,
+            "top": 8.92459948,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.896,
+            "density": 0.17723379,
+            "light": 0.14203339,
+            "minVy": 1.0869636,
+            "source": 3.50986322
+          },
+          {
+            "ms": 317,
+            "bottom": -0.08,
+            "top": 8.93801431,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.912,
+            "density": 0.16511751,
+            "light": 0.13300943,
+            "minVy": 1.07687773,
+            "source": 3.29583115
+          },
+          {
+            "ms": 333,
+            "bottom": -0.08,
+            "top": 8.95064004,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.928,
+            "density": 0.15412694,
+            "light": 0.12483423,
+            "minVy": 1.06548776,
+            "source": 3.10360975
+          },
+          {
+            "ms": 350,
+            "bottom": -0.08,
+            "top": 8.96405488,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.928,
+            "density": 0.14332763,
+            "light": 0.11673255,
+            "minVy": 1.05393631,
+            "source": 2.90911772
+          },
+          {
+            "ms": 367,
+            "bottom": -0.08,
+            "top": 8.97746972,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.944,
+            "density": 0.13288412,
+            "light": 0.10894344,
+            "minVy": 1.04332223,
+            "source": 2.72457135
+          },
+          {
+            "ms": 383,
+            "bottom": -0.08,
+            "top": 8.99009544,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.96,
+            "density": 0.12367512,
+            "light": 0.1024577,
+            "minVy": 1.03464456,
+            "source": 2.55985116
+          },
+          {
+            "ms": 400,
+            "bottom": -0.08,
+            "top": 9.00351028,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.976,
+            "density": 0.11441657,
+            "light": 0.09582806,
+            "minVy": 1.02875169,
+            "source": 2.39421637
+          },
+          {
+            "ms": 417,
+            "bottom": -0.08,
+            "top": 9.01692512,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.992,
+            "density": 0.10583231,
+            "light": 0.08925351,
+            "minVy": 1.02629838,
+            "source": 2.23806479
+          },
+          {
+            "ms": 433,
+            "bottom": -0.08,
+            "top": 9.02955085,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.008,
+            "density": 0.09821296,
+            "light": 0.08330751,
+            "minVy": 1.02771287,
+            "source": 2.09957513
+          },
+          {
+            "ms": 450,
+            "bottom": -0.08,
+            "top": 9.04296568,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.008,
+            "density": 0.09094544,
+            "light": 0.07738865,
+            "minVy": 1.03317587,
+            "source": 1.9612188
+          },
+          {
+            "ms": 467,
+            "bottom": -0.08,
+            "top": 9.05638052,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.024,
+            "density": 0.08411676,
+            "light": 0.07166126,
+            "minVy": 1.03348528,
+            "source": 1.8316766
+          },
+          {
+            "ms": 483,
+            "bottom": -0.08,
+            "top": 9.06900625,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.04,
+            "density": 0.07815699,
+            "light": 0.06680925,
+            "minVy": 1.02477406,
+            "source": 1.71757269
+          },
+          {
+            "ms": 500,
+            "bottom": -0.08,
+            "top": 9.08242108,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.056,
+            "density": 0.0722915,
+            "light": 0.06191888,
+            "minVy": 1.01925371,
+            "source": 1.60438395
+          },
+          {
+            "ms": 517,
+            "bottom": -0.08,
+            "top": 9.09583592,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.072,
+            "density": 0.06679986,
+            "light": 0.05698622,
+            "minVy": 1.01740637,
+            "source": 1.49920741
+          },
+          {
+            "ms": 533,
+            "bottom": -0.08,
+            "top": 9.10846165,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.088,
+            "density": 0.06231539,
+            "light": 0.05245322,
+            "minVy": 1.00782361,
+            "source": 1.4072751
+          },
+          {
+            "ms": 550,
+            "bottom": -0.08,
+            "top": 9.12187649,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.104,
+            "density": 0.05800136,
+            "light": 0.04890035,
+            "minVy": 0.9817563,
+            "source": 1.31681095
+          },
+          {
+            "ms": 567,
+            "bottom": -0.08,
+            "top": 9.13529132,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.12,
+            "density": 0.05382719,
+            "light": 0.04455158,
+            "minVy": 0.9599432,
+            "source": 1.23348123
+          },
+          {
+            "ms": 583,
+            "bottom": -0.08,
+            "top": 9.14791705,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.12,
+            "density": 0.05062487,
+            "light": 0.04139653,
+            "minVy": 1.04770548,
+            "source": 1.16129499
+          },
+          {
+            "ms": 600,
+            "bottom": -0.08,
+            "top": 9.16133189,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.136,
+            "density": 0.04749147,
+            "light": 0.03866369,
+            "minVy": 1.06280382,
+            "source": 1.09093407
+          },
+          {
+            "ms": 617,
+            "bottom": -0.08,
+            "top": 9.17474672,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.152,
+            "density": 0.04456284,
+            "light": 0.03570578,
+            "minVy": 1.0794172,
+            "source": 1.02679728
+          },
+          {
+            "ms": 633,
+            "bottom": -0.08,
+            "top": 9.18737245,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.168,
+            "density": 0.04216095,
+            "light": 0.03351663,
+            "minVy": 1.07738205,
+            "source": 0.97184053
+          },
+          {
+            "ms": 650,
+            "bottom": -0.08,
+            "top": 9.20078729,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.184,
+            "density": 0.03977678,
+            "light": 0.03117436,
+            "minVy": 1.06115193,
+            "source": 0.91889938
+          },
+          {
+            "ms": 667,
+            "bottom": -0.08,
+            "top": 9.21420213,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.2,
+            "density": 0.0376074,
+            "light": 0.02926734,
+            "minVy": 1.02644647,
+            "source": 0.87127192
+          },
+          {
+            "ms": 683,
+            "bottom": -0.08,
+            "top": 9.22682785,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.2,
+            "density": 0.03588519,
+            "light": 0.02775669,
+            "minVy": 0.9950818,
+            "source": 0.83070206
+          },
+          {
+            "ms": 700,
+            "bottom": -0.08,
+            "top": 9.24024269,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.216,
+            "density": 0.03301975,
+            "light": 0.02555516,
+            "minVy": 0.96773571,
+            "source": 0.78030938
+          }
+        ],
+        "tail": [
+          [
+            -250,
+            355,
+            20,
+            0,
+            0.25701562,
+            30009
+          ],
+          [
+            -240,
+            350,
+            20,
+            0,
+            0.24360632,
+            29126
+          ],
+          [
+            -224,
+            341,
+            16,
+            0,
+            0.22058646,
+            26456
+          ],
+          [
+            -207,
+            324,
+            13,
+            0,
+            0.19458817,
+            22742
+          ],
+          [
+            -190,
+            301,
+            11,
+            0,
+            0.16768729,
+            17363
+          ],
+          [
+            -174,
+            286,
+            11,
+            0,
+            0.14216894,
+            13309
+          ],
+          [
+            -157,
+            262,
+            10,
+            0,
+            0.11550698,
+            11837
+          ],
+          [
+            -140,
+            238,
+            10,
+            0,
+            0.08999377,
+            11068
+          ],
+          [
+            -124,
+            220,
+            10,
+            0,
+            0.06765532,
+            9294
+          ],
+          [
+            -107,
+            211,
+            9,
+            0,
+            0.046363,
+            7453
+          ],
+          [
+            -90,
+            194,
+            8,
+            0,
+            0.02827074,
+            5034
+          ],
+          [
+            -74,
+            137,
+            6,
+            0,
+            0.0147906,
+            2890
+          ],
+          [
+            -57,
+            86,
+            6,
+            0,
+            0.00490122,
+            465
+          ],
+          [
+            -40,
+            34,
+            1,
+            0,
+            0.00026322,
+            0
+          ],
+          [
+            -24,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            -17,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            -7,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            10,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            26,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            43,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            50,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "cameraSamples": 119,
+        "cameraHash": "748fb7c6c5afff49dc0ae463992ff83935df2bdb434b1693d649c8785ae7a695"
+      }
+    },
+    "medium": {
+      "before": {
+        "frames": [
+          {
+            "ms": 0,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.31543841,
+            "light": 0.23508723,
+            "minVy": 1.32043042,
+            "source": 6.7715561
+          },
+          {
+            "ms": 17,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.32814309,
+            "light": 0.24556715,
+            "minVy": 1.28408424,
+            "source": 6.68510675
+          },
+          {
+            "ms": 33,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.33750316,
+            "light": 0.25317244,
+            "minVy": 1.25163451,
+            "source": 6.73325255
+          },
+          {
+            "ms": 50,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.34363226,
+            "light": 0.25882261,
+            "minVy": 1.22331419,
+            "source": 6.83068929
+          },
+          {
+            "ms": 67,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.34512466,
+            "light": 0.25940254,
+            "minVy": 1.19438359,
+            "source": 6.88717198
+          },
+          {
+            "ms": 83,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.3451887,
+            "light": 0.26011688,
+            "minVy": 1.14017471,
+            "source": 6.88171556
+          },
+          {
+            "ms": 100,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.34536761,
+            "light": 0.26263599,
+            "minVy": 1.08533076,
+            "source": 6.86707436
+          },
+          {
+            "ms": 117,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.34745447,
+            "light": 0.26333584,
+            "minVy": 1.03096887,
+            "source": 6.93193512
+          },
+          {
+            "ms": 133,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.34883433,
+            "light": 0.26410921,
+            "minVy": 0.97811145,
+            "source": 7.11312614
+          },
+          {
+            "ms": 150,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.34976297,
+            "light": 0.2668526,
+            "minVy": 0.92763474,
+            "source": 7.3993609
+          },
+          {
+            "ms": 167,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35103116,
+            "light": 0.26771703,
+            "minVy": 0.88022486,
+            "source": 7.66590854
+          },
+          {
+            "ms": 183,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35444533,
+            "light": 0.26971313,
+            "minVy": 0.83634392,
+            "source": 7.77398478
+          },
+          {
+            "ms": 200,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35542688,
+            "light": 0.27246745,
+            "minVy": 0.7962077,
+            "source": 7.66174296
+          },
+          {
+            "ms": 217,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35650739,
+            "light": 0.27431109,
+            "minVy": 0.75977626,
+            "source": 7.34712975
+          },
+          {
+            "ms": 233,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35687421,
+            "light": 0.27556241,
+            "minVy": 0.72675789,
+            "source": 6.98274876
+          },
+          {
+            "ms": 250,
+            "bottom": -0.08,
+            "top": 8.67575143,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.35578711,
+            "light": 0.27610017,
+            "minVy": 0.69662623,
+            "source": 6.67631751
+          },
+          {
+            "ms": 267,
+            "bottom": -0.08,
+            "top": 8.61202418,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.592,
+            "density": 0.35248508,
+            "light": 0.27414084,
+            "minVy": 0.66864965,
+            "source": 6.55753046
+          },
+          {
+            "ms": 283,
+            "bottom": -0.08,
+            "top": 8.50676007,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.48,
+            "density": 0.347534,
+            "light": 0.26955961,
+            "minVy": 0.6419313,
+            "source": 6.62009584
+          },
+          {
+            "ms": 300,
+            "bottom": -0.08,
+            "top": 8.35239595,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.336,
+            "density": 0.34096211,
+            "light": 0.26357316,
+            "minVy": 0.61545786,
+            "source": 6.78702413
+          },
+          {
+            "ms": 317,
+            "bottom": -0.08,
+            "top": 8.15998672,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.144,
+            "density": 0.33175561,
+            "light": 0.25679712,
+            "minVy": 0.58815428,
+            "source": 6.94353518
+          },
+          {
+            "ms": 333,
+            "bottom": -0.08,
+            "top": 7.94940743,
+            "visibleBottom": -0.08,
+            "visibleTop": 7.92,
+            "density": 0.32155301,
+            "light": 0.24874723,
+            "minVy": 0.55894176,
+            "source": 7.01922964
+          },
+          {
+            "ms": 350,
+            "bottom": -0.08,
+            "top": 7.69993054,
+            "visibleBottom": -0.08,
+            "visibleTop": 7.68,
+            "density": 0.31014192,
+            "light": 0.23991092,
+            "minVy": 0.52679585,
+            "source": 7.03832863
+          },
+          {
+            "ms": 367,
+            "bottom": -0.08,
+            "top": 7.42934861,
+            "visibleBottom": -0.08,
+            "visibleTop": 7.408,
+            "density": 0.29752935,
+            "light": 0.23144964,
+            "minVy": 0.45998469,
+            "source": 7.07008325
+          },
+          {
+            "ms": 383,
+            "bottom": -0.08,
+            "top": 7.14832114,
+            "visibleBottom": -0.08,
+            "visibleTop": 7.136,
+            "density": 0.28311278,
+            "light": 0.22134198,
+            "minVy": 0.35941623,
+            "source": 7.16540523
+          },
+          {
+            "ms": 400,
+            "bottom": -0.08,
+            "top": 6.82307891,
+            "visibleBottom": -0.08,
+            "visibleTop": 6.8,
+            "density": 0.26633209,
+            "light": 0.2102028,
+            "minVy": 0.25984096,
+            "source": 7.3344259
+          },
+          {
+            "ms": 417,
+            "bottom": -0.08,
+            "top": 6.48006536,
+            "visibleBottom": -0.08,
+            "visibleTop": 6.464,
+            "density": 0.2491808,
+            "light": 0.19699267,
+            "minVy": 0.15993532,
+            "source": 7.49321108
+          },
+          {
+            "ms": 433,
+            "bottom": -0.08,
+            "top": 6.14957179,
+            "visibleBottom": -0.08,
+            "visibleTop": 6.128,
+            "density": 0.23299873,
+            "light": 0.18286646,
+            "minVy": 0.05840946,
+            "source": 7.52179347
+          },
+          {
+            "ms": 450,
+            "bottom": -0.08,
+            "top": 5.79894035,
+            "visibleBottom": -0.08,
+            "visibleTop": 5.792,
+            "density": 0.21597311,
+            "light": 0.16935352,
+            "minVy": -0.04592535,
+            "source": 7.33910626
+          },
+          {
+            "ms": 467,
+            "bottom": -0.08,
+            "top": 5.45713326,
+            "visibleBottom": -0.08,
+            "visibleTop": 5.44,
+            "density": 0.20010413,
+            "light": 0.15555358,
+            "minVy": -0.15409454,
+            "source": 6.94647168
+          },
+          {
+            "ms": 483,
+            "bottom": -0.08,
+            "top": 5.15038639,
+            "visibleBottom": -0.08,
+            "visibleTop": 5.136,
+            "density": 0.18603383,
+            "light": 0.14460547,
+            "minVy": -0.26690663,
+            "source": 6.48499541
+          },
+          {
+            "ms": 500,
+            "bottom": -0.08,
+            "top": 4.84683811,
+            "visibleBottom": -0.08,
+            "visibleTop": 4.832,
+            "density": 0.1721959,
+            "light": 0.13316295,
+            "minVy": -0.38491102,
+            "source": 6.04675261
+          },
+          {
+            "ms": 517,
+            "bottom": -0.08,
+            "top": 4.57205613,
+            "visibleBottom": -0.08,
+            "visibleTop": 4.56,
+            "density": 0.16002741,
+            "light": 0.1223959,
+            "minVy": -0.50836939,
+            "source": 5.778382
+          },
+          {
+            "ms": 533,
+            "bottom": -0.08,
+            "top": 4.34401076,
+            "visibleBottom": -0.08,
+            "visibleTop": 4.336,
+            "density": 0.14997282,
+            "light": 0.11085191,
+            "minVy": -0.63724217,
+            "source": 5.70081625
+          },
+          {
+            "ms": 550,
+            "bottom": -0.08,
+            "top": 4.13770818,
+            "visibleBottom": -0.08,
+            "visibleTop": 4.128,
+            "density": 0.14001298,
+            "light": 0.10276882,
+            "minVy": -0.77119082,
+            "source": 5.73228401
+          },
+          {
+            "ms": 567,
+            "bottom": -0.08,
+            "top": 3.97099418,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.968,
+            "density": 0.13225734,
+            "light": 0.09655993,
+            "minVy": -0.90959581,
+            "source": 5.7652203
+          },
+          {
+            "ms": 583,
+            "bottom": -0.08,
+            "top": 3.85120395,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.84,
+            "density": 0.12689908,
+            "light": 0.09076376,
+            "minVy": -1.05158936,
+            "source": 5.71803167
+          },
+          {
+            "ms": 600,
+            "bottom": -0.08,
+            "top": 3.73623481,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.728,
+            "density": 0.12113374,
+            "light": 0.08448516,
+            "minVy": -0.85454091,
+            "source": 5.57070171
+          },
+          {
+            "ms": 617,
+            "bottom": -0.08,
+            "top": 3.61752586,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.616,
+            "density": 0.11537035,
+            "light": 0.07969626,
+            "minVy": -0.97579968,
+            "source": 5.37325058
+          },
+          {
+            "ms": 633,
+            "bottom": -0.08,
+            "top": 3.50298795,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.488,
+            "density": 0.11017951,
+            "light": 0.07456818,
+            "minVy": -1.09083576,
+            "source": 5.19918573
+          },
+          {
+            "ms": 650,
+            "bottom": -0.08,
+            "top": 3.37894604,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.376,
+            "density": 0.10414081,
+            "light": 0.06877794,
+            "minVy": -1.20777565,
+            "source": 5.02659254
+          },
+          {
+            "ms": 667,
+            "bottom": -0.08,
+            "top": 3.25314937,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.248,
+            "density": 0.09633974,
+            "light": 0.0618605,
+            "minVy": -1.32851499,
+            "source": 4.83550124
+          },
+          {
+            "ms": 683,
+            "bottom": -0.08,
+            "top": 3.13375396,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.12,
+            "density": 0.0894148,
+            "light": 0.05605656,
+            "minVy": -1.44402558,
+            "source": 4.58603555
+          },
+          {
+            "ms": 700,
+            "bottom": -0.08,
+            "top": 3.00647762,
+            "visibleBottom": -0.08,
+            "visibleTop": 2.992,
+            "density": 0.08128568,
+            "light": 0.05018396,
+            "minVy": -1.55372275,
+            "source": 4.20691499
+          }
+        ],
+        "tail": [
+          [
+            -250,
+            241,
+            16,
+            0.57000488,
+            1.56503065,
+            54048
+          ],
+          [
+            -234,
+            236,
+            16,
+            0.51771324,
+            1.35388166,
+            54484
+          ],
+          [
+            -217,
+            231,
+            15,
+            0.46197492,
+            1.12954665,
+            52027
+          ],
+          [
+            -200,
+            213,
+            14,
+            0.40665754,
+            0.92647904,
+            46418
+          ],
+          [
+            -184,
+            200,
+            13,
+            0.35553113,
+            0.76352614,
+            35575
+          ],
+          [
+            -167,
+            185,
+            10,
+            0.30279189,
+            0.61697724,
+            18113
+          ],
+          [
+            -150,
+            161,
+            10,
+            0.25228798,
+            0.4890966,
+            14307
+          ],
+          [
+            -134,
+            149,
+            9,
+            0.20734932,
+            0.38056939,
+            11939
+          ],
+          [
+            -117,
+            143,
+            9,
+            0.1629456,
+            0.27819437,
+            9512
+          ],
+          [
+            -100,
+            132,
+            8,
+            0.1225916,
+            0.19291714,
+            6379
+          ],
+          [
+            -84,
+            111,
+            5,
+            0.08886323,
+            0.1305748,
+            1320
+          ],
+          [
+            -67,
+            74,
+            1,
+            0.05813146,
+            0.08204107,
+            525
+          ],
+          [
+            -50,
+            48,
+            1,
+            0.0332638,
+            0.04730287,
+            17
+          ],
+          [
+            -34,
+            23,
+            0,
+            0.01576825,
+            0.02329691,
+            1
+          ],
+          [
+            -17,
+            0,
+            0,
+            0.00404488,
+            0.00629782,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            16,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            33,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            50,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "cameraSamples": 107,
+        "cameraHash": "312a01bea6a31fa54b41904ce086d697a0efb9ad0513435058538b489ac594f6"
+      },
+      "after": {
+        "frames": [
+          {
+            "ms": 0,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.31543841,
+            "light": 0.23508723,
+            "minVy": 1.38825179,
+            "source": 6.7715561
+          },
+          {
+            "ms": 17,
+            "bottom": -0.08,
+            "top": 8.7012819,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.32832609,
+            "light": 0.24575124,
+            "minVy": 1.3790709,
+            "source": 6.68920211
+          },
+          {
+            "ms": 33,
+            "bottom": -0.08,
+            "top": 8.71390763,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.688,
+            "density": 0.33731496,
+            "light": 0.25310563,
+            "minVy": 1.37380648,
+            "source": 6.74202351
+          },
+          {
+            "ms": 50,
+            "bottom": -0.08,
+            "top": 8.72732247,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.704,
+            "density": 0.34249423,
+            "light": 0.25838156,
+            "minVy": 1.37269085,
+            "source": 6.82698818
+          },
+          {
+            "ms": 67,
+            "bottom": -0.08,
+            "top": 8.7407373,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.72,
+            "density": 0.34254849,
+            "light": 0.25818575,
+            "minVy": 1.37570144,
+            "source": 6.85627802
+          },
+          {
+            "ms": 83,
+            "bottom": -0.08,
+            "top": 8.75336303,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.736,
+            "density": 0.34068374,
+            "light": 0.2577028,
+            "minVy": 1.35577968,
+            "source": 6.83027903
+          },
+          {
+            "ms": 100,
+            "bottom": -0.08,
+            "top": 8.76677787,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.736,
+            "density": 0.33109088,
+            "light": 0.25304488,
+            "minVy": 1.33127794,
+            "source": 6.64327796
+          },
+          {
+            "ms": 117,
+            "bottom": -0.08,
+            "top": 8.78019271,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.752,
+            "density": 0.31823832,
+            "light": 0.24251423,
+            "minVy": 1.30759685,
+            "source": 6.37567351
+          },
+          {
+            "ms": 133,
+            "bottom": -0.08,
+            "top": 8.79281844,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.768,
+            "density": 0.30581765,
+            "light": 0.23305938,
+            "minVy": 1.2857482,
+            "source": 6.127476
+          },
+          {
+            "ms": 150,
+            "bottom": -0.08,
+            "top": 8.80623327,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.784,
+            "density": 0.29216339,
+            "light": 0.22492107,
+            "minVy": 1.26659789,
+            "source": 5.83906893
+          },
+          {
+            "ms": 167,
+            "bottom": -0.08,
+            "top": 8.81964811,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.8,
+            "density": 0.27877962,
+            "light": 0.21476676,
+            "minVy": 1.2508221,
+            "source": 5.53026556
+          },
+          {
+            "ms": 183,
+            "bottom": -0.08,
+            "top": 8.83227384,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.816,
+            "density": 0.26779198,
+            "light": 0.20654399,
+            "minVy": 1.23887325,
+            "source": 5.25143736
+          },
+          {
+            "ms": 200,
+            "bottom": -0.08,
+            "top": 8.84568867,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.832,
+            "density": 0.25452973,
+            "light": 0.19852981,
+            "minVy": 1.23095775,
+            "source": 4.97050686
+          },
+          {
+            "ms": 217,
+            "bottom": -0.08,
+            "top": 8.85910351,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.832,
+            "density": 0.24063373,
+            "light": 0.1895185,
+            "minVy": 1.22702661,
+            "source": 4.6985936
+          },
+          {
+            "ms": 233,
+            "bottom": -0.08,
+            "top": 8.87172924,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.848,
+            "density": 0.22818753,
+            "light": 0.18099779,
+            "minVy": 1.22677934,
+            "source": 4.45123342
+          },
+          {
+            "ms": 250,
+            "bottom": -0.08,
+            "top": 8.88514408,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.864,
+            "density": 0.2144514,
+            "light": 0.17113443,
+            "minVy": 1.22968107,
+            "source": 4.19777269
+          },
+          {
+            "ms": 267,
+            "bottom": -0.08,
+            "top": 8.89855891,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.88,
+            "density": 0.20074393,
+            "light": 0.16127201,
+            "minVy": 1.23499191,
+            "source": 3.95415964
+          },
+          {
+            "ms": 283,
+            "bottom": -0.08,
+            "top": 8.91118464,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.88,
+            "density": 0.18819606,
+            "light": 0.15185747,
+            "minVy": 1.24180706,
+            "source": 3.73400233
+          },
+          {
+            "ms": 300,
+            "bottom": -0.08,
+            "top": 8.92459948,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.896,
+            "density": 0.17521888,
+            "light": 0.14221774,
+            "minVy": 1.24910544,
+            "source": 3.50986322
+          },
+          {
+            "ms": 317,
+            "bottom": -0.08,
+            "top": 8.93801431,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.912,
+            "density": 0.16307252,
+            "light": 0.13287463,
+            "minVy": 1.25580453,
+            "source": 3.29583115
+          },
+          {
+            "ms": 333,
+            "bottom": -0.08,
+            "top": 8.95064004,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.928,
+            "density": 0.15225362,
+            "light": 0.12430358,
+            "minVy": 1.26081828,
+            "source": 3.10360975
+          },
+          {
+            "ms": 350,
+            "bottom": -0.08,
+            "top": 8.96405488,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.928,
+            "density": 0.14144153,
+            "light": 0.11643435,
+            "minVy": 1.2631152,
+            "source": 2.90911772
+          },
+          {
+            "ms": 367,
+            "bottom": -0.08,
+            "top": 8.97746972,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.944,
+            "density": 0.13112986,
+            "light": 0.10940241,
+            "minVy": 1.26072532,
+            "source": 2.72457135
+          },
+          {
+            "ms": 383,
+            "bottom": -0.08,
+            "top": 8.99009544,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.96,
+            "density": 0.12190719,
+            "light": 0.10248775,
+            "minVy": 1.21170629,
+            "source": 2.55985116
+          },
+          {
+            "ms": 400,
+            "bottom": -0.08,
+            "top": 9.00351028,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.976,
+            "density": 0.11272237,
+            "light": 0.09568166,
+            "minVy": 1.22544705,
+            "source": 2.39421637
+          },
+          {
+            "ms": 417,
+            "bottom": -0.08,
+            "top": 9.01692512,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.992,
+            "density": 0.10450542,
+            "light": 0.08923875,
+            "minVy": 1.22805903,
+            "source": 2.23806479
+          },
+          {
+            "ms": 433,
+            "bottom": -0.08,
+            "top": 9.02955085,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.008,
+            "density": 0.09703095,
+            "light": 0.08275643,
+            "minVy": 1.20794525,
+            "source": 2.09957513
+          },
+          {
+            "ms": 450,
+            "bottom": -0.08,
+            "top": 9.04296568,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.024,
+            "density": 0.08954301,
+            "light": 0.0765793,
+            "minVy": 1.18119327,
+            "source": 1.9612188
+          },
+          {
+            "ms": 467,
+            "bottom": -0.08,
+            "top": 9.05638052,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.024,
+            "density": 0.0827424,
+            "light": 0.07057321,
+            "minVy": 1.14998799,
+            "source": 1.8316766
+          },
+          {
+            "ms": 483,
+            "bottom": -0.08,
+            "top": 9.06900625,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.04,
+            "density": 0.07680476,
+            "light": 0.06599937,
+            "minVy": 1.11447001,
+            "source": 1.71757269
+          },
+          {
+            "ms": 500,
+            "bottom": -0.08,
+            "top": 9.08242108,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.056,
+            "density": 0.07105857,
+            "light": 0.06173374,
+            "minVy": 1.12224011,
+            "source": 1.60438395
+          },
+          {
+            "ms": 517,
+            "bottom": -0.08,
+            "top": 9.09583592,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.072,
+            "density": 0.06585037,
+            "light": 0.05691928,
+            "minVy": 1.11154797,
+            "source": 1.49920741
+          },
+          {
+            "ms": 533,
+            "bottom": -0.08,
+            "top": 9.10846165,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.088,
+            "density": 0.06129421,
+            "light": 0.05179673,
+            "minVy": 1.10521983,
+            "source": 1.4072751
+          },
+          {
+            "ms": 550,
+            "bottom": -0.08,
+            "top": 9.12187649,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.104,
+            "density": 0.0569676,
+            "light": 0.04779939,
+            "minVy": 1.10281568,
+            "source": 1.31681095
+          },
+          {
+            "ms": 567,
+            "bottom": -0.08,
+            "top": 9.13529132,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.12,
+            "density": 0.05323859,
+            "light": 0.0443945,
+            "minVy": 1.10367528,
+            "source": 1.23348123
+          },
+          {
+            "ms": 583,
+            "bottom": -0.08,
+            "top": 9.14791705,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.12,
+            "density": 0.05035737,
+            "light": 0.04095391,
+            "minVy": 1.08983319,
+            "source": 1.16129499
+          },
+          {
+            "ms": 600,
+            "bottom": -0.08,
+            "top": 9.16133189,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.136,
+            "density": 0.04710145,
+            "light": 0.03792892,
+            "minVy": 1.07552024,
+            "source": 1.09093407
+          },
+          {
+            "ms": 617,
+            "bottom": -0.08,
+            "top": 9.17474672,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.152,
+            "density": 0.04439585,
+            "light": 0.03576692,
+            "minVy": 1.06464573,
+            "source": 1.02679728
+          },
+          {
+            "ms": 633,
+            "bottom": -0.08,
+            "top": 9.18737245,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.168,
+            "density": 0.04185138,
+            "light": 0.03310484,
+            "minVy": 1.05751816,
+            "source": 0.97184053
+          },
+          {
+            "ms": 650,
+            "bottom": -0.08,
+            "top": 9.20078729,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.184,
+            "density": 0.0395327,
+            "light": 0.03094363,
+            "minVy": 1.05419235,
+            "source": 0.91889938
+          },
+          {
+            "ms": 667,
+            "bottom": -0.08,
+            "top": 9.21420213,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.2,
+            "density": 0.03730672,
+            "light": 0.02911791,
+            "minVy": 1.05446836,
+            "source": 0.87127192
+          },
+          {
+            "ms": 683,
+            "bottom": -0.08,
+            "top": 9.22682785,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.2,
+            "density": 0.03517318,
+            "light": 0.02726623,
+            "minVy": 1.0579037,
+            "source": 0.83070206
+          },
+          {
+            "ms": 700,
+            "bottom": -0.08,
+            "top": 9.24024269,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.216,
+            "density": 0.03253864,
+            "light": 0.02500448,
+            "minVy": 1.06383825,
+            "source": 0.78030938
+          }
+        ],
+        "tail": [
+          [
+            -250,
+            243,
+            18,
+            0.03413459,
+            0.31031884,
+            27269
+          ],
+          [
+            -234,
+            238,
+            18,
+            0.0178519,
+            0.26305369,
+            26407
+          ],
+          [
+            -217,
+            233,
+            17,
+            0.00603709,
+            0.21946259,
+            24807
+          ],
+          [
+            -200,
+            216,
+            17,
+            0.0004188,
+            0.18423488,
+            22702
+          ],
+          [
+            -184,
+            203,
+            16,
+            0,
+            0.15810797,
+            18349
+          ],
+          [
+            -167,
+            190,
+            15,
+            0,
+            0.13109609,
+            14613
+          ],
+          [
+            -150,
+            166,
+            15,
+            0,
+            0.10482267,
+            12783
+          ],
+          [
+            -134,
+            153,
+            13,
+            0,
+            0.08139397,
+            11028
+          ],
+          [
+            -117,
+            144,
+            10,
+            0,
+            0.05854506,
+            9865
+          ],
+          [
+            -100,
+            133,
+            9,
+            0,
+            0.03848595,
+            7159
+          ],
+          [
+            -84,
+            113,
+            7,
+            0,
+            0.02277987,
+            1876
+          ],
+          [
+            -67,
+            74,
+            1,
+            0,
+            0.01012724,
+            625
+          ],
+          [
+            -50,
+            48,
+            1,
+            0,
+            0.00231572,
+            205
+          ],
+          [
+            -34,
+            24,
+            1,
+            0,
+            0,
+            7
+          ],
+          [
+            -17,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            16,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            33,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            50,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "cameraSamples": 107,
+        "cameraHash": "312a01bea6a31fa54b41904ce086d697a0efb9ad0513435058538b489ac594f6"
+      }
+    },
+    "low": {
+      "before": {
+        "frames": [
+          {
+            "ms": 0,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.31180187,
+            "light": 0.24143989,
+            "minVy": 2.11943742,
+            "source": 6.7715561
+          },
+          {
+            "ms": 17,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.32479354,
+            "light": 0.25251739,
+            "minVy": 2.08409277,
+            "source": 6.68510675
+          },
+          {
+            "ms": 33,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.33379131,
+            "light": 0.25896782,
+            "minVy": 2.04815906,
+            "source": 6.73325255
+          },
+          {
+            "ms": 50,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.34049557,
+            "light": 0.26373722,
+            "minVy": 1.43043733,
+            "source": 6.83068929
+          },
+          {
+            "ms": 67,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.34237867,
+            "light": 0.26586865,
+            "minVy": 1.40486227,
+            "source": 6.88717198
+          },
+          {
+            "ms": 83,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.34224591,
+            "light": 0.26705184,
+            "minVy": 1.38151835,
+            "source": 6.88171556
+          },
+          {
+            "ms": 100,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.34226146,
+            "light": 0.26862837,
+            "minVy": 1.36006391,
+            "source": 6.86707436
+          },
+          {
+            "ms": 117,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.3440624,
+            "light": 0.27002596,
+            "minVy": 1.33993127,
+            "source": 6.93193512
+          },
+          {
+            "ms": 133,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.34609378,
+            "light": 0.26895557,
+            "minVy": 1.05682179,
+            "source": 7.11312614
+          },
+          {
+            "ms": 150,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.34820149,
+            "light": 0.27381997,
+            "minVy": 1.06343736,
+            "source": 7.3993609
+          },
+          {
+            "ms": 167,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35095285,
+            "light": 0.27699768,
+            "minVy": 1.06825689,
+            "source": 7.66590854
+          },
+          {
+            "ms": 183,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35079238,
+            "light": 0.27769555,
+            "minVy": 1.07023357,
+            "source": 7.77398478
+          },
+          {
+            "ms": 200,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.3522949,
+            "light": 0.28038227,
+            "minVy": 1.06836629,
+            "source": 7.66174296
+          },
+          {
+            "ms": 217,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35297857,
+            "light": 0.28335942,
+            "minVy": 1.06175546,
+            "source": 7.34712975
+          },
+          {
+            "ms": 233,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.35363414,
+            "light": 0.28509158,
+            "minVy": 1.04965337,
+            "source": 6.98274876
+          },
+          {
+            "ms": 250,
+            "bottom": -0.08,
+            "top": 8.67575143,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.35299695,
+            "light": 0.28635621,
+            "minVy": 1.03150649,
+            "source": 6.67631751
+          },
+          {
+            "ms": 267,
+            "bottom": -0.08,
+            "top": 8.61202418,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.592,
+            "density": 0.35001496,
+            "light": 0.2852733,
+            "minVy": 1.00698745,
+            "source": 6.55753046
+          },
+          {
+            "ms": 283,
+            "bottom": -0.08,
+            "top": 8.50676007,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.48,
+            "density": 0.34489237,
+            "light": 0.28055173,
+            "minVy": 0.97601512,
+            "source": 6.62009584
+          },
+          {
+            "ms": 300,
+            "bottom": -0.08,
+            "top": 8.35239595,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.336,
+            "density": 0.3374549,
+            "light": 0.27415547,
+            "minVy": 0.93040496,
+            "source": 6.78702413
+          },
+          {
+            "ms": 317,
+            "bottom": -0.08,
+            "top": 8.15998672,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.144,
+            "density": 0.32739181,
+            "light": 0.26675351,
+            "minVy": 0.84157217,
+            "source": 6.94353518
+          },
+          {
+            "ms": 333,
+            "bottom": -0.08,
+            "top": 7.94940743,
+            "visibleBottom": -0.08,
+            "visibleTop": 7.92,
+            "density": 0.31625853,
+            "light": 0.25873234,
+            "minVy": 0.75570598,
+            "source": 7.01922964
+          },
+          {
+            "ms": 350,
+            "bottom": -0.08,
+            "top": 7.69993054,
+            "visibleBottom": -0.08,
+            "visibleTop": 7.68,
+            "density": 0.30415807,
+            "light": 0.24994294,
+            "minVy": 0.67345672,
+            "source": 7.03832863
+          },
+          {
+            "ms": 367,
+            "bottom": -0.08,
+            "top": 7.42925585,
+            "visibleBottom": -0.08,
+            "visibleTop": 7.408,
+            "density": 0.29146133,
+            "light": 0.239679,
+            "minVy": 0.5952486,
+            "source": 7.06999385
+          },
+          {
+            "ms": 383,
+            "bottom": -0.08,
+            "top": 7.14484736,
+            "visibleBottom": -0.08,
+            "visibleTop": 7.12,
+            "density": 0.27797059,
+            "light": 0.22866132,
+            "minVy": 0.56471077,
+            "source": 7.16185819
+          },
+          {
+            "ms": 400,
+            "bottom": -0.08,
+            "top": 6.81153631,
+            "visibleBottom": -0.08,
+            "visibleTop": 6.8,
+            "density": 0.26214685,
+            "light": 0.21618807,
+            "minVy": 0.47788666,
+            "source": 7.32169829
+          },
+          {
+            "ms": 417,
+            "bottom": -0.08,
+            "top": 6.45700131,
+            "visibleBottom": -0.08,
+            "visibleTop": 6.448,
+            "density": 0.245014,
+            "light": 0.20188225,
+            "minVy": 0.39049786,
+            "source": 7.46563633
+          },
+          {
+            "ms": 433,
+            "bottom": -0.08,
+            "top": 6.11346907,
+            "visibleBottom": -0.08,
+            "visibleTop": 6.096,
+            "density": 0.2282885,
+            "light": 0.18749381,
+            "minVy": 0.50285783,
+            "source": 7.47575594
+          },
+          {
+            "ms": 450,
+            "bottom": -0.08,
+            "top": 5.74752303,
+            "visibleBottom": -0.08,
+            "visibleTop": 5.728,
+            "density": 0.21058184,
+            "light": 0.17170923,
+            "minVy": 0.39901314,
+            "source": 7.27059915
+          },
+          {
+            "ms": 467,
+            "bottom": -0.08,
+            "top": 5.38960829,
+            "visibleBottom": -0.08,
+            "visibleTop": 5.376,
+            "density": 0.19386678,
+            "light": 0.15513454,
+            "minVy": 0.28781693,
+            "source": 6.85501403
+          },
+          {
+            "ms": 483,
+            "bottom": -0.08,
+            "top": 5.06743885,
+            "visibleBottom": -0.08,
+            "visibleTop": 5.056,
+            "density": 0.1785441,
+            "light": 0.14031151,
+            "minVy": 0.14410825,
+            "source": 6.37267005
+          },
+          {
+            "ms": 500,
+            "bottom": -0.08,
+            "top": 4.74749717,
+            "visibleBottom": -0.08,
+            "visibleTop": 4.736,
+            "density": 0.16355913,
+            "light": 0.12775419,
+            "minVy": -0.01808312,
+            "source": 5.91187546
+          },
+          {
+            "ms": 517,
+            "bottom": -0.08,
+            "top": 4.45636138,
+            "visibleBottom": -0.08,
+            "visibleTop": 4.448,
+            "density": 0.15110021,
+            "light": 0.11545093,
+            "minVy": -0.06230426,
+            "source": 5.61734478
+          },
+          {
+            "ms": 533,
+            "bottom": -0.08,
+            "top": 4.21279347,
+            "visibleBottom": -0.08,
+            "visibleTop": 4.208,
+            "density": 0.14022062,
+            "light": 0.10562658,
+            "minVy": 0.11572252,
+            "source": 5.50911688
+          },
+          {
+            "ms": 550,
+            "bottom": -0.08,
+            "top": 3.98946458,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.984,
+            "density": 0.12971922,
+            "light": 0.09557914,
+            "minVy": -0.00611535,
+            "source": 5.4853144
+          },
+          {
+            "ms": 567,
+            "bottom": -0.08,
+            "top": 3.80456114,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.792,
+            "density": 0.1197436,
+            "light": 0.08649826,
+            "minVy": -0.13354491,
+            "source": 5.40716793
+          },
+          {
+            "ms": 583,
+            "bottom": -0.08,
+            "top": 3.66588608,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.664,
+            "density": 0.11091072,
+            "light": 0.07849792,
+            "minVy": -0.26623143,
+            "source": 5.21441895
+          },
+          {
+            "ms": 600,
+            "bottom": -0.08,
+            "top": 3.53012628,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.52,
+            "density": 0.10229773,
+            "light": 0.07255719,
+            "minVy": -0.40355871,
+            "source": 4.88429324
+          },
+          {
+            "ms": 617,
+            "bottom": -0.08,
+            "top": 3.39110886,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.376,
+            "density": 0.09314888,
+            "light": 0.06349436,
+            "minVy": -0.54466144,
+            "source": 4.48618162
+          },
+          {
+            "ms": 633,
+            "bottom": -0.08,
+            "top": 3.25815119,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.248,
+            "density": 0.08326715,
+            "light": 0.05447396,
+            "minVy": -0.68847076,
+            "source": 4.11122108
+          },
+          {
+            "ms": 650,
+            "bottom": -0.08,
+            "top": 3.11554527,
+            "visibleBottom": -0.08,
+            "visibleTop": 3.104,
+            "density": 0.07346804,
+            "light": 0.04775946,
+            "minVy": -0.83377039,
+            "source": 3.73964264
+          },
+          {
+            "ms": 667,
+            "bottom": -0.08,
+            "top": 2.97249974,
+            "visibleBottom": -0.08,
+            "visibleTop": 2.96,
+            "density": 0.06385842,
+            "light": 0.04045053,
+            "minVy": -0.97926055,
+            "source": 3.37593544
+          },
+          {
+            "ms": 683,
+            "bottom": -0.08,
+            "top": 2.83832515,
+            "visibleBottom": -0.08,
+            "visibleTop": 2.832,
+            "density": 0.05549389,
+            "light": 0.03385463,
+            "minVy": -1.12362628,
+            "source": 3.00648632
+          },
+          {
+            "ms": 700,
+            "bottom": -0.08,
+            "top": 2.69716139,
+            "visibleBottom": -0.08,
+            "visibleTop": 2.688,
+            "density": 0.04743784,
+            "light": 0.02789163,
+            "minVy": -1.2656065,
+            "source": 2.56888155
+          }
+        ],
+        "tail": [
+          [
+            -250,
+            103,
+            5,
+            0.66882252,
+            2.72805602,
+            15715
+          ],
+          [
+            -244,
+            103,
+            5,
+            0.64771679,
+            2.56888155,
+            15555
+          ],
+          [
+            -227,
+            101,
+            5,
+            0.58663015,
+            2.10730097,
+            15689
+          ],
+          [
+            -210,
+            100,
+            5,
+            0.52432774,
+            1.67121418,
+            13847
+          ],
+          [
+            -194,
+            90,
+            5,
+            0.46536391,
+            1.32479205,
+            10387
+          ],
+          [
+            -177,
+            84,
+            4,
+            0.4032015,
+            1.0410555,
+            5182
+          ],
+          [
+            -160,
+            77,
+            3,
+            0.3423991,
+            0.83068473,
+            2116
+          ],
+          [
+            -144,
+            69,
+            3,
+            0.28719999,
+            0.67395747,
+            1243
+          ],
+          [
+            -127,
+            64,
+            3,
+            0.2315376,
+            0.52814513,
+            488
+          ],
+          [
+            -110,
+            57,
+            1,
+            0.17981099,
+            0.39433539,
+            251
+          ],
+          [
+            -94,
+            51,
+            1,
+            0.13550673,
+            0.28181964,
+            52
+          ],
+          [
+            -77,
+            34,
+            0,
+            0.09392014,
+            0.18260739,
+            4
+          ],
+          [
+            -60,
+            27,
+            0,
+            0.05884509,
+            0.10724216,
+            0
+          ],
+          [
+            -44,
+            11,
+            0,
+            0.03256585,
+            0.05664414,
+            0
+          ],
+          [
+            -27,
+            1,
+            0,
+            0.01263084,
+            0.02130524,
+            0
+          ],
+          [
+            -17,
+            0,
+            0,
+            0.00509315,
+            0.00849358,
+            0
+          ],
+          [
+            -10,
+            0,
+            0,
+            0.00178313,
+            0.00295414,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            6,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            23,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            40,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            50,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "cameraSamples": 102,
+        "cameraHash": "bb3edbe020beab55186efa09a9a89b860f84bd8f7b378ad2872a363ff0ad3d9a"
+      },
+      "after": {
+        "frames": [
+          {
+            "ms": 0,
+            "bottom": -0.08,
+            "top": 8.68786707,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.656,
+            "density": 0.31180187,
+            "light": 0.24143989,
+            "minVy": 2.19006047,
+            "source": 6.7715561
+          },
+          {
+            "ms": 17,
+            "bottom": -0.08,
+            "top": 8.7012819,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.672,
+            "density": 0.32500264,
+            "light": 0.25283457,
+            "minVy": 2.18425485,
+            "source": 6.68920211
+          },
+          {
+            "ms": 33,
+            "bottom": -0.08,
+            "top": 8.71390763,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.688,
+            "density": 0.33362119,
+            "light": 0.25912555,
+            "minVy": 2.17856259,
+            "source": 6.74202351
+          },
+          {
+            "ms": 50,
+            "bottom": -0.08,
+            "top": 8.72732247,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.704,
+            "density": 0.33930529,
+            "light": 0.26329973,
+            "minVy": 1.43043733,
+            "source": 6.82698818
+          },
+          {
+            "ms": 67,
+            "bottom": -0.08,
+            "top": 8.7407373,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.72,
+            "density": 0.33978475,
+            "light": 0.26493583,
+            "minVy": 1.43268901,
+            "source": 6.85627802
+          },
+          {
+            "ms": 83,
+            "bottom": -0.08,
+            "top": 8.75336303,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.72,
+            "density": 0.33772714,
+            "light": 0.26476782,
+            "minVy": 1.43812101,
+            "source": 6.83027903
+          },
+          {
+            "ms": 100,
+            "bottom": -0.08,
+            "top": 8.76677787,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.736,
+            "density": 0.32806791,
+            "light": 0.25890101,
+            "minVy": 1.44636187,
+            "source": 6.64327796
+          },
+          {
+            "ms": 117,
+            "bottom": -0.08,
+            "top": 8.78019271,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.752,
+            "density": 0.31523867,
+            "light": 0.24882854,
+            "minVy": 1.45681501,
+            "source": 6.37567351
+          },
+          {
+            "ms": 133,
+            "bottom": -0.08,
+            "top": 8.79281844,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.768,
+            "density": 0.3030656,
+            "light": 0.2372806,
+            "minVy": 1.05682179,
+            "source": 6.127476
+          },
+          {
+            "ms": 150,
+            "bottom": -0.08,
+            "top": 8.80623327,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.784,
+            "density": 0.29043755,
+            "light": 0.23048058,
+            "minVy": 1.09089295,
+            "source": 5.83906893
+          },
+          {
+            "ms": 167,
+            "bottom": -0.08,
+            "top": 8.81964811,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.8,
+            "density": 0.27849673,
+            "light": 0.22250659,
+            "minVy": 1.12363537,
+            "source": 5.53026556
+          },
+          {
+            "ms": 183,
+            "bottom": -0.08,
+            "top": 8.83227384,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.816,
+            "density": 0.26494037,
+            "light": 0.21282021,
+            "minVy": 1.15398757,
+            "source": 5.25143736
+          },
+          {
+            "ms": 200,
+            "bottom": -0.08,
+            "top": 8.84568867,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.832,
+            "density": 0.25148077,
+            "light": 0.20418393,
+            "minVy": 1.1809342,
+            "source": 4.97050686
+          },
+          {
+            "ms": 217,
+            "bottom": -0.08,
+            "top": 8.85910351,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.832,
+            "density": 0.23687437,
+            "light": 0.19448648,
+            "minVy": 1.20356192,
+            "source": 4.6985936
+          },
+          {
+            "ms": 233,
+            "bottom": -0.08,
+            "top": 8.87172924,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.848,
+            "density": 0.22461239,
+            "light": 0.18515431,
+            "minVy": 1.22110966,
+            "source": 4.45123342
+          },
+          {
+            "ms": 250,
+            "bottom": -0.08,
+            "top": 8.88514408,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.864,
+            "density": 0.2114812,
+            "light": 0.17612916,
+            "minVy": 1.23301097,
+            "source": 4.19777269
+          },
+          {
+            "ms": 267,
+            "bottom": -0.08,
+            "top": 8.89855891,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.88,
+            "density": 0.19828415,
+            "light": 0.16667681,
+            "minVy": 1.23892599,
+            "source": 3.95415964
+          },
+          {
+            "ms": 283,
+            "bottom": -0.08,
+            "top": 8.91118464,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.88,
+            "density": 0.18519476,
+            "light": 0.15661765,
+            "minVy": 1.23876144,
+            "source": 3.73400233
+          },
+          {
+            "ms": 300,
+            "bottom": -0.08,
+            "top": 8.92459948,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.896,
+            "density": 0.17257551,
+            "light": 0.1463205,
+            "minVy": 1.2326777,
+            "source": 3.50986322
+          },
+          {
+            "ms": 317,
+            "bottom": -0.08,
+            "top": 8.93801431,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.912,
+            "density": 0.16039081,
+            "light": 0.13652778,
+            "minVy": 1.22108243,
+            "source": 3.29583115
+          },
+          {
+            "ms": 333,
+            "bottom": -0.08,
+            "top": 8.95064004,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.928,
+            "density": 0.14954805,
+            "light": 0.12760884,
+            "minVy": 1.20461113,
+            "source": 3.10360975
+          },
+          {
+            "ms": 350,
+            "bottom": -0.08,
+            "top": 8.96405488,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.944,
+            "density": 0.13874651,
+            "light": 0.11896044,
+            "minVy": 1.18409576,
+            "source": 2.90911772
+          },
+          {
+            "ms": 367,
+            "bottom": -0.08,
+            "top": 8.97746972,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.944,
+            "density": 0.12859648,
+            "light": 0.11101347,
+            "minVy": 1.16052294,
+            "source": 2.72457135
+          },
+          {
+            "ms": 383,
+            "bottom": -0.08,
+            "top": 8.99009544,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.96,
+            "density": 0.11941552,
+            "light": 0.10357382,
+            "minVy": 1.13498392,
+            "source": 2.55985116
+          },
+          {
+            "ms": 400,
+            "bottom": -0.08,
+            "top": 9.00351028,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.976,
+            "density": 0.11016132,
+            "light": 0.09682664,
+            "minVy": 1.10861915,
+            "source": 2.39421637
+          },
+          {
+            "ms": 417,
+            "bottom": -0.08,
+            "top": 9.01692512,
+            "visibleBottom": -0.08,
+            "visibleTop": 8.992,
+            "density": 0.10153193,
+            "light": 0.09044552,
+            "minVy": 1.08256004,
+            "source": 2.23806479
+          },
+          {
+            "ms": 433,
+            "bottom": -0.08,
+            "top": 9.02955085,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.008,
+            "density": 0.09401668,
+            "light": 0.08444352,
+            "minVy": 1.05787127,
+            "source": 2.09957513
+          },
+          {
+            "ms": 450,
+            "bottom": -0.08,
+            "top": 9.04296568,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.008,
+            "density": 0.08656145,
+            "light": 0.07838169,
+            "minVy": 1.03549648,
+            "source": 1.9612188
+          },
+          {
+            "ms": 467,
+            "bottom": -0.08,
+            "top": 9.05638052,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.024,
+            "density": 0.07987775,
+            "light": 0.07219073,
+            "minVy": 1.0162103,
+            "source": 1.8316766
+          },
+          {
+            "ms": 483,
+            "bottom": -0.08,
+            "top": 9.06900625,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.04,
+            "density": 0.07368481,
+            "light": 0.06629164,
+            "minVy": 1.00057918,
+            "source": 1.71757269
+          },
+          {
+            "ms": 500,
+            "bottom": -0.08,
+            "top": 9.08242108,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.056,
+            "density": 0.06929788,
+            "light": 0.06203866,
+            "minVy": 0.98893312,
+            "source": 1.60438395
+          },
+          {
+            "ms": 517,
+            "bottom": -0.08,
+            "top": 9.09583592,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.072,
+            "density": 0.06496047,
+            "light": 0.0572947,
+            "minVy": 0.98134972,
+            "source": 1.49920741
+          },
+          {
+            "ms": 533,
+            "bottom": -0.08,
+            "top": 9.10846165,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.088,
+            "density": 0.06011576,
+            "light": 0.05252504,
+            "minVy": 0.97765151,
+            "source": 1.4072751
+          },
+          {
+            "ms": 550,
+            "bottom": -0.08,
+            "top": 9.12187649,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.104,
+            "density": 0.05578227,
+            "light": 0.04777132,
+            "minVy": 0.97741653,
+            "source": 1.31681095
+          },
+          {
+            "ms": 567,
+            "bottom": -0.08,
+            "top": 9.13529132,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.12,
+            "density": 0.05157156,
+            "light": 0.04373406,
+            "minVy": 0.98000181,
+            "source": 1.23348123
+          },
+          {
+            "ms": 583,
+            "bottom": -0.08,
+            "top": 9.14791705,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.12,
+            "density": 0.04838015,
+            "light": 0.04073582,
+            "minVy": 0.98457829,
+            "source": 1.16129499
+          },
+          {
+            "ms": 600,
+            "bottom": -0.08,
+            "top": 9.16133189,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.136,
+            "density": 0.04519819,
+            "light": 0.03804291,
+            "minVy": 0.99017555,
+            "source": 1.09093407
+          },
+          {
+            "ms": 617,
+            "bottom": -0.08,
+            "top": 9.17474672,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.152,
+            "density": 0.0418753,
+            "light": 0.03473066,
+            "minVy": 0.99573394,
+            "source": 1.02623073
+          },
+          {
+            "ms": 633,
+            "bottom": -0.08,
+            "top": 9.18737245,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.168,
+            "density": 0.03935626,
+            "light": 0.03148153,
+            "minVy": 1.00016125,
+            "source": 0.96680301
+          },
+          {
+            "ms": 650,
+            "bottom": -0.08,
+            "top": 9.20078729,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.184,
+            "density": 0.03765385,
+            "light": 0.02959598,
+            "minVy": 1.00239117,
+            "source": 0.90444003
+          },
+          {
+            "ms": 667,
+            "bottom": -0.08,
+            "top": 9.21420213,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.2,
+            "density": 0.03557947,
+            "light": 0.0281192,
+            "minVy": 1.04011374,
+            "source": 0.84292504
+          },
+          {
+            "ms": 683,
+            "bottom": -0.08,
+            "top": 9.22682785,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.2,
+            "density": 0.03333986,
+            "light": 0.02655532,
+            "minVy": 1.03222757,
+            "source": 0.78524899
+          },
+          {
+            "ms": 700,
+            "bottom": -0.08,
+            "top": 9.24024269,
+            "visibleBottom": -0.08,
+            "visibleTop": 9.216,
+            "density": 0.02970928,
+            "light": 0.02365908,
+            "minVy": 1.027363,
+            "source": 0.70075228
+          }
+        ],
+        "tail": [
+          [
+            -250,
+            107,
+            9,
+            0.25777285,
+            0.73393639,
+            9114
+          ],
+          [
+            -244,
+            107,
+            9,
+            0.24759993,
+            0.70075228,
+            9057
+          ],
+          [
+            -227,
+            104,
+            8,
+            0.21041213,
+            0.59436281,
+            8526
+          ],
+          [
+            -210,
+            103,
+            8,
+            0.16576379,
+            0.48016254,
+            6862
+          ],
+          [
+            -194,
+            92,
+            7,
+            0.12192667,
+            0.37478609,
+            5838
+          ],
+          [
+            -177,
+            87,
+            7,
+            0.07802812,
+            0.27220491,
+            4682
+          ],
+          [
+            -160,
+            80,
+            6,
+            0.04097268,
+            0.18472861,
+            4085
+          ],
+          [
+            -144,
+            72,
+            6,
+            0.01553453,
+            0.12009743,
+            3789
+          ],
+          [
+            -127,
+            67,
+            6,
+            0.00138572,
+            0.07385376,
+            3398
+          ],
+          [
+            -110,
+            62,
+            6,
+            0,
+            0.04990781,
+            3019
+          ],
+          [
+            -94,
+            55,
+            5,
+            0,
+            0.03220294,
+            2090
+          ],
+          [
+            -77,
+            39,
+            5,
+            0,
+            0.01702839,
+            721
+          ],
+          [
+            -60,
+            31,
+            4,
+            0,
+            0.00628469,
+            37
+          ],
+          [
+            -44,
+            12,
+            1,
+            0,
+            0.00084516,
+            0
+          ],
+          [
+            -27,
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            -17,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            -10,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            6,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            23,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            40,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            50,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "cameraSamples": 102,
+        "cameraHash": "bb3edbe020beab55186efa09a9a89b860f84bd8f7b378ad2872a363ff0ad3d9a"
+      }
+    }
+  }
+}
