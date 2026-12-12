@@ -79,6 +79,7 @@ async function preview() {
 
 const { url, server } = await preview();
 const target = new URL(url);
+target.searchParams.set('dev', '1');
 target.searchParams.set('quality', 'high');
 const browser = await chromium.launch({ headless: true, args: launchArgs }).catch((error) => {
   if (!String(error).includes("Executable doesn't exist")) throw error;

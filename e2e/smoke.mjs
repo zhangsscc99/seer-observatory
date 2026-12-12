@@ -25,7 +25,7 @@ import { verifyBattleEffects } from './ocean-star-battle-vfx.mjs';
 import { verifyBattleOcclusion } from './ocean-star-battle-occlusion.mjs';
 import { verifyCompanionFollow, verifyOceanStarPets } from './ocean-star-pets.mjs';
 import { verifyQualityControls } from './quality.mjs';
-import { verifySceneSwitch } from './scene-switch.mjs';
+import { verifySceneAccess } from './scene-switch.mjs';
 import {
   captureLoadingCompletion, installLoadingProbe, verifyHudForeground, verifyLoadingProgress, verifyLoadingReveal,
   verifyNoUiEmoji, verifyPortraitHud, verifySettingsUi,
@@ -2202,8 +2202,6 @@ try {
   await verifyQualityControls(page, shotsDir);
   step('A50/A51 medium default, saved tier, once-per-second FPS, 3 real rendering profiles, textured next frame and stable player/camera');
   await page.keyboard.press('Escape');
-  await verifySceneSwitch(page, process.env.SEER_SCENE_SHOTS ? path.join(ROOT, 'e2e/shots/scene-switch') : undefined);
-  step('A68/A86 Ocean Star HUD and mobile scene switch: exact scene names, one loading screen per trip, same player, spawn reset and walking');
   const { frozenLayout, touchYaw, centerX, centerY, minMargin } = await verifyInventory(page,
     process.env.SEER_INVENTORY_SHOTS ? path.join(ROOT, 'e2e/shots/inventory') : undefined);
   step('A59/A60 two bag categories and owned pets, GLB codex thumbnails and links, still front poses and input isolation');
@@ -2242,6 +2240,9 @@ try {
 {
   const browser = await launchChromium();
   try {
+    await verifySceneAccess(browser, rootUrl, process.env.SEER_SCENE_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a98') : undefined);
+    step('A98 no scene switch in the HUD, shallow fallback without building deep water, query and storage debug access, no console errors');
+    step('A68/A86 internal scene round trip: one loading screen per trip, same player, spawn reset and walking');
     const { shallow, deep, storageKeys } = await verifyDemoSession(browser, qsUrl,
       process.env.SEER_DEMO_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a84') : undefined);
     step(`A84 ${shallow.wildCount} wild Beier and ${deep.pickupCount} pickups, same poses over two refreshes and in isolated contexts, ` +

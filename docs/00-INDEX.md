@@ -9,7 +9,7 @@
 ## 项目是什么（当前形态）
 
 赛尔号大世界有两个单人第三人称 3D 场景，分别是**海洋星浅水区**（`ocean-star`）和**海洋星深水区**（`deep`）。
-默认进入海洋星浅水区，可用左上按钮往返两个场景。
+试玩入口进入海洋星浅水区。内部验收可打开 `?scene=deep&dev=1`，或将 localStorage 的 `seer.debug.deep` 设为 `1` 后打开 `?scene=deep`。
 线上：`https://openfolio.uk/seer/`（pm2 `seer-observatory` @ `127.0.0.1:3029`，base `/seer/`）。
 主线：`main`；开发分支：`ocean-star`。开发/验收在 Mac，服务器只部署。
 

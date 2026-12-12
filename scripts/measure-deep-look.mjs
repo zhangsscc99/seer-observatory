@@ -49,6 +49,7 @@ try {
     await page.setViewportSize(viewports.landscape);
     const url = new URL(base);
     url.searchParams.set('scene', scene);
+    if (scene === 'deep') url.searchParams.set('dev', '1');
     url.searchParams.set('quality', 'high');
     await page.goto(url.href, { waitUntil: 'commit', timeout: 25000 });
     await page.waitForFunction(() => window.__seer?.isReady || window.__seer?.lastLoadError, undefined, { timeout: 120000 });

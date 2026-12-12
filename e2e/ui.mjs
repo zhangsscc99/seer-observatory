@@ -233,7 +233,7 @@ async function verifyHudGlass(page, surfaces) {
 }
 
 async function verifyMainHudLayout(page) {
-  const { card, title, subtitle, sceneSwitch, hint, top, actions, width, height } = await page.locator('#ocean-star-hud').evaluate((hud) => {
+  const { card, title, subtitle, locationChildren, hint, top, actions, width, height } = await page.locator('#ocean-star-hud').evaluate((hud) => {
     const box = (el) => el.getBoundingClientRect().toJSON();
     const read = (el) => ({
       box: box(el), text: el.textContent.trim(), visible: el.checkVisibility({ visibilityProperty: true }),
@@ -244,7 +244,7 @@ async function verifyMainHudLayout(page) {
       card: read(hud.querySelector('#osZoneBanner')),
       title: read(hud.querySelector('.os-zone-heading')),
       subtitle: read(hud.querySelector('#osZoneText')),
-      sceneSwitch: read(hud.querySelector('#osSceneSwitch')),
+      locationChildren: Array.from(hud.querySelector('.os-location').children, (el) => el.id),
       hint: { ...read(hintEl), fits: hintEl.scrollWidth === hintEl.clientWidth && getComputedStyle(hintEl).whiteSpace === 'nowrap' },
       top: Array.from(hud.querySelectorAll('.os-top-actions > button'), (el) => ({ id: el.id, ...read(el) })),
       actions: Array.from(hud.querySelectorAll('#osBottomActions > button:not(#osInventoryBtn)'), (el) => ({
@@ -260,9 +260,7 @@ async function verifyMainHudLayout(page) {
   assert.match(subtitle.text, /^(左岩壁区 · 气孔青岩与叶纹石碑|中央沙路|右台地区 · 层叠砂岩与水晶洞口)$/);
   assert.ok(title.box.bottom <= subtitle.box.top, 'location title and subtitle must be on separate lines');
   assert.ok(card.box.left >= 8 && card.box.left <= 18 && card.box.top >= 8 && card.box.top <= 18);
-  assert.equal(sceneSwitch.text, '前往海洋星深水区');
-  assert.ok(sceneSwitch.visible && sceneSwitch.box.width >= 48 && sceneSwitch.box.height >= 48);
-  assert.ok(sceneSwitch.box.left === card.box.left && sceneSwitch.box.top > card.box.bottom);
+  assert.deepEqual(locationChildren, ['osZoneBanner', 'osMoveStatus']);
 
   assert.deepEqual(top.map(({ id }) => id), ['osResetBtn', 'osMuteBtn']);
   assert.ok(card.box.right < top[0].box.left && top[0].box.right < top[1].box.left);
@@ -305,7 +303,6 @@ export async function verifyPortraitHud(page, shotsDir) {
   await verifyMainHudLayout(page);
   await verifyHudGlass(page, {
     '#osZoneBanner': 0.14,
-    '#osSceneSwitch': 0.14,
     '#osResetBtn': 0.08,
     '#osMuteBtn': 0.08,
     '#osQualityBtn': 0.08,
@@ -334,7 +331,7 @@ export async function verifyPortraitHud(page, shotsDir) {
     for (const name of Object.keys(insets)) style.removeProperty(name);
     return boxes;
   });
-  assert.equal(safeBounds.length, 9);
+  assert.equal(safeBounds.length, 8);
   for (const box of safeBounds) {
     assert.ok(box.width >= 48 && box.height >= 48);
     assert.ok(box.left >= 28 && box.right <= 360 && box.top >= 52 && box.bottom <= 800);
@@ -522,7 +519,7 @@ async function assertVisibleHudForeground(page, expectedText) {
 
 export async function verifyHudForeground(page) {
   const fps = page.locator('#osFps');
-  const coreText = ['海洋星浅水区', '中央沙路', '前往海洋星深水区', '左摇杆移动 · 右滑转视角', '冲刺', '上浮', '下沉', '背包'];
+  const coreText = ['海洋星浅水区', '中央沙路', '左摇杆移动 · 右滑转视角', '冲刺', '上浮', '下沉', '背包'];
   const idle = await assertVisibleHudForeground(page, [...coreText, 'FPS']);
 
   await fps.click();
@@ -558,8 +555,8 @@ export async function verifyHudForeground(page) {
   assert.match(await moveStatus.textContent(), /^水中悬浮 · \+\d+\.\dm$/);
   const depthLayout = await moveStatus.evaluate((el) => {
     const status = el.getBoundingClientRect();
-    const entry = document.getElementById('osSceneSwitch').getBoundingClientRect();
-    return { gap: status.top - entry.bottom, sharesLeftEdge: status.left === entry.left, radius: getComputedStyle(el).borderRadius };
+    const banner = document.getElementById('osZoneBanner').getBoundingClientRect();
+    return { gap: status.top - banner.bottom, sharesLeftEdge: status.left === banner.left, radius: getComputedStyle(el).borderRadius };
   });
   assert.ok(depthLayout.gap >= 6 && depthLayout.gap <= 14 && depthLayout.sharesLeftEdge);
   assert.equal(depthLayout.radius, '999px');

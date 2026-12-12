@@ -1,7 +1,7 @@
 # 海洋星深水区（旧版 `ocean-deep`）场景技术与地编文档
 
 > 参考图：[ocean-deep-master.jpg](reference/ocean-deep-master.jpg)  
-> 当前场景可从「前往海洋星深水区」按钮进入，也可用 `?scene=deep` 直达。下文记录的是旧版场景。
+> 当前深水区可用 `?scene=deep&dev=1` 进入，供内部验收。下文记录的是旧版场景。
 
 ## 1. 识别要素与场景布局（数据真相：`src/game/ocean-deep.ts`）
 

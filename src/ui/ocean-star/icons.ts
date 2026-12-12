@@ -138,10 +138,6 @@ export function iconCompass(size = 14): SVGSVGElement {
   ]);
 }
 
-export function iconSceneSwitch(size = 14): SVGSVGElement {
-  return createIcon(size, [{ tag: 'path', attrs: { d: 'M4 12h15m-6-6 6 6-6 6' } }]);
-}
-
 export function iconSprint(size = 15): SVGSVGElement {
   return createIcon(size, [
     { tag: 'path', attrs: { d: 'm5 7 5 5-5 5m6-11 6 6-6 6' } },

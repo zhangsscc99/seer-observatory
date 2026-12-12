@@ -194,14 +194,6 @@
   display: none;
 }
 
-.os-scene-switch {
-  max-width: 100%;
-  border-radius: 999px;
-  font-weight: 600;
-  white-space: nowrap;
-  text-shadow: var(--os-text-shadow), 0 0 1px rgb(8 18 32 / 0.9), 0 0 2px rgb(8 18 32 / 0.8);
-}
-
 .os-btn-icon {
   width: var(--os-touch-min);
   height: var(--os-touch-min);
@@ -556,7 +548,7 @@ body:not(:has(> #osInventory[open], #osLoadingScreen:not([hidden]))) {
     backdrop-filter: var(--os-hud-backdrop);
   }
 
-  #ocean-star-hud :is(.os-action-pad-btn, .os-zone-banner, .os-scene-switch, .os-quality-panel, .os-quality-option[aria-pressed='true']) {
+  #ocean-star-hud :is(.os-action-pad-btn, .os-zone-banner, .os-quality-panel, .os-quality-option[aria-pressed='true']) {
     --os-hud-glass-alpha: 0.14;
   }
 

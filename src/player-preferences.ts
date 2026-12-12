@@ -2,7 +2,16 @@ export const QUALITY_STORAGE_KEY = 'seer.quality';
 export const MUTE_STORAGE_KEY = 'oceanstar.muted';
 
 const LEGACY_MUTE_KEY = 'seer.muted';
-const PREFERENCE_KEYS = new Set([QUALITY_STORAGE_KEY, MUTE_STORAGE_KEY, 'seer.volume', 'oceanstar.volume']);
+const DEEP_WATER_DEBUG_KEY = 'seer.debug.deep';
+const PREFERENCE_KEYS = new Set([QUALITY_STORAGE_KEY, MUTE_STORAGE_KEY, 'seer.volume', 'oceanstar.volume', DEEP_WATER_DEBUG_KEY]);
+
+export function readDeepWaterDebugFlag(): boolean {
+  try {
+    return window.localStorage.getItem(DEEP_WATER_DEBUG_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 export function migratePlayerStorage(): void {
   try {
