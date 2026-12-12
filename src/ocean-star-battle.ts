@@ -108,6 +108,7 @@ export class OceanStarBattle {
     if (this.effectAction) this.effects?.clear();
     this.effectAction = this.skillPhase = undefined;
     this.options.post.setBattleHeat(0);
+    this.options.post.setFirePass();
     this.options.post.setFireRefraction();
   }
 
@@ -251,6 +252,7 @@ export class OceanStarBattle {
         this.effectAction = action;
         this.effects ??= new OceanStarBattleEffects(oceanStar.pets.group, oceanStar.mats.shared.uFireLight.value);
       }
+      if (move === 'flame-wheel' || move === 'blazing-charge') post.setFirePass(this.effects!.renderFire);
       const moveAge = now - action.startedAt;
       const impactAge = impactAt === null ? -1 : now - impactAt;
       const height = oceanStar.pets.beier[session.index].home.height;
