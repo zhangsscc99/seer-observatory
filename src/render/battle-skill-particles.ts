@@ -51,7 +51,7 @@ export class BattleSkillParticles {
         float speed = length(dir);
         dir /= speed;
         vec2 side = vec2(dir.y, -dir.x);
-        float elongation = aLife.z < 0.5 ? 1.0 + min(3.4, speed * 0.78)
+        float elongation = aLife.z < 0.5 ? 1.0 + min(6.0, speed * 1.24)
                          : aLife.z > 2.5 ? 1.55 + speed * 0.34 : 1.0;
         float size = aLife.x * (aLife.z > 1.5 && aLife.z < 2.5 ? (0.65 + aLife.y * 1.04) : 1.0);
         center.xy += (position.x * side + position.y * dir * elongation) * size;
@@ -75,6 +75,11 @@ export class BattleSkillParticles {
           gl_FragColor = vec4(mix(vec3(0.043, 0.026, 0.024), vec3(0.41, 0.18, 0.07), 0.4 * fade), density * 0.42);
         } else {
           float core = exp(-13.0 * r);
+          if (vLife.z < 0.5) {
+            // A pointed, velocity-aligned glint with a longer tail than head.
+            float tip = abs(vParticle.x) * 3.1 + abs(vParticle.y - 0.18) * 1.25;
+            core = 1.0 - smoothstep(0.20, 0.97, tip);
+          }
           vec3 orange = vec3(2.0, 0.21, 0.014);
           vec3 hot = mix(vec3(2.1, 0.68, 0.09), vec3(3.7, 2.40, 0.88), max(core, 0.28 * fade));
           float spark = 0.84 + 0.16 * cos(uTime * 39.0 + vLife.w);

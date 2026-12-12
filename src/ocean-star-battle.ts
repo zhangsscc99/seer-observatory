@@ -223,6 +223,7 @@ export class OceanStarBattle {
     const enemyHeading = this.turnToward(session.enemyHeading, facing + Math.PI, staged);
     let meshFrame: BattlePetFrame | undefined;
     let cameraShake = 0;
+    let skillZoom = 0;
     const move = !returning && action?.actor === 'player' && action.command.kind === 'skill'
       ? action.effect ?? 'tackle' : undefined;
     if (move && action?.command.kind === 'skill') {
@@ -254,7 +255,10 @@ export class OceanStarBattle {
         this.enemyPosition.addScaledVector(session.sideways, target.roll * 0.16);
         this.enemyPosition.y += target.lift;
         if (hit?.kind === 'burn') target.flash = Math.max(target.flash, flash * 0.42);
-        cameraShake = this.reducedMotion.matches ? 0 : motion.shake;
+        if (!this.reducedMotion.matches) {
+          cameraShake = motion.shake;
+          skillZoom = motion.zoom;
+        }
         meshFrame = { caster, target, time: moveAge / 1000, contactAge: Infinity };
         this.skillPhase = {
           phase: motion.phase, hitstop: motion.stopped, shake: cameraShake, travel: caster.travel, visualImpactAt: impactAt,
@@ -270,7 +274,7 @@ export class OceanStarBattle {
       }
       post.setBattleHeat(move === 'blazing-charge' ? battleHeat(impactAge) : 0);
     } else if (this.effectAction) this.clearEffects();
-    const focusDistance = session.shot.apply(push, pair, returning ? 0 : opening.shake + cameraShake);
+    const focusDistance = session.shot.apply(push, pair, returning ? 0 : opening.shake + cameraShake, skillZoom);
 
     oceanStar.pets.showBattleFrame(opacity, this.playerPosition, playerHeading, this.enemyPosition, enemyHeading, staged,
       hit?.target, flash, meshFrame);

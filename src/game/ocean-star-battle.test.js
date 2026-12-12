@@ -200,9 +200,9 @@ var BATTLE_PUSH_MS = 900;
 var BATTLE_INTRO_MS = 1280;
 var FIRE_DASH_TIMING = { windupMs: 224, impactMs: 426 };
 var FIRE_SKILL_TIMING = {
-  spark: { windupMs: 216, impactMs: 480, afterImpactMs: 730, hitStopMs: 38 },
-  "flame-wheel": { ...FIRE_DASH_TIMING, afterImpactMs: 1320, hitStopMs: 74 },
-  "blazing-charge": { ...FIRE_DASH_TIMING, afterImpactMs: 1450, hitStopMs: 120 }
+  spark: { windupMs: 216, impactMs: 480, afterImpactMs: 730, hitStopMs: 54 },
+  "flame-wheel": { ...FIRE_DASH_TIMING, afterImpactMs: 1320, hitStopMs: 90 },
+  "blazing-charge": { ...FIRE_DASH_TIMING, afterImpactMs: 1450, hitStopMs: 138 }
 };
 var FIRE_DEPARTURE_MS = 430;
 var BURN_TICKS_MS = [490, 990];

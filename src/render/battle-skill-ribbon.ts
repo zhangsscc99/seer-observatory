@@ -31,15 +31,15 @@ export class BattleSkillRibbon {
       void main() {
         float breakup = battleNoise(vec3(vWorld.xz * 7.0, vStrip.x * 5.0 + uTime * 7.0));
         float width = abs(vStrip.y * 2.0 - 1.0);
-        float profile = 1.0 - smoothstep(0.16, 1.0, width + breakup * (0.39 - uShock * 0.17));
-        float edge = exp(-6.0 * width) * 0.70;
-        vec3 col = mix(vec3(1.52, 0.092, 0.008), vec3(2.4, 1.23, 0.32), edge);
-        col = mix(col, vec3(0.30, 0.95, 1.48), uShock * (0.69 - edge * 0.48));
-        float along = smoothstep(0.0, 0.17, vStrip.x) * (1.0 - smoothstep(0.91, 1.0, vStrip.x));
-        gl_FragColor = vec4(col, along * profile * (0.39 + 0.54 * breakup) * uOpacity);
+        float profile = 1.0 - smoothstep(0.44, 0.98, width + (breakup - 0.4) * 0.42);
+        float core = 1.0 - smoothstep(0.02, 0.38, width);
+        vec3 outer = mix(vec3(1.38, 0.043, 0.003), vec3(0.01, 0.54, 1.40), uShock);
+        vec3 col = mix(outer, vec3(3.7, 1.76, 0.28), core * (0.40 + 0.60 * breakup));
+        float along = smoothstep(0.0, 0.26, vStrip.x) * (1.0 - smoothstep(0.86, 1.0, vStrip.x));
+        gl_FragColor = vec4(col, along * profile * (0.53 + 0.45 * breakup) * uOpacity);
       }
     `,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
   });
   readonly mesh = new THREE.Mesh(this.geometry, this.material);
   private readonly point = new THREE.Vector3();
@@ -75,13 +75,18 @@ export class BattleSkillRibbon {
     for (let i = 0; i <= segments; i++) {
       const t = i / segments;
       sample(t, this.point);
-      const breadth = width * (0.24 + 0.76 * t) * (0.85 + 0.15 * Math.sin(t * 19.0 - time * 19.0));
+      const breadth = width * (0.06 + 0.44 * t);
+      const spread = width * Math.sin(t * Math.PI) * (shock ? 0.62 : 0.51);
       for (let strip = 0; strip < strips; strip++) {
-        const angle = STRIP_ANGLES[strip];
-        const side = Math.cos(angle) * breadth;
-        const rise = Math.sin(angle) * breadth;
+        const angle = STRIP_ANGLES[strip] + t * (shock ? 6.4 : 3.5) - time * 10;
+        const shift = Math.cos(angle) * spread;
+        const riseOffset = Math.sin(angle) * spread;
+        const side = Math.cos(angle + 0.6) * breadth;
+        const rise = Math.sin(angle + 0.6) * breadth;
         const vertex = (strip * (segments + 1) + i) * 2;
-        const { x, y, z } = this.point;
+        const x = this.point.x + sideways.x * shift;
+        const y = this.point.y + riseOffset;
+        const z = this.point.z + sideways.z * shift;
         this.positions.setXYZ(vertex, x - sideways.x * side, y - rise, z - sideways.z * side);
         this.positions.setXYZ(vertex + 1, x + sideways.x * side, y + rise, z + sideways.z * side);
         this.uvs.setXY(vertex, t, 0);
