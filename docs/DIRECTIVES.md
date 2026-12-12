@@ -1064,3 +1064,8 @@
   交付：Chrome 手机档 + 真机测三档 fps/帧时分布；先给 `docs/OCEAN-STAR-FPS-PLAN.md`（瓶颈逐项 + 方案 + 预期收益 + 风险），
   再实现，并把门禁固化到 `scripts/measure-regions.mjs` 与新增 `scripts/measure-fps.mjs`（任一区域/档位低于目标即失败）。
   判据：三档目标达成；同机位画质 P99 达标；每帧 JS 分配接近 0（GC 无周期锯齿）；draw calls 与 tris 报告。
+
+**A108** 🔴 「深水区开放吧」
+— 取消 A98 的试玩限制：浅水区 HUD **恢复场景切换入口**（去深水区 / 返回浅水区），`?scene=deep` 直接进入深水区；
+  `dev=1` 参数保留但不再是必要条件（不影响正常访问）；切换逻辑与加载页沿用现状。
+  判据：浅水区可见切换入口且可点；`?scene=deep` 实际进入 deep；`?scene=deep&dev=1` 同样进入；两个方向来回切换无报错、状态正常。
