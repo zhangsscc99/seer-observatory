@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../../../game/rng.ts';
 import {
-  buildDeepEcology, DEEP_ACCENTS, DEEP_FUNGUS_PATCHES, deepTerrainHeightAt, type DeepDecoration,
+  DEEP_ACCENTS, DEEP_FUNGUS_PATCHES, deepTerrainHeightAt, type DeepDecoration,
 } from '../../../game/space.ts';
-import type { OceanStarWorld } from '../../../game/ocean-star.ts';
 import { DEEP_BLUE_CRYSTALS_NAME, DEEP_GOLD_CRYSTALS_NAME } from './deep-landmarks.ts';
-import { buildGeometryLods } from './geometryLod.ts';
-import { StaticInstanceBatch } from './instanceVisibility.ts';
+import type { RadialContactSpec } from './contactShadow.ts';
+import type { StaticInstanceBatch } from './instanceVisibility.ts';
 import type { OceanStarMaterials } from './materials.ts';
-import { createPebbleGeometry, createSeagrassBladeGeometry, createSmallCoralGeometry } from './props.ts';
+import { createSmallCoralGeometry } from './props.ts';
+import { createSeabedBatch } from './seabed-props.ts';
 
 export function crystalGeometry(blue: boolean): THREE.BufferGeometry {
   const positions: number[] = [];
@@ -74,55 +74,40 @@ function fungalGeometry(): THREE.BufferGeometry {
   return geometry;
 }
 
-export function buildDeepEcologyMeshes(
-  root: THREE.Group, world: OceanStarWorld, mats: OceanStarMaterials,
-  batches: Map<THREE.InstancedMesh, StaticInstanceBatch>,
+export function buildDeepAccents(
+  root: THREE.Group, mats: OceanStarMaterials,
+  batches: Map<THREE.InstancedMesh, StaticInstanceBatch>, contacts: RadialContactSpec[],
 ): void {
-  const transform = new THREE.Object3D();
   function add(
     name: string, geometry: THREE.BufferGeometry, material: THREE.Material, placements: readonly DeepDecoration[],
-    { lod = true, maxDistance = Infinity, shadow = false } = {},
+    { geometryLod = true, castShadow = false } = {},
   ) {
-    const mesh = new THREE.InstancedMesh(geometry, material, placements.length);
-    mesh.name = name;
-    mesh.castShadow = shadow;
-    mesh.receiveShadow = true;
-    for (const [i, { pos, scale, turn }] of placements.entries()) {
-      transform.position.set(pos.x, pos.y, pos.z);
-      transform.scale.set(scale.x, scale.y, scale.z);
-      transform.rotation.y = turn;
-      transform.updateMatrix();
-      mesh.setMatrixAt(i, transform.matrix);
+    const batch = createSeabedBatch(root, name, geometry, material, placements.map(({ pos, scale, turn }) => ({
+      ...pos, sx: scale.x, sy: scale.y, sz: scale.z, rotY: turn,
+    })), { geometryLod: geometryLod ? true : undefined, castShadow, receiveShadow: true, mainOnly: !castShadow });
+    if (batch) batches.set(batch.mesh, batch);
+    for (const { pos, scale, turn } of placements) {
+      if (pos.y - deepTerrainHeightAt(pos.x, pos.z) < 0.4) {
+        contacts.push({ x: pos.x, z: pos.z, sx: scale.x, sz: scale.z, rotY: turn });
+      }
     }
-    mesh.instanceMatrix.needsUpdate = true;
-    root.add(mesh);
-    batches.set(mesh, new StaticInstanceBatch(mesh, root, {
-      lods: lod ? buildGeometryLods(geometry) : undefined, mainOnly: !shadow, maxDistance,
-    }));
   }
 
   for (const [kind, name, blue] of [
     ['blue-crystal', DEEP_BLUE_CRYSTALS_NAME, true], ['gold-crystal', DEEP_GOLD_CRYSTALS_NAME, false],
   ] as const) {
-    add(name, crystalGeometry(blue), new THREE.MeshToonMaterial({
-      gradientMap: mats.gradientMap, vertexColors: true, color: blue ? 0xc1ecff : 0xfffae3,
+    add(name, crystalGeometry(blue), new THREE.MeshStandardMaterial({
+      vertexColors: true, color: blue ? 0xc1ecff : 0xfffae3, roughness: blue ? 0.29 : 0.37, metalness: 0.17,
       emissive: blue ? 0x239dff : 0xd99324, emissiveIntensity: blue ? 0.37 : 0.18,
-    }), DEEP_ACCENTS.filter((spot) => spot.kind === kind), { lod: false, shadow: true });
+    }), DEEP_ACCENTS.filter((spot) => spot.kind === kind), { geometryLod: false, castShadow: true });
   }
   for (const [variant, kind, color] of [[0, 'pink-coral', 0xff72bf], [1, 'purple-coral', 0xcd81fb]] as const) {
     add(`deep-${kind}-clusters`, createSmallCoralGeometry(variant), new THREE.MeshToonMaterial({
       gradientMap: mats.gradientMap, vertexColors: true, color,
       emissive: color, emissiveIntensity: variant === 0 ? 0.27 : 0.37,
-    }), DEEP_ACCENTS.filter((spot) => spot.kind === kind), { shadow: true });
+    }), DEEP_ACCENTS.filter((spot) => spot.kind === kind), { castShadow: true });
   }
 
-  const bands = buildDeepEcology(world);
-  add('deep-seagrass-bands', createSeagrassBladeGeometry(7, 1.12, 1), mats.seagrassDeep,
-    bands.flatMap((band) => band.seagrass), { maxDistance: 43 });
-  add('deep-tube-worm-beds', createSmallCoralGeometry(3), mats.smallCoralCyan,
-    bands.flatMap((band) => band['tube-worms']), { maxDistance: 36 });
-  add('deep-canyon-scree', createPebbleGeometry(1), mats.pebble,
-    bands.flatMap((band) => band.rubble), { maxDistance: 36 });
   add('deep-luminous-fungi', fungalGeometry(), new THREE.MeshToonMaterial({
     vertexColors: true, gradientMap: mats.gradientMap, emissive: 0x2fcf9e, emissiveIntensity: 0.22,
   }), DEEP_FUNGUS_PATCHES.map(([x, z, size], index) => ({

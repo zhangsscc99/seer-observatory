@@ -137,7 +137,7 @@ export class BattleHud {
             </div>
             <div class="os-battle-capture-actions">
               ${BACK}
-              <button type="button" class="${BUTTON} os-battle-primary" data-throw>投入</button>
+              <button type="button" class="${BUTTON} os-battle-primary" data-throw aria-label="使用" title="使用胶囊">使用</button>
             </div>
           </section>
           <section id="os-battle-flee" class="os-battle-flee" data-battle-panel="flee"
@@ -397,12 +397,13 @@ export class BattleHud {
       button.querySelector('[data-quantity]')!.textContent = `×${this.quantity(id)}`;
     });
     this.throwButton.disabled = !this.state.canChoose || this.quantity(this.capsule) === 0;
+    this.throwButton.title = `使用${name}`;
   }
 
   private renderAction({ action, canChoose, captureResult }: BeierBattle['snapshot']): void {
     if (action?.command.kind === 'capture') {
       this.status.textContent = captureResult === 'failure' ? '捕捉失败，贝尔挣脱了！'
-        : captureResult === 'success' ? '贝尔已被胶囊收服！' : `投入${action.name}`;
+        : captureResult === 'success' ? '贝尔已被胶囊收服！' : `使用${action.name}`;
     } else {
       this.flash.hidden = true;
       this.status.textContent = action ? `${SIDES[action.actor].name} · ${action.name}` : canChoose ? '我方回合' : '';

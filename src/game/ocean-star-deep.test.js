@@ -2805,6 +2805,8 @@ var DEEP_WATER = {
   chunkSizeM: 24,
   skirtDepthM: 6,
   segments: [48, 24, 12],
+  horizon: { scale: [0.52, 0.67, 0.58], offset: [0, -8.7, -4.5], yaw: Math.PI },
+  ridge: { scale: [0.69, 0.88, 0.76], offset: [0, -13.2, -33.5] },
   spawn: { x: 0, z: 16.5, heading: Math.PI },
   seabedMinY: -31,
   stairway: { x: 3.6, z: 16.5, width: 1.8, run: 1.15, rises: [0.24, 0.48, 0.72, 0.48, 0.24] },
@@ -2992,6 +2994,16 @@ var DEEP_LANDMARK_GROUPS = {
   "abyssal-fissure": { route: [[2.5, -23.1], [-1.1, -28], [-1.1, -33.3], [0.5, -35], [6.6, -35], [6.6, -30.5]] },
   "luminous-fungi": { route: [[-3.4, 6], [-4.35, 4.25], [-7.5, 4.2], [-7.5, 2.45], [-3.4, 2.1], [-3.4, 6]] }
 };
+var DEEP_FUNGUS_PATCHES = [
+  [-6.45, 4.42, 1.1],
+  [-5.48, 3.7, 1.25],
+  [-5.82, 4.85, 0.83],
+  [-4.97, 3.12, 0.95],
+  [-6.13, 3.1, 0.78],
+  [-5.16, 5.29, 0.69],
+  [-6.89, 2.85, 0.83],
+  [-6.9, 5.22, 0.7]
+];
 var DEEP_WILD_SLOTS = [
   { id: "west-shelf", habitat: "shelf", x: -2.6, z: 12.45, heading: -0.6 },
   { id: "east-shelf", habitat: "shelf", x: 2.6, z: 6.8, heading: 0.8 },
@@ -3007,49 +3019,92 @@ var DEEP_PICKUP_SITES = [
   { id: "abyssal-gold", x: 2.4, z: -20.55, color: 16765039 }
 ];
 var DEEP_ECOLOGY_BANDS = [
-  { id: "entrance-shelf", minZ: 6, maxZ: 21, offsets: [3.4, 7.8], grass: 34, worms: 12, rubble: 39 },
-  { id: "canyon-shelves", minZ: -16, maxZ: 6, offsets: [3.7, 8], grass: 39, worms: 19, rubble: 53 },
-  { id: "abyssal-bed", minZ: -38, maxZ: -16, offsets: [2.6, 7.9], grass: 31, worms: 19, rubble: 58 }
+  { id: "entrance-shelf", minZ: 6, maxZ: 21, sourceMinZ: 1, sourceMaxZ: 21, offsets: [2.9, 8.1], grass: 34, worms: 8 },
+  { id: "canyon-shelves", minZ: -16, maxZ: 6, sourceMinZ: -8, sourceMaxZ: 1, offsets: [2.9, 8.3], grass: 39, worms: 12 },
+  { id: "abyssal-bed", minZ: -38, maxZ: -16, sourceMinZ: -38, sourceMaxZ: -8, offsets: [2.6, 8.4], grass: 31, worms: 12 }
 ];
-function buildDeepEcology(world2) {
-  const rng = mulberry32(81082);
-  const generate = (band, kind, count) => {
-    const placements = [];
-    const centers = Array.from({ length: 7 }, (_, i) => {
-      const z = band.minZ + (i + 0.35 + rng() * 0.3) * (band.maxZ - band.minZ) / 7;
-      const offset = band.offsets[0] + rng() * (band.offsets[1] - band.offsets[0]);
-      return { z, x: deepChannelCenter(z) + (i % 2 ? 1 : -1) * offset };
+var DEEP_SEABED_SCATTER_AREA = { minX: -12, maxX: 12, minZ: -38, maxZ: 21 };
+var DEEP_OUTER_ECOLOGY = [
+  { minX: -18.8, maxX: -12, minZ: -38, maxZ: 26 },
+  { minX: 12, maxX: 18.8, minZ: -38, maxZ: 26 },
+  { minX: -14, maxX: 14, minZ: -46.2, maxZ: -38 },
+  { minX: -14, maxX: 14, minZ: 21, maxZ: 36.8 }
+];
+function buildDeepSeabedProps(shallow, colliders, steps) {
+  const { minX, maxX } = DEEP_SEABED_SCATTER_AREA;
+  const random = mulberry32(81082);
+  const halfTerrain = DEEP_WATER.terrainSizeM / 2;
+  const props = shallow.placements.filter(({ anchor, pos }) => !anchor && Math.max(Math.abs(pos.x), Math.abs(pos.z)) < halfTerrain);
+  const localProps = props.filter(({ tier }) => tier !== "far");
+  const protectedSites = [
+    ...DEEP_PICKUP_SITES.map(({ x, z }) => ({ x, z, radius: 0.85 })),
+    ...DEEP_FUNGUS_PATCHES.map(([x, z]) => ({ x, z, radius: 0.47 })),
+    ...DEEP_ACCENTS.filter(({ pos }) => pos.y - deepTerrainHeightAt(pos.x, pos.z) < 0.75).map(({ pos, scale }) => ({ x: pos.x, z: pos.z, radius: Math.min(1.1, scale.x * 0.4) })),
+    ...steps.map(({ cx, cz, halfX, halfZ }) => ({ x: cx, z: cz, radius: Math.hypot(halfX, halfZ) })),
+    ...colliders.map((collider) => collider.kind === "box" ? { x: collider.cx, z: collider.cz, radius: Math.min(collider.halfX, collider.halfZ) } : { x: collider.x, z: collider.z, radius: collider.radius })
+  ];
+  const seagrass = localProps.filter(({ kind }) => kind === "seagrass-blade");
+  const worms = localProps.filter(({ kind, variant }) => kind === "small-coral" && variant === 3);
+  const placements = [];
+  const canPlace = (x, z, clearance) => !protectedSites.some((site) => Math.hypot(x - site.x, z - site.z) < site.radius + clearance) && !placements.some(({ pos }) => Math.hypot(x - pos.x, z - pos.z) < clearance);
+  const place = (source, id, x, z, scale, tier, bandId) => {
+    placements.push({
+      ...source,
+      id,
+      role: "deco",
+      tier,
+      biome: "core",
+      bandId,
+      pos: { x, y: deepTerrainHeightAt(x, z), z },
+      scale: { x: source.scale.x * scale, y: source.scale.y * scale, z: source.scale.z * scale },
+      size: { x: source.size.x * scale, y: source.size.y * scale, z: source.size.z * scale }
     });
-    for (let tries = 0; placements.length < count && tries < count * 12; tries++) {
-      const center = centers[tries % centers.length];
-      const x = center.x + (rng() - 0.5) * 4.6;
-      const z = clamp(center.z + (rng() - 0.5) * 6.4, band.minZ, band.maxZ);
-      const y = deepTerrainHeightAt(x, z);
-      if (Math.abs(deepChannelCenter(z) - x) < (kind === "rubble" ? 1.85 : 2.55)) continue;
-      if (z < DEEP_FISSURE.headZ && z > DEEP_FISSURE.tailZ && Math.abs(x - deepFissureCenter(z)) < 1.55) continue;
-      if (world2.colliders.some((object) => {
-        const ox = object.kind === "box" ? object.cx : object.x;
-        const oz = object.kind === "box" ? object.cz : object.z;
-        const radius = object.kind === "box" ? Math.max(object.halfX, object.halfZ) : object.radius;
-        return Math.hypot(x - ox, z - oz) < radius + 0.18;
-      })) continue;
-      if (DEEP_PICKUP_SITES.some((site) => Math.hypot(x - site.x, z - site.z) < 0.8)) continue;
-      if (placements.some(({ pos }) => Math.hypot(x - pos.x, z - pos.z) < 0.28)) continue;
-      const size = 0.52 + rng() * 0.82;
-      placements.push({
-        pos: { x, y: y - 0.035, z },
-        turn: rng() * Math.PI * 2,
-        scale: { x: size, y: size * (0.75 + rng() * 0.62), z: size }
-      });
-    }
-    return placements;
   };
-  return DEEP_ECOLOGY_BANDS.map((band) => ({
-    id: band.id,
-    seagrass: generate(band, "seagrass", band.grass),
-    "tube-worms": generate(band, "tube-worms", band.worms),
-    rubble: generate(band, "rubble", band.rubble)
-  }));
+  const used = /* @__PURE__ */ new Set();
+  for (const [index, band] of DEEP_ECOLOGY_BANDS.entries()) {
+    const { sourceMinZ, sourceMaxZ, minZ, maxZ, offsets } = band;
+    const samples = localProps.filter(({ pos }) => pos.x >= minX && pos.x < maxX && pos.z >= sourceMinZ && pos.z < sourceMaxZ);
+    for (const sample of samples) used.add(sample);
+    for (const [pool, count] of [[seagrass, band.grass], [worms, band.worms]]) {
+      const countInBand = samples.filter((sample) => pool.includes(sample)).length;
+      for (let i = countInBand; i < count; i++) samples.push(pool[(index * 29 + i * 7) % pool.length]);
+    }
+    for (const [i, sample] of samples.entries()) {
+      const isSmall = sample.kind === "pebble" || sample.kind === "seashell";
+      const isRock = sample.kind === "boulder-grey" || sample.kind === "boulder-blue";
+      const footprint = isSmall ? 0.15 : isRock ? 0.54 : 0.26;
+      const scale = isRock ? 0.68 : 1;
+      const xFraction = clamp(Math.abs(sample.pos.x) / maxX, 0, 1);
+      const zFraction = (sample.pos.z - sourceMinZ) / (sourceMaxZ - sourceMinZ);
+      const side = sample.pos.x < 0 ? -1 : 1;
+      const offset = (isSmall ? offsets[0] - 0.95 : offsets[0]) + (offsets[1] - offsets[0]) * xFraction;
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const z = minZ + (attempt === 0 && zFraction >= 0 && zFraction < 1 ? zFraction : random()) * (maxZ - minZ);
+        const across = attempt === 0 ? side * offset : (random() < 0.5 ? side : -side) * (offsets[0] + random() * (offsets[1] - offsets[0] + 0.6));
+        const x = deepChannelCenter(z) + across;
+        if (z < DEEP_FISSURE.headZ && z > DEEP_FISSURE.tailZ && Math.abs(x - deepFissureCenter(z)) < 1.5) continue;
+        if (!canPlace(x, z, footprint)) continue;
+        place(sample, `${band.id}:${i}`, x, z, scale, "near", sample.kind === "seagrass-blade" ? band.id : void 0);
+        break;
+      }
+    }
+  }
+  for (const [index, sample] of props.entries()) {
+    if (used.has(sample)) continue;
+    const { x: sourceX, z: sourceZ } = sample.pos;
+    const side = Math.abs(sourceX) >= Math.abs(sourceZ) ? sourceX < 0 ? 0 : 1 : sourceZ < 0 ? 2 : 3;
+    for (let attempt = 0; attempt < 32; attempt++) {
+      const outer = DEEP_OUTER_ECOLOGY[(side + attempt) % DEEP_OUTER_ECOLOGY.length];
+      const x = outer.minX + (outer.maxX - outer.minX) * random();
+      const z = outer.minZ + (outer.maxZ - outer.minZ) * random();
+      const y = deepTerrainHeightAt(x, z);
+      const relief = Math.max(Math.abs(y - deepTerrainHeightAt(x + 0.45, z)), Math.abs(y - deepTerrainHeightAt(x, z + 0.45)));
+      if (y > 10.5 || relief > 0.92 || !canPlace(x, z, 0.42)) continue;
+      place(sample, `deep-outer:${index}`, x, z, 0.82, sample.tier === "far" ? "far" : "mid");
+      break;
+    }
+  }
+  return placements;
 }
 var fishGlyph = [
   [[-1, 0.02], [0.73, 0.03]],
@@ -3097,7 +3152,7 @@ var DEEP_WATER_RUNES = [
     strokes: fishGlyph
   }
 ];
-function buildDeepWaterWorld() {
+function buildDeepWaterWorld(shallow = buildOceanStarWorld()) {
   const colliders = columns.map(({ id, pos, width: width2, depth: depth2, height, shape, turn }) => shape === "slab" ? {
     kind: "box",
     id,
@@ -3178,11 +3233,18 @@ function buildDeepWaterWorld() {
   });
   const spawn = DEEP_WATER.spawn;
   const bubbleSources = buildDeepBubbleSources();
-  const world2 = {
+  const placements = buildDeepSeabedProps(shallow, colliders, steps);
+  const suspendedAnchor = (anchor, index, lift) => {
+    const band = DEEP_ECOLOGY_BANDS[index % DEEP_ECOLOGY_BANDS.length];
+    const z2 = (band.minZ + band.maxZ) * 0.5 + Math.sin(anchor.z * 0.43 + index * 2.4) * (band.maxZ - band.minZ) * 0.43;
+    const x2 = deepChannelCenter(z2) + Math.sin(anchor.x * 0.55) * 7.2;
+    return { x: x2, y: deepTerrainHeightAt(x2, z2) + lift, z: z2 };
+  };
+  return {
     id: DEEP_WATER.id,
     terrainHeight: deepTerrainHeightAt,
     swimBounds: null,
-    placements: [],
+    placements,
     colliders,
     steps,
     anchors: {},
@@ -3198,27 +3260,46 @@ function buildDeepWaterWorld() {
     ecology: {
       fishSchools: DEEP_FISH_SCHOOLS,
       smallFishShoals: DEEP_SMALL_FISH_SHOALS,
-      jellyfish: [],
-      algaeRibbons: [],
-      seagrassBands: [],
+      jellyfish: shallow.ecology.jellyfish.map((spec, index) => ({
+        ...spec,
+        anchor: suspendedAnchor(spec.anchor, index, 5.5 + index % 5 * 1.5),
+        scale: spec.scale * 0.78,
+        tintMix: 0.62 + spec.tintMix * 0.36,
+        depthLayer: "deep"
+      })),
+      algaeRibbons: shallow.ecology.algaeRibbons.map((spec, index) => ({
+        ...spec,
+        anchor: suspendedAnchor(spec.anchor, index, 1.8 + index % 4 * 1.2),
+        length: spec.length * 0.82,
+        tintMix: 0.6 + spec.tintMix * 0.38
+      })),
+      seagrassBands: DEEP_ECOLOGY_BANDS.map((band, index) => ({
+        id: band.id,
+        biome: "core",
+        zone: "deep-reef",
+        phaseOffset: index * 1.8,
+        swayAmp: 0.23,
+        flowDir: SEABED_CURRENT_DIR,
+        points: placements.filter((prop) => prop.bandId === band.id).map(({ pos, scale }) => ({ x: pos.x, z: pos.z, scale: scale.x }))
+      })),
       bubbleSources,
       coralPulse: CORAL_PULSE_SPEC,
       waterDepthBands: WATER_DEPTH_BANDS,
       currentDir: SEABED_CURRENT_DIR
     }
   };
-  world2.ecology.seagrassBands = buildDeepEcology(world2).map((band, index) => ({
-    id: band.id,
-    biome: "core",
-    zone: "deep-reef",
-    phaseOffset: index * 1.8,
-    swayAmp: 0.23,
-    flowDir: SEABED_CURRENT_DIR,
-    points: band.seagrass.map(({ pos, scale }) => ({ x: pos.x, z: pos.z, scale: scale.x }))
-  }));
-  return world2;
 }
 var DEEP_WATER_LANDMARKS = { columns, reefAssets, runes: DEEP_WATER_RUNES };
+var DEEP_CONTACT_SEAMS = [
+  [-8.1, 11.3, 4.1, 1.45, -0.48],
+  [8, 13.7, 4, 1.45, 0.71],
+  [-7.4, 7, 4.8, 1.6, 0.2],
+  [6.6, 9.7, 4.2, 1.52, 0.18],
+  [-8.2, -2.1, 5.1, 1.7, -1.45],
+  [8.9, -5.1, 4.6, 1.5, -1.3],
+  [-7.1, -23.3, 4.8, 1.9, -0.64],
+  [8.4, -27.2, 4.6, 1.8, -0.52]
+].map(([x, z, length, depth, rotY]) => ({ x, z, length, depth, rotY }));
 var DEEP_WATER_LOOK_VIEWS = {
   landscape: { from: [0.75, -5.8, 24.4], to: [0.4, -8.6, -14], fov: 46 },
   portrait: { from: [5.8, -6.3, 25.8], to: [0.8, -9.1, -13], fov: 62 }
@@ -3233,7 +3314,7 @@ var DEEP_WATER_CAPTURE_VIEWS = {
   surface: { from: [-3.4, -9.6, 7.5], to: [0.5, 1.2, -15], fov: 54 }
 };
 var DEEP_WATER_LIFE = {
-  sunPosition: [-13, 123.7, 24],
+  sunPosition: [-23, 123.7, 29],
   shafts: [
     { x: 0.4, z: -12, bottom: -24.2, radius: 1.02, tilt: 0.13, strength: 1.48 },
     { x: 6.5, z: -13.5, bottom: -26, radius: 1.18, tilt: 0.11, strength: 1.43 },
@@ -3241,12 +3322,18 @@ var DEEP_WATER_LIFE = {
     { x: 5.2, z: -28.8, bottom: -28.3, radius: 0.98, tilt: 0.16, strength: 1.37 },
     { x: -4.9, z: -33, bottom: -28, radius: 0.75, tilt: 0.075, strength: 1.32 }
   ],
+  shaftPriority: [0, 3, 8, 5, 7, 12, 22, 10],
+  shaftSpread: { x: 0.6, z: 0.83, offsetZ: -8 },
   motes: { count: 248, halfWidth: 11, maxLift: 19 },
   bubbleVents: [
-    { x: -6, z: 8.6, spanY: 16, count: 10 },
-    { x: 5.2, z: 0.1, spanY: 24, count: 11 },
-    { x: -4.7, z: -17.7, spanY: 28, count: 12 },
-    { x: 6.4, z: -31.2, spanY: 31.5, count: 12 }
+    { x: -6, z: 8.6, spanY: 16, count: 10, biome: "south" },
+    { x: 5.2, z: 0.1, spanY: 24, count: 11, biome: "east" },
+    { x: -4.7, z: -17.7, spanY: 28, count: 12, biome: "north" },
+    { x: 6.4, z: -31.2, spanY: 31.5, count: 12, biome: "north" },
+    { x: 2.9, z: 9.6, spanY: 12, count: 10, biome: "south", sand: true },
+    { x: -3.8, z: -4.7, spanY: 18, count: 12, biome: "core", sand: true },
+    { x: 4.8, z: -11.1, spanY: 22, count: 10, biome: "east" },
+    { x: -3.1, z: -26.4, spanY: 22, count: 9, biome: "north", sand: true }
   ]
 };
 var DEEP_FISH_SCHOOLS = [
@@ -3294,6 +3381,36 @@ var DEEP_FISH_SCHOOLS = [
     scaleRange: [0.38, 0.71],
     bobAmp: 0.95,
     phaseOffset: 5.1
+  },
+  {
+    id: "entrance-current",
+    biome: "south",
+    depthLayer: "mid",
+    center: { x: -2.2, y: -9.4, z: 8.9 },
+    radiusX: 2.1,
+    radiusZ: 4.1,
+    angularSpeed: -0.24,
+    count: 9,
+    scatterRadius: 3.1,
+    scatterStrength: 1.45,
+    scaleRange: [0.35, 0.67],
+    bobAmp: 0.65,
+    phaseOffset: 2.7
+  },
+  {
+    id: "fissure-current",
+    biome: "north",
+    depthLayer: "deep",
+    center: { x: 2.7, y: -19.6, z: -27.4 },
+    radiusX: 2.5,
+    radiusZ: 5,
+    angularSpeed: 0.23,
+    count: 8,
+    scatterRadius: 3.4,
+    scatterStrength: 1.34,
+    scaleRange: [0.39, 0.73],
+    bobAmp: 0.72,
+    phaseOffset: 4.4
   }
 ];
 var reefFishSites = [
@@ -3319,16 +3436,12 @@ var DEEP_SMALL_FISH_SHOALS = reefFishSites.map(([x, z, lift], index) => ({
   phaseOffset: index * 1.7
 }));
 function buildDeepBubbleSources() {
-  return DEEP_WATER_LIFE.bubbleVents.map(({ x, z, spanY, count }, i) => ({
+  return DEEP_WATER_LIFE.bubbleVents.map((vent, i) => ({
+    ...vent,
     id: `canyon-vent-${i + 1}`,
-    biome: "core",
-    anchorType: "reef-crevice",
+    anchorType: "sand" in vent ? "sand-vent" : "reef-crevice",
     anchorRef: "canyon",
-    x,
-    z,
-    y: deepTerrainHeightAt(x, z) + 0.12,
-    spanY,
-    count,
+    y: deepTerrainHeightAt(vent.x, vent.z) + 0.12,
     rippleRadius: 0.58,
     ripplePeriodSec: 3.4
   }));
@@ -3537,29 +3650,41 @@ test("A82 landmark routes and sample sites are walkable", () => {
 });
 test("A82 each ecology band is populated and the five counts reach 60% of shallow water", () => {
   const shallow = OCEAN_STAR_SCENES["ocean-star"].buildWorld();
-  const bands = buildDeepEcology(world);
-  for (const band of bands) {
-    assert.ok(band.seagrass.length && band["tube-worms"].length && band.rubble.length, band.id);
+  const isWorm = ({ kind, variant }) => kind === "small-coral" && variant === 3;
+  for (const { minZ, maxZ, id } of DEEP_ECOLOGY_BANDS) {
+    const props = world.placements.filter(({ pos }) => pos.z >= minZ && pos.z < maxZ);
+    assert.ok(props.some(({ kind }) => kind === "seagrass-blade") && props.some(isWorm) && props.some(({ kind }) => kind === "pebble"), id);
   }
   const countFish = (scene) => scene.ecology.smallFishShoals.reduce((sum, shoal) => sum + shoal.count, 0);
   const counts = [
     [
       "seagrass",
-      bands.flatMap((band) => band.seagrass).length,
+      world.placements.filter(({ kind }) => kind === "seagrass-blade").length,
       shallow.placements.filter(({ kind }) => kind === "seagrass-blade").length
     ],
-    [
-      "tube worms",
-      bands.flatMap((band) => band["tube-worms"]).length,
-      shallow.placements.filter(({ kind, variant }) => kind === "small-coral" && variant === 3).length
-    ],
+    ["tube worms", world.placements.filter(isWorm).length, shallow.placements.filter(isWorm).length],
     [
       "rubble",
-      bands.flatMap((band) => band.rubble).length,
+      world.placements.filter(({ kind }) => kind === "pebble").length,
       shallow.placements.filter(({ kind }) => kind === "pebble").length
     ],
     ["plankton", world.atmosphere.moteCount, shallow.atmosphere.moteCount],
     ["small fish", countFish(world), countFish(shallow)]
   ];
   for (const [kind, deepCount, shallowCount] of counts) assert.ok(deepCount >= shallowCount * 0.6, `${kind}: ${deepCount}/${shallowCount}`);
+});
+test("A91 reuses shallow seabed props at equal or higher density over the canyon footprint", () => {
+  const shallow = OCEAN_STAR_SCENES["ocean-star"].buildWorld();
+  const { minX, maxX, minZ, maxZ } = DEEP_SEABED_SCATTER_AREA;
+  const inArea = ({ pos: { x, z } }) => x >= minX && x < maxX && z >= minZ && z < maxZ;
+  const inTerrain = ({ pos: { x, z } }) => Math.max(Math.abs(x), Math.abs(z)) < DEEP_WATER.terrainSizeM / 2;
+  const shallowProps = shallow.placements.filter(inArea);
+  const deepProps = world.placements.filter(inArea);
+  assert.ok(deepProps.length >= shallowProps.length, `${deepProps.length} deep / ${shallowProps.length} shallow`);
+  assert.ok(world.placements.filter(inTerrain).length >= shallow.placements.filter(inTerrain).length);
+  for (const kind of ["seagrass-blade", "small-coral", "seashell", "pebble", "mushroom-cluster"]) {
+    assert.ok(deepProps.filter((prop) => prop.kind === kind).length >= shallowProps.filter((prop) => prop.kind === kind).length, kind);
+  }
+  assert.ok(deepProps.every(({ pos, anchor }) => !anchor && pos.y === deepTerrainHeightAt(pos.x, pos.z)));
+  assert.ok(DEEP_PICKUP_SITES.every((site) => deepProps.every(({ pos }) => Math.hypot(pos.x - site.x, pos.z - site.z) > 0.85)));
 });

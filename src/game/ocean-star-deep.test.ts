@@ -7,7 +7,7 @@ import {
 } from './ocean-star.ts';
 import { OCEAN_STAR_SCENES } from './ocean-star-scenes.ts';
 import {
-  buildDeepEcology, DEEP_ACCENTS, DEEP_LANDMARK_GROUPS, DEEP_PICKUP_REACH, DEEP_PICKUP_SITES, DEEP_WATER,
+  DEEP_ACCENTS, DEEP_ECOLOGY_BANDS, DEEP_LANDMARK_GROUPS, DEEP_PICKUP_REACH, DEEP_PICKUP_SITES, DEEP_SEABED_SCATTER_AREA, DEEP_WATER,
   DEEP_WATER_LANDMARKS, DEEP_WILD_SLOTS, deepTerrainHeightAt, deepTerrainMaterialWeightsAt,
 } from './space.ts';
 
@@ -174,20 +174,37 @@ test('A82 landmark routes and sample sites are walkable', () => {
 
 test('A82 each ecology band is populated and the five counts reach 60% of shallow water', () => {
   const shallow = OCEAN_STAR_SCENES['ocean-star'].buildWorld();
-  const bands = buildDeepEcology(world);
-  for (const band of bands) {
-    assert.ok(band.seagrass.length && band['tube-worms'].length && band.rubble.length, band.id);
+  const isWorm = ({ kind, variant }: typeof world.placements[number]) => kind === 'small-coral' && variant === 3;
+  for (const { minZ, maxZ, id } of DEEP_ECOLOGY_BANDS) {
+    const props = world.placements.filter(({ pos }) => pos.z >= minZ && pos.z < maxZ);
+    assert.ok(props.some(({ kind }) => kind === 'seagrass-blade') && props.some(isWorm) &&
+      props.some(({ kind }) => kind === 'pebble'), id);
   }
   const countFish = (scene: typeof world) => scene.ecology.smallFishShoals.reduce((sum, shoal) => sum + shoal.count, 0);
   const counts: [string, number, number][] = [
-    ['seagrass', bands.flatMap((band) => band.seagrass).length,
+    ['seagrass', world.placements.filter(({ kind }) => kind === 'seagrass-blade').length,
       shallow.placements.filter(({ kind }) => kind === 'seagrass-blade').length],
-    ['tube worms', bands.flatMap((band) => band['tube-worms']).length,
-      shallow.placements.filter(({ kind, variant }) => kind === 'small-coral' && variant === 3).length],
-    ['rubble', bands.flatMap((band) => band.rubble).length,
+    ['tube worms', world.placements.filter(isWorm).length, shallow.placements.filter(isWorm).length],
+    ['rubble', world.placements.filter(({ kind }) => kind === 'pebble').length,
       shallow.placements.filter(({ kind }) => kind === 'pebble').length],
     ['plankton', world.atmosphere.moteCount, shallow.atmosphere.moteCount],
     ['small fish', countFish(world), countFish(shallow)],
   ];
   for (const [kind, deepCount, shallowCount] of counts) assert.ok(deepCount >= shallowCount * 0.60, `${kind}: ${deepCount}/${shallowCount}`);
+});
+
+test('A91 reuses shallow seabed props at equal or higher density over the canyon footprint', () => {
+  const shallow = OCEAN_STAR_SCENES['ocean-star'].buildWorld();
+  const { minX, maxX, minZ, maxZ } = DEEP_SEABED_SCATTER_AREA;
+  const inArea = ({ pos: { x, z } }: typeof world.placements[number]) => x >= minX && x < maxX && z >= minZ && z < maxZ;
+  const inTerrain = ({ pos: { x, z } }: typeof world.placements[number]) => Math.max(Math.abs(x), Math.abs(z)) < DEEP_WATER.terrainSizeM / 2;
+  const shallowProps = shallow.placements.filter(inArea);
+  const deepProps = world.placements.filter(inArea);
+  assert.ok(deepProps.length >= shallowProps.length, `${deepProps.length} deep / ${shallowProps.length} shallow`);
+  assert.ok(world.placements.filter(inTerrain).length >= shallow.placements.filter(inTerrain).length);
+  for (const kind of ['seagrass-blade', 'small-coral', 'seashell', 'pebble', 'mushroom-cluster']) {
+    assert.ok(deepProps.filter((prop) => prop.kind === kind).length >= shallowProps.filter((prop) => prop.kind === kind).length, kind);
+  }
+  assert.ok(deepProps.every(({ pos, anchor }) => !anchor && pos.y === deepTerrainHeightAt(pos.x, pos.z)));
+  assert.ok(DEEP_PICKUP_SITES.every((site) => deepProps.every(({ pos }) => Math.hypot(pos.x - site.x, pos.z - site.z) > 0.85)));
 });
