@@ -235,6 +235,7 @@ class SceneAndSSAOPass extends Pass {
     format: THREE.RGFormat,
   });
   readonly lastSceneInfo = { calls: 0, triangles: 0 };
+  renderFire?: (renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, depth: THREE.DepthTexture) => boolean;
   aoScale = 1;
 
   constructor(
@@ -313,6 +314,18 @@ class SceneAndSSAOPass extends Pass {
     }
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.fsQuad.render(renderer);
+    if (this.renderFire && this.sceneRT.depthTexture) {
+      try {
+        renderer.autoClear = false;
+        if (this.renderFire(renderer, this.camera, this.sceneRT.depthTexture)) {
+          this.lastSceneInfo.calls += renderer.info.render.calls;
+          this.lastSceneInfo.triangles += renderer.info.render.triangles;
+        }
+      } finally {
+        this.camera.layers.mask = prevLayerMask;
+        renderer.autoClear = prevAutoClear;
+      }
+    }
   }
 
   override dispose(): void {
@@ -640,12 +653,13 @@ const OceanStarColorGradeShader = {
       if (uFireView.w > 0.0) {
         // Intersect the view ray with a shallow volume around the foot of the plume.
         vec3 ray = vec3((vUv * 2.0 - 1.0) * uFireProjection.xy, -1.0);
-        float z = min(getViewZ(vUv), dot(ray, uFireView.xyz) / dot(ray, ray));
-        vec3 delta = (ray * z - uFireView.xyz) * vec3(0.63, 1.85, 0.63);
+        float z = dot(ray, uFireView.xyz) / dot(ray, ray);
+        vec3 delta = (ray * z - uFireView.xyz) * vec3(0.69, 1.28, 0.69);
         float weight = 1.0 - smoothstep(0.08, 1.0, dot(delta, delta));
+        weight *= smoothstep(0.0, 0.25, z) * smoothstep(-0.42, 0.08, getViewZ(vUv) - z);
         float phase = delta.y * 12.0 - uFireProjection.z * 18.0;
         vec2 ripple = sin(vec2(delta.x * 23.0, delta.x * 15.0) + phase + sin(delta.x * 37.0 - phase * 0.62));
-        uv += ripple * vec2(0.009, 0.004) * weight * uFireView.w / (uFireProjection.xy * max(1.0, z));
+        uv += ripple * vec2(0.005, 0.002) * weight * uFireView.w / (uFireProjection.xy * max(1.0, z));
       }
       vec4 base = texture2D(tDiffuse, uv);
       vec3 col = max(base.rgb, vec3(0.0));
@@ -998,6 +1012,10 @@ export class OceanStarPostPipeline {
     if (center) uniforms.uBattleCenter.value.copy(center);
   }
 
+  setFirePass(render?: SceneAndSSAOPass['renderFire']): void {
+    this.sceneSsaoPass.renderFire = render;
+  }
+
   setFireRefraction(light?: THREE.Vector4, time = 0): void {
     const uniforms = this.colorGradePass.uniforms;
     const center: THREE.Vector4 = uniforms.uFireView.value;
@@ -1005,7 +1023,7 @@ export class OceanStarPostPipeline {
       center.w = 0;
       return;
     }
-    center.set(light.x, light.y - 0.54, light.z, 1).applyMatrix4(this.camera.matrixWorldInverse);
+    center.set(light.x, light.y - 0.16, light.z, 1).applyMatrix4(this.camera.matrixWorldInverse);
     center.w = Math.min(1, light.w * 0.25);
     const projection = this.camera.projectionMatrix.elements;
     uniforms.uFireProjection.value.set(1 / projection[0], 1 / projection[5], time);

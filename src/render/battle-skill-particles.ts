@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../game/rng.ts';
+import { SOFT_DEPTH } from './battle-fire-volume.ts';
 import { BATTLE_NOISE_GLSL } from './battle-skill-shaders.ts';
 
 type ParticleKind = 'spark' | 'ember' | 'smoke' | 'flame' | 'cinder';
@@ -40,7 +41,7 @@ export class BattleSkillParticles {
   private readonly velocity = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3);
   private readonly life = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 4), 4);
   private readonly material = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uSceneDepth: { value: null }, uClip: { value: new THREE.Vector2() } },
     vertexShader: /* glsl */ `
       attribute vec3 aCenter;
       attribute vec3 aVelocity;
@@ -67,9 +68,11 @@ export class BattleSkillParticles {
       varying vec2 vParticle;
       varying vec4 vLife;
       ${BATTLE_NOISE_GLSL}
+      ${SOFT_DEPTH}
       void main() {
         float r = dot(vParticle, vParticle);
         float fade = 1.0 - smoothstep(0.20, 1.0, vLife.y);
+        if (uClip.x > 0.0) fade *= smoothstep(0.0, 0.14, sceneZ() - 1.0 / gl_FragCoord.w);
         float halo = exp(-3.8 * r) * (1.0 - smoothstep(0.55, 1.0, r));
         if (vLife.z > 1.5 && vLife.z < 2.5) {
           float curl = battleNoise(vec3(vParticle * 2.1 + vLife.w, uTime * 1.9));

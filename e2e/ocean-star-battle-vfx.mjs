@@ -77,7 +77,7 @@ export function at(page, elapsed) {
 export async function measureFlame(page) {
   return page.evaluate(() => {
     const { post } = window.__seer;
-    const fire = post.scene.getObjectByName('battle-skill-effects').children.find(m => m.isInstancedMesh);
+    const fire = post.scene.getObjectByName('battle-skill-effects').children.find(m => m.name === 'fire-volume' || m.isInstancedMesh);
     const canvas = post.renderer.domElement;
     const { width, height } = canvas;
     const copy = document.createElement('canvas');
@@ -182,7 +182,7 @@ export async function verifyBattleEffects(page, shotsDir) {
       assert.ok(crest.fx.light > 0 && crest.fx.ringRadius > 0);
       assert.ok(shape.coverage >= (slot === 3 ? 0.8 * 475 / 844 : 0.95), JSON.stringify(shape));
       const burn = slot === 3 ? await at(page, 770) : crest;
-      assert.ok(burn.fx.flames > 0 && burn.fx.particles > 0 && burn.meshes <= 4);
+      assert.ok(burn.fx.volumeSteps > 0 && burn.fx.particles > 0 && burn.meshes <= 4);
       assert.equal(burn.fx.burstRadius, 0);
       assert.equal(burn.fx.ribbonSegments, 0);
       assert.ok(burn.enemy.scorch > 0.48 && burn.depthTested);
@@ -206,9 +206,9 @@ export async function verifyBattleEffects(page, shotsDir) {
       } else {
         await page.evaluate(() => {
           const root = window.__seer.post.scene.getObjectByName('battle-skill-effects');
-          const disposed = window.__vfxDisposals = { instance: 0, geometries: 0, materials: 0 };
+          const disposed = window.__vfxDisposals = { flowTextures: 0, geometries: 0, materials: 0 };
           for (const mesh of root.children) {
-            if (mesh.isInstancedMesh) mesh.addEventListener('dispose', () => { disposed.instance++; });
+            mesh.material.uniforms.uFlow?.value.addEventListener('dispose', () => { disposed.flowTextures++; });
             mesh.geometry.addEventListener('dispose', () => { disposed.geometries++; });
             mesh.material.addEventListener('dispose', () => { disposed.materials++; });
           }
@@ -226,8 +226,8 @@ export async function verifyBattleEffects(page, shotsDir) {
   assert.deepEqual(blaze.route, wheel.route);
   assert.ok(blaze.shake > wheel.shake * 1.5 && blaze.reaction > wheel.reaction * 1.25);
   // A96 replaces the old uniform 2.5x scaling with a broad fan and a narrower, taller column.
-  assert.ok(wheel.fire.flames >= 21 && wheel.fire.flameHeight >= 3.355 * 0.8);
-  assert.ok(blaze.fire.flames > wheel.fire.flames && blaze.fire.flameRadius < wheel.fire.flameRadius);
+  assert.ok(wheel.fire.volumeSteps >= 28 && wheel.fire.flameHeight >= 3.355 * 0.8);
+  assert.ok(blaze.fire.volumeSteps > wheel.fire.volumeSteps && blaze.fire.flameRadius < wheel.fire.flameRadius);
   assert.ok(blaze.shape.meanWidth < wheel.shape.meanWidth);
   const scale = blaze.shape.coverage / wheel.shape.coverage;
   await leaveResult(page, '战斗胜利');
@@ -237,7 +237,7 @@ export async function verifyBattleEffects(page, shotsDir) {
     delete window.__vfxDisposals;
     return result;
   });
-  assert.deepEqual(disposed, { instance: 1, geometries: 5, materials: 5 });
+  assert.deepEqual(disposed, { flowTextures: 1, geometries: 5, materials: 5 });
 
   await page.reload({ waitUntil: 'commit' });
   await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
