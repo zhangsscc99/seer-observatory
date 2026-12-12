@@ -838,6 +838,19 @@ class OceanStarOutputPass extends OutputPass {
     uniform vec2 uBattleCenter;
     uniform float uBattleHeat;
 
+    // A109: scale HSV S in display space, after both the ACES toe and deep-water grade.
+    vec3 gradeSaturation(vec3 rgb) {
+      float peak = max(rgb.r, max(rgb.g, rgb.b));
+      float sat = (peak - min(rgb.r, min(rgb.g, rgb.b))) / max(peak, 1e-5);
+      float gain = mix(${OCEAN_STAR_COLOR_SPEC.outputSaturationGain}, 1.0, smoothstep(0.74, 0.84, sat));
+      float y = dot(rgb, vec3(0.299, 0.587, 0.114));
+      // Moving along rgb - y preserves hue and luma. Solve S' = gain * S,
+      // limiting the entire vector together when the brightest channel reaches white.
+      float scale = gain * y / max(y - (gain - 1.0) * (peak - y), 1e-5);
+      float headroom = (1.0 - y) / max(peak - y, 1e-5);
+      return vec3(y) + (rgb - y) * min(scale, headroom);
+    }
+
     vec3 contrastAdaptiveSharpen(vec3 centerColor, vec2 uv) {
       vec4 center = vec4(centerColor, 1.0);
       vec3 north = texture2D(tDiffuse, uv + vec2(0.0, uTexel.y)).rgb;
@@ -887,6 +900,7 @@ class OceanStarOutputPass extends OutputPass {
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(luma), 0.43 * body);
           gl_FragColor.rgb *= mix(0.80, 1.0, smoothstep(0.0, 0.29, vUv.y));
         }
+        gl_FragColor.rgb = gradeSaturation(gl_FragColor.rgb);
       `);
   }
 }

@@ -1357,13 +1357,11 @@ test('A38 ②③⑦ material class presets are pairwise distinct and postprocess
     'postprocess.ts must implement cyan-violet shadow / warm highlight split-toning');
 });
 
-test('A39/A40/A45 color & saturation discipline: vivid clean REF6 band (1.00-1.12x), per-category caps, 8%/20m monotonic distance desat, emissive x0.7, bloom & warm-gold/cool-blue lighting', () => {
-  // 1) A45 Global saturation band [1.00, 1.12] x REF6 & anti-neon high-saturation pixel area <= 2%
-  assert.ok(
-    OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMin >= 1.0 &&
-      OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax <= 1.12,
-    `globalMedianSatRatio band [${OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMin}, ${OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax}] outside [1.00, 1.12]`,
-  );
+test('A39/A40/A45/A109 color & saturation discipline: REF6 band +6%, per-category caps, 8%/20m monotonic distance desat, emissive x0.7, bloom & warm-gold/cool-blue lighting', () => {
+  // 1) Raise both A45 limits by 6%, preserving the A40 anti-neon bounds.
+  assert.equal(OCEAN_STAR_COLOR_SPEC.outputSaturationGain, 1.06);
+  assert.equal(OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMin, 1.06);
+  assert.equal(OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax, 1.1872);
   assert.equal(OCEAN_STAR_COLOR_SPEC.meanLumaMin, 135);
   assert.equal(OCEAN_STAR_COLOR_SPEC.meanLumaMax, 155);
   assert.ok(OCEAN_STAR_COLOR_SPEC.darkFracMax <= 0.015, `darkFracMax ${OCEAN_STAR_COLOR_SPEC.darkFracMax} > 0.015`);

@@ -77,9 +77,9 @@ var MATERIAL_SATURATION_CAPS = {
   seagrass: 0.56
 };
 var OCEAN_STAR_COLOR_SPEC = {
-  /** A45: Global rendered median HSV saturation target band [1.00, 1.12] x REF6 (clean & vivid, not neon) */
-  globalMedianSatRatioMin: 1,
-  globalMedianSatRatioMax: 1.12,
+  outputSaturationGain: 1.06,
+  globalMedianSatRatioMin: 1.06,
+  globalMedianSatRatioMax: 1.1872,
   /** A45: Target frame mean luminance band [135, 155], darkFrac <= 1.5%, top 1% luma <= 250 */
   meanLumaMin: 135,
   meanLumaMax: 155,
