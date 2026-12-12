@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../../../game/rng.ts';
 import {
-  DEEP_ACCENTS, DEEP_FUNGUS_PATCHES, deepTerrainHeightAt, type DeepDecoration,
+  DEEP_ACCENTS, DEEP_FUNGUS_PATCHES, deepPlateCorals, deepTerrainHeightAt, type DeepDecoration,
 } from '../../../game/space.ts';
 import { DEEP_BLUE_CRYSTALS_NAME, DEEP_GOLD_CRYSTALS_NAME } from './deep-landmarks.ts';
 import type { RadialContactSpec } from './contactShadow.ts';
@@ -39,7 +39,7 @@ export function crystalGeometry(blue: boolean): THREE.BufferGeometry {
       const shine = 0.70 + rng() * 0.30;
       tint.setHex(blue ? 0x3b9ceb : 0xe8ac45).multiplyScalar(shine);
       positions.push(...bottom[side], ...shoulder[side], ...shoulder[next], ...bottom[side], ...shoulder[next], ...bottom[next]);
-      for (let k = 0; k < 6; k++) colors.push(tint.r, tint.g, tint.b);
+      for (const light of [0.18, 1.26, 0.89, 0.18, 0.89, 0.32]) colors.push(tint.r * light, tint.g * light, tint.b * light);
       tint.setHex(blue ? 0x9eeaff : 0xffe4a4).multiplyScalar(shine);
       positions.push(...shoulder[side], ...tip, ...shoulder[next]);
       for (let k = 0; k < 3; k++) colors.push(tint.r, tint.g, tint.b);
@@ -74,6 +74,35 @@ function fungalGeometry(): THREE.BufferGeometry {
   return geometry;
 }
 
+/** Ruffled growth rings, with a pale growing edge and a shaded keel. */
+function plateGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [], colors: number[] = [], indices: number[] = [];
+  const segments = 24;
+  const rings = [
+    [0, -0.23, 0x1b1839], [0.72, -0.055, 0x772951], [1, 0.12, 0xf88758],
+    [0.92, 0.12, 0xffdf9e], [0.72, 0.05, 0xf45a60], [0.36, 0.03, 0x9a2e61], [0, 0.10, 0x633059],
+  ];
+  for (const [ring, [radius, y, hex]] of rings.entries()) {
+    const tint = new THREE.Color(hex);
+    for (let i = 0; i < segments; i++) {
+      const a = 2 * Math.PI * i / segments;
+      const r = radius * (0.92 + 0.095 * Math.cos(5 * a) + 0.06 * Math.sin(9 * a));
+      positions.push(r * Math.cos(a), y + r * (0.10 * Math.sin(3 * a) + 0.055 * Math.cos(8 * a)), r * Math.sin(a));
+      colors.push(...tint.clone().multiplyScalar(i % 2 ? 0.8 : 1.12).toArray());
+      if (ring > 0) {
+        const j = ring * segments + i, next = ring * segments + (i + 1) % segments;
+        indices.push(j - segments, j, next, j - segments, next, next - segments);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 export function buildDeepAccents(
   root: THREE.Group, mats: OceanStarMaterials,
   batches: Map<THREE.InstancedMesh, StaticInstanceBatch>, contacts: RadialContactSpec[],
@@ -98,15 +127,19 @@ export function buildDeepAccents(
   ] as const) {
     add(name, crystalGeometry(blue), new THREE.MeshStandardMaterial({
       vertexColors: true, color: blue ? 0xc1ecff : 0xfffae3, roughness: blue ? 0.29 : 0.37, metalness: 0.17,
-      emissive: blue ? 0x239dff : 0xd99324, emissiveIntensity: blue ? 0.37 : 0.18,
+      emissive: blue ? 0x239dff : 0xd99324, emissiveIntensity: blue ? 0.22 : 0.075,
     }), DEEP_ACCENTS.filter((spot) => spot.kind === kind), { geometryLod: false, castShadow: true });
   }
   for (const [variant, kind, color] of [[0, 'pink-coral', 0xff72bf], [1, 'purple-coral', 0xcd81fb]] as const) {
     add(`deep-${kind}-clusters`, createSmallCoralGeometry(variant), new THREE.MeshToonMaterial({
       gradientMap: mats.gradientMap, vertexColors: true, color,
-      emissive: color, emissiveIntensity: variant === 0 ? 0.27 : 0.37,
+      emissive: color, emissiveIntensity: variant === 0 ? 0.14 : 0.20,
     }), DEEP_ACCENTS.filter((spot) => spot.kind === kind), { castShadow: true });
   }
+
+  add('deep-plate-corals', plateGeometry(), new THREE.MeshToonMaterial({
+    vertexColors: true, gradientMap: mats.gradientMap, emissive: 0x922553, emissiveIntensity: 0.085,
+  }), deepPlateCorals());
 
   add('deep-luminous-fungi', fungalGeometry(), new THREE.MeshToonMaterial({
     vertexColors: true, gradientMap: mats.gradientMap, emissive: 0x2fcf9e, emissiveIntensity: 0.22,

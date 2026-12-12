@@ -31,8 +31,9 @@ export const DEEP_WATER = {
   chunkSizeM: 24,
   skirtDepthM: 6,
   segments: [48, 24, 12] as const,
-  horizon: { scale: [0.52, 0.67, 0.58], offset: [0, -8.7, -4.5], yaw: Math.PI },
-  ridge: { scale: [0.69, 0.88, 0.76], offset: [0, -13.2, -33.5] },
+  // Keep the bottom edges of the backdrop behind the canyon rim even at floor level.
+  horizon: { scale: [0.64, 0.67, 0.87], offset: [0, -8.7, -4.5], yaw: Math.PI },
+  ridge: { scale: [0.69, 0.88, 0.76], offset: [0, -13.2, -49.0] },
   spawn: { x: 0, z: 16.5, heading: Math.PI },
   seabedMinY: -31,
   stairway: { x: 3.6, z: 16.5, width: 1.8, run: 1.15, rises: [0.24, 0.48, 0.72, 0.48, 0.24] },
@@ -177,6 +178,8 @@ const reefAssets: readonly DeepReefAsset[] = [
   reef('deep-west-kelp', 'seaweed-green', -6.2, -2.9, 1.35, 2.7, 1.8, 0.52),
   reef('deep-west-spire-kelp', 'seaweed-green', -4.45, -9.1, 1.25, 1.5, 1.65, 0.52),
   reef('deep-east-kelp', 'seaweed-green', 5.65, 4.8, 1.25, 2.6, 1.6, 0.55),
+  reef('deep-left-table-kelp', 'seaweed-green', -8.4, 6.25, 1.45, 2.1, 1.45, 0.34, { y: slabTop('deep-left-rune-table') - 0.1 }),
+  reef('deep-right-table-kelp', 'seaweed-green', 7.82, 9.65, 1.6, 2.3, 1.45, -0.67, { y: slabTop('deep-crystal-ledge') - 0.1 }),
   reef('deep-east-rim-kelp', 'seaweed-green', 10.85, -9, 1.4, 2.0, 1.45, -0.58, { y: slabTop('deep-right-rune-table') - 0.18 }),
 ];
 
@@ -187,6 +190,95 @@ export interface DeepDecoration {
   readonly scale: Vec3;
   readonly turn: number;
 }
+
+// Clockwise contours viewed from above. The beveled front edge of the
+// obelisk supports the flat rune panel between its shoulders.
+const OUTLINE = [
+  [-0.32, 0.5], [0.32, 0.5], [0.5, 0.26], [0.49, -0.29],
+  [0.21, -0.5], [-0.28, -0.49], [-0.5, -0.21], [-0.5, 0.29],
+] as const;
+
+// Fractional height, width multiplier, depth multiplier, horizontal lean.
+const PROFILES: Record<DeepStoneColumn['shape'], readonly (readonly [number, number, number, number])[]> = {
+  spire: [[0, 1.14, 1.02, 0], [0.15, 0.93, 0.92, -0.04], [0.42, 0.88, 0.81, 0.05],
+    [0.50, 0.73, 0.72, 0.08], [0.74, 0.64, 0.60, 0.12], [0.92, 0.34, 0.39, 0.19], [1, 0.07, 0.13, 0.26]],
+  broken: [[0, 1.13, 1.12, 0], [0.24, 0.90, 0.86, 0], [0.53, 0.76, 0.75, -0.10],
+    [0.75, 0.91, 0.89, -0.09], [1, 0.78, 0.77, -0.15]],
+  obelisk: [[0, 0.67, 0.83, 0], [0.17, 0.77, 0.75, -0.08], [0.27, 0.49, 0.56, -0.03],
+    [0.38, 0.59, 0.61, 0], [0.48, 1.03, 0.87, 0], [0.69, 1.03, 0.87, 0],
+    [0.74, 0.77, 0.71, 0], [0.80, 1.18, 1.12, 0.02], [0.91, 1.23, 0.96, 0.01], [1, 0.49, 0.40, 0.06]],
+  slab: [[0, 0.61, 0.60, 0], [0.30, 0.75, 0.72, 0.04], [0.83, 1.00, 1.02, 0.02],
+    [0.97, 1.03, 1.02, 0], [1, 0.90, 0.90, 0]],
+};
+
+export const deepStoneSeed = (index: number) => index * 2.39996;
+
+export function deepStoneRings(shape: DeepStoneColumn['shape'], seed = 0) {
+  const profile = PROFILES[shape];
+  return profile.map(([y, sx, sz, lean], ringIndex) => OUTLINE.map(([x, z], corner) => {
+    const brokenTop = (shape === 'broken' && ringIndex === profile.length - 1) ? (Math.sin(corner * 1.6) - 1) * 0.075 : 0;
+    const joint = (shape === 'spire' || shape === 'broken') && ringIndex !== 0
+      ? Math.sin(ringIndex * 4.1 + corner * 3.4 + seed) * 0.067 : 0;
+    return [x * sx + lean + joint, y + brokenTop + joint * 0.42, z * sz + joint];
+  }));
+}
+
+// Flat colonies root just inside the stone. Interpolate the front and shoulder
+// triangles instead of estimating the radius from the collider.
+export function deepPlateCorals(): DeepDecoration[] {
+  const random = mulberry32(9511);
+  const colonies: DeepDecoration[] = [];
+  for (const [index, stone] of columns.entries()) {
+    if (stone.shape === 'obelisk') continue;
+    const slab = stone.shape === 'slab';
+    const rings = deepStoneRings(stone.shape, deepStoneSeed(index));
+    const cos = Math.cos(stone.turn), sin = Math.sin(stone.turn);
+    for (const face of [0, stone.pos.x < 0 ? 1 : 7, stone.pos.x < 0 ? 2 : 6]) {
+      const flank = stone.id.endsWith('cliff-flank') && face === 0;
+      if (!slab && !flank && random() < 0.38) continue;
+      for (let group = 0; group < (slab || stone.height < 10 ? 1 : 2); group++) {
+        const ring = slab ? 1 : flank ? group : group + (random() < 0.5 ? 0 : 2);
+        const a = rings[ring][face], b = rings[ring][(face + 1) % rings[ring].length];
+        const c = rings[ring + 1][face], d = rings[ring + 1][(face + 1) % rings[ring].length];
+        const start = 0.08 + random() * 0.46;
+        const centre = flank ? (group ? 0.06 : 0.51) : 0.19 + random() * 0.5;
+        const count = 3 + Math.floor(random() * 4);
+        for (let i = 0; i < count; i++) {
+          const u = start + random() * 0.4;
+          const v = centre + 0.25 * i / count + random() * 0.05;
+          const t = Math.max(0, u + v - 1);
+          const point = a.map((n, k) => n * (1 - u - v + t) + b[k] * (u - t) + c[k] * (v - t) + d[k] * t);
+          const x = point[0] * stone.width, z = point[2] * stone.depth;
+          const size = Math.min(stone.width * 0.24, 0.74) * (0.35 + random() * 0.8);
+          colonies.push({
+            pos: { x: stone.pos.x + x * cos + z * sin, y: stone.pos.y + point[1] * stone.height,
+              z: stone.pos.z + z * cos - x * sin },
+            scale: { x: size, y: size * (0.7 + random() * 0.6), z: size * 0.87 }, turn: random() * Math.PI * 2,
+          });
+        }
+      }
+    }
+  }
+  // Low rims around the crystal feet on top of the slabs leave their engravings clear.
+  for (const { pos, kind, scale } of DEEP_ACCENTS) {
+    if (pos.y - deepTerrainHeightAt(pos.x, pos.z) < 1) continue;
+    const count = kind.endsWith('coral') ? 5 : 8;
+    for (let i = 0; i < count; i++) {
+      const angle = i * 2.4;
+      const radius = scale.x * (0.22 + random() * 0.23);
+      const size = 0.12 + random() * 0.28;
+      colonies.push({
+        pos: { x: pos.x + Math.cos(angle) * radius, y: pos.y + 0.039, z: pos.z + Math.sin(angle) * radius },
+        scale: { x: size, y: size * 1.6, z: size * 0.86 }, turn: angle,
+      });
+    }
+  }
+  // Clip buried roots before batching and allow room to see each collectible.
+  return colonies.filter(({ pos, scale }) =>
+    pos.y > deepTerrainHeightAt(pos.x, pos.z) && pos.y < OCEAN_STAR.waterSurfaceY &&
+    DEEP_PICKUP_SITES.every(({ x, z }) => Math.hypot(pos.x - x, pos.z - z) > scale.x + 0.85));
+}
+
 export interface DeepAccent extends DeepDecoration {
   readonly id: string;
   readonly kind: DeepAccentKind;
@@ -211,6 +303,8 @@ export const DEEP_ACCENTS = [
   accent('deep-column-pink', 'pink-coral', -3.85, -23.1, 1.67, 1.63, -0.15),
   accent('deep-fissure-coral', 'purple-coral', 2.3, -25.5, 1.57, 1.55, 0.56),
   accent('deep-arch-purple', 'purple-coral', 2.72, -4.5, 1.16, 1.46, -0.47),
+  accent('deep-left-table-fringe', 'purple-coral', -6.28, 6.46, 0.97, 0.82, 0.2, 'deep-left-rune-table'),
+  accent('deep-right-table-fringe', 'purple-coral', 7.52, 11.15, 1.12, 0.86, 0.63, 'deep-crystal-ledge'),
   accent('deep-rift-purple', 'purple-coral', 6.15, -33.4, 1.41, 1.64, 0.81),
 
   accent('deep-left-table-blue', 'blue-crystal', -6.78, 5.95, 1.16, 1.46, 0.36, 'deep-left-rune-table'),
@@ -364,6 +458,22 @@ function buildDeepSeabedProps(shallow: OceanStarWorld, colliders: Collider[], st
       break;
     }
   }
+  // Discontinuous drifts on the sand leave the centreline and interaction sites clear.
+  const rubble = localProps.filter(({ kind }) => kind === 'pebble');
+  const shells = localProps.filter(({ kind }) => kind === 'seashell');
+  for (let drift = 0; drift < 30; drift++) {
+    const head = 18 - drift * 1.85 + random();
+    const side = drift % 2 ? -1 : 1;
+    const bank = 1.55 + random() * 1.45;
+    for (let i = 0; i < 7; i++) {
+      const z = head + random() * 1.85;
+      const x = deepChannelCenter(z) + side * (bank + (random() - 0.5) * 1.25);
+      if (!canPlace(x, z, 0.19) || (z < DEEP_FISSURE.headZ && Math.abs(x - deepFissureCenter(z)) < 1.5)) continue;
+      const pool = i === 0 ? shells : i < 3 ? seagrass : rubble;
+      const size = pool === shells ? 0.86 : 0.38 + random() * 0.42;
+      place(pool[Math.floor(random() * pool.length)], `drift-${drift}-${i}`, x, z, size, 'near');
+    }
+  }
   return placements;
 }
 
@@ -404,7 +514,7 @@ export const DEEP_WATER_RUNES: readonly DeepWaterRune[] = [
       [[0, 0.92], [0.28, 0.60], [0, 0.30], [-0.28, 0.60], [0, 0.92]],
       [[0, 0.28], [0.32, -0.10], [0, -0.48], [-0.32, -0.10], [0, 0.28]],
       [[0, -0.48], [0, -1.02]],
-      [[-0.85, 0.42], [-0.67, -0.08], [-0.31, -0.43], [0, -0.60], [0.31, -0.43], [0.67, -0.08], [0.85, 0.42]],
+      [[-0.62, 0.42], [-0.55, -0.08], [-0.31, -0.43], [0, -0.60], [0.31, -0.43], [0.55, -0.08], [0.62, 0.42]],
     ],
   },
   { id: 'deep-left-table-engraving', position: { x: -7.35, y: slabTop('deep-left-rune-table') + 0.008, z: 7.10 },
@@ -515,6 +625,7 @@ export const DEEP_WATER_LOOK_VIEWS = {
 
 export const DEEP_WATER_DELIVERY_VIEWS = {
   overview: { from: [0.8, -9.45, 20.2], to: [0.05, -15.0, -9.2], fov: 56 },
+  wall: { from: [-9, -8.8, 4], to: [-15, -8.6, -1], fov: 62 },
   seabed: { from: [0.95, -13.2, -0.5], to: [-5.3, -17.65, -7.2], fov: 57 },
 } as const;
 
@@ -534,16 +645,22 @@ export const SHALLOW_SURFACE_CAPTURE_VIEW = { from: [-3.4, 12, 7.5], to: [-3.4, 
 export const DEEP_WATER_LIFE = {
   sunPosition: [-23, 123.7, 29],
   shafts: [
-    { x: 0.4, z: -12, bottom: -24.2, radius: 1.02, tilt: 0.13, strength: 1.48 },
-    { x: 6.5, z: -13.5, bottom: -26.0, radius: 1.18, tilt: 0.11, strength: 1.43 },
-    { x: -7.6, z: -4.3, bottom: -24.5, radius: 0.79, tilt: 0.105, strength: 1.24 },
+    { x: 0.4, z: -12, bottom: -24.2, radius: 1.42, tilt: 0.13, strength: 1.76 },
+    { x: 6.5, z: -13.5, bottom: -26.0, radius: 1.52, tilt: 0.11, strength: 1.62 },
+    { x: -7.6, z: -4.3, bottom: -24.5, radius: 1.16, tilt: 0.105, strength: 1.54 },
     { x: 5.2, z: -28.8, bottom: -28.3, radius: 0.98, tilt: 0.16, strength: 1.37 },
     { x: -4.9, z: -33, bottom: -28, radius: 0.75, tilt: 0.075, strength: 1.32 },
   ],
   shaftPriority: [0, 3, 8, 5, 7, 12, 22, 10],
   shaftSpread: { x: 0.60, z: 0.83, offsetZ: -8 },
-  motes: { count: 248, halfWidth: 11, maxLift: 19 },
+  motes: { count: 384, halfWidth: 11, maxLift: 19 },
   bubbleVents: [
+    { x: -4.8, z: 13.3, spanY: 15, count: 18, biome: 'south' },
+    { x: 4.6, z: 6.5, spanY: 17, count: 17, biome: 'east' },
+    { x: -6.9, z: 1.2, spanY: 17, count: 17, biome: 'core' },
+    { x: 2.2, z: -6.5, spanY: 20, count: 20, biome: 'core', sand: true },
+    { x: 1.9, z: -17.1, spanY: 26, count: 19, biome: 'north' },
+    { x: -3.3, z: -33.2, spanY: 28, count: 19, biome: 'north' },
     { x: -6.0, z: 8.6, spanY: 16.0, count: 10, biome: 'south' },
     { x: 5.2, z: 0.1, spanY: 24.0, count: 11, biome: 'east' },
     { x: -4.7, z: -17.7, spanY: 28.0, count: 12, biome: 'north' },
@@ -576,15 +693,27 @@ export function buildDeepGodRayLayout(): ReturnType<typeof buildVolumetricGodRay
       colorTemp: clamp(shaft.colorTemp * 0.48 - 0.55, -1, 1),
     };
   });
-  const dustMotes = ordered.flatMap((original, id) => {
-    const shaft = shafts[id];
-    const widthRatio = shaft.diameterScale / original.diameterScale;
-    return source.dustMotes.filter((mote) => mote.shaftId === original.id).map((mote) => ({
-      ...mote, shaftId: id, size: mote.size * 0.82, warmth: mote.warmth * 0.22,
-      x: shaft.pos[0] + (mote.x - original.pos[0]) * widthRatio,
-      y: shaft.pos[1] + (mote.y - original.pos[1]) * shaft.height / original.height,
-      z: shaft.pos[2] + (mote.z - original.pos[2]) * widthRatio,
-    }));
+  // Sample the actual tilted canyon beams, including their submerged lower halves.
+  // Motes stay ordered by shaft so each quality tier can draw a contiguous prefix.
+  const random = mulberry32(9503);
+  const dustMotes = shafts.slice(0, shaftPriority.length).flatMap((shaft) => {
+    const count = shaft.id < 3 ? 66 : 22;
+    return Array.from({ length: count }, (_, i) => {
+      const fraction = (i + random()) / count;
+      const h = (fraction - 0.5) * shaft.height * 0.94;
+      const radius = Math.sqrt(random()) * shaft.diameterScale * (1.35 - fraction * 0.7);
+      const theta = random() * 2 * Math.PI;
+      const x = radius * Math.cos(theta);
+      const z = radius * Math.sin(theta);
+      const y = x * Math.sin(shaft.rotZ) + h * Math.cos(shaft.rotZ);
+      return {
+        shaftId: shaft.id, x: shaft.pos[0] + x * Math.cos(shaft.rotZ) - h * Math.sin(shaft.rotZ),
+        y: shaft.pos[1] + y * Math.cos(shaft.rotX) - z * Math.sin(shaft.rotX),
+        z: shaft.pos[2] + y * Math.sin(shaft.rotX) + z * Math.cos(shaft.rotX),
+        size: 0.028 + random() * 0.048, phase: random() * Math.PI * 2,
+        twinkleHz: 0.28 + random() * 0.57, warmth: 0.1 + random() * 0.32,
+      };
+    });
   });
   return { shafts, dustMotes, stats: analyzeGodRayLayout(shafts, dustMotes.length) };
 }

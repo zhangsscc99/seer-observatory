@@ -1,0 +1,379 @@
+{
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)",
+  "browser": "158.0.8127.108",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "deviceScaleFactor": 2,
+  "thresholds": {
+    "low": 30,
+    "medium": 24,
+    "high": 18
+  },
+  "ratios": {
+    "low": 1.0066379514748973,
+    "medium": 1.009036021148259,
+    "high": 1.0047474209106433
+  },
+  "failures": [],
+  "rows": [
+    {
+      "tier": "low",
+      "region": "spawn",
+      "title": "出生点",
+      "fps": 60.01541680274102,
+      "p95Ms": 22.899999976158142
+    },
+    {
+      "tier": "low",
+      "region": "coral-forest",
+      "title": "珊瑚林",
+      "fps": 59.95669794196356,
+      "p95Ms": 21.399999976158142
+    },
+    {
+      "tier": "low",
+      "region": "sand-plain",
+      "title": "沙原",
+      "fps": 60.03194360538295,
+      "p95Ms": 23.799999952316284
+    },
+    {
+      "tier": "low",
+      "region": "cliff",
+      "title": "断崖",
+      "fps": 59.83711008999204,
+      "p95Ms": 22.199999928474426
+    },
+    {
+      "tier": "low",
+      "region": "cave",
+      "title": "水晶洞口",
+      "fps": 59.91345834112604,
+      "p95Ms": 24.899999976158142
+    },
+    {
+      "tier": "low",
+      "region": "terrace",
+      "title": "层叠砂岩",
+      "fps": 59.876919667507195,
+      "p95Ms": 22.59999990463257
+    },
+    {
+      "tier": "low",
+      "region": "terrace-cave",
+      "title": "右台地区",
+      "fps": 60.11139910423013,
+      "p95Ms": 23.100000023841858
+    },
+    {
+      "tier": "low",
+      "region": "terrace-approach",
+      "title": "右台地前路",
+      "fps": 60.211014750522615,
+      "p95Ms": 23
+    },
+    {
+      "tier": "low",
+      "region": "terrace-summit",
+      "title": "砂岩顶台",
+      "fps": 59.85700825567738,
+      "p95Ms": 22.299999952316284
+    },
+    {
+      "tier": "low",
+      "region": "outer-reef",
+      "title": "外环珊瑚礁",
+      "fps": 60.2343059231675,
+      "p95Ms": 22.100000023841858
+    },
+    {
+      "tier": "low",
+      "region": "deep-entry",
+      "title": "深水区入口",
+      "fps": 59.96335572626193,
+      "p95Ms": 22
+    },
+    {
+      "tier": "low",
+      "region": "deep-canyon",
+      "title": "深水区峡谷",
+      "fps": 60.088202866593164,
+      "p95Ms": 23.399999976158142
+    },
+    {
+      "tier": "low",
+      "region": "deep-stairs",
+      "title": "深水区阶梯",
+      "fps": 60.038556871385296,
+      "p95Ms": 22.299999952316284
+    },
+    {
+      "tier": "low",
+      "region": "deep-arch",
+      "title": "遗迹拱门",
+      "fps": 60.184418308522496,
+      "p95Ms": 23.299999952316284
+    },
+    {
+      "tier": "low",
+      "region": "deep-columns",
+      "title": "断柱阵",
+      "fps": 59.98666962579384,
+      "p95Ms": 22.5
+    },
+    {
+      "tier": "low",
+      "region": "deep-fissure",
+      "title": "深渊裂隙",
+      "fps": 59.986669629765714,
+      "p95Ms": 23.100000023841858
+    },
+    {
+      "tier": "low",
+      "region": "deep-fungi",
+      "title": "发光菌落",
+      "fps": 60.19771358984346,
+      "p95Ms": 22.5
+    },
+    {
+      "tier": "medium",
+      "region": "spawn",
+      "title": "出生点",
+      "fps": 59.94940050835327,
+      "p95Ms": 21.799999952316284
+    },
+    {
+      "tier": "medium",
+      "region": "coral-forest",
+      "title": "珊瑚林",
+      "fps": 59.88023952252668,
+      "p95Ms": 22.299999952316284
+    },
+    {
+      "tier": "medium",
+      "region": "sand-plain",
+      "title": "沙原",
+      "fps": 59.943386799767815,
+      "p95Ms": 23
+    },
+    {
+      "tier": "medium",
+      "region": "cliff",
+      "title": "断崖",
+      "fps": 59.90681162794352,
+      "p95Ms": 22.399999976158142
+    },
+    {
+      "tier": "medium",
+      "region": "cave",
+      "title": "水晶洞口",
+      "fps": 59.992294568457446,
+      "p95Ms": 23.5
+    },
+    {
+      "tier": "medium",
+      "region": "terrace",
+      "title": "层叠砂岩",
+      "fps": 59.950041631973356,
+      "p95Ms": 22.5
+    },
+    {
+      "tier": "medium",
+      "region": "terrace-cave",
+      "title": "右台地区",
+      "fps": 60,
+      "p95Ms": 22.200000047683716
+    },
+    {
+      "tier": "medium",
+      "region": "terrace-approach",
+      "title": "右台地前路",
+      "fps": 59.93340732519423,
+      "p95Ms": 23.899999976158142
+    },
+    {
+      "tier": "medium",
+      "region": "terrace-summit",
+      "title": "砂岩顶台",
+      "fps": 60.18109540477603,
+      "p95Ms": 23.09999990463257
+    },
+    {
+      "tier": "medium",
+      "region": "outer-reef",
+      "title": "外环珊瑚礁",
+      "fps": 59.83711008999204,
+      "p95Ms": 21.799999952316284
+    },
+    {
+      "tier": "medium",
+      "region": "deep-entry",
+      "title": "深水区入口",
+      "fps": 60.03525005428985,
+      "p95Ms": 22.59999990463257
+    },
+    {
+      "tier": "medium",
+      "region": "deep-canyon",
+      "title": "深水区峡谷",
+      "fps": 59.83379501385041,
+      "p95Ms": 22.299999952316284
+    },
+    {
+      "tier": "medium",
+      "region": "deep-stairs",
+      "title": "深水区阶梯",
+      "fps": 60.14456767801573,
+      "p95Ms": 23
+    },
+    {
+      "tier": "medium",
+      "region": "deep-arch",
+      "title": "遗迹拱门",
+      "fps": 60.27427559956414,
+      "p95Ms": 23.800000071525574
+    },
+    {
+      "tier": "medium",
+      "region": "deep-columns",
+      "title": "断柱阵",
+      "fps": 60.09814191825235,
+      "p95Ms": 23.5
+    },
+    {
+      "tier": "medium",
+      "region": "deep-fissure",
+      "title": "深渊裂隙",
+      "fps": 59.936733448820135,
+      "p95Ms": 22.399999976158142
+    },
+    {
+      "tier": "medium",
+      "region": "deep-fungi",
+      "title": "发光菌落",
+      "fps": 59.73451327433628,
+      "p95Ms": 22.699999928474426
+    },
+    {
+      "tier": "high",
+      "region": "spawn",
+      "title": "出生点",
+      "fps": 60.10476978218914,
+      "p95Ms": 23.700000047683716
+    },
+    {
+      "tier": "high",
+      "region": "coral-forest",
+      "title": "珊瑚林",
+      "fps": 59.973345177537965,
+      "p95Ms": 23
+    },
+    {
+      "tier": "high",
+      "region": "sand-plain",
+      "title": "沙原",
+      "fps": 59.893522628817614,
+      "p95Ms": 23.800000071525574
+    },
+    {
+      "tier": "high",
+      "region": "cliff",
+      "title": "断崖",
+      "fps": 60.008808633247476,
+      "p95Ms": 22.199999928474426
+    },
+    {
+      "tier": "high",
+      "region": "cave",
+      "title": "水晶洞口",
+      "fps": 59.88688033397402,
+      "p95Ms": 22.800000071525574
+    },
+    {
+      "tier": "high",
+      "region": "terrace",
+      "title": "层叠砂岩",
+      "fps": 59.979089856220746,
+      "p95Ms": 22.600000023841858
+    },
+    {
+      "tier": "high",
+      "region": "terrace-cave",
+      "title": "右台地区",
+      "fps": 59.98666962579384,
+      "p95Ms": 22.800000071525574
+    },
+    {
+      "tier": "high",
+      "region": "terrace-approach",
+      "title": "右台地前路",
+      "fps": 59.983337961677314,
+      "p95Ms": 22.700000047683716
+    },
+    {
+      "tier": "high",
+      "region": "terrace-summit",
+      "title": "砂岩顶台",
+      "fps": 59.920106525426434,
+      "p95Ms": 22
+    },
+    {
+      "tier": "high",
+      "region": "outer-reef",
+      "title": "外环珊瑚礁",
+      "fps": 60.02202643171806,
+      "p95Ms": 22.59999990463257
+    },
+    {
+      "tier": "high",
+      "region": "deep-entry",
+      "title": "深水区入口",
+      "fps": 60,
+      "p95Ms": 22.40000009536743
+    },
+    {
+      "tier": "high",
+      "region": "deep-canyon",
+      "title": "深水区峡谷",
+      "fps": 60.07164508128961,
+      "p95Ms": 23.40000009536743
+    },
+    {
+      "tier": "high",
+      "region": "deep-stairs",
+      "title": "深水区阶梯",
+      "fps": 59.996666851046925,
+      "p95Ms": 23.600000023841858
+    },
+    {
+      "tier": "high",
+      "region": "deep-arch",
+      "title": "遗迹拱门",
+      "fps": 60.0418640527881,
+      "p95Ms": 23.399999976158142
+    },
+    {
+      "tier": "high",
+      "region": "deep-columns",
+      "title": "断柱阵",
+      "fps": 59.87360017502911,
+      "p95Ms": 22.399999976158142
+    },
+    {
+      "tier": "high",
+      "region": "deep-fissure",
+      "title": "深渊裂隙",
+      "fps": 59.91345834112604,
+      "p95Ms": 23.600000023841858
+    },
+    {
+      "tier": "high",
+      "region": "deep-fungi",
+      "title": "发光菌落",
+      "fps": 60.15784535649554,
+      "p95Ms": 22.600000023841858
+    }
+  ]
+}

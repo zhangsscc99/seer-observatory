@@ -1386,6 +1386,9 @@ export function createStratifiedRockMaterial(
 
            // Multi-scale triplanar CC0 rock & sandstone albedo + ARM (AO/Roughness)
            vec3 wpShift = vOsWorldPos + vec3(vInstSeed * 7.3, vInstSeed * 2.1, -vInstSeed * 5.9);
+           ${opts.deepFaceLift ? `// Bend all PBR samples together to break up the repeating cliff texture.
+           vec2 fault = vec2(wpShift.x * 0.8 + wpShift.z * 0.6, wpShift.y);
+           wpShift += (vec3(rkNoise(fault * 0.46), rkNoise(fault * 0.31), rkNoise(fault * 0.52)) - 0.5) * 1.65;` : ''}
            vec3 rkRawA = sampleTriColor(uRockDiff, wpShift, triW, uTriScale);
            vec3 rkRawB = sampleTriColor(uRockDiff, wpShift * 2.35 + vec3(3.1), triW, uTriScale);
            vec3 stRaw  = sampleTriColor(uStoneDiff, wpShift, triW, uTriScale * 1.18);
@@ -1448,7 +1451,7 @@ export function createStratifiedRockMaterial(
            vec3 geomN = normalize(vOsWorldNormal);
            vec3 triWN = pow(abs(geomN), vec3(4.0));
            triWN /= max(triWN.x + triWN.y + triWN.z, 0.0001);
-           vec3 wpN = vOsWorldPos + vec3(vInstSeed * 7.3, vInstSeed * 2.1, -vInstSeed * 5.9);
+           vec3 wpN = ${opts.deepFaceLift ? 'wpShift' : 'vOsWorldPos + vec3(vInstSeed * 7.3, vInstSeed * 2.1, -vInstSeed * 5.9)'};
 
            // Macro rock cleavage normal + fine mineral grain normal via triplanar sampling
            vec3 nMacro = sampleTriNormal(uRockNor, wpN, geomN, triWN, uTriScale, uNorStr);
@@ -1601,7 +1604,18 @@ export function createStratifiedRockMaterial(
                 rkRidgedCrease * 0.32) *
                rkFarPresence *
                rkSlopeWall;
-             gl_FragColor.rgb *= clamp(1.0 + rkAtmoRelief, 0.48, 1.52);
+             ${opts.deepFaceLift ? /* glsl */ `
+               // Reuse the warped relief for a split slate seam and its coppery mineral lip.
+               float seam = rkCragMed + 0.43 * rkCragFine + 0.19 * rkCragMicro;
+               float width = max(0.006, fwidth(seam));
+               float crack = 1.0 - smoothstep(0.014, 0.025 + width, abs(seam));
+               float lip = 1.0 - smoothstep(0.006, 0.013 + width, abs(seam - 0.04));
+               float deposits = smoothstep(-0.23, 0.22, rkCragFine + rkCragMicro * 0.52);
+               float visible = 1.0 - smoothstep(0.035, 0.16, width);
+               gl_FragColor.rgb *= mix(vec3(0.61, 0.71, 1.06), vec3(1.03, 1.29, 1.16), deposits);
+               gl_FragColor.rgb *= clamp(1.0 + 0.66 * rkAtmoRelief - 0.34 * crack * visible, 0.46, 1.46);
+               gl_FragColor.rgb += vec3(0.14, 0.089, 0.039) * lip * visible * deposits;
+             ` : 'gl_FragColor.rgb *= clamp(1.0 + rkAtmoRelief, 0.48, 1.52);'}
            }
            #include <dithering_fragment>`,
         );
@@ -1635,7 +1649,7 @@ function createSeabedTerrainMaterial(
   });
   mat.name = deep ? 'ocean-star:deep-seabed-pbr' : 'ocean-star:seabed-pbr';
 
-  const uCausticStrength = { value: deep ? 0.62 : 0.58 };
+  const uCausticStrength = { value: deep ? 0.50 : 0.58 };
   const uCausticDepthOffset = { value: deep ? 18.0 : 0.0 };
   const uSeabedRefraction = { value: deep ? 0.76 : 1.0 };
   const uCausticMap = { value: causticMap };
@@ -1856,6 +1870,7 @@ function createSeabedTerrainMaterial(
            vec2 uvWet1   = vOsWorldPos.xz * 0.22;
            vec2 uvWet2   = mat2(0.6, 0.8, -0.8, 0.6) * vOsWorldPos.xz * 0.09 + vec2(0.52, 0.19);
            vec3 rockPos = vOsWorldPos;
+           ${deep ? `rockPos += vec3(macroB, macroA, macroB) * (trSteep * 4.0);` : ''}
            vec2 uvStone1 = rockPos.xz * 0.18;
            vec2 uvRock1  = rockPos.xz * 0.16;
 
@@ -1991,6 +2006,7 @@ function createSeabedTerrainMaterial(
            vec3 geomN = normalize(vOsWorldNormal);
            float steepN = 1.0 - smoothstep(0.58, 0.92, geomN.y);
            vec2 steepUv = abs(geomN.x) > abs(geomN.z) ? vOsWorldPos.zy : vOsWorldPos.xy;
+           ${deep ? 'steepUv += vec2(macroA, macroB) * 4.0;' : ''}
            vec3 nSand  = sampleDetailNormal(uSandNor,  vOsWorldPos.xz * 0.24, dRot * 0.76, 0.56);
            vec3 nWet   = sampleDetailNormal(uWetNor,   vOsWorldPos.xz * 0.26, dRot * 0.82, 0.62);
            vec3 nStone = mix(
@@ -2231,18 +2247,31 @@ function createSeabedTerrainMaterial(
            // Mid-far seabed geological relief so deep outer basins retain layered sandbars, rock shelves & seabed grain through mist
            {
              float bedFarPresence = smoothstep(12.0, 38.0, camDist);
+             // Use elevation on the canyon walls so the relief follows a vertical face.
+             vec2 bedUv = ${deep ? 'mix(vOsWorldPos.xz, vec2(dot(vOsWorldPos.xz, vec2(0.8, 0.6)), vOsWorldPos.y), steepN)' : 'vOsWorldPos.xz'};
              vec2 bedWarpV = vec2(
-               tFbm(vOsWorldPos.xz * 0.11 + vec2(1.2, -0.9)),
-               tFbm(vOsWorldPos.xz * 0.12 + vec2(-2.7, 3.4))
+               tFbm(bedUv * 0.11 + vec2(1.2, -0.9)),
+               tFbm(bedUv * 0.12 + vec2(-2.7, 3.4))
              );
-             vec2 bedWp = vOsWorldPos.xz + (bedWarpV - 0.5) * 6.0;
+             vec2 bedWp = bedUv + (bedWarpV - 0.5) * 6.0;
              float bedDune = sin((bedWp.x * 0.30 + bedWp.y * 0.24) * 3.14159);
-             float bedShelf = sin((vOsWorldPos.y * 1.05 + bedWarpV.x * 2.2) * 3.14159) * (0.45 + 0.55 * steepN);
+             float bedShelf = sin((vOsWorldPos.y * 1.05 + bedWarpV.x * 2.2${deep ? ' + steepN * bedWarpV.y * 4.0' : ''}) * 3.14159) * (0.45 + 0.55 * steepN);
              float bedGravel = (tFbm(bedWp * 0.58 + vec2(3.1, -2.4)) - 0.5) * 2.0;
              float bedMicro = (tFbm(bedWp * 1.55 - vec2(1.7, 2.8)) - 0.5) * 2.0;
              float bedRidge = (1.0 - abs((tFbm(bedWp * 0.36 + vec2(-4.2, 1.8)) - 0.5) * 2.0)) * 2.0 - 1.0;
              float bedRel = (bedDune * 0.18 + bedShelf * 0.16 + bedGravel * 0.34 + bedMicro * 0.30 + bedRidge * 0.24) * bedFarPresence;
              gl_FragColor.rgb *= clamp(1.0 + bedRel, 0.52, 1.52);
+             ${deep ? /* glsl */ `
+               // Shallow-angle light picks out the upstream slope of each sand ripple.
+               float sand = (wN.x + wN.y) * upFacing;
+               float current = dot(vOsWorldPos.xz, vec2(3.3, 11.0)) + 5.8 * bedMicro + 8.0 * bedGravel;
+               float ridge = smoothstep(0.36, 1.0, sin(current)) - 0.48 * smoothstep(0.0, 1.0, cos(current));
+               float sediment = smoothstep(-0.32, 0.15, bedGravel + bedMicro * 0.65 + wN.x * 0.42 - wN.y * 0.36);
+               vec3 silt = mix(vec3(0.62, 1.05, 1.21), vec3(1.59, 1.28, 0.89), sediment);
+               float grains = tNoise(vOsWorldPos.xz * 49.0) - 0.5;
+               silt *= 1.0 + (0.18 * ridge + 0.34 * grains * (1.0 - smoothstep(4.0, 12.0, camDist))) * distFade;
+               gl_FragColor.rgb *= mix(vec3(1.0), silt, sand);
+             ` : ''}
            }
            #include <dithering_fragment>`,
         );

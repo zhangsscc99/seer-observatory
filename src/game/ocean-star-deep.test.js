@@ -2795,6 +2795,232 @@ var OceanStarWalker = class {
     this.biome = biomeAt(this.x, this.z);
   }
 };
+var GOD_RAY_A46_SPEC = {
+  seed: 1330856246,
+  coreColorHex: 16769200,
+  edgeColorHex: 10475775,
+  minCoreCount: 8,
+  minClusterCount: 2,
+  minDepthLayers: 3,
+  minDiameterNormVariance: 0.25,
+  minTiltAngleVarianceDeg: 2,
+  minIntensityVariance: 0.15,
+  minEdgeGradientFrac: 0.15,
+  minPairwiseDiameterDiffPct: 5
+};
+function buildVolumetricGodRayLayout(seed = GOD_RAY_A46_SPEC.seed) {
+  const rng = mulberry32(seed);
+  const randRange = (lo, hi) => lo + (hi - lo) * rng();
+  const degToRad = (d) => d * Math.PI / 180;
+  const coreDiameters = [0.4, 0.43, 0.47, 0.52, 0.58, 0.66, 0.82, 1.04, 1.26, 1.46, 1.64, 1.8];
+  const coreTemplates = [
+    // Cluster 0: Primary Snell Sunbreak (center-left, fanning organically from overhead Snell window)
+    { clusterId: 0, depthLayer: "mid", diamIdx: 0, xBase: -4.6, xJitter: 0.45, zBase: -14.8, zJitter: 0.8, tiltOffsetDeg: -7.6, intensityBase: 1.54, edgeSoftness: 0.28 },
+    { clusterId: 0, depthLayer: "mid", diamIdx: 3, xBase: -2.8, xJitter: 0.45, zBase: -15.6, zJitter: 0.9, tiltOffsetDeg: -3.2, intensityBase: 1.66, edgeSoftness: 0.3 },
+    { clusterId: 0, depthLayer: "mid", diamIdx: 7, xBase: -6.1, xJitter: 0.55, zBase: -16.8, zJitter: 1, tiltOffsetDeg: -10.8, intensityBase: 1.32, edgeSoftness: 0.34 },
+    { clusterId: 0, depthLayer: "near", diamIdx: 11, xBase: -3.6, xJitter: 0.6, zBase: -9.2, zJitter: 0.9, tiltOffsetDeg: -1.4, intensityBase: 0.54, edgeSoftness: 0.5 },
+    { clusterId: 0, depthLayer: "far", diamIdx: 9, xBase: -1.2, xJitter: 0.55, zBase: -25.2, zJitter: 1.4, tiltOffsetDeg: 2.8, intensityBase: 0.4, edgeSoftness: 0.46 },
+    // Cluster 1: Secondary Terrace Sunbreak (fanning softly right-downward over warm stairs, wide open water gap from Cluster 0!)
+    { clusterId: 1, depthLayer: "mid", diamIdx: 1, xBase: 5, xJitter: 0.45, zBase: -15.6, zJitter: 0.8, tiltOffsetDeg: 7.4, intensityBase: 1.4, edgeSoftness: 0.3 },
+    { clusterId: 1, depthLayer: "mid", diamIdx: 5, xBase: 7.1, xJitter: 0.5, zBase: -17.6, zJitter: 1, tiltOffsetDeg: 11.6, intensityBase: 1.16, edgeSoftness: 0.34 },
+    { clusterId: 1, depthLayer: "near", diamIdx: 8, xBase: 4.4, xJitter: 0.55, zBase: -10.4, zJitter: 0.9, tiltOffsetDeg: 5.2, intensityBase: 0.46, edgeSoftness: 0.48 },
+    { clusterId: 1, depthLayer: "far", diamIdx: 10, xBase: 8.6, xJitter: 0.65, zBase: -26.8, zJitter: 1.5, tiltOffsetDeg: 12.4, intensityBase: 0.32, edgeSoftness: 0.46 },
+    // Cluster 2: Left Edge Afterglow (separated from Cluster 0 by breathing gap x ~ -11.5..-6.8)
+    { clusterId: 2, depthLayer: "mid", diamIdx: 2, xBase: -12.6, xJitter: 0.5, zBase: -18, zJitter: 1, tiltOffsetDeg: -13.2, intensityBase: 0.92, edgeSoftness: 0.35 },
+    { clusterId: 2, depthLayer: "near", diamIdx: 4, xBase: -11.4, xJitter: 0.55, zBase: -11.4, zJitter: 0.9, tiltOffsetDeg: -9.8, intensityBase: 0.5, edgeSoftness: 0.46 },
+    { clusterId: 2, depthLayer: "far", diamIdx: 6, xBase: -15, xJitter: 0.65, zBase: -25.4, zJitter: 1.4, tiltOffsetDeg: -11.4, intensityBase: 0.28, edgeSoftness: 0.48 }
+  ];
+  const baseSlantDeg = -1.5;
+  const shafts = [];
+  for (let i = 0; i < coreTemplates.length; i++) {
+    const t = coreTemplates[i];
+    const diam = coreDiameters[t.diamIdx];
+    const x = t.xBase + randRange(-t.xJitter, t.xJitter);
+    const z = t.zBase + randRange(-t.zJitter, t.zJitter);
+    const startY = randRange(16.6, 19.6);
+    const height = t.depthLayer === "near" ? randRange(16, 19.5) : t.depthLayer === "mid" ? randRange(18.2, 22.8) : randRange(21.5, 25.5);
+    const centerY = startY - height * 0.44;
+    const tiltDeg = baseSlantDeg + t.tiltOffsetDeg + randRange(-0.45, 0.45);
+    const tiltXDeg = randRange(-4.8, 4.8);
+    const depthWeight = t.depthLayer === "near" ? randRange(0.46, 0.62) : t.depthLayer === "mid" ? randRange(0.95, 1.32) : randRange(0.28, 0.44);
+    const intensity = Math.max(0.24, t.intensityBase + randRange(-0.08, 0.08));
+    const flickerFreqHz = Number(randRange(0.21, 0.49).toFixed(3));
+    const colorTemp = Number(randRange(-0.85, 0.95).toFixed(3));
+    const edgeSoftness = Number(clamp(t.edgeSoftness + randRange(-0.02, 0.03), 0.2, 0.54).toFixed(3));
+    shafts.push({
+      id: i,
+      scope: "core",
+      clusterId: t.clusterId,
+      depthLayer: t.depthLayer,
+      pos: [Number(x.toFixed(3)), Number(centerY.toFixed(3)), Number(z.toFixed(3))],
+      diameterScale: diam,
+      height: Number(height.toFixed(2)),
+      startY: Number(startY.toFixed(2)),
+      tiltDeg: Number(tiltDeg.toFixed(2)),
+      rotZ: Number(degToRad(tiltDeg).toFixed(4)),
+      rotX: Number(degToRad(tiltXDeg).toFixed(4)),
+      phase: Number(randRange(0, Math.PI * 2).toFixed(3)),
+      flickerFreqHz,
+      depthWeight: Number(depthWeight.toFixed(3)),
+      swayAmp: Number(randRange(0.18, 0.38).toFixed(3)),
+      intensity: Number(intensity.toFixed(3)),
+      colorTemp,
+      edgeSoftness
+    });
+  }
+  const midClusterCenters = [-Math.PI * 0.56, -Math.PI * 0.14, Math.PI * 0.28, Math.PI * 0.66];
+  for (let i = 0; i < 10; i++) {
+    const cIdx = i % midClusterCenters.length;
+    const ang = midClusterCenters[cIdx] + randRange(-0.18, 0.18);
+    const rad = randRange(29, 44.5);
+    const x = Math.sin(ang) * rad;
+    const z = 6 + Math.cos(ang) * rad;
+    const height = randRange(21.5, 27.5);
+    const startY = randRange(17.5, 21);
+    const diam = Number(randRange(0.95, 2.35).toFixed(2));
+    const tiltDeg = Math.sin(ang) * 9 + randRange(-7.5, 7.5);
+    const tiltXDeg = Math.cos(ang) * 7 + randRange(-4.5, 4.5);
+    shafts.push({
+      id: shafts.length,
+      scope: "mid360",
+      clusterId: 3 + cIdx,
+      depthLayer: i % 3 === 0 ? "near" : "mid",
+      pos: [Number(x.toFixed(2)), Number((startY - height * 0.44).toFixed(2)), Number(z.toFixed(2))],
+      diameterScale: diam,
+      height: Number(height.toFixed(2)),
+      startY: Number(startY.toFixed(2)),
+      tiltDeg: Number(tiltDeg.toFixed(2)),
+      rotZ: Number(degToRad(tiltDeg).toFixed(4)),
+      rotX: Number(degToRad(tiltXDeg).toFixed(4)),
+      phase: Number(randRange(0, Math.PI * 2).toFixed(3)),
+      flickerFreqHz: Number(randRange(0.2, 0.48).toFixed(3)),
+      depthWeight: Number(randRange(0.55, 0.92).toFixed(3)),
+      swayAmp: Number(randRange(0.24, 0.42).toFixed(3)),
+      intensity: Number(randRange(0.54, 1.05).toFixed(3)),
+      colorTemp: Number(randRange(-0.9, 0.85).toFixed(3)),
+      edgeSoftness: Number(randRange(0.32, 0.48).toFixed(3))
+    });
+  }
+  const farClusterCenters = [-Math.PI * 0.7, -Math.PI * 0.3, Math.PI * 0.12, Math.PI * 0.52, Math.PI * 0.86];
+  for (let i = 0; i < 10; i++) {
+    const cIdx = i % farClusterCenters.length;
+    const ang = farClusterCenters[cIdx] + randRange(-0.2, 0.2);
+    const rad = randRange(65, 100);
+    const x = Math.sin(ang) * rad;
+    const z = 6 + Math.cos(ang) * rad;
+    const height = randRange(33, 43);
+    const startY = randRange(24, 31);
+    const diam = Number(randRange(2.1, 3.85).toFixed(2));
+    const tiltDeg = Math.sin(ang) * 8 + randRange(-7, 7);
+    const tiltXDeg = Math.cos(ang) * 6 + randRange(-4, 4);
+    shafts.push({
+      id: shafts.length,
+      scope: "far360",
+      clusterId: 7 + cIdx,
+      depthLayer: "far",
+      pos: [Number(x.toFixed(2)), Number((startY - height * 0.44).toFixed(2)), Number(z.toFixed(2))],
+      diameterScale: diam,
+      height: Number(height.toFixed(2)),
+      startY: Number(startY.toFixed(2)),
+      tiltDeg: Number(tiltDeg.toFixed(2)),
+      rotZ: Number(degToRad(tiltDeg).toFixed(4)),
+      rotX: Number(degToRad(tiltXDeg).toFixed(4)),
+      phase: Number(randRange(0, Math.PI * 2).toFixed(3)),
+      flickerFreqHz: Number(randRange(0.2, 0.45).toFixed(3)),
+      depthWeight: Number(randRange(0.32, 0.56).toFixed(3)),
+      swayAmp: Number(randRange(0.32, 0.52).toFixed(3)),
+      intensity: Number(randRange(0.35, 0.72).toFixed(3)),
+      colorTemp: Number(randRange(-0.85, 0.65).toFixed(3)),
+      edgeSoftness: Number(randRange(0.4, 0.54).toFixed(3))
+    });
+  }
+  const dustMotes = [];
+  const coreShafts = shafts.filter((s) => s.scope === "core");
+  for (const shaft of coreShafts) {
+    const moteCount = shaft.depthLayer === "mid" ? 20 : shaft.depthLayer === "near" ? 16 : 9;
+    const halfH = shaft.height * 0.42;
+    const sinZ = Math.sin(shaft.rotZ);
+    const cosZ = Math.cos(shaft.rotZ);
+    for (let k = 0; k < moteCount; k++) {
+      const yFrac = randRange(-0.82, 0.78);
+      const localY = yFrac * halfH;
+      const coneRad = (0.55 + (0.5 - yFrac * 0.5) * 0.95) * shaft.diameterScale;
+      const r = Math.sqrt(rng()) * coneRad * 0.82;
+      const theta = rng() * Math.PI * 2;
+      const lx = Math.cos(theta) * r;
+      const lz = Math.sin(theta) * r;
+      const wx = shaft.pos[0] + lx * cosZ - localY * sinZ;
+      const wy = Math.max(1, Math.min(15.2, shaft.pos[1] + lx * sinZ + localY * cosZ));
+      const wz = shaft.pos[2] + lz;
+      dustMotes.push({
+        shaftId: shaft.id,
+        x: Number(wx.toFixed(3)),
+        y: Number(wy.toFixed(3)),
+        z: Number(wz.toFixed(3)),
+        size: Number(randRange(0.036, 0.095).toFixed(3)),
+        phase: Number(randRange(0, Math.PI * 2).toFixed(3)),
+        twinkleHz: Number(randRange(0.28, 0.85).toFixed(3)),
+        warmth: Number(clamp(0.55 + shaft.colorTemp * 0.25 + randRange(-0.15, 0.15), 0.15, 1).toFixed(3))
+      });
+    }
+  }
+  const stats = analyzeGodRayLayout(shafts, dustMotes.length, seed);
+  return { shafts, dustMotes, stats };
+}
+function analyzeGodRayLayout(shafts, dustMoteCount, seed = GOD_RAY_A46_SPEC.seed) {
+  const core = shafts.filter((s) => s.scope === "core");
+  const n = Math.max(1, core.length);
+  const diams = core.map((s) => s.diameterScale);
+  const meanDiam = diams.reduce((a, b) => a + b, 0) / n;
+  const normDiams = diams.map((d) => d / Math.max(1e-5, meanDiam));
+  const diamNormVar = normDiams.reduce((a, x) => a + (x - 1) ** 2, 0) / n;
+  const diamNormStd = Math.sqrt(diamNormVar);
+  let minPairDiff = Infinity;
+  for (let i = 0; i < diams.length; i++) {
+    for (let j = i + 1; j < diams.length; j++) {
+      const rel = Math.abs(diams[i] - diams[j]) / Math.max(diams[i], diams[j], 1e-5);
+      if (rel < minPairDiff) minPairDiff = rel;
+    }
+  }
+  if (!Number.isFinite(minPairDiff)) minPairDiff = 0;
+  const tilts = core.map((s) => s.tiltDeg);
+  const meanTilt = tilts.reduce((a, b) => a + b, 0) / n;
+  const tiltVar = tilts.reduce((a, t) => a + (t - meanTilt) ** 2, 0) / n;
+  const tiltStd = Math.sqrt(tiltVar);
+  const ints = core.map((s) => s.intensity);
+  const meanInt = ints.reduce((a, b) => a + b, 0) / n;
+  const intVar = ints.reduce((a, v) => a + (v - meanInt) ** 2, 0) / n;
+  const intStd = Math.sqrt(intVar);
+  const intNormVar = ints.reduce((a, v) => a + (v / Math.max(1e-5, meanInt) - 1) ** 2, 0) / n;
+  const clusters = new Set(core.map((s) => s.clusterId));
+  const layers = Array.from(new Set(core.map((s) => s.depthLayer)));
+  const minEdgeSoftness = core.reduce((m, s) => Math.min(m, s.edgeSoftness), 1);
+  const minFreq = core.reduce((m, s) => Math.min(m, s.flickerFreqHz), Infinity);
+  const maxFreq = core.reduce((m, s) => Math.max(m, s.flickerFreqHz), 0);
+  return {
+    seed,
+    coreCount: core.length,
+    totalCount: shafts.length,
+    clusterCount: clusters.size,
+    depthLayers: layers,
+    diameterMin: Number(Math.min(...diams).toFixed(3)),
+    diameterMax: Number(Math.max(...diams).toFixed(3)),
+    diameterNormVariance: Number(diamNormVar.toFixed(4)),
+    diameterNormStd: Number(diamNormStd.toFixed(4)),
+    minPairwiseDiameterDiffPct: Number((minPairDiff * 100).toFixed(2)),
+    tiltAngleVarianceDeg: Number(tiltVar.toFixed(2)),
+    tiltAngleStdDeg: Number(tiltStd.toFixed(2)),
+    tiltRangeDeg: [Number(Math.min(...tilts).toFixed(2)), Number(Math.max(...tilts).toFixed(2))],
+    intensityVariance: Number(intVar.toFixed(4)),
+    intensityStd: Number(intStd.toFixed(4)),
+    intensityNormVariance: Number(intNormVar.toFixed(4)),
+    minEdgeSoftnessFrac: Number(minEdgeSoftness.toFixed(3)),
+    flickerFreqRangeHz: [Number(minFreq.toFixed(3)), Number(maxFreq.toFixed(3))],
+    dustMoteCount,
+    coreColorHex: GOD_RAY_A46_SPEC.coreColorHex,
+    edgeColorHex: GOD_RAY_A46_SPEC.edgeColorHex
+  };
+}
 
 // src/game/space.ts
 var DEEP_WATER = {
@@ -2805,8 +3031,9 @@ var DEEP_WATER = {
   chunkSizeM: 24,
   skirtDepthM: 6,
   segments: [48, 24, 12],
-  horizon: { scale: [0.52, 0.67, 0.58], offset: [0, -8.7, -4.5], yaw: Math.PI },
-  ridge: { scale: [0.69, 0.88, 0.76], offset: [0, -13.2, -33.5] },
+  // Keep the bottom edges of the backdrop behind the canyon rim even at floor level.
+  horizon: { scale: [0.64, 0.67, 0.87], offset: [0, -8.7, -4.5], yaw: Math.PI },
+  ridge: { scale: [0.69, 0.88, 0.76], offset: [0, -13.2, -49] },
   spawn: { x: 0, z: 16.5, heading: Math.PI },
   seabedMinY: -31,
   stairway: { x: 3.6, z: 16.5, width: 1.8, run: 1.15, rises: [0.24, 0.48, 0.72, 0.48, 0.24] },
@@ -2936,8 +3163,120 @@ var reefAssets = [
   reef("deep-west-kelp", "seaweed-green", -6.2, -2.9, 1.35, 2.7, 1.8, 0.52),
   reef("deep-west-spire-kelp", "seaweed-green", -4.45, -9.1, 1.25, 1.5, 1.65, 0.52),
   reef("deep-east-kelp", "seaweed-green", 5.65, 4.8, 1.25, 2.6, 1.6, 0.55),
+  reef("deep-left-table-kelp", "seaweed-green", -8.4, 6.25, 1.45, 2.1, 1.45, 0.34, { y: slabTop("deep-left-rune-table") - 0.1 }),
+  reef("deep-right-table-kelp", "seaweed-green", 7.82, 9.65, 1.6, 2.3, 1.45, -0.67, { y: slabTop("deep-crystal-ledge") - 0.1 }),
   reef("deep-east-rim-kelp", "seaweed-green", 10.85, -9, 1.4, 2, 1.45, -0.58, { y: slabTop("deep-right-rune-table") - 0.18 })
 ];
+var OUTLINE = [
+  [-0.32, 0.5],
+  [0.32, 0.5],
+  [0.5, 0.26],
+  [0.49, -0.29],
+  [0.21, -0.5],
+  [-0.28, -0.49],
+  [-0.5, -0.21],
+  [-0.5, 0.29]
+];
+var PROFILES = {
+  spire: [
+    [0, 1.14, 1.02, 0],
+    [0.15, 0.93, 0.92, -0.04],
+    [0.42, 0.88, 0.81, 0.05],
+    [0.5, 0.73, 0.72, 0.08],
+    [0.74, 0.64, 0.6, 0.12],
+    [0.92, 0.34, 0.39, 0.19],
+    [1, 0.07, 0.13, 0.26]
+  ],
+  broken: [
+    [0, 1.13, 1.12, 0],
+    [0.24, 0.9, 0.86, 0],
+    [0.53, 0.76, 0.75, -0.1],
+    [0.75, 0.91, 0.89, -0.09],
+    [1, 0.78, 0.77, -0.15]
+  ],
+  obelisk: [
+    [0, 0.67, 0.83, 0],
+    [0.17, 0.77, 0.75, -0.08],
+    [0.27, 0.49, 0.56, -0.03],
+    [0.38, 0.59, 0.61, 0],
+    [0.48, 1.03, 0.87, 0],
+    [0.69, 1.03, 0.87, 0],
+    [0.74, 0.77, 0.71, 0],
+    [0.8, 1.18, 1.12, 0.02],
+    [0.91, 1.23, 0.96, 0.01],
+    [1, 0.49, 0.4, 0.06]
+  ],
+  slab: [
+    [0, 0.61, 0.6, 0],
+    [0.3, 0.75, 0.72, 0.04],
+    [0.83, 1, 1.02, 0.02],
+    [0.97, 1.03, 1.02, 0],
+    [1, 0.9, 0.9, 0]
+  ]
+};
+var deepStoneSeed = (index) => index * 2.39996;
+function deepStoneRings(shape, seed = 0) {
+  const profile = PROFILES[shape];
+  return profile.map(([y, sx, sz, lean], ringIndex) => OUTLINE.map(([x, z], corner) => {
+    const brokenTop = shape === "broken" && ringIndex === profile.length - 1 ? (Math.sin(corner * 1.6) - 1) * 0.075 : 0;
+    const joint = (shape === "spire" || shape === "broken") && ringIndex !== 0 ? Math.sin(ringIndex * 4.1 + corner * 3.4 + seed) * 0.067 : 0;
+    return [x * sx + lean + joint, y + brokenTop + joint * 0.42, z * sz + joint];
+  }));
+}
+function deepPlateCorals() {
+  const random = mulberry32(9511);
+  const colonies = [];
+  for (const [index, stone] of columns.entries()) {
+    if (stone.shape === "obelisk") continue;
+    const slab = stone.shape === "slab";
+    const rings = deepStoneRings(stone.shape, deepStoneSeed(index));
+    const cos = Math.cos(stone.turn), sin = Math.sin(stone.turn);
+    for (const face of [0, stone.pos.x < 0 ? 1 : 7, stone.pos.x < 0 ? 2 : 6]) {
+      const flank = stone.id.endsWith("cliff-flank") && face === 0;
+      if (!slab && !flank && random() < 0.38) continue;
+      for (let group = 0; group < (slab || stone.height < 10 ? 1 : 2); group++) {
+        const ring = slab ? 1 : flank ? group : group + (random() < 0.5 ? 0 : 2);
+        const a = rings[ring][face], b = rings[ring][(face + 1) % rings[ring].length];
+        const c = rings[ring + 1][face], d = rings[ring + 1][(face + 1) % rings[ring].length];
+        const start = 0.08 + random() * 0.46;
+        const centre = flank ? group ? 0.06 : 0.51 : 0.19 + random() * 0.5;
+        const count = 3 + Math.floor(random() * 4);
+        for (let i = 0; i < count; i++) {
+          const u = start + random() * 0.4;
+          const v = centre + 0.25 * i / count + random() * 0.05;
+          const t = Math.max(0, u + v - 1);
+          const point = a.map((n, k) => n * (1 - u - v + t) + b[k] * (u - t) + c[k] * (v - t) + d[k] * t);
+          const x = point[0] * stone.width, z = point[2] * stone.depth;
+          const size = Math.min(stone.width * 0.24, 0.74) * (0.35 + random() * 0.8);
+          colonies.push({
+            pos: {
+              x: stone.pos.x + x * cos + z * sin,
+              y: stone.pos.y + point[1] * stone.height,
+              z: stone.pos.z + z * cos - x * sin
+            },
+            scale: { x: size, y: size * (0.7 + random() * 0.6), z: size * 0.87 },
+            turn: random() * Math.PI * 2
+          });
+        }
+      }
+    }
+  }
+  for (const { pos, kind, scale } of DEEP_ACCENTS) {
+    if (pos.y - deepTerrainHeightAt(pos.x, pos.z) < 1) continue;
+    const count = kind.endsWith("coral") ? 5 : 8;
+    for (let i = 0; i < count; i++) {
+      const angle = i * 2.4;
+      const radius = scale.x * (0.22 + random() * 0.23);
+      const size = 0.12 + random() * 0.28;
+      colonies.push({
+        pos: { x: pos.x + Math.cos(angle) * radius, y: pos.y + 0.039, z: pos.z + Math.sin(angle) * radius },
+        scale: { x: size, y: size * 1.6, z: size * 0.86 },
+        turn: angle
+      });
+    }
+  }
+  return colonies.filter(({ pos, scale }) => pos.y > deepTerrainHeightAt(pos.x, pos.z) && pos.y < OCEAN_STAR.waterSurfaceY && DEEP_PICKUP_SITES.every(({ x, z }) => Math.hypot(pos.x - x, pos.z - z) > scale.x + 0.85));
+}
 function accent(id, kind, x, z, width, height, turn, slab) {
   const y = slab ? slabTop(slab) - 0.035 : deepTerrainHeightAt(x, z) - 0.05;
   return { id, kind, pos: { x, y, z }, scale: { x: width, y: height, z: width }, turn };
@@ -2954,6 +3293,8 @@ var DEEP_ACCENTS = [
   accent("deep-column-pink", "pink-coral", -3.85, -23.1, 1.67, 1.63, -0.15),
   accent("deep-fissure-coral", "purple-coral", 2.3, -25.5, 1.57, 1.55, 0.56),
   accent("deep-arch-purple", "purple-coral", 2.72, -4.5, 1.16, 1.46, -0.47),
+  accent("deep-left-table-fringe", "purple-coral", -6.28, 6.46, 0.97, 0.82, 0.2, "deep-left-rune-table"),
+  accent("deep-right-table-fringe", "purple-coral", 7.52, 11.15, 1.12, 0.86, 0.63, "deep-crystal-ledge"),
   accent("deep-rift-purple", "purple-coral", 6.15, -33.4, 1.41, 1.64, 0.81),
   accent("deep-left-table-blue", "blue-crystal", -6.78, 5.95, 1.16, 1.46, 0.36, "deep-left-rune-table"),
   accent("deep-right-shelf-blue", "blue-crystal", 6.76, 8.9, 1.32, 2.05, -0.54, "deep-crystal-ledge"),
@@ -3104,6 +3445,21 @@ function buildDeepSeabedProps(shallow, colliders, steps) {
       break;
     }
   }
+  const rubble = localProps.filter(({ kind }) => kind === "pebble");
+  const shells = localProps.filter(({ kind }) => kind === "seashell");
+  for (let drift = 0; drift < 30; drift++) {
+    const head = 18 - drift * 1.85 + random();
+    const side = drift % 2 ? -1 : 1;
+    const bank = 1.55 + random() * 1.45;
+    for (let i = 0; i < 7; i++) {
+      const z = head + random() * 1.85;
+      const x = deepChannelCenter(z) + side * (bank + (random() - 0.5) * 1.25);
+      if (!canPlace(x, z, 0.19) || z < DEEP_FISSURE.headZ && Math.abs(x - deepFissureCenter(z)) < 1.5) continue;
+      const pool = i === 0 ? shells : i < 3 ? seagrass : rubble;
+      const size = pool === shells ? 0.86 : 0.38 + random() * 0.42;
+      place(pool[Math.floor(random() * pool.length)], `drift-${drift}-${i}`, x, z, size, "near");
+    }
+  }
   return placements;
 }
 var fishGlyph = [
@@ -3132,7 +3488,7 @@ var DEEP_WATER_RUNES = [
       [[0, 0.92], [0.28, 0.6], [0, 0.3], [-0.28, 0.6], [0, 0.92]],
       [[0, 0.28], [0.32, -0.1], [0, -0.48], [-0.32, -0.1], [0, 0.28]],
       [[0, -0.48], [0, -1.02]],
-      [[-0.85, 0.42], [-0.67, -0.08], [-0.31, -0.43], [0, -0.6], [0.31, -0.43], [0.67, -0.08], [0.85, 0.42]]
+      [[-0.62, 0.42], [-0.55, -0.08], [-0.31, -0.43], [0, -0.6], [0.31, -0.43], [0.55, -0.08], [0.62, 0.42]]
     ]
   },
   {
@@ -3316,16 +3672,22 @@ var DEEP_WATER_CAPTURE_VIEWS = {
 var DEEP_WATER_LIFE = {
   sunPosition: [-23, 123.7, 29],
   shafts: [
-    { x: 0.4, z: -12, bottom: -24.2, radius: 1.02, tilt: 0.13, strength: 1.48 },
-    { x: 6.5, z: -13.5, bottom: -26, radius: 1.18, tilt: 0.11, strength: 1.43 },
-    { x: -7.6, z: -4.3, bottom: -24.5, radius: 0.79, tilt: 0.105, strength: 1.24 },
+    { x: 0.4, z: -12, bottom: -24.2, radius: 1.42, tilt: 0.13, strength: 1.76 },
+    { x: 6.5, z: -13.5, bottom: -26, radius: 1.52, tilt: 0.11, strength: 1.62 },
+    { x: -7.6, z: -4.3, bottom: -24.5, radius: 1.16, tilt: 0.105, strength: 1.54 },
     { x: 5.2, z: -28.8, bottom: -28.3, radius: 0.98, tilt: 0.16, strength: 1.37 },
     { x: -4.9, z: -33, bottom: -28, radius: 0.75, tilt: 0.075, strength: 1.32 }
   ],
   shaftPriority: [0, 3, 8, 5, 7, 12, 22, 10],
   shaftSpread: { x: 0.6, z: 0.83, offsetZ: -8 },
-  motes: { count: 248, halfWidth: 11, maxLift: 19 },
+  motes: { count: 384, halfWidth: 11, maxLift: 19 },
   bubbleVents: [
+    { x: -4.8, z: 13.3, spanY: 15, count: 18, biome: "south" },
+    { x: 4.6, z: 6.5, spanY: 17, count: 17, biome: "east" },
+    { x: -6.9, z: 1.2, spanY: 17, count: 17, biome: "core" },
+    { x: 2.2, z: -6.5, spanY: 20, count: 20, biome: "core", sand: true },
+    { x: 1.9, z: -17.1, spanY: 26, count: 19, biome: "north" },
+    { x: -3.3, z: -33.2, spanY: 28, count: 19, biome: "north" },
     { x: -6, z: 8.6, spanY: 16, count: 10, biome: "south" },
     { x: 5.2, z: 0.1, spanY: 24, count: 11, biome: "east" },
     { x: -4.7, z: -17.7, spanY: 28, count: 12, biome: "north" },
@@ -3336,6 +3698,56 @@ var DEEP_WATER_LIFE = {
     { x: -3.1, z: -26.4, spanY: 22, count: 9, biome: "north", sand: true }
   ]
 };
+function buildDeepGodRayLayout() {
+  const source = buildVolumetricGodRayLayout();
+  const { shaftPriority, shafts: featured, shaftSpread } = DEEP_WATER_LIFE;
+  const priorities = new Set(shaftPriority);
+  const ordered = [...shaftPriority.map((index) => source.shafts[index]), ...source.shafts.filter((shaft) => !priorities.has(shaft.id))];
+  const shafts = ordered.map((shaft, id) => {
+    const site = featured.at(id);
+    const x = site?.x ?? shaft.pos[0] * shaftSpread.x;
+    const z = site?.z ?? shaft.pos[2] * shaftSpread.z + shaftSpread.offsetZ;
+    const startY = site ? OCEAN_STAR.waterSurfaceY : shaft.startY;
+    const bottom = site?.bottom ?? deepTerrainHeightAt(x, z) + 0.6;
+    const height = Math.max(11, startY - bottom);
+    return {
+      ...shaft,
+      id,
+      pos: [x, startY - height * 0.5, z],
+      startY,
+      height,
+      diameterScale: site?.radius ?? shaft.diameterScale * 0.74,
+      rotX: site?.tilt ?? shaft.rotX,
+      rotZ: site ? -site.tilt * 0.51 : shaft.rotZ,
+      intensity: site?.strength ?? shaft.intensity * 0.39,
+      colorTemp: clamp(shaft.colorTemp * 0.48 - 0.55, -1, 1)
+    };
+  });
+  const random = mulberry32(9503);
+  const dustMotes = shafts.slice(0, shaftPriority.length).flatMap((shaft) => {
+    const count = shaft.id < 3 ? 66 : 22;
+    return Array.from({ length: count }, (_, i) => {
+      const fraction = (i + random()) / count;
+      const h = (fraction - 0.5) * shaft.height * 0.94;
+      const radius = Math.sqrt(random()) * shaft.diameterScale * (1.35 - fraction * 0.7);
+      const theta = random() * 2 * Math.PI;
+      const x = radius * Math.cos(theta);
+      const z = radius * Math.sin(theta);
+      const y = x * Math.sin(shaft.rotZ) + h * Math.cos(shaft.rotZ);
+      return {
+        shaftId: shaft.id,
+        x: shaft.pos[0] + x * Math.cos(shaft.rotZ) - h * Math.sin(shaft.rotZ),
+        y: shaft.pos[1] + y * Math.cos(shaft.rotX) - z * Math.sin(shaft.rotX),
+        z: shaft.pos[2] + y * Math.sin(shaft.rotX) + z * Math.cos(shaft.rotX),
+        size: 0.028 + random() * 0.048,
+        phase: random() * Math.PI * 2,
+        twinkleHz: 0.28 + random() * 0.57,
+        warmth: 0.1 + random() * 0.32
+      };
+    });
+  });
+  return { shafts, dustMotes, stats: analyzeGodRayLayout(shafts, dustMotes.length) };
+}
 var DEEP_FISH_SCHOOLS = [
   {
     id: "canyon-mouth",
@@ -3687,4 +4099,25 @@ test("A91 reuses shallow seabed props at equal or higher density over the canyon
   }
   assert.ok(deepProps.every(({ pos, anchor }) => !anchor && pos.y === deepTerrainHeightAt(pos.x, pos.z)));
   assert.ok(DEEP_PICKUP_SITES.every((site) => deepProps.every(({ pos }) => Math.hypot(pos.x - site.x, pos.z - site.z) > 0.85)));
+});
+test("A95 deep particle populations match the shallows and light dust follows its beam", () => {
+  const shallow = OCEAN_STAR_SCENES["ocean-star"].buildWorld();
+  assert.ok(world.atmosphere.moteCount >= shallow.atmosphere.moteCount);
+  assert.ok(world.atmosphere.bubbleCount >= shallow.atmosphere.bubbleCount);
+  const { shafts, dustMotes } = buildDeepGodRayLayout();
+  assert.ok(dustMotes.length >= buildVolumetricGodRayLayout().dustMotes.length);
+  for (const [i, mote] of dustMotes.entries()) {
+    const shaft = shafts[mote.shaftId];
+    assert.ok(i === 0 || mote.shaftId >= dustMotes[i - 1].shaftId);
+    assert.ok(Math.abs(mote.y - shaft.pos[1]) < shaft.height / 2);
+  }
+});
+test("A95 plate coral colonies are deterministic, submerged and clear of the pickup sites", () => {
+  const plates = deepPlateCorals();
+  assert.ok(plates.length > 0);
+  assert.deepEqual(plates, deepPlateCorals());
+  for (const { pos, scale } of plates) {
+    assert.ok(pos.y < OCEAN_STAR.waterSurfaceY && pos.y > deepTerrainHeightAt(pos.x, pos.z));
+    assert.ok(DEEP_PICKUP_SITES.every(({ x, z }) => Math.hypot(pos.x - x, pos.z - z) > scale.x + 0.85));
+  }
 });

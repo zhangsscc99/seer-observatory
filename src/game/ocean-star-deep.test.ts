@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildDeepWildSpawns, registerDeepWildSpecies } from './deep-wildlife.ts';
 import {
-  OCEAN_STAR, OceanStarWalker, isSlopeWalkable, overlapsCollider, resolveCollisions,
+  OCEAN_STAR, OceanStarWalker, buildVolumetricGodRayLayout, isSlopeWalkable, overlapsCollider, resolveCollisions,
   supportHeightAt, worldTerrainSlopeAt,
 } from './ocean-star.ts';
 import { OCEAN_STAR_SCENES } from './ocean-star-scenes.ts';
 import {
   DEEP_ACCENTS, DEEP_ECOLOGY_BANDS, DEEP_LANDMARK_GROUPS, DEEP_PICKUP_REACH, DEEP_PICKUP_SITES, DEEP_SEABED_SCATTER_AREA, DEEP_WATER,
-  DEEP_WATER_LANDMARKS, DEEP_WILD_SLOTS, deepTerrainHeightAt, deepTerrainMaterialWeightsAt,
+  DEEP_WATER_LANDMARKS, DEEP_WILD_SLOTS, buildDeepGodRayLayout, deepPlateCorals, deepTerrainHeightAt, deepTerrainMaterialWeightsAt,
 } from './space.ts';
 
 const world = OCEAN_STAR_SCENES.deep.buildWorld();
@@ -207,4 +207,27 @@ test('A91 reuses shallow seabed props at equal or higher density over the canyon
   }
   assert.ok(deepProps.every(({ pos, anchor }) => !anchor && pos.y === deepTerrainHeightAt(pos.x, pos.z)));
   assert.ok(DEEP_PICKUP_SITES.every((site) => deepProps.every(({ pos }) => Math.hypot(pos.x - site.x, pos.z - site.z) > 0.85)));
+});
+
+test('A95 deep particle populations match the shallows and light dust follows its beam', () => {
+  const shallow = OCEAN_STAR_SCENES['ocean-star'].buildWorld();
+  assert.ok(world.atmosphere.moteCount >= shallow.atmosphere.moteCount);
+  assert.ok(world.atmosphere.bubbleCount >= shallow.atmosphere.bubbleCount);
+  const { shafts, dustMotes } = buildDeepGodRayLayout();
+  assert.ok(dustMotes.length >= buildVolumetricGodRayLayout().dustMotes.length);
+  for (const [i, mote] of dustMotes.entries()) {
+    const shaft = shafts[mote.shaftId];
+    assert.ok(i === 0 || mote.shaftId >= dustMotes[i - 1].shaftId);
+    assert.ok(Math.abs(mote.y - shaft.pos[1]) < shaft.height / 2);
+  }
+});
+
+test('A95 plate coral colonies are deterministic, submerged and clear of the pickup sites', () => {
+  const plates = deepPlateCorals();
+  assert.ok(plates.length > 0);
+  assert.deepEqual(plates, deepPlateCorals());
+  for (const { pos, scale } of plates) {
+    assert.ok(pos.y < OCEAN_STAR.waterSurfaceY && pos.y > deepTerrainHeightAt(pos.x, pos.z));
+    assert.ok(DEEP_PICKUP_SITES.every(({ x, z }) => Math.hypot(pos.x - x, pos.z - z) > scale.x + 0.85));
+  }
 });

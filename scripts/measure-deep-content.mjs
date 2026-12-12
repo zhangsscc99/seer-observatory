@@ -1,4 +1,5 @@
 // A81/A82 visual gate and contact sheet. --a91-a92 checks shared scenery and captures the delivery views.
+// --a95 captures the five fixed canyon views and equal-height comparison, then checks particle parity.
 // Use --baseline with SEER_DIST pointing to the pre-A81 build.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -12,19 +13,20 @@ import { chromium } from 'playwright';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const shots = resolve(root, 'docs/reference/oceanstar/shots/a81-a82');
 const baseline = process.argv.includes('--baseline');
-const delivery = process.argv.includes('--a91-a92');
+const polish = process.argv.includes('--a95');
+const delivery = polish || process.argv.includes('--a91-a92');
 assert.ok(!(baseline && delivery), 'Select one deep-water capture mode');
 const output = resolve(process.env.SEER_DEEP_OUT ?? (baseline ? resolve(root, 'data/a81-baseline') :
-  delivery ? resolve(shots, '../a91-a92') : shots));
+  delivery ? resolve(shots, polish ? '../a95' : '../a91-a92') : shots));
 const dist = resolve(process.env.SEER_DIST ?? resolve(root, 'dist'));
 const { outputFiles: [layout] } = await build({
   stdin: { resolveDir: root, contents: `
-    export { DEEP_WATER_CAPTURE_VIEWS, DEEP_WATER_DELIVERY_VIEWS, SHALLOW_SURFACE_CAPTURE_VIEW, deepTerrainHeightAt } from './src/game/space.ts';
+    export { DEEP_WATER_CAPTURE_VIEWS, DEEP_WATER_DELIVERY_VIEWS, DEEP_SEABED_SCATTER_AREA, SHALLOW_SURFACE_CAPTURE_VIEW, deepTerrainHeightAt } from './src/game/space.ts';
     export { terrainHeightAt } from './src/game/ocean-star.ts';
   ` },
   bundle: true, format: 'esm', write: false,
 });
-const { DEEP_WATER_CAPTURE_VIEWS, DEEP_WATER_DELIVERY_VIEWS, SHALLOW_SURFACE_CAPTURE_VIEW, deepTerrainHeightAt, terrainHeightAt } =
+const { DEEP_WATER_CAPTURE_VIEWS, DEEP_WATER_DELIVERY_VIEWS, DEEP_SEABED_SCATTER_AREA, SHALLOW_SURFACE_CAPTURE_VIEW, deepTerrainHeightAt, terrainHeightAt } =
   await import(`data:text/javascript;base64,${Buffer.from(layout.contents).toString('base64')}`);
 const portrait = { width: 390, height: 844 };
 const landscape = { width: 1280, height: 720 };
@@ -198,6 +200,30 @@ async function compareViews(page, reference, current, labels) {
   }, { reference, current, labels });
 }
 
+async function measureWorld(page) {
+  return page.evaluate((area) => {
+    const { oceanStar, scene } = window.__seer;
+    const world = oceanStar.getWorldBuildReport();
+    if (!area) return world;
+    const life = scene === 'deep' ? oceanStar.deepLook : undefined;
+    const inside = (x, z) => x >= area.minX && x < area.maxX && z >= area.minZ && z < area.maxZ;
+    // Compare emitter/seed positions, independent of current frustum or animation phase.
+    function countPoints({ geometry }) {
+      const p = geometry.attributes.position;
+      const { start, count } = geometry.drawRange;
+      let total = 0;
+      for (let i = start; i < Math.min(p.count, start + count); i++) if (inside(p.getX(i), p.getZ(i))) total++;
+      return total;
+    }
+    world.areaParticles = {
+      motes: countPoints(life?.motes.points ?? oceanStar.motes),
+      rayDust: countPoints(life?.rays.dustPoints ?? oceanStar.godRayDustPoints),
+      bubbles: (life?.bubbles.items ?? oceanStar.bubbleItems).filter(({ ventX, ventZ }) => inside(ventX, ventZ)).length,
+    };
+    return world;
+  }, polish ? DEEP_SEABED_SCATTER_AREA : null);
+}
+
 function verifySharedWorld(report) {
   const { shallow, deep } = report.worlds;
   assert.equal(shallow.areaM2, deep.areaM2);
@@ -209,6 +235,14 @@ function verifySharedWorld(report) {
     `${deep.transparentSystems.length} deep / ${shallow.transparentSystems.length} shallow transparent systems`);
   for (const world of [deep, shallow]) {
     assert.ok(world.fishSchools > 0 && Object.values(world.particles).every((count) => Number.isFinite(count) && count > 0));
+  }
+  if (polish) {
+    for (const key of ['motes', 'rayDust', 'bubbles']) {
+      assert.ok(deep.areaParticles[key] >= shallow.areaParticles[key] && shallow.areaParticles[key] > 0,
+        `${key} in ${deep.areaM2} m²: ${deep.areaParticles[key]} deep / ${shallow.areaParticles[key]} shallow`);
+      assert.ok(deep.particles[key] >= shallow.particles[key],
+        `${key}: ${deep.particles[key]} deep / ${shallow.particles[key]} shallow`);
+    }
   }
   assert.equal(deep.contactShadows.drawCalls, 2);
   assert.ok(deep.contactShadows.radial >= 140 && deep.contactShadows.linear >= 10);
@@ -281,14 +315,14 @@ try {
   });
   await open(page, url, 'ocean-star');
   const shallowComparison = delivery ? await capture(page, landscape, sameShallowCamera) : undefined;
-  if (delivery) report.worlds = { shallow: await page.evaluate(() => window.__seer.oceanStar.getWorldBuildReport()) };
+  if (delivery) report.worlds = { shallow: await measureWorld(page) };
   for (const [orientation, viewport] of Object.entries({ portrait, landscape })) {
     const { metrics } = await capture(page, viewport, null);
     report.shallow[orientation] = metrics;
   }
   report.shallow.surface = (await capture(page, portrait, SHALLOW_SURFACE_CAPTURE_VIEW)).metrics;
   await open(page, url, 'deep');
-  if (delivery) report.worlds.deep = await page.evaluate(() => window.__seer.oceanStar.getWorldBuildReport());
+  if (delivery) report.worlds.deep = await measureWorld(page);
   Object.assign(report, await page.evaluate(() => {
     const { oceanStar, post } = window.__seer;
     const gl = post.renderer.getContext();
@@ -318,11 +352,27 @@ try {
     failures = verifyLook(report, JSON.parse(await readFile(referencePath, 'utf8')));
     if (delivery) {
       const overview = await capture(page, landscape, DEEP_WATER_DELIVERY_VIEWS.overview);
-      const seabed = await capture(page, portrait, DEEP_WATER_DELIVERY_VIEWS.seabed);
-      const deliveryViews = {
-        '01-deep-overview': overview.png, '02-seabed-detail': seabed.png,
-        '03-obelisk': images.get('02-obelisk'), '04-pickup': images.get('04-pickup'),
-      };
+      const deliveryViews = {};
+      if (polish) {
+        const views = {
+          '01-overview': overview,
+          '02-seabed': await capture(page, landscape, DEEP_WATER_DELIVERY_VIEWS.seabed),
+          '03-obelisk': await capture(page, landscape, DEEP_WATER_CAPTURE_VIEWS['02-obelisk']),
+          '04-distance': await capture(page, landscape, DEEP_WATER_CAPTURE_VIEWS.landscape),
+          '06-wall': await capture(page, landscape, DEEP_WATER_DELIVERY_VIEWS.wall),
+        };
+        report.polish = {};
+        for (const [name, { png, metrics }] of Object.entries(views)) {
+          deliveryViews[name] = png;
+          report.polish[name] = metrics;
+        }
+      } else {
+        const seabed = await capture(page, portrait, DEEP_WATER_DELIVERY_VIEWS.seabed);
+        Object.assign(deliveryViews, {
+          '01-deep-overview': overview.png, '02-seabed-detail': seabed.png,
+          '03-obelisk': images.get('02-obelisk'), '04-pickup': images.get('04-pickup'),
+        });
+      }
       for (const [file, png] of Object.entries(deliveryViews)) {
         await writeFile(resolve(output, `${file}.png`), Buffer.from(png, 'base64'));
       }
@@ -331,7 +381,7 @@ try {
       report.sameCamera = { fov, from, to, shallowVerticalOffsetM: terrainOffset, shallow: shallowComparison.metrics,
         deep: overview.metrics };
       verifySharedWorld(report);
-      await capturePanel(page, url);
+      if (!polish) await capturePanel(page, url);
     } else {
       const reference = await readFile(resolve(root, 'docs/reference/oceanstar/REF8-deepwater-bright.png'), 'base64');
       const comparison = await compareViews(page, reference, images.get('landscape'), ['REF8', 'A81 / A82 · 海洋星深水区']);
@@ -342,7 +392,7 @@ try {
   await writeFile(resolve(output, baseline ? 'baseline.json' : 'measurements.json'), JSON.stringify(report, null, 2) + '\n');
   console.log(report.gpu, JSON.stringify(report.fog), `visibility=${report.visibilityM}m`, 'shallow', JSON.stringify(report.shallow));
   assert.deepEqual(failures, [], failures.join('\n'));
-  if (!baseline) console.log('A81 DEEP LOOK OK');
+  if (!baseline) console.log(polish ? 'A95 DEEP POLISH OK' : 'A81 DEEP LOOK OK');
 } finally {
   await browser?.close();
   server?.kill();
