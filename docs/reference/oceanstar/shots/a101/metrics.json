@@ -1,0 +1,638 @@
+{
+  "sampleTimesMs": [
+    688,
+    750,
+    850
+  ],
+  "firstRunShapesAndThreeTimings": {
+    "high": {
+      "wheel": {
+        "before": {
+          "timesMs": [
+            16.6756,
+            16.6767,
+            16.6656
+          ],
+          "coveragePct": [
+            66.11,
+            61.14,
+            59.72
+          ],
+          "widthPct": [
+            42.84,
+            42.95,
+            42.27
+          ],
+          "frameMs": 16.6756,
+          "n688": 201
+        },
+        "after": {
+          "timesMs": [
+            16.6689,
+            16.6533,
+            16.6578
+          ],
+          "coveragePct": [
+            61.37,
+            61.61,
+            58.65
+          ],
+          "widthPct": [
+            43.46,
+            43.55,
+            43.76
+          ],
+          "frameMs": 16.6578,
+          "n688": 224
+        }
+      },
+      "blaze": {
+        "before": {
+          "timesMs": [
+            16.6944,
+            16.6656,
+            16.66
+          ],
+          "coveragePct": [
+            97.27,
+            95.14,
+            99.05
+          ],
+          "widthPct": [
+            33.42,
+            31.77,
+            28.55
+          ],
+          "frameMs": 16.6656,
+          "n688": 265
+        },
+        "after": {
+          "timesMs": [
+            16.63,
+            16.6044,
+            16.6167
+          ],
+          "coveragePct": [
+            99.76,
+            99.76,
+            100
+          ],
+          "widthPct": [
+            38.1,
+            36.91,
+            35.81
+          ],
+          "frameMs": 16.6167,
+          "n688": 279
+        }
+      }
+    },
+    "medium": {
+      "wheel": {
+        "before": {
+          "timesMs": [
+            16.6422,
+            16.6989,
+            16.67
+          ],
+          "coveragePct": [
+            65.74,
+            61.79,
+            58.1
+          ],
+          "widthPct": [
+            43.73,
+            43.39,
+            41.64
+          ],
+          "frameMs": 16.67,
+          "n688": 132
+        },
+        "after": {
+          "timesMs": [
+            16.6878,
+            16.74,
+            16.6444
+          ],
+          "coveragePct": [
+            62.85,
+            60.61,
+            58.63
+          ],
+          "widthPct": [
+            44.37,
+            44.38,
+            42.48
+          ],
+          "frameMs": 16.6878,
+          "n688": 151
+        }
+      },
+      "blaze": {
+        "before": {
+          "timesMs": [
+            16.6689,
+            16.6522,
+            16.63
+          ],
+          "coveragePct": [
+            100,
+            99.21,
+            98.42
+          ],
+          "widthPct": [
+            34.03,
+            31.31,
+            29.52
+          ],
+          "frameMs": 16.6522,
+          "n688": 181
+        },
+        "after": {
+          "timesMs": [
+            16.6922,
+            16.66,
+            16.6489
+          ],
+          "coveragePct": [
+            100,
+            99.74,
+            100
+          ],
+          "widthPct": [
+            39.16,
+            37.55,
+            36.64
+          ],
+          "frameMs": 16.66,
+          "n688": 190
+        }
+      }
+    },
+    "low": {
+      "wheel": {
+        "before": {
+          "timesMs": [
+            16.6633,
+            16.6389,
+            16.6811
+          ],
+          "coveragePct": [
+            66.03,
+            61.93,
+            56.56
+          ],
+          "widthPct": [
+            38.43,
+            40.34,
+            40.63
+          ],
+          "frameMs": 16.6633,
+          "n688": 73
+        },
+        "after": {
+          "timesMs": [
+            16.6644,
+            16.6056,
+            16.6789
+          ],
+          "coveragePct": [
+            61.61,
+            61.93,
+            56.56
+          ],
+          "widthPct": [
+            40.81,
+            40.67,
+            41.04
+          ],
+          "frameMs": 16.6644,
+          "n688": 88
+        }
+      },
+      "blaze": {
+        "before": {
+          "timesMs": [
+            16.6589,
+            16.6944,
+            16.6733
+          ],
+          "coveragePct": [
+            100,
+            99.68,
+            98.89
+          ],
+          "widthPct": [
+            32.11,
+            30.42,
+            29.11
+          ],
+          "frameMs": 16.6733,
+          "n688": 100
+        },
+        "after": {
+          "timesMs": [
+            16.6,
+            16.66,
+            16.6344
+          ],
+          "coveragePct": [
+            100,
+            99.84,
+            99.84
+          ],
+          "widthPct": [
+            39.22,
+            37.39,
+            36.4
+          ],
+          "frameMs": 16.6344,
+          "n688": 113
+        }
+      }
+    }
+  },
+  "regions": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "browser": "158.0.8127.108",
+    "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "deviceScaleFactor": 2,
+    "warmupMs": 1400,
+    "sampleMs": 1800,
+    "thresholds": {
+      "low": 30,
+      "medium": 24,
+      "high": 18
+    },
+    "ratios": {
+      "low": 1.005528686002571,
+      "medium": 1.0055727212668146,
+      "high": 1.0076413201615317
+    },
+    "failures": [],
+    "rows": [
+      {
+        "tier": "low",
+        "region": "spawn",
+        "title": "出生点",
+        "fps": 59.830480305009985,
+        "p95Ms": 22
+      },
+      {
+        "tier": "low",
+        "region": "coral-forest",
+        "title": "珊瑚林",
+        "fps": 59.965890959531606,
+        "p95Ms": 21.799999952316284
+      },
+      {
+        "tier": "low",
+        "region": "sand-plain",
+        "title": "沙原",
+        "fps": 60.078267097890574,
+        "p95Ms": 22.5
+      },
+      {
+        "tier": "low",
+        "region": "cliff",
+        "title": "断崖",
+        "fps": 59.96668517490283,
+        "p95Ms": 22.699999928474426
+      },
+      {
+        "tier": "low",
+        "region": "cave",
+        "title": "水晶洞口",
+        "fps": 60.10808426239831,
+        "p95Ms": 21.200000047683716
+      },
+      {
+        "tier": "low",
+        "region": "terrace",
+        "title": "层叠砂岩",
+        "fps": 59.94280686396235,
+        "p95Ms": 23.5
+      },
+      {
+        "tier": "low",
+        "region": "terrace-cave",
+        "title": "右台地区",
+        "fps": 59.88688033397402,
+        "p95Ms": 22.800000071525574
+      },
+      {
+        "tier": "low",
+        "region": "terrace-approach",
+        "title": "右台地前路",
+        "fps": 59.853934434447844,
+        "p95Ms": 23.100000023841858
+      },
+      {
+        "tier": "low",
+        "region": "terrace-summit",
+        "title": "砂岩顶台",
+        "fps": 59.93008157070704,
+        "p95Ms": 21.300000071525574
+      },
+      {
+        "tier": "low",
+        "region": "outer-reef",
+        "title": "外环珊瑚礁",
+        "fps": 60.134613261925566,
+        "p95Ms": 22.399999976158142
+      },
+      {
+        "tier": "low",
+        "region": "deep-entry",
+        "title": "深水区入口",
+        "fps": 59.993334072402675,
+        "p95Ms": 21.799999952316284
+      },
+      {
+        "tier": "low",
+        "region": "deep-canyon",
+        "title": "深水区峡谷",
+        "fps": 59.870372403917706,
+        "p95Ms": 21.199999928474426
+      },
+      {
+        "tier": "low",
+        "region": "deep-stairs",
+        "title": "深水区阶梯",
+        "fps": 60.134613261925566,
+        "p95Ms": 21.600000023841858
+      },
+      {
+        "tier": "low",
+        "region": "deep-arch",
+        "title": "遗迹拱门",
+        "fps": 59.936733448820135,
+        "p95Ms": 21.299999952316284
+      },
+      {
+        "tier": "low",
+        "region": "deep-columns",
+        "title": "断柱阵",
+        "fps": 59.803975857702994,
+        "p95Ms": 21.299999952316284
+      },
+      {
+        "tier": "low",
+        "region": "deep-fissure",
+        "title": "深渊裂隙",
+        "fps": 59.969190140058444,
+        "p95Ms": 22.299999952316284
+      },
+      {
+        "tier": "low",
+        "region": "deep-fungi",
+        "title": "发光菌落",
+        "fps": 59.82436882546652,
+        "p95Ms": 21.600000023841858
+      },
+      {
+        "tier": "medium",
+        "region": "spawn",
+        "title": "出生点",
+        "fps": 60.12466214431766,
+        "p95Ms": 22.100000023841858
+      },
+      {
+        "tier": "medium",
+        "region": "coral-forest",
+        "title": "珊瑚林",
+        "fps": 59.99889910513098,
+        "p95Ms": 22.200000047683716
+      },
+      {
+        "tier": "medium",
+        "region": "sand-plain",
+        "title": "沙原",
+        "fps": 59.9757895903103,
+        "p95Ms": 22.199999928474426
+      },
+      {
+        "tier": "medium",
+        "region": "cliff",
+        "title": "断崖",
+        "fps": 60.05509641873278,
+        "p95Ms": 23.09999990463257
+      },
+      {
+        "tier": "medium",
+        "region": "cave",
+        "title": "水晶洞口",
+        "fps": 59.955995599559955,
+        "p95Ms": 23
+      },
+      {
+        "tier": "medium",
+        "region": "terrace",
+        "title": "层叠砂岩",
+        "fps": 59.930081574671426,
+        "p95Ms": 22.300000071525574
+      },
+      {
+        "tier": "medium",
+        "region": "terrace-cave",
+        "title": "右台地区",
+        "fps": 60.14124917315928,
+        "p95Ms": 22.199999928474426
+      },
+      {
+        "tier": "medium",
+        "region": "terrace-approach",
+        "title": "右台地前路",
+        "fps": 59.830480305009985,
+        "p95Ms": 22.399999976158142
+      },
+      {
+        "tier": "medium",
+        "region": "terrace-summit",
+        "title": "砂岩顶台",
+        "fps": 59.8079561042524,
+        "p95Ms": 22.600000023841858
+      },
+      {
+        "tier": "medium",
+        "region": "outer-reef",
+        "title": "外环珊瑚礁",
+        "fps": 59.94940050442272,
+        "p95Ms": 21.299999952316284
+      },
+      {
+        "tier": "medium",
+        "region": "deep-entry",
+        "title": "深水区入口",
+        "fps": 59.94940050442272,
+        "p95Ms": 22.299999952316284
+      },
+      {
+        "tier": "medium",
+        "region": "deep-canyon",
+        "title": "深水区峡谷",
+        "fps": 60.01541680668023,
+        "p95Ms": 22.299999952316284
+      },
+      {
+        "tier": "medium",
+        "region": "deep-stairs",
+        "title": "深水区阶梯",
+        "fps": 60.03525005428985,
+        "p95Ms": 23.300000071525574
+      },
+      {
+        "tier": "medium",
+        "region": "deep-arch",
+        "title": "遗迹拱门",
+        "fps": 60.008808633247476,
+        "p95Ms": 22.600000023841858
+      },
+      {
+        "tier": "medium",
+        "region": "deep-columns",
+        "title": "断柱阵",
+        "fps": 59.92010652146337,
+        "p95Ms": 23
+      },
+      {
+        "tier": "medium",
+        "region": "deep-fissure",
+        "title": "深渊裂隙",
+        "fps": 59.90656773838967,
+        "p95Ms": 22.199999928474426
+      },
+      {
+        "tier": "medium",
+        "region": "deep-fungi",
+        "title": "发光菌落",
+        "fps": 60.08489058250931,
+        "p95Ms": 21.200000047683716
+      },
+      {
+        "tier": "high",
+        "region": "spawn",
+        "title": "出生点",
+        "fps": 59.95269787061802,
+        "p95Ms": 22.899999976158142
+      },
+      {
+        "tier": "high",
+        "region": "coral-forest",
+        "title": "珊瑚林",
+        "fps": 59.81391227608789,
+        "p95Ms": 22.399999976158142
+      },
+      {
+        "tier": "high",
+        "region": "sand-plain",
+        "title": "沙原",
+        "fps": 59.90348882435421,
+        "p95Ms": 22.799999952316284
+      },
+      {
+        "tier": "high",
+        "region": "cliff",
+        "title": "断崖",
+        "fps": 60.05509641873278,
+        "p95Ms": 23.299999952316284
+      },
+      {
+        "tier": "high",
+        "region": "cave",
+        "title": "水晶洞口",
+        "fps": 59.98000666365098,
+        "p95Ms": 22.899999976158142
+      },
+      {
+        "tier": "high",
+        "region": "terrace",
+        "title": "层叠砂岩",
+        "fps": 59.820538385635444,
+        "p95Ms": 24
+      },
+      {
+        "tier": "high",
+        "region": "terrace-cave",
+        "title": "右台地区",
+        "fps": 59.81780265456463,
+        "p95Ms": 22.399999976158142
+      },
+      {
+        "tier": "high",
+        "region": "terrace-approach",
+        "title": "右台地前路",
+        "fps": 59.906811623982215,
+        "p95Ms": 23.299999952316284
+      },
+      {
+        "tier": "high",
+        "region": "terrace-summit",
+        "title": "砂岩顶台",
+        "fps": 60.12466214431766,
+        "p95Ms": 24
+      },
+      {
+        "tier": "high",
+        "region": "outer-reef",
+        "title": "外环珊瑚礁",
+        "fps": 60.254284134881146,
+        "p95Ms": 23.100000023841858
+      },
+      {
+        "tier": "high",
+        "region": "deep-entry",
+        "title": "深水区入口",
+        "fps": 59.866962305986696,
+        "p95Ms": 22.600000023841858
+      },
+      {
+        "tier": "high",
+        "region": "deep-canyon",
+        "title": "深水区峡谷",
+        "fps": 59.983337961677314,
+        "p95Ms": 22.600000023841858
+      },
+      {
+        "tier": "high",
+        "region": "deep-stairs",
+        "title": "深水区阶梯",
+        "fps": 59.797353412642885,
+        "p95Ms": 21.600000023841858
+      },
+      {
+        "tier": "high",
+        "region": "deep-arch",
+        "title": "遗迹拱门",
+        "fps": 59.88688033793269,
+        "p95Ms": 21.899999976158142
+      },
+      {
+        "tier": "high",
+        "region": "deep-columns",
+        "title": "断柱阵",
+        "fps": 59.876950117715715,
+        "p95Ms": 22.5
+      },
+      {
+        "tier": "high",
+        "region": "deep-fissure",
+        "title": "深渊裂隙",
+        "fps": 60.0584054225753,
+        "p95Ms": 23.5
+      },
+      {
+        "tier": "high",
+        "region": "deep-fungi",
+        "title": "发光菌落",
+        "fps": 59.93340732519423,
+        "p95Ms": 23
+      }
+    ]
+  }
+}

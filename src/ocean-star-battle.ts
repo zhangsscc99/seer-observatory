@@ -294,6 +294,7 @@ export class OceanStarBattle {
         effect: move, tier, elapsed: moveAge, impactAge, camera,
         player: this.playerPosition, playerStart: session.shot.player, enemy: this.enemyPosition, enemyStart: session.enemyStart,
         axis: session.axis, sideways: session.sideways, travel, height, heading: facing, floor: this.floor,
+        waterY: oceanStar.mats.shared.uWaterSurfaceY.value,
       });
       if (move === 'tackle' && hitAge < HIT_FLASH_MS) {
         meshFrame = { time: moveAge / 1000, contactAge: hitAge, contactLights: this.effects!.tackleLights };

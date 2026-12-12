@@ -475,6 +475,13 @@ const fireLight = (gain = 1) => /* glsl */ `
     float d2 = max(0.01, dot(toFire, toFire));
     float diffuse = max(0.0, dot(normalize(vOsWorldNormal), toFire * inversesqrt(d2)));
     float flux = ${gain.toFixed(2)} * uFireLight.w * (0.09 + 0.91 * diffuse) * (1.0 - smoothstep(9.0, 36.0, d2)) / (1.0 + d2);
+    ${gain < 1 ? `// Wet bed. Break the reflection into ripples moving across the incident light.
+    vec3 eyeFire = normalize(cameraPosition - vOsWorldPos);
+    float waveFire = sin(dot(toFire.xz, vec2(6.2, 13.5)) + uTime * 18.0 + sin(toFire.z * 23.0 - uTime * 9.0));
+    vec3 halfFire = normalize(eyeFire + toFire * inversesqrt(d2));
+    float specFire = pow(max(0.0, dot(normalize(vOsWorldNormal), halfFire)), 16.0);
+    flux *= 0.92 + 0.30 * waveFire;
+    gl_FragColor.rgb += vec3(1.3,0.51,0.095) * specFire * flux * (0.64 + 0.52 * waveFire);` : ''}
     gl_FragColor.rgb += vec3(1.0, 0.245, 0.026) * (0.23 + gl_FragColor.rgb) * flux;
   }
 `;
@@ -2317,6 +2324,7 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
     depthWrite: false,
     uniforms: {
       uTime: shared.uTime,
+      uFireLight: shared.uFireLight,
       uSunDirWorld: shared.uSunDirWorld,
       uQualityLevel: shared.uQualityLevel,
       uBiomeLightMul: shared.uBiomeLightMul,
@@ -2342,6 +2350,7 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
     `,
     fragmentShader: `
       uniform float uTime;
+      uniform vec4 uFireLight;
       uniform vec3 uSunDirWorld;
       uniform float uQualityLevel;
       uniform float uBiomeLightMul;
@@ -2467,6 +2476,13 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
           mirror = mix(mirror, liquidScene, reflectWeight * (0.56 + 0.12 * (1.0 - crest)));
         }
 
+        if (uFireLight.w > 0.0 && ceilingMask > 0.0) {
+          vec3 source = uFireLight.xyz - surfHitWorld;
+          float along = max(0.0, dot(source, reflectedDir));
+          vec3 miss = source - along * reflectedDir;
+          float glimmer = exp(-dot(miss, miss) * 1.6) / (1.0 + 0.06 * along * along);
+          mirror += vec3(1.0,0.27,0.042) * uFireLight.w * glimmer * (0.48 + focus);
+        }
         vec3 surfaceCol = mix(transmission, mirror, fresnel);
         vec3 col = mix(waterCol, surfaceCol, ceilingMask * 0.96);
         float pelagicHaze = exp(-pow((d.y - 0.16) / 0.16, 2.0));

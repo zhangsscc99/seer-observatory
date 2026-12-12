@@ -3,7 +3,7 @@ import { FIRE_SKILL_TIMING, smoothstep } from '../game/ocean-star-battle.ts';
 import type { FireSkillEffect } from '../game/inventory.ts';
 import { INSTANCE_PASS_LAYER } from './assets/ocean-star/instanceVisibility.ts';
 import { rushDistance } from './battle-skill-motion.ts';
-import { BattleSkillParticles } from './battle-skill-particles.ts';
+import { BattleSkillParticles, VORTEX_SPEED } from './battle-skill-particles.ts';
 import { BattleSkillRibbon } from './battle-skill-ribbon.ts';
 import { createFireVolume } from './battle-fire-volume.ts';
 import { createImpactMaterial, createShockMaterial } from './battle-skill-shaders.ts';
@@ -38,6 +38,7 @@ export interface BattleEffectFrame {
   travel: number;
   height: number;
   heading: number;
+  waterY: number;
   floor: (x: number, z: number) => number;
 }
 
@@ -273,19 +274,30 @@ export class OceanStarBattleEffects {
     uniforms.uTime.value = seconds;
     uniforms.uOpacity.value = opacity;
     uniforms.uColumn.value = Number(blaze);
+    uniforms.uSpin.value = blaze ? seconds * VORTEX_SPEED : 0;
     uniforms.uCool.value = cool;
     if (impactAge >= timing.hitStopMs && impactAge < burn - 260 && elapsed >= this.emitAt) {
+      const vortex = blaze ? core : undefined;
       this.tip.copy(core);
-      this.tip.y = Math.max(floor(core.x, core.z), core.y) + 0.45;
-      this.emit('ember', blaze ? 15 : 13, this.tip, 0.78, 1.23, frame);
-      this.emit('flame', blaze ? 9 : 7, this.tip, 0.76, 0.88, frame);
-      const loft = this.flameHeight * (1 - 0.78 * cool) * outward;
-      this.tip.y += loft * 0.53;
-      this.emit('smoke', blaze ? 5 : 3, this.tip, 0.62, 1.12, frame);
+      this.tip.y = Math.max(floor(core.x, core.z), core.y);
+      const ground = this.tip.y;
+      this.emit('steam', blaze ? 6 : 8, this.tip, blaze ? 1.03 : 1.44, 0.93, frame);
+      if (blaze) this.emit('dust', 5, this.tip, 1.18, 0.71, frame, undefined, vortex);
+      if (ground + 0.35 < frame.waterY && core.y + height >= frame.waterY) {
+        this.tip.y = frame.waterY - 0.12;
+        this.emit('steam', 6, this.tip, radius, 0.78, frame);
+      }
+      this.tip.y = ground + 0.28;
+      this.emit('ember', blaze ? 12 : 13, this.tip, blaze ? 1.09 : 0.78, 1.23, frame, undefined, vortex);
+      this.emit('flame', blaze ? 5 : 7, this.tip, 0.76, 0.88, frame);
+      this.emit('ash', 5, this.tip, 1.08, 1.08, frame, undefined, vortex);
+      this.tip.y = ground + height * 0.55;
+      this.air.set(0, 1.46, 0);
+      this.emit('smoke', blaze ? 6 : 4, this.tip, 0.88, 1.12, frame, this.air);
       if (blaze) {
-        this.tip.y += loft * 0.08;
-        this.air.set(0, -0.64, 0);
-        this.emit('cinder', 12, this.tip, 0.96, 1.18, frame, this.air);
+        this.emit('cinder', 9, this.tip, 1.05, 1.26, frame, undefined, vortex);
+        this.tip.y = ground + height * 0.82;
+        this.emit('ash', 3, this.tip, 1.18, 0.91, frame, undefined, vortex);
       }
       this.emitAt = elapsed + 82;
     }
@@ -305,9 +317,9 @@ export class OceanStarBattleEffects {
   }
 
   private emit(kind: Parameters<BattleSkillParticles['emit']>[0], count: number, point: THREE.Vector3, spread: number,
-    energy: number, frame: BattleEffectFrame, bias?: THREE.Vector3): void {
+    energy: number, frame: BattleEffectFrame, bias?: THREE.Vector3, vortex?: THREE.Vector3): void {
     const budget = BATTLE_EFFECT_QUALITY[frame.tier];
-    this.particles.emit(kind, Math.max(1, Math.round(count * budget.density)), point, spread, energy, budget.life, frame.floor, bias);
+    this.particles.emit(kind, Math.max(1, Math.round(count * budget.density)), point, spread, energy, budget.life, frame.floor, bias, vortex);
   }
 }
 
