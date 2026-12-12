@@ -64,7 +64,7 @@ function at(page, elapsed) {
     return {
       fx: battle.inspectEffects(),
       hit: rounds.hit, hp: rounds.hp.beier,
-      player: pose(player, oceanStar.pets.companionBattleMaterial),
+      player: pose(player, oceanStar.pets.companionForm.battleMaterial),
       enemy: pose(enemy, oceanStar.pets.opponentBattleMaterial),
       meshes: meshes.length, depthTested: meshes.every(({ material }) => material.depthTest && !material.depthWrite),
       hud: allHud.map((element) => Number(getComputedStyle(element).opacity)),
