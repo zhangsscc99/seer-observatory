@@ -208,17 +208,20 @@ export function createFireVolume(vortexSpeed: number) {
         // Oblique views through the crown have the longest strides.
         float spread = 0.10 + 0.66 * uColumn * smoothstep(0.28, 0.88, abs(ray.y));
         float t = start + ds * (0.5 + spread * (jitter - 0.5));
+        float nearDistance = uClip.x / viewCos;
+        vec3 invSize = 1.0 / uSize;
+        float opticalScale = ds * 7.6 / uSize.x;
         vec3 radiance = vec3(0.0);
         float trans = 1.0;
         for (int i = 0; i < uSteps; ++i, t += ds) {
           if (t >= end) break;
-          if (t < uClip.x / viewCos) continue;
-          vec3 p = (eye + ray * t) / uSize;
+          if (t < nearDistance) continue;
+          vec3 p = (eye + ray * t) * invSize;
           p.y = 0.5 + 0.5 * p.y;
           vec4 fire = combustion(p);
           if (fire.x <= 0.001) continue;
           float density = fire.x * smoothstep(0.0, 0.16, surface - t);
-          float optical = density * ds * 7.6 / uSize.x;
+          float optical = density * opticalScale;
           // Thin the envelope close to receivers but keep a low skirt at the source.
           float base = 1.0 - smoothstep(0.0, 0.42, p.y * 2.0 * uSize.y);
           optical *= mix(0.025 + 0.52 * base, 1.0, smoothstep(0.32, 1.35, surface - t));

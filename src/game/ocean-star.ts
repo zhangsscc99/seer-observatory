@@ -1098,8 +1098,8 @@ function rawTerrainHeightAt(x: number, z: number): number {
   const pathMask = (1 - smoothstep(1.2, 5.4, pathDist)) * (0.35 + 0.65 * coreMask);
 
   // 1) Macro seabed undulations (大起伏): core clearing sandbars + expansive outer lagoon dunes
-  const coreMacroDune = fbm2D(x * 0.082 + 3.1, z * 0.082 - 1.7, 3) * 0.34;
-  const outerLagoonDune =
+  const coreMacroDune = coreMask === 0 ? 0 : fbm2D(x * 0.082 + 3.1, z * 0.082 - 1.7, 3) * 0.34;
+  const outerLagoonDune = coreMask === 1 ? 0 :
     0.10 +
     fbm2D(x * 0.034 + 2.1, z * 0.034 - 3.4, 3) * 0.58 +
     fbm2D(x * 0.074 - 4.2, z * 0.074 + 1.9, 2) * 0.16;
@@ -1111,7 +1111,7 @@ function rawTerrainHeightAt(x: number, z: number): number {
 
   // 2) Meso undulations (中起伏): secondary tidal sand drifts & shallow scour hollows
   const mesoDrift = fbm2D(x * 0.23 - 5.4, z * 0.21 + 2.8, 3) * (0.115 * coreMask + 0.08 * (1 - coreMask));
-  const scourPocket = fbm2D(x * 0.42 + 8.1, z * 0.38 - 4.6, 2) * 0.045 * coreMask;
+  const scourPocket = coreMask === 0 ? 0 : fbm2D(x * 0.42 + 8.1, z * 0.38 - 4.6, 2) * 0.045 * coreMask;
 
   // 3) Fine current-aligned asymmetric sand ripples (细沙纹): perpendicular to SEABED_CURRENT_DIR
   // South Sand Plain has pronounced wind-sculpted ripples (MAP-PLAN §1)
@@ -1140,29 +1140,34 @@ function rawTerrainHeightAt(x: number, z: number): number {
   // 6) Outer 360° seabed reef plateau & real volumetric mountain amphitheater rise (beyond walkable lagoon u > 1.02)
   // Stays authentically submerged below waterSurfaceY (16.5m) with open northern arch valley for REF1 Snell window!
   const uLagoon = lagoonNormalizedRadius(x, z);
-  const northArchValley =
-    (1 - smoothstep(-58.0, -14.0, z)) * (1 - smoothstep(14.0, 34.0, Math.abs(x)));
-  // Multi-scale domain-warped geological mountain ridges with stepped sedimentary strata terraces
-  const mWarpX = x + fbm2D(x * 0.022 + 4.3, z * 0.022 - 2.9, 2) * 14.0;
-  const mWarpZ = z + fbm2D(x * 0.022 - 6.1, z * 0.022 + 5.2, 2) * 14.0;
-  const mRidged =
-    1.0 - Math.abs(fbm2D(mWarpX * 0.036 + 1.8, mWarpZ * 0.036 - 3.2, 3)) * 1.45;
-  const mPeaks = clamp(mRidged, 0.0, 1.0);
-  const mTerrace = Math.sin(mPeaks * Math.PI * 5.0) * 0.04;
-  const outerRimRise =
-    smoothstep(1.06, 1.68, uLagoon) *
-    (3.2 + fbm2D(x * 0.045 + 9.2, z * 0.045 - 4.1, 3) * 1.5 + mPeaks * 1.6) *
-    (1 - northArchValley * 0.80);
-  const farAmphitheater =
-    smoothstep(1.48, 2.75, uLagoon) *
-    (5.2 + (mPeaks + mTerrace) * 3.8 + fbm2D(x * 0.026 - 3.7, z * 0.026 + 6.4, 3) * 2.2) *
-    (1 - northArchValley * 0.72);
-
-  // Gentle distant northern seabed swell behind ridge-backdrop (stays well below water surface & Snell window!)
-  const farNorthRise =
-    (1 - smoothstep(-72.0, -32.0, z)) *
-    (2.0 + Math.max(0, fbm2D(x * 0.048, z * 0.048, 3)) * 1.6 + mPeaks * 1.2) *
-    (1 - northArchValley * 0.75);
+  const rimMask = smoothstep(1.06, 1.68, uLagoon);
+  const amphitheaterMask = smoothstep(1.48, 2.75, uLagoon);
+  const northMask = 1 - smoothstep(-72.0, -32.0, z);
+  let outerRimRise = 0;
+  let farAmphitheater = 0;
+  let farNorthRise = 0;
+  if (rimMask !== 0 || amphitheaterMask !== 0 || northMask !== 0) {
+    const northArchValley = (1 - smoothstep(-58.0, -14.0, z)) * (1 - smoothstep(14.0, 34.0, Math.abs(x)));
+    // The same domain-warped ridges feed the outer masks. Interior camera samples skip the noise entirely.
+    const mWarpX = x + fbm2D(x * 0.022 + 4.3, z * 0.022 - 2.9, 2) * 14.0;
+    const mWarpZ = z + fbm2D(x * 0.022 - 6.1, z * 0.022 + 5.2, 2) * 14.0;
+    const mRidged = 1.0 - Math.abs(fbm2D(mWarpX * 0.036 + 1.8, mWarpZ * 0.036 - 3.2, 3)) * 1.45;
+    const mPeaks = clamp(mRidged, 0.0, 1.0);
+    if (rimMask !== 0) {
+      outerRimRise = rimMask * (3.2 + fbm2D(x * 0.045 + 9.2, z * 0.045 - 4.1, 3) * 1.5 + mPeaks * 1.6) *
+        (1 - northArchValley * 0.80);
+    }
+    if (amphitheaterMask !== 0) {
+      const mTerrace = Math.sin(mPeaks * Math.PI * 5.0) * 0.04;
+      farAmphitheater = amphitheaterMask *
+        (5.2 + (mPeaks + mTerrace) * 3.8 + fbm2D(x * 0.026 - 3.7, z * 0.026 + 6.4, 3) * 2.2) *
+        (1 - northArchValley * 0.72);
+    }
+    if (northMask !== 0) {
+      farNorthRise = northMask * (2.0 + Math.max(0, fbm2D(x * 0.048, z * 0.048, 3)) * 1.6 + mPeaks * 1.2) *
+        (1 - northArchValley * 0.75);
+    }
+  }
 
   const playableCore =
     0.16 +
@@ -1209,19 +1214,38 @@ function rawTerrainHeightAt(x: number, z: number): number {
   return Math.max(0.01, totalH);
 }
 
+const TERRAIN_CACHE_SIZE = 2048;
+const terrainCache = new Float64Array(TERRAIN_CACHE_SIZE * 3);
+const terrainQuery = new Float64Array(2);
+const terrainQueryBits = new Uint32Array(terrainQuery.buffer);
+
 /**
  * True smoothed heightfield ground elevation at (x, z).
  * Applies a 5-tap Gaussian smoothing pass over the multi-octave noise field so playable
  * terrain stays organic yet silky-smooth (main walkable slope strictly <= 12°).
  */
 export function terrainHeightAt(x: number, z: number): number {
+  // Collision, contact shadows and culling often sample the same point. Hash the exact
+  // coordinates so cache hits preserve the authored height and need no temporary objects.
+  terrainQuery[0] = x;
+  terrainQuery[1] = z;
+  const hash = Math.imul(terrainQueryBits[0] ^ terrainQueryBits[1], 0x85ebca77) ^
+    Math.imul(terrainQueryBits[2] ^ terrainQueryBits[3], 0xc2b2ae3d);
+  const slot = ((hash ^ (hash >>> 16)) & (TERRAIN_CACHE_SIZE - 1)) * 3;
+  const cached = terrainCache[slot + 2];
+  if (cached > 0 && Object.is(x, terrainCache[slot]) && Object.is(z, terrainCache[slot + 1])) return cached;
+
   const e = 0.55;
   const c = rawTerrainHeightAt(x, z);
   const n1 = rawTerrainHeightAt(x + e, z);
   const n2 = rawTerrainHeightAt(x - e, z);
   const n3 = rawTerrainHeightAt(x, z + e);
   const n4 = rawTerrainHeightAt(x, z - e);
-  return Math.max(0.01, c * 0.44 + (n1 + n2 + n3 + n4) * 0.14);
+  const height = Math.max(0.01, c * 0.44 + (n1 + n2 + n3 + n4) * 0.14);
+  terrainCache[slot] = x;
+  terrainCache[slot + 1] = z;
+  terrainCache[slot + 2] = height;
+  return height;
 }
 
 /** Local terrain slope angle in degrees at (x, z) via central finite differences. */
@@ -1626,9 +1650,7 @@ function pointInOrientedBox(
 export function supportHeightAt(x: number, z: number, world: OceanStarWorld): number {
   let y = worldTerrainHeightAt(x, z, world);
   for (const st of world.steps) {
-    if (pointInOrientedBox(x, z, st.cx, st.cz, st.halfX, st.halfZ, st.rotY, 0.03)) {
-      if (st.topY > y) y = st.topY;
-    }
+    if (st.topY > y && pointInOrientedBox(x, z, st.cx, st.cz, st.halfX, st.halfZ, st.rotY, 0.03)) y = st.topY;
   }
   return y;
 }
@@ -3645,6 +3667,16 @@ export function cameraVolumeSignedDist(
   return Math.max(horizDist, vertDist);
 }
 
+const CLEARANCE_FOOTPRINT = Array.from({ length: 8 }, (_, i) => {
+  const angle = (i / 8) * Math.PI * 2;
+  return [Math.cos(angle), Math.sin(angle)] as const;
+});
+
+// Half of a square that encloses the footprint at every Y rotation.
+function obstacleExtent(vol: CameraObstacleVolume): number {
+  return vol.kind === 'box' ? vol.halfX + vol.halfZ : vol.radius;
+}
+
 /** Maximum terrain + walk-step elevation within a horizontal disc around (px, pz). */
 export function maxSupportHeightAround(
   px: number,
@@ -3653,9 +3685,9 @@ export function maxSupportHeightAround(
   world: OceanStarWorld,
 ): number {
   let maxY = supportHeightAt(px, pz, world);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const sy = supportHeightAt(px + Math.cos(a) * radius, pz + Math.sin(a) * radius, world);
+  for (let i = 0; i < CLEARANCE_FOOTPRINT.length; i++) {
+    const offset = CLEARANCE_FOOTPRINT[i];
+    const sy = supportHeightAt(px + offset[0] * radius, pz + offset[1] * radius, world);
     if (sy > maxY) maxY = sy;
   }
   return maxY;
@@ -3681,10 +3713,16 @@ export function evaluateCameraClearance(
   let obstacleClearance = Infinity;
   let obsId = '';
   for (let i = 0; i < obstacles.length; i++) {
-    const d = cameraVolumeSignedDist(px, py, pz, obstacles[i]);
+    const volume = obstacles[i];
+    // A lower bound on positive distance. Still test overlapping boxes when searching for the deepest hit.
+    const extent = obstacleExtent(volume);
+    const margin = Math.max(0, obstacleClearance) + 1e-9;
+    if (Math.abs(px - volume.x) > extent + margin || Math.abs(pz - volume.z) > extent + margin ||
+        py < volume.minY - margin || py > volume.maxY + margin) continue;
+    const d = cameraVolumeSignedDist(px, py, pz, volume);
     if (d < obstacleClearance) {
       obstacleClearance = d;
-      obsId = obstacles[i].id;
+      obsId = volume.id;
     }
   }
   if (terrainClearance <= obstacleClearance) {
@@ -3718,31 +3756,46 @@ export function sweepCameraRayObstacles(
 
   // Start slightly away from hero center (skip hero radius)
   const startT = Math.min(0.45, 0.45 / len);
-  for (let i = 1; i <= steps; i++) {
-    const t = startT + ((1 - startT) * i) / steps;
-    const px = ax + dx * t;
-    const py = ay + dy * t;
-    const pz = az + dz * t;
-    for (let j = 0; j < obstacles.length; j++) {
-      const vol = obstacles[j];
-      if (!includeProps && !vol.isCollider) continue;
+  const span = 1 - startT;
+  const margin = Math.max(0, r) + 1e-9;
+  const minX = Math.min(ax, bx) - margin;
+  const maxX = Math.max(ax, bx) + margin;
+  const minY = Math.min(ay, by) - margin;
+  const maxY = Math.max(ay, by) + margin;
+  const minZ = Math.min(az, bz) - margin;
+  const maxZ = Math.max(az, bz) + margin;
+  let firstStep = steps + 1;
+  let hitVolume: CameraObstacleVolume | null = null;
+  for (const vol of obstacles) {
+    if (!includeProps && !vol.isCollider) continue;
+    if (vol.minY > maxY || vol.maxY < minY) continue;
+    const extent = obstacleExtent(vol);
+    if (vol.x - extent > maxX || vol.x + extent < minX || vol.z - extent > maxZ || vol.z + extent < minZ) continue;
+
+    // Keep the original sample grid. A tie stays with the earlier volume in the input array.
+    for (let i = 1; i <= steps && i < firstStep; i++) {
+      const t = startT + (span * i) / steps;
+      const py = ay + dy * t;
+      if (py < vol.minY - margin || py > vol.maxY + margin) continue;
+      const px = ax + dx * t;
+      const pz = az + dz * t;
+      if (Math.abs(px - vol.x) > extent + margin || Math.abs(pz - vol.z) > extent + margin) continue;
       if (cameraVolumeSignedDist(px, py, pz, vol) < r) {
-        // Binary refine hit fraction between previous sample and current sample
-        let lo = startT + ((1 - startT) * (i - 1)) / steps;
-        let hi = t;
-        for (let k = 0; k < 5; k++) {
-          const mid = (lo + hi) * 0.5;
-          const mx = ax + dx * mid;
-          const my = ay + dy * mid;
-          const mz = az + dz * mid;
-          if (cameraVolumeSignedDist(mx, my, mz, vol) < r) hi = mid;
-          else lo = mid;
-        }
-        return { hit: true, t: lo, volume: vol };
+        firstStep = i;
+        hitVolume = vol;
+        break;
       }
     }
   }
-  return { hit: false, t: 1, volume: null };
+  if (!hitVolume) return { hit: false, t: 1, volume: null };
+  let lo = startT + (span * (firstStep - 1)) / steps;
+  let hi = startT + (span * firstStep) / steps;
+  for (let k = 0; k < 5; k++) {
+    const mid = (lo + hi) * 0.5;
+    if (cameraVolumeSignedDist(ax + dx * mid, ay + dy * mid, az + dz * mid, hitVolume) < r) hi = mid;
+    else lo = mid;
+  }
+  return { hit: true, t: lo, volume: hitVolume };
 }
 
 /**
@@ -3760,10 +3813,19 @@ export function enforceCameraClearance(
   let px = pos.x;
   let py = pos.y;
   let pz = pos.z;
+  const radius = Math.max(0.36, minClear * 0.9);
+  const margin = Math.max(0, minClear) + 1e-9;
+  let supportX = px;
+  let supportZ = pz;
+  let surfY = maxSupportHeightAround(px, pz, radius, world);
 
   for (let pass = 0; pass < 4; pass++) {
     // 1. Terrain + walkable steps 9-point footprint clearance
-    const surfY = maxSupportHeightAround(px, pz, Math.max(0.36, minClear * 0.9), world);
+    if (px !== supportX || pz !== supportZ) {
+      supportX = px;
+      supportZ = pz;
+      surfY = maxSupportHeightAround(px, pz, radius, world);
+    }
     if (py < surfY + minClear) {
       py = surfY + minClear;
     }
@@ -3772,6 +3834,9 @@ export function enforceCameraClearance(
     let moved = false;
     for (let i = 0; i < obstacles.length; i++) {
       const vol = obstacles[i];
+      if (py < vol.minY - margin || py > vol.maxY + margin) continue;
+      const extent = obstacleExtent(vol) + margin;
+      if (Math.abs(px - vol.x) > extent || Math.abs(pz - vol.z) > extent) continue;
       let horizDist: number;
       let hDirX = 0;
       let hDirZ = 0;
@@ -3846,7 +3911,7 @@ export function enforceCameraClearance(
   }
 
   // Final guaranteed terrain/step floor and underwater ceiling below water surface dome
-  const finalSurfY = maxSupportHeightAround(px, pz, Math.max(0.36, minClear * 0.9), world);
+  const finalSurfY = px === supportX && pz === supportZ ? surfY : maxSupportHeightAround(px, pz, radius, world);
   if (py < finalSurfY + minClear) {
     py = finalSurfY + minClear;
   }

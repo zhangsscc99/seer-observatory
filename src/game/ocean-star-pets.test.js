@@ -383,12 +383,12 @@ function rawTerrainHeightAt(x, z) {
   const coreDist = Math.hypot(x, z - 1);
   const coreMask = 1 - smoothstep(8, 19, coreDist);
   const pathMask = (1 - smoothstep(1.2, 5.4, pathDist)) * (0.35 + 0.65 * coreMask);
-  const coreMacroDune = fbm2D(x * 0.082 + 3.1, z * 0.082 - 1.7, 3) * 0.34;
-  const outerLagoonDune = 0.1 + fbm2D(x * 0.034 + 2.1, z * 0.034 - 3.4, 3) * 0.58 + fbm2D(x * 0.074 - 4.2, z * 0.074 + 1.9, 2) * 0.16;
+  const coreMacroDune = coreMask === 0 ? 0 : fbm2D(x * 0.082 + 3.1, z * 0.082 - 1.7, 3) * 0.34;
+  const outerLagoonDune = coreMask === 1 ? 0 : 0.1 + fbm2D(x * 0.034 + 2.1, z * 0.034 - 3.4, 3) * 0.58 + fbm2D(x * 0.074 - 4.2, z * 0.074 + 1.9, 2) * 0.16;
   const macroDune = coreMacroDune * coreMask + outerLagoonDune * (1 - coreMask);
   const channelBank = smoothstep(1.6, 5.8, pathDist) * (1 - smoothstep(7.5, 13, pathDist)) * 0.16 * coreMask;
   const mesoDrift = fbm2D(x * 0.23 - 5.4, z * 0.21 + 2.8, 3) * (0.115 * coreMask + 0.08 * (1 - coreMask));
-  const scourPocket = fbm2D(x * 0.42 + 8.1, z * 0.38 - 4.6, 2) * 0.045 * coreMask;
+  const scourPocket = coreMask === 0 ? 0 : fbm2D(x * 0.42 + 8.1, z * 0.38 - 4.6, 2) * 0.045 * coreMask;
   const southPlainMask = smoothstep(6.2, 10.2, z);
   const flowPhase = ((x - pathCenter * 0.32 * coreMask) * SEABED_CURRENT_DIR.x + z * SEABED_CURRENT_DIR.z) * 2.45 + fbm2D(x * 0.26 + 1.5, z * 0.26 - 2.3, 2) * 1.45;
   const sandRipple = (Math.sin(flowPhase) + 0.28 * Math.sin(flowPhase * 2 - 0.55)) * 0.026 * (0.45 + 0.55 * pathMask + 1.05 * southPlainMask * (0.35 + 0.65 * coreMask)) * (0.55 + 0.45 * coreMask);
@@ -399,15 +399,29 @@ function rawTerrainHeightAt(x, z) {
   const nwGate = (1 - smoothstep(-16.5, -10.5, x)) * (1 - smoothstep(-16.5, -10.5, z));
   const nwShoulder = nwGate * 1.38;
   const uLagoon = lagoonNormalizedRadius(x, z);
-  const northArchValley = (1 - smoothstep(-58, -14, z)) * (1 - smoothstep(14, 34, Math.abs(x)));
-  const mWarpX = x + fbm2D(x * 0.022 + 4.3, z * 0.022 - 2.9, 2) * 14;
-  const mWarpZ = z + fbm2D(x * 0.022 - 6.1, z * 0.022 + 5.2, 2) * 14;
-  const mRidged = 1 - Math.abs(fbm2D(mWarpX * 0.036 + 1.8, mWarpZ * 0.036 - 3.2, 3)) * 1.45;
-  const mPeaks = clamp(mRidged, 0, 1);
-  const mTerrace = Math.sin(mPeaks * Math.PI * 5) * 0.04;
-  const outerRimRise = smoothstep(1.06, 1.68, uLagoon) * (3.2 + fbm2D(x * 0.045 + 9.2, z * 0.045 - 4.1, 3) * 1.5 + mPeaks * 1.6) * (1 - northArchValley * 0.8);
-  const farAmphitheater = smoothstep(1.48, 2.75, uLagoon) * (5.2 + (mPeaks + mTerrace) * 3.8 + fbm2D(x * 0.026 - 3.7, z * 0.026 + 6.4, 3) * 2.2) * (1 - northArchValley * 0.72);
-  const farNorthRise = (1 - smoothstep(-72, -32, z)) * (2 + Math.max(0, fbm2D(x * 0.048, z * 0.048, 3)) * 1.6 + mPeaks * 1.2) * (1 - northArchValley * 0.75);
+  const rimMask = smoothstep(1.06, 1.68, uLagoon);
+  const amphitheaterMask = smoothstep(1.48, 2.75, uLagoon);
+  const northMask = 1 - smoothstep(-72, -32, z);
+  let outerRimRise = 0;
+  let farAmphitheater = 0;
+  let farNorthRise = 0;
+  if (rimMask !== 0 || amphitheaterMask !== 0 || northMask !== 0) {
+    const northArchValley = (1 - smoothstep(-58, -14, z)) * (1 - smoothstep(14, 34, Math.abs(x)));
+    const mWarpX = x + fbm2D(x * 0.022 + 4.3, z * 0.022 - 2.9, 2) * 14;
+    const mWarpZ = z + fbm2D(x * 0.022 - 6.1, z * 0.022 + 5.2, 2) * 14;
+    const mRidged = 1 - Math.abs(fbm2D(mWarpX * 0.036 + 1.8, mWarpZ * 0.036 - 3.2, 3)) * 1.45;
+    const mPeaks = clamp(mRidged, 0, 1);
+    if (rimMask !== 0) {
+      outerRimRise = rimMask * (3.2 + fbm2D(x * 0.045 + 9.2, z * 0.045 - 4.1, 3) * 1.5 + mPeaks * 1.6) * (1 - northArchValley * 0.8);
+    }
+    if (amphitheaterMask !== 0) {
+      const mTerrace = Math.sin(mPeaks * Math.PI * 5) * 0.04;
+      farAmphitheater = amphitheaterMask * (5.2 + (mPeaks + mTerrace) * 3.8 + fbm2D(x * 0.026 - 3.7, z * 0.026 + 6.4, 3) * 2.2) * (1 - northArchValley * 0.72);
+    }
+    if (northMask !== 0) {
+      farNorthRise = northMask * (2 + Math.max(0, fbm2D(x * 0.048, z * 0.048, 3)) * 1.6 + mPeaks * 1.2) * (1 - northArchValley * 0.75);
+    }
+  }
   const playableCore = 0.16 + (macroDune + mesoDrift + scourPocket) * (1 - 0.34 * pathMask) + channelBank + sandRipple + swaleDip + northIncline + eastIncline * 0.78 + westShelf * 0.72;
   let totalH = Math.min(14.8, Math.max(0.01, playableCore + nwShoulder + outerRimRise + farAmphitheater + farNorthRise));
   if (x > 1 && x < 42 && z < -4 && z > -46) {
@@ -432,14 +446,28 @@ function rawTerrainHeightAt(x, z) {
   }
   return Math.max(0.01, totalH);
 }
+var TERRAIN_CACHE_SIZE = 2048;
+var terrainCache = new Float64Array(TERRAIN_CACHE_SIZE * 3);
+var terrainQuery = new Float64Array(2);
+var terrainQueryBits = new Uint32Array(terrainQuery.buffer);
 function terrainHeightAt(x, z) {
+  terrainQuery[0] = x;
+  terrainQuery[1] = z;
+  const hash = Math.imul(terrainQueryBits[0] ^ terrainQueryBits[1], 2246822519) ^ Math.imul(terrainQueryBits[2] ^ terrainQueryBits[3], 3266489917);
+  const slot = ((hash ^ hash >>> 16) & TERRAIN_CACHE_SIZE - 1) * 3;
+  const cached = terrainCache[slot + 2];
+  if (cached > 0 && Object.is(x, terrainCache[slot]) && Object.is(z, terrainCache[slot + 1])) return cached;
   const e = 0.55;
   const c = rawTerrainHeightAt(x, z);
   const n1 = rawTerrainHeightAt(x + e, z);
   const n2 = rawTerrainHeightAt(x - e, z);
   const n3 = rawTerrainHeightAt(x, z + e);
   const n4 = rawTerrainHeightAt(x, z - e);
-  return Math.max(0.01, c * 0.44 + (n1 + n2 + n3 + n4) * 0.14);
+  const height = Math.max(0.01, c * 0.44 + (n1 + n2 + n3 + n4) * 0.14);
+  terrainCache[slot] = x;
+  terrainCache[slot + 1] = z;
+  terrainCache[slot + 2] = height;
+  return height;
 }
 function zoneAt(x, z) {
   if (x <= -2.6) return "left-cliff";
@@ -664,9 +692,7 @@ function pointInOrientedBox(x, z, cx, cz, halfX, halfZ, rotY, pad = 0) {
 function supportHeightAt(x, z, world2) {
   let y = worldTerrainHeightAt(x, z, world2);
   for (const st of world2.steps) {
-    if (pointInOrientedBox(x, z, st.cx, st.cz, st.halfX, st.halfZ, st.rotY, 0.03)) {
-      if (st.topY > y) y = st.topY;
-    }
+    if (st.topY > y && pointInOrientedBox(x, z, st.cx, st.cz, st.halfX, st.halfZ, st.rotY, 0.03)) y = st.topY;
   }
   return y;
 }
@@ -2520,11 +2546,15 @@ function cameraVolumeSignedDist(px, py, pz, vol) {
   if (horizDist > 0 && vertDist > 0) return Math.hypot(horizDist, vertDist);
   return Math.max(horizDist, vertDist);
 }
+var CLEARANCE_FOOTPRINT = Array.from({ length: 8 }, (_, i) => {
+  const angle = i / 8 * Math.PI * 2;
+  return [Math.cos(angle), Math.sin(angle)];
+});
 function maxSupportHeightAround(px, pz, radius, world2) {
   let maxY = supportHeightAt(px, pz, world2);
-  for (let i = 0; i < 8; i++) {
-    const a = i / 8 * Math.PI * 2;
-    const sy = supportHeightAt(px + Math.cos(a) * radius, pz + Math.sin(a) * radius, world2);
+  for (let i = 0; i < CLEARANCE_FOOTPRINT.length; i++) {
+    const offset = CLEARANCE_FOOTPRINT[i];
+    const sy = supportHeightAt(px + offset[0] * radius, pz + offset[1] * radius, world2);
     if (sy > maxY) maxY = sy;
   }
   return maxY;

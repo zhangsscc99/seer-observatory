@@ -73,6 +73,7 @@ import {
   type SmallFishShoalSpec,
   type SwimState,
   type Vec3,
+  type WalkerInput,
   type WalkabilityReport,
   type ZoneId,
 } from '../game/ocean-star.ts';
@@ -90,7 +91,7 @@ import { OceanStarShadows } from './ocean-star-shadows.ts';
 import { DEEP_WATER_LOOK, DEEP_WATER_QUALITY, deepWaterEmission, type EmissionOcclusion } from './deep-water.ts';
 import type { PostProcessStatus } from './postprocess.ts';
 import { OCEAN_STAR_HIGH_BASELINE, QUALITY_PRESETS, type QualityPreset, type QualityTier } from './quality.ts';
-import type { HeroAnimationSnapshot, HeroSourceState, RobotView } from './robot.ts';
+import type { HeroAnimationSnapshot, HeroSourceState, RobotMotionHint, RobotView } from './robot.ts';
 import { buildGeometryLods, geometryLodsReady } from './assets/ocean-star/geometryLod.ts';
 import {
   AnimatedInstanceBuffer,
@@ -1576,6 +1577,7 @@ export class OceanStarController {
     new THREE.Vector3(0, -1, 0),
     OCEAN_STAR.waterSurfaceY + 0.15,
   );
+  private readonly waterReflectionClipPlanes = [this.waterReflectionClipPlane];
   private waterReflectionFrames = 0;
   private readonly motes: THREE.Points;
   private readonly moteCount: number;
@@ -1694,6 +1696,9 @@ export class OceanStarController {
   private readonly camWorldToLocal = new THREE.Matrix4();
   private readonly camWorldToLocalLinear = new THREE.Matrix3();
   private readonly camGeometryTrees = new WeakMap<THREE.BufferGeometry, MeshBVH>();
+  private readonly lookDrag = { dx: 0, dy: 0 };
+  private readonly walkerInput: WalkerInput = { moveX: 0, moveY: 0, run: false, camYaw: 0, baseWalkSpeed: HERO_WALK_SPEED };
+  private readonly heroMotion: RobotMotionHint = {};
   private readonly battleOcclusion = new OceanStarBattleOcclusion(this.camGeometryTrees);
   private smoothMoveX = 0;
   private smoothMoveY = 0;
@@ -4266,7 +4271,7 @@ export class OceanStarController {
       this.smoothMoveX = this.smoothMoveY = this.smoothRun = 0;
       this.sprintParticleAccum = this.swimBubbleAccum = 0;
     } else if (this.revealed) {
-      const lookDrag = controls.consumeLook();
+      const lookDrag = controls.consumeLook(this.lookDrag);
       if (!this.camOverride) {
         camState.yaw -= lookDrag.dx * 0.0055;
         camState.pitch = clamp(camState.pitch + lookDrag.dy * 0.004, -0.22, 0.85);
@@ -4287,19 +4292,14 @@ export class OceanStarController {
       const wantsAscend = Boolean(controls.ascend);
       const wantsDescend = Boolean(controls.descend);
 
-      this.walker.update(
-        safeDt,
-        {
-          moveX: this.smoothMoveX,
-          moveY: this.smoothMoveY,
-          run: Boolean(controls.run),
-          ascend: wantsAscend,
-          descend: wantsDescend,
-          camYaw: camState.yaw,
-          baseWalkSpeed: HERO_WALK_SPEED,
-        },
-        this.world,
-      );
+      const input = this.walkerInput;
+      input.moveX = this.smoothMoveX;
+      input.moveY = this.smoothMoveY;
+      input.run = Boolean(controls.run);
+      input.ascend = wantsAscend;
+      input.descend = wantsDescend;
+      input.camYaw = camState.yaw;
+      this.walker.update(safeDt, input, this.world);
       this.smoothRun = this.walker.sprintBlend;
 
       if (this.walker.justLanded) {
@@ -4451,15 +4451,15 @@ export class OceanStarController {
       this.robotView.setHover(false);
       const groundYHere = supportHeightAt(this.walker.x, this.walker.z, this.world);
       const airHeight = Math.max(0, this.heroPos.y - groundYHere);
-      this.robotView.animate(this.walker.walkPhase, visualSpeed, time, safeDt, {
-        grounded: this.walker.grounded,
-        swimState: this.walker.swimState,
-        vy: this.walker.vy,
-        airHeight,
-        hoverBobY: this.walker.hoverBobY,
-        landCrouch: this.walker.landCrouch,
-        sprintBlend: this.smoothRun,
-      });
+      const motion = this.heroMotion;
+      motion.grounded = this.walker.grounded;
+      motion.swimState = this.walker.swimState;
+      motion.vy = this.walker.vy;
+      motion.airHeight = airHeight;
+      motion.hoverBobY = this.walker.hoverBobY;
+      motion.landCrouch = this.walker.landCrouch;
+      motion.sprintBlend = this.smoothRun;
+      this.robotView.animate(this.walker.walkPhase, visualSpeed, time, safeDt, motion);
     }
 
     const wantNear = 0.12;
@@ -5479,7 +5479,7 @@ export class OceanStarController {
       renderer.shadowMap.enabled = false;
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.localClippingEnabled = true;
-      renderer.clippingPlanes = [this.waterReflectionClipPlane];
+      renderer.clippingPlanes = this.waterReflectionClipPlanes;
       renderer.setRenderTarget(this.waterReflectionRT);
       renderer.setClearColor(0x041a42, 0.0);
       renderer.clear(true, true, true);

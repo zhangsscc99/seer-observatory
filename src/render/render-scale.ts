@@ -1,10 +1,10 @@
 const WINDOW_FRAMES = 60;
-const SCALES = [0.75, 0.8, 0.85, 0.9, 0.95, 1] as const;
+export const EFFECT_SCALES = [0.75, 0.8, 0.85, 0.9, 0.95, 1] as const;
 
 export class RenderScaleGovernor {
   private readonly samples = new Float32Array(WINDOW_FRAMES);
   private readonly sorted = new Float32Array(WINDOW_FRAMES);
-  private level = SCALES.length - 1;
+  private level = EFFECT_SCALES.length - 1;
   private nextSample = 0;
   private sampleCount = 0;
   private frame = 0;
@@ -12,9 +12,16 @@ export class RenderScaleGovernor {
   private fastSince = 0;
   private p95 = 0;
   private switches = 0;
+  private targetFps: 60 | 90 = 60;
+
+  setTarget(fps: 60 | 90): void {
+    if (this.targetFps === fps) return;
+    this.targetFps = fps;
+    this.resetSamples();
+  }
 
   get scale(): number {
-    return SCALES[this.level];
+    return EFFECT_SCALES[this.level];
   }
 
   getStatus() {
@@ -29,7 +36,7 @@ export class RenderScaleGovernor {
   }
 
   reset(): void {
-    this.level = SCALES.length - 1;
+    this.level = EFFECT_SCALES.length - 1;
     this.frame = 0;
     this.lastSwitch = 0;
     this.switches = 0;
@@ -47,7 +54,8 @@ export class RenderScaleGovernor {
     this.sorted.set(this.samples);
     this.sorted.sort();
     this.p95 = this.sorted[Math.ceil(WINDOW_FRAMES * 0.95) - 1];
-    if (this.p95 <= 18) {
+    const budget = 1000 / this.targetFps;
+    if (this.p95 <= budget * 1.08) {
       this.fastSince ||= this.frame;
     } else {
       this.fastSince = 0;
@@ -55,8 +63,9 @@ export class RenderScaleGovernor {
 
     // A 60-frame dwell also limits switching across pause/resume and viewport changes.
     if (this.frame - this.lastSwitch < WINDOW_FRAMES) return false;
-    const lower = this.p95 > 22 && this.level > 0;
-    const raise = this.fastSince > 0 && this.frame - this.fastSince >= 120 && this.level < SCALES.length - 1;
+    // A limited number of spikes should not trigger a resize on a fixed-rate display.
+    const lower = this.p95 > budget * 1.32 && this.level > 0;
+    const raise = this.fastSince > 0 && this.frame - this.fastSince >= 120 && this.level < EFFECT_SCALES.length - 1;
     if (!lower && !raise) return false;
 
     this.level += lower ? -1 : 1;

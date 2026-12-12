@@ -4,16 +4,18 @@
 // with SEER_REGIONS_REFERENCE=<output directory from the reference run>.
 // SEER_REGIONS_REFERENCE_SCENE limits baseline pixel checks to one scene.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { arch, platform } from 'node:os';
+import { arch, platform, tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { connectDevice } from './fps-webdriver.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const visualBaseline = '84ad513';
 // Keep the benchmark on the authored waypoints with the same Node support as the build.
 const { outputFiles: [layout] } = await build({
   stdin: {
@@ -21,28 +23,30 @@ const { outputFiles: [layout] } = await build({
     contents: `
       export { BIOME_SPECS, sandstoneTerraceCenterU, terraceLocalToWorld } from './src/game/ocean-star.ts';
       export { DEEP_LANDMARK_GROUPS, DEEP_WATER, deepChannelCenter } from './src/game/space.ts';
+      export { EFFECT_SCALES } from './src/render/render-scale.ts';
     `,
   },
   bundle: true,
   format: 'esm',
   write: false,
 });
-const { BIOME_SPECS, sandstoneTerraceCenterU, terraceLocalToWorld, DEEP_LANDMARK_GROUPS, DEEP_WATER, deepChannelCenter } =
+const { BIOME_SPECS, sandstoneTerraceCenterU, terraceLocalToWorld, DEEP_LANDMARK_GROUPS, DEEP_WATER, deepChannelCenter, EFFECT_SCALES } =
   await import(`data:text/javascript;base64,${Buffer.from(layout.contents).toString('base64')}`);
 
-const output = resolve(process.env.SEER_REGIONS_OUT ?? resolve(root, 'data/ocean-star-regions'));
 const reference = process.env.SEER_REGIONS_REFERENCE;
 const referenceScene = process.env.SEER_REGIONS_REFERENCE_SCENE;
 if (referenceScene) assert.ok(reference && ['ocean-star', 'deep'].includes(referenceScene), 'Invalid reference scene');
-const thresholds = { low: 30, medium: 24, high: 18 };
-const renderDpr = { low: 0.75, medium: 1.35, high: 2 };
+const expectedBuffer = { low: [1, 0.75], medium: [1.5, 0.9], high: [2, 1] };
 const viewport = process.env.SEER_REGIONS_LANDSCAPE ? { width: 844, height: 390 } : { width: 390, height: 844 };
 const deviceScaleFactor = 2;
 const warmupMs = 1400;
 const sampleMs = 1800;
-const args = platform() === 'darwin' && !process.env.SEER_SWIFTSHADER
-  ? ['--use-gl=angle', '--use-angle=metal', '--no-sandbox']
-  : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'];
+const args = ['--no-sandbox'];
+if (process.env.SEER_SWIFTSHADER) args.push('--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader');
+else if (platform() === 'darwin') args.push('--use-gl=angle', '--use-angle=metal');
+const cpuSlowdown = Number(process.env.SEER_CPU_SLOWDOWN ?? 1);
+assert.ok([1, 4, 6].includes(cpuSlowdown), 'SEER_CPU_SLOWDOWN must be 1, 4 or 6');
+if (!process.env.SEER_FPS_PACED) args.push('--disable-frame-rate-limit', '--disable-gpu-vsync');
 function deepRegion(id, title, landmark, index = 0) {
   const { route } = DEEP_LANDMARK_GROUPS[landmark];
   const [x, z] = route[index];
@@ -67,16 +71,16 @@ const regions = [
   deepRegion('deep-columns', '断柱阵', 'broken-column-field', 1),
   deepRegion('deep-fissure', '深渊裂隙', 'abyssal-fissure', 3),
   deepRegion('deep-fungi', '发光菌落', 'luminous-fungi', 1),
-];
+].filter(({ id }) => !process.env.SEER_REGIONS_ONLY || process.env.SEER_REGIONS_ONLY.split(',').includes(id));
+assert.ok(regions.length, 'No selected regions');
 
-async function preview() {
-  if (process.env.SEER_URL) return { url: process.env.SEER_URL };
+async function preview(dist) {
   const socket = createServer();
   await new Promise((yes, no) => socket.once('error', no).listen(0, '127.0.0.1', yes));
   const { port } = socket.address();
   await new Promise((done) => socket.close(done));
   const server = spawn(process.execPath, [resolve(root, 'server/index.js')], {
-    env: { ...process.env, PORT: String(port), SEER_DIST: resolve(root, 'dist') },
+    env: { ...process.env, PORT: String(port), SEER_DIST: dist },
     stdio: 'ignore',
   });
   const url = `http://127.0.0.1:${port}/seer/`;
@@ -87,6 +91,22 @@ async function preview() {
   }
   server.kill();
   throw new Error('Could not start the production preview. Run npm run build first.');
+}
+
+async function baselinePreview() {
+  const dir = mkdtempSync(resolve(tmpdir(), 'seer-fps-reference-'));
+  try {
+    const archive = resolve(dir, 'reference.tar');
+    execFileSync('git', ['archive', '--output', archive, visualBaseline, 'src', 'public', 'assets',
+      'assets-src/models/pets', 'index.html', 'vite.config.ts', 'tsconfig.json', 'package.json'], { cwd: root });
+    execFileSync('tar', ['-xf', archive, '-C', dir]);
+    symlinkSync(resolve(root, 'node_modules'), resolve(dir, 'node_modules'), 'dir');
+    execFileSync(process.execPath, [resolve(root, 'node_modules/vite/bin/vite.js'), 'build'], { cwd: dir, stdio: 'ignore' });
+    return { ...await preview(resolve(dir, 'dist')), dir };
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw new Error(`Could not build reference ${visualBaseline}. Provide SEER_FPS_BASELINE_URL or SEER_REGIONS_REFERENCE.`, { cause: error });
+  }
 }
 
 async function open(page, base, scene, tier) {
@@ -100,13 +120,15 @@ async function open(page, base, scene, tier) {
     const { scene, quality, lastLoadError, post } = window.__seer;
     const gl = post.renderer.getContext();
     const debug = gl.getExtension('WEBGL_debug_renderer_info');
-    return { scene, tier: quality.tier, error: lastLoadError, gpu: gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER) };
+    return {
+      scene, tier: quality.tier, error: lastLoadError, gpu: gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
+      ua: navigator.userAgent, touch: navigator.maxTouchPoints, msaa: gl.getContextAttributes().antialias,
+    };
   });
   assert.equal(state.error, null);
   assert.equal(state.scene, scene);
   assert.equal(state.tier, tier);
-  if (platform() === 'darwin' && !process.env.SEER_SWIFTSHADER) assert.match(state.gpu, /Metal/i);
-  return state.gpu;
+  return state;
 }
 
 async function place(page, region) {
@@ -127,47 +149,85 @@ function placePlayer({ at, toward }) {
   oceanStar.teleportTo(at.x, at.z, heading, cam);
 }
 
-function sampleFrameTimes(page) {
-  return page.evaluate((sampleMs) => new Promise((done, fail) => {
-    const { post, camera, walker } = window.__seer;
-    const render = post.render;
+function sampleFrameTimes(page, syncGpu) {
+  return page.evaluate(({ sampleMs, syncGpu }) => new Promise((done, fail) => {
+    const { post, camera, walker, oceanStar } = window.__seer;
+    const { renderer } = post;
+    const gl = renderer.getContext();
+    const pixel = syncGpu ? new Uint8Array(4) : undefined;
+    const autoReset = renderer.info.autoReset;
+    renderer.info.autoReset = false;
+    const update = oceanStar.update;
+    oceanStar.update = function (...args) {
+      renderer.info.reset();
+      return update.apply(this, args);
+    };
     const frameMs = [];
-    let previous;
+    const calls = [];
+    const tris = [];
+    let previous = 0;
+    let lastFrame = window.__frames;
     let elapsed = 0;
-    const timer = setTimeout(() => {
-      post.render = render;
-      fail(new Error('Timed out sampling rendered frames'));
-    }, 45000);
-    post.render = function () {
-      render.call(this);
-      const now = performance.now();
-      if (previous !== undefined) {
-        frameMs.push(now - previous);
-        elapsed += now - previous;
+    let request;
+    function cleanup() {
+      window.cancelAnimationFrame(request);
+      oceanStar.update = update;
+      renderer.info.autoReset = autoReset;
+      renderer.info.reset();
+    }
+    const timer = setTimeout(() => finish(true), 45000);
+    function observe(timestamp) {
+      if (window.__frames !== lastFrame && !document.hidden) {
+        lastFrame = window.__frames;
+        // Desktop throughput uses a completed backbuffer with an actual readback.
+        // The device gate observes its native rAF clock without any GPU sync.
+        if (pixel) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        const now = pixel ? performance.now() : timestamp;
+        if (now > previous && previous) {
+          frameMs.push(now - previous);
+          elapsed += now - previous;
+          calls.push(renderer.info.render.calls);
+          tris.push(renderer.info.render.triangles);
+        }
+        previous = now;
       }
-      previous = now;
-      if (frameMs.length < 12 || elapsed < sampleMs) return;
+      if (frameMs.length >= 12 && elapsed >= sampleMs) finish(false);
+      else request = requestAnimationFrame(observe);
+    }
+    function finish(timedOut) {
       clearTimeout(timer);
-      post.render = render;
+      cleanup();
+      if (!frameMs.length) {
+        fail(new Error('No rendered frame intervals sampled'));
+        return;
+      }
       done({
-        frameMs,
+        frameMs, calls, tris, timedOut,
         player: [walker.x, walker.y, walker.z],
         camera: [...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov],
-        buffer: [post.renderer.domElement.width, post.renderer.domElement.height],
+        buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+        css: [renderer.domElement.clientWidth, renderer.domElement.clientHeight],
+        dpr: window.devicePixelRatio,
         hudFps: document.getElementById('osFps')?.textContent,
         zone: document.getElementById('osZoneText')?.textContent,
       });
-    };
-  }), sampleMs);
+    }
+    request = requestAnimationFrame(observe);
+  }), { sampleMs, syncGpu });
 }
 
 // Fences in a separate set of frames keep pass attribution out of the FPS gate.
 function profilePasses(page) {
-  return page.evaluate(() => new Promise((done, fail) => {
-    const { oceanStar, camera, post } = window.__seer;
+  return page.evaluate((fences) => new Promise((done, fail) => {
+    const { oceanStar, camera, post, hud } = window.__seer;
     const { renderer, sceneRT } = post;
     const gl = renderer.getContext();
-    const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    const timer = fences ? null : gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    const storage = new ArrayBuffer(4 * Float32Array.BYTES_PER_ELEMENT);
+    const pixels = new Map([
+      [gl.UNSIGNED_BYTE, new Uint8Array(storage)], [gl.HALF_FLOAT, new Uint16Array(storage)],
+      [gl.FLOAT, new Float32Array(storage)], [gl.UNSIGNED_INT, new Uint32Array(storage)],
+    ]);
     const frames = [];
     const restore = [];
     const queries = [];
@@ -193,7 +253,10 @@ function profilePasses(page) {
           queries.push({ query, entry });
           query = undefined;
         } else {
-          gl.finish();
+          const type = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE);
+          const format = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_FORMAT);
+          if (pixels.has(type)) gl.readPixels(0, 0, 1, 1, format, type, pixels.get(type));
+          else gl.finish();
           entry.ms += performance.now() - start;
         }
         entry.calls += renderer.info.render.calls - calls;
@@ -232,6 +295,9 @@ function profilePasses(page) {
     withCpu('raycast', oceanStar, 'raycastLandmarkOcclusion');
     withCpu('instanceSelection', oceanStar, 'prepareInstancePasses');
     withCpu('ecology', oceanStar, 'animateUnderwaterLife');
+    withCpu('transforms', post.scene, 'updateMatrixWorld');
+    withCpu('hud', hud, 'setMoveState');
+    if (hud.quality) withCpu('hud', hud.quality, 'recordFrame');
     const indexed = typeof oceanStar.intersectCameraOccluder === 'function';
     wrap(indexed ? oceanStar : oceanStar.camRaycaster, indexed ? 'intersectCameraOccluder' : 'intersectObject', function (original, args) {
       const start = performance.now();
@@ -265,12 +331,19 @@ function profilePasses(page) {
       return original.apply(this, args);
     });
     wrap(oceanStar, 'renderWaterReflection', function (original, args) {
-      if (this.activeDeep || !this.quality.reflectionSize) return original.apply(this, args);
+      if (!this.quality.reflectionSize) return original.apply(this, args);
       return stage('reflection', () => original.apply(this, args));
     });
     wrap(renderer, 'render', function (original, args) {
-      if (phase !== 'post' || args[1] !== camera || renderer.getRenderTarget() !== sceneRT) return original.apply(this, args);
+      if (phase !== 'ssao' || args[1] !== camera || renderer.getRenderTarget() !== sceneRT) return original.apply(this, args);
       return stage('scene', () => original.apply(this, args));
+    });
+    for (const [name, pass] of Object.entries({
+      ssao: post.sceneSsaoPass, water: post.deepWaterPass, rays: post.godRayPass,
+      outline: post.outlinePass, bloom: post.bloomPass, gradeDof: post.colorGradePass,
+      smaa: post.smaaPass, output: post.outputPass, fxaa: post.fxaaPass,
+    })) wrap(pass, 'render', function (original, args) {
+      return stage(name, () => original.apply(this, args));
     });
     wrap(renderer.shadowMap, 'render', function (original, args) {
       if (phase !== 'scene' || !this.enabled) return original.apply(this, args);
@@ -312,11 +385,11 @@ function profilePasses(page) {
           gl.deleteQuery(query);
         }
         if (disjoint) fail(new Error('GPU timer disjoint'));
-        else done({ frames, timing: timer ? 'GPU timer query' : 'gl.finish wall time' });
+        else done({ frames, timing: timer ? 'GPU timer query' : 'GPU readback wall time' });
       }
       collect();
     });
-  }));
+  }), process.env.SEER_REGIONS_GPU_FENCES === '1');
 }
 
 function percentile(values, p) {
@@ -324,32 +397,36 @@ function percentile(values, p) {
 }
 
 function summarize(samples, profile) {
-  const { frameMs, ...pose } = samples;
+  const { frameMs, calls, tris, ...pose } = samples;
+  const result = {
+    ...pose, fps: frameMs.length * 1000 / frameMs.reduce((sum, ms) => sum + ms, 0),
+    samples: frameMs.length, p50Ms: percentile(frameMs, 0.5), p95Ms: percentile(frameMs, 0.95),
+    p99Ms: percentile(frameMs, 0.99), maxMs: Math.max(...frameMs), frameMs,
+    info: { calls: percentile(calls, 0.5), tris: percentile(tris, 0.5) },
+  };
+  if (!profile) return result;
   const { frames, timing } = profile;
   const median = (read) => percentile(frames.map(read), 0.5);
-  const passes = Object.fromEntries(['scene', 'shadow', 'post', 'reflection'].map((name) => [
+  const passes = Object.fromEntries(['scene', 'shadow', 'post', 'reflection', 'ssao', 'water', 'rays',
+    'outline', 'bloom', 'gradeDof', 'smaa', 'output', 'fxaa'].map((name) => [
     name, Object.fromEntries(['calls', 'tris', 'ms'].map((key) => [key, median((frame) => frame.passes[name]?.[key] ?? 0)])),
   ]));
-  const cpu = Object.fromEntries(['update', 'raycast', 'instanceSelection', 'ecology', 'sort'].map((name) => [name, median((frame) => frame.cpu[name] ?? 0)]));
+  const cpu = Object.fromEntries(['update', 'raycast', 'instanceSelection', 'ecology', 'transforms', 'sort', 'hud'].map((name) => [name, median((frame) => frame.cpu[name] ?? 0)]));
   const rayMeshes = Object.fromEntries([...new Set(frames.flatMap((frame) => Object.keys(frame.rayMeshes)))].map((name) => {
     const triangles = frames.find((frame) => frame.rayMeshes[name])?.rayMeshes[name].triangles;
     return [name, { triangles, ...Object.fromEntries(['calls', 'ms'].map((key) => [key, median((frame) => frame.rayMeshes[name]?.[key] ?? 0)])) }];
   }));
-  const info = Object.fromEntries(['calls', 'tris', 'textures', 'programs', 'transparent', 'transparentItems', 'instanceDraws', 'instances', 'adaptiveScale']
+  const info = Object.fromEntries(['textures', 'programs', 'transparent', 'transparentItems', 'instanceDraws', 'instances', 'adaptiveScale']
     .map((key) => [key, median((frame) => frame[key] ?? 0)]));
-  return {
-    ...pose, fps: frameMs.length * 1000 / frameMs.reduce((sum, ms) => sum + ms, 0),
-    samples: frameMs.length, p50Ms: percentile(frameMs, 0.5), p95Ms: percentile(frameMs, 0.95),
-    timing, info, passes, cpu, rayMeshes,
-  };
+  return { ...result, timing, info: { ...result.info, ...info }, passes, cpu, rayMeshes };
 }
 
-async function capturePixels(page, region) {
+async function capturePixels(page, region, scale = 1) {
   await page.evaluate(placePlayer, region);
-  return page.evaluate(() => {
+  return page.evaluate((scale) => {
     const { oceanStar, cam, camera, post } = window.__seer;
     const idle = { suspended: true, moveX: 0, moveY: 0, run: false };
-    post.setRenderScale(1);
+    post.setRenderScale(scale);
     // Keep the free-play camera and advance every scene to the same animation time.
     for (let frame = 0; frame < 4; frame++) oceanStar.update(1.25, 0, camera, idle, cam);
     oceanStar.renderWaterReflection();
@@ -361,7 +438,7 @@ async function capturePixels(page, region) {
     const chunks = [];
     for (let i = 0; i < rgba.length; i += 16384) chunks.push(String.fromCharCode(...rgba.subarray(i, i + 16384)));
     return { width, height, matrix: [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements], rgba: btoa(chunks.join('')) };
-  });
+  }, scale);
 }
 
 function comparePixels(before, after) {
@@ -383,40 +460,63 @@ function comparePixels(before, after) {
   return { p99, over8, cameraDelta };
 }
 
-async function checkLook(browser, url, tier, rows, failures, errors) {
-  const page = await browser.newPage({ viewport, deviceScaleFactor, hasTouch: true });
-  watchErrors(page, errors);
-  await page.addInitScript(() => {
-    const schedule = window.requestAnimationFrame.bind(window);
-    let ready = false;
-    window.addEventListener('ocean-star:ready', () => { ready = true; }, { once: true });
-    window.requestAnimationFrame = (fn) => schedule((time) => { if (!ready) fn(time); });
-  });
+async function checkLook(browser, url, baseline, output, tier, rows, failures, errors) {
+  const capture = process.env.SEER_REGIONS_CAPTURE === '1';
+  async function newStillPage() {
+    const page = await browser.newPage({ viewport, deviceScaleFactor, hasTouch: true });
+    watchErrors(page, errors);
+    await page.addInitScript(() => {
+      const schedule = window.requestAnimationFrame.bind(window);
+      let ready = false;
+      window.addEventListener('ocean-star:ready', () => { ready = true; }, { once: true });
+      window.requestAnimationFrame = (fn) => schedule((time) => { if (!ready) fn(time); });
+    });
+    return page;
+  }
+  const page = await newStillPage();
+  let beforePage;
   try {
+    if (baseline) beforePage = await newStillPage();
     let loadedScene;
     for (const region of regions) {
       const scene = region.scene ?? 'ocean-star';
-      const compare = reference && (!referenceScene || scene === referenceScene);
-      if (!compare && !process.env.SEER_REGIONS_CAPTURE) continue;
+      const compare = baseline || (reference && (!referenceScene || scene === referenceScene));
+      if (!compare && !capture) continue;
       if (scene !== loadedScene) {
         await open(page, url, scene, tier);
+        if (beforePage) await open(beforePage, baseline, scene, tier);
         loadedScene = scene;
       }
       const shot = await capturePixels(page, region);
       const name = `${tier}-${region.id}-pixels.json`;
       if (compare) {
         const row = rows.find((row) => row.tier === tier && row.region === region.id);
-        const diff = comparePixels(JSON.parse(readFileSync(resolve(reference, name), 'utf8')), shot);
+        const before = beforePage ? await capturePixels(beforePage, region) : JSON.parse(readFileSync(resolve(reference, name), 'utf8'));
+        const diff = comparePixels(before, shot);
         row.pixels = diff;
-        const { p99, over8, cameraDelta } = diff;
-        if (p99 > 3 || over8 > 0.005 || cameraDelta > 1e-6) {
-          failures.push(`${tier} ${region.id}: P99=${p99}, >8/255=${(over8 * 100).toFixed(3)}%, camera Δ=${cameraDelta}`);
+        const check = ({ p99, over8, cameraDelta }, label) => {
+          if (p99 > 3 || over8 > 0.005 || cameraDelta > 1e-6) {
+            failures.push(`${tier} ${region.id} ${label}: P99=${p99}, >8/255=${(over8 * 100).toFixed(3)}%, camera Δ=${cameraDelta}`);
+          }
+        };
+        check(diff, 'preset');
+        if (tier === 'medium') {
+          row.adaptiveChecks = [];
+          for (const scale of EFFECT_SCALES) {
+            if (scale === 1) continue;
+            const adaptive = comparePixels(before, await capturePixels(page, region, scale));
+            check(adaptive, `adaptive scale ${scale}`);
+            row.adaptiveChecks.push({ scale, ...adaptive });
+          }
+          row.adaptivePixels = Object.fromEntries(['p99', 'over8', 'cameraDelta']
+            .map((key) => [key, Math.max(...row.adaptiveChecks.map((entry) => entry[key]))]));
         }
       }
-      if (process.env.SEER_REGIONS_CAPTURE) writeFileSync(resolve(output, name), JSON.stringify(shot));
+      if (capture) writeFileSync(resolve(output, name), JSON.stringify(shot));
     }
   } finally {
     await page.close();
+    await beforePage?.close();
   }
 }
 
@@ -427,74 +527,131 @@ function watchErrors(page, errors) {
   });
 }
 
-mkdirSync(output, { recursive: true });
-const { url, server } = await preview();
-const rows = [];
-const failures = [];
-const ratios = {};
-let browser;
-let gpu;
-try {
-  browser = await chromium.launch({ args }).catch((error) => {
-    if (!String(error).includes("Executable doesn't exist")) throw error;
-    return chromium.launch({ channel: 'chrome', args });
-  });
-  for (const [tier, threshold] of Object.entries(thresholds)) {
-    const page = await browser.newPage({ viewport, deviceScaleFactor, hasTouch: true });
-    const errors = [];
-    watchErrors(page, errors);
-    let loadedScene;
-    for (const region of regions) {
-      const scene = region.scene ?? 'ocean-star';
-      if (scene !== loadedScene) {
-        gpu = await open(page, url, scene, tier);
-        loadedScene = scene;
-      }
-      await place(page, region);
-      const samples = await sampleFrameTimes(page);
-      if (region.at) {
-        const [x, , z] = samples.player;
-        assert.ok(Math.hypot(x - region.at.x, z - region.at.z) < 0.1, `${region.id}: player left the sampled location`);
-      }
-      assert.deepEqual(samples.buffer, [viewport.width, viewport.height].map((side) => Math.floor(side * renderDpr[tier])),
-        `${tier} ${region.id}: unexpected drawing buffer size`);
-      if (tier === 'medium' && region.id === 'terrace-cave' && viewport.width < viewport.height) {
-        assert.equal(samples.zone, '右台地区 · 层叠砂岩与水晶洞口');
-        assert.match(samples.hudFps, /^\d+ FPS$/);
-        await page.screenshot({ path: resolve(output, 'terrace-cave-390x844.png'), scale: 'css', timeout: 60000 });
-      }
-      const row = { tier, region: region.id, title: region.title, ...summarize(samples, await profilePasses(page)) };
-      rows.push(row);
-      console.log(`${tier.padEnd(6)} ${region.id.padEnd(15)} ${row.fps.toFixed(1)} FPS · p95 ${row.p95Ms.toFixed(1)} ms · update ${row.cpu.update.toFixed(1)} ms · raycast ${row.cpu.raycast.toFixed(1)} ms`);
-      if (row.fps < threshold) failures.push(`${tier} ${region.id}: ${row.fps.toFixed(2)} < ${threshold} FPS`);
-      if (errors.length) throw new Error(errors.join('\n'));
+export async function runRegions({ report = 'regions', detailed = true } = {}) {
+  const output = resolve(process.env.SEER_REGIONS_OUT ?? resolve(root, `data/ocean-star-${report}`));
+  const device = process.env.SEER_FPS_DEVICE;
+  const diagnostic = process.env.SEER_FPS_DIAGNOSTIC === '1';
+  const paced = Boolean(device || process.env.SEER_FPS_PACED);
+  const refreshHz = Number(process.env.SEER_FPS_REFRESH_HZ ?? (paced ? NaN : 120));
+  const syncGpu = !paced && !process.env.SEER_FPS_SUBMISSION_ONLY;
+  assert.ok(Number.isFinite(refreshHz) && refreshHz >= 60, 'Paced runs need SEER_FPS_REFRESH_HZ >= 60');
+  assert.ok(diagnostic || regions.length >= 8, 'At least 8 regions are required for the gate');
+  assert.ok(diagnostic || !process.env.SEER_REGIONS_ONLY, 'Filtering regions requires SEER_FPS_DIAGNOSTIC=1');
+  assert.ok(diagnostic || !referenceScene, 'Filtering visual references requires SEER_FPS_DIAGNOSTIC=1');
+  assert.ok(diagnostic || paced || syncGpu, 'Submission-only sampling requires SEER_FPS_DIAGNOSTIC=1');
+  assert.ok(diagnostic || cpuSlowdown === 1, 'CPU slowdown requires SEER_FPS_DIAGNOSTIC=1');
+  const p95At60Ms = 16.7; // 16.666… ms rounded upward to a tenth for timer quantization.
+  const thresholds = {
+    low: refreshHz >= 120 ? { fps: 120 } : { fps: 60, p95Ms: p95At60Ms },
+    medium: { fps: 90 }, high: { fps: 60, p95Ms: p95At60Ms },
+  };
+  mkdirSync(output, { recursive: true });
+  const rows = [];
+  const failures = [];
+  let browser;
+  let browserVersion;
+  let mobile;
+  let runtime;
+  let target;
+  let baseline;
+  try {
+    if (device) {
+      assert.ok(['iphone-safari', 'android-chrome'].includes(device), 'Unknown physical device target');
+      assert.ok(process.env.SEER_URL && process.env.SEER_FPS_WEBDRIVER && process.env.SEER_FPS_CAPABILITIES, 'Physical runs need SEER_URL, SEER_FPS_WEBDRIVER and SEER_FPS_CAPABILITIES');
+      assert.ok(cpuSlowdown === 1, 'Physical runs use the native CPU');
+      mobile = await connectDevice(process.env.SEER_FPS_WEBDRIVER, JSON.parse(process.env.SEER_FPS_CAPABILITIES));
+      browserVersion = mobile.browserVersion;
+    } else {
+      browser = await chromium.launch({ channel: 'chrome', args }).catch((error) => {
+        if (!/executable.*(exist|found)|distribution.*not found/i.test(String(error))) throw error;
+        return chromium.launch({ args });
+      });
+      browserVersion = browser.version();
     }
-    const rates = rows.filter((row) => row.tier === tier).map((row) => row.fps);
-    const ratio = Math.max(...rates) / Math.min(...rates);
-    ratios[tier] = ratio;
-    if (ratio > 2) failures.push(`${tier}: fastest / slowest = ${ratio.toFixed(2)} > 2`);
-    await page.close();
-    if (reference || process.env.SEER_REGIONS_CAPTURE) await checkLook(browser, url, tier, rows, failures, errors);
-    if (errors.length) throw new Error(errors.join('\n'));
+    target = process.env.SEER_URL ? { url: process.env.SEER_URL }
+      : await preview(resolve(process.env.SEER_DIST ?? resolve(root, 'dist')));
+    if (browser && detailed && !reference) {
+      if (process.env.SEER_FPS_BASELINE_URL) baseline = { url: process.env.SEER_FPS_BASELINE_URL };
+      else if (!diagnostic) baseline = await baselinePreview();
+    }
+    for (const [tier, threshold] of Object.entries(thresholds)) {
+      const page = mobile?.page ?? await browser.newPage({ viewport, deviceScaleFactor, hasTouch: true, isMobile: true });
+      const errors = [];
+      if (browser) watchErrors(page, errors);
+      try {
+        if (cpuSlowdown > 1) {
+          const cdp = await page.context().newCDPSession(page);
+          await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuSlowdown });
+        }
+        let loadedScene;
+        for (const region of regions) {
+          const scene = region.scene ?? 'ocean-star';
+          if (scene !== loadedScene) {
+            runtime = await open(page, target.url, scene, tier);
+            loadedScene = scene;
+            if (device === 'iphone-safari') assert.match(runtime.ua, /iPhone.*Version\/[\d.]+.*Safari\//);
+            if (device === 'android-chrome') assert.match(runtime.ua, /Android.*Chrome\//);
+            if (device) assert.ok(runtime.touch, 'Touch input was not detected on the device');
+            if (!diagnostic) assert.doesNotMatch(runtime.gpu, /SwiftShader|llvmpipe|software/i, 'Hardware WebGL is required');
+          }
+          await place(page, region);
+          const samples = await sampleFrameTimes(page, syncGpu);
+          if (region.at) {
+            const [x, , z] = samples.player;
+            assert.ok(Math.hypot(x - region.at.x, z - region.at.z) < 0.1, `${region.id}: player left the sampled location`);
+          }
+          const [cap, scale] = expectedBuffer[tier];
+          assert.deepEqual(samples.buffer, samples.css.map((side) => Math.floor(side * (Math.min(samples.dpr, cap) * scale))),
+            `${tier} ${region.id}: unexpected drawing buffer size`);
+          const profile = detailed && browser && !samples.timedOut ? await profilePasses(page) : undefined;
+          const row = { tier, region: region.id, title: region.title, ...summarize(samples, profile) };
+          rows.push(row);
+          if (browser && detailed && tier === 'medium' && region.id === 'terrace-cave' && viewport.width < viewport.height) {
+            assert.equal(samples.zone, '右台地区 · 层叠砂岩与水晶洞口');
+            assert.match(samples.hudFps, /^\d+ FPS$/);
+            await page.screenshot({ path: resolve(output, 'terrace-cave-390x844.png'), scale: 'css', timeout: 60000 });
+          }
+          console.log(`${tier.padEnd(6)} ${region.id.padEnd(15)} ${row.fps.toFixed(1)} FPS · p95 ${row.p95Ms.toFixed(1)} ms · ${row.info.calls} calls / ${row.info.tris} tris`);
+          if (row.timedOut) failures.push(`${tier} ${region.id}: only ${row.samples} samples before timeout`);
+          if (row.fps < threshold.fps) failures.push(`${tier} ${region.id}: ${row.fps.toFixed(2)} < ${threshold.fps} FPS`);
+          if (threshold.p95Ms && row.p95Ms > threshold.p95Ms) failures.push(`${tier} ${region.id}: P95 ${row.p95Ms.toFixed(2)} > ${threshold.p95Ms} ms`);
+          if (errors.length) throw new Error(errors.join('\n'));
+        }
+      } finally {
+        if (browser) await page.close();
+      }
+      if (browser && detailed && (baseline || reference || process.env.SEER_REGIONS_CAPTURE)) {
+        await checkLook(browser, target.url, baseline?.url, output, tier, rows, failures, errors);
+        if (errors.length) throw new Error(errors.join('\n'));
+      }
+    }
+  } catch (error) {
+    failures.push(error.stack ?? String(error));
+  } finally {
+    await mobile?.page.close().catch((error) => failures.push(String(error)));
+    await browser?.close();
+    target?.server?.kill();
+    baseline?.server?.kill();
+    if (baseline?.dir) rmSync(baseline.dir, { recursive: true, force: true });
+    const path = resolve(output, `${report}.json`);
+    writeFileSync(path, `${JSON.stringify({
+      platform: platform(), arch: arch(), browser: browserVersion, runtime,
+      device: device ?? 'desktop-chrome', diagnostic, viewport: device ? undefined : viewport, cpuSlowdown,
+      clock: paced ? 'display-paced RAF' : syncGpu ? 'unpaced RAF with GPU readback' : 'unpaced RAF', refreshHz,
+      visualBaseline: baseline?.dir ? visualBaseline : baseline?.url ?? reference,
+      warmupMs, sampleMs, thresholds, failures, rows,
+    }, null, 2)}\n`);
+    console.table(rows.map(({ tier, region, fps, p50Ms, p95Ms, p99Ms, info, pixels }) => ({
+      tier, region, fps: fps.toFixed(1), p50: p50Ms.toFixed(2), p95: p95Ms.toFixed(2), p99: p99Ms.toFixed(2),
+      calls: info.calls, tris: info.tris, pixelP99: pixels?.p99,
+      over8: pixels ? `${(pixels.over8 * 100).toFixed(3)}%` : undefined,
+    })));
+    console.log(path);
   }
-} finally {
-  await browser?.close();
-  server?.kill();
-  const path = resolve(output, 'regions.json');
-  writeFileSync(path, `${JSON.stringify({
-    platform: platform(), arch: arch(), browser: browser?.version(), gpu, viewport, deviceScaleFactor,
-    warmupMs, sampleMs, thresholds, ratios, failures, rows,
-  }, null, 2)}\n`);
-  console.table(rows.map(({ tier, region, fps, p50Ms, p95Ms, info, passes, cpu }) => ({
-    tier, region, fps: fps.toFixed(1), p50: p50Ms.toFixed(1), p95: p95Ms.toFixed(1),
-    calls: info.calls, tris: info.tris, tex: info.textures, prog: info.programs,
-    shadow: passes.shadow.ms.toFixed(2), post: passes.post.ms.toFixed(2), ray: cpu.raycast.toFixed(2),
-  })));
-  console.log(path);
+  if (failures.length) {
+    console.error(failures.join('\n'));
+    process.exitCode = 1;
+  } else console.log(`${report.toUpperCase()} ${diagnostic ? 'DIAGNOSTIC COMPLETE' : 'OK'}`);
 }
-if (failures.length) {
-  console.error(failures.join('\n'));
-  process.exitCode = 1;
-} else {
-  console.log('REGIONS OK');
-}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await runRegions();

@@ -2567,6 +2567,8 @@ export function createGodRayMaterial(shared: GenshinSharedUniforms, deep = false
       flat out vec4 vShaftParams;
       flat out vec4 vShaftStyle;
       flat out vec4 vEntryWave;
+      flat out vec4 vShaftShape;
+      flat out vec4 vShaftOrientation;
       ${SurfaceSwell}
 
       void main() {
@@ -2580,9 +2582,20 @@ export function createGodRayMaterial(shared: GenshinSharedUniforms, deep = false
                          dot(eye, axisY) / dot(axisY, axisY),
                          dot(eye, axisZ) / dot(axisZ, axisZ));
         vec2 entry = origin.xz + axisY.xz * ((uWaterSurfaceY - origin.y) / axisY.y);
-        vEntryWave = oceanSwell(entry, uTime);
+        vec4 wave = oceanSwell(entry, uTime);
+        vEntryWave = wave;
         vShaftParams = aShaftParams;
         vShaftStyle = aShaftStyle;
+        float phase = aShaftParams.x;
+        float seed = fract(phase * 1.713);
+        float spread = mix(0.73, 1.24, seed) * (0.88 + 0.38 * aShaftStyle.z);
+        float focus = smoothstep(0.13, 0.86, wave.w);
+        float fork = smoothstep(0.28, 0.82, seed + wave.y * 0.45);
+        float turn = phase + wave.z * 0.7;
+        float swellPulse = 0.92 + 0.08 * sin(uTime * 6.2831853 * aShaftStyle.x + phase);
+        float gapDepth = 0.32 + 0.40 * fract(phase * 0.657) + wave.z * 0.08;
+        vShaftShape = vec4(seed, spread, focus, fork);
+        vShaftOrientation = vec4(cos(turn), sin(turn), swellPulse, gapDepth);
         vExitLocal = position;
         vExitWorld = (world * vec4(position, 1.0)).xyz;
         vec4 viewExit = viewMatrix * vec4(vExitWorld, 1.0);
@@ -2624,6 +2637,8 @@ export function createGodRayMaterial(shared: GenshinSharedUniforms, deep = false
       flat in vec4 vShaftParams;
       flat in vec4 vShaftStyle;
       flat in vec4 vEntryWave;
+      flat in vec4 vShaftShape;
+      flat in vec4 vShaftOrientation;
       out vec4 fragColor;
 
       ${ShadowCascadeBlend}
@@ -2673,18 +2688,17 @@ export function createGodRayMaterial(shared: GenshinSharedUniforms, deep = false
         if (stop <= entry) discard;
 
         float phase = vShaftParams.x;
-        float seed = fract(phase * 1.713);
+        float seed = vShaftShape.x;
         float layer = mod(vShaftStyle.w, 3.0);
         float offshore = step(3.0, vShaftStyle.w);
         float edge = vShaftStyle.z;
-        float spread = mix(0.73, 1.24, seed) * (0.88 + 0.38 * edge);
-        float focus = smoothstep(0.13, 0.86, vEntryWave.w);
-        float turning = phase + vEntryWave.z * 0.7;
-        vec2 across = vec2(cos(turning), sin(turning));
+        float spread = vShaftShape.y;
+        float focus = vShaftShape.z;
+        vec2 across = vShaftOrientation.xy;
         mat2 basis = mat2(across.x, -across.y, across.y, across.x);
-        float swellPulse = 0.92 + 0.08 * sin(uTime * 6.2831853 * vShaftStyle.x + phase);
-        float fork = smoothstep(0.28, 0.82, seed + vEntryWave.y * 0.45);
-        float gapDepth = 0.32 + 0.40 * fract(phase * 0.657) + vEntryWave.z * 0.08;
+        float swellPulse = vShaftOrientation.z;
+        float fork = vShaftShape.w;
+        float gapDepth = vShaftOrientation.w;
 
         vec2 energy = vec2(0.0); // focused warm scattering, diffuse blue envelope
         #ifdef DEEP_WATER

@@ -154,22 +154,26 @@ export class TouchPad {
   }
 
   setRunning(active: boolean): void {
-    this.sprintBtn.classList.toggle('is-active', active);
-    this.sprintBtn.setAttribute('aria-pressed', String(active));
+    this.setPressed(this.sprintBtn, active);
   }
 
   setAscendActive(active: boolean): void {
-    this.ascendBtn.classList.toggle('is-active', active);
-    this.ascendBtn.setAttribute('aria-pressed', String(active));
+    this.setPressed(this.ascendBtn, active);
   }
 
   setDescendActive(active: boolean): void {
-    this.descendBtn.classList.toggle('is-active', active);
-    this.descendBtn.setAttribute('aria-pressed', String(active));
+    this.setPressed(this.descendBtn, active);
   }
 
   setVerticalState(ascendActive: boolean, descendActive: boolean): void {
     this.setAscendActive(ascendActive);
     this.setDescendActive(descendActive);
+  }
+
+  private setPressed(button: HTMLButtonElement, active: boolean): void {
+    const pressed = active ? 'true' : 'false';
+    if (button.getAttribute('aria-pressed') === pressed) return;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', pressed);
   }
 }

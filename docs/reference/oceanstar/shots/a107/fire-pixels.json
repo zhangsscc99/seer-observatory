@@ -1,0 +1,132 @@
+{
+  "baselineRepeat": [
+    {
+      "tier": "low",
+      "age": 600,
+      "p99": 0,
+      "over8": 0,
+      "deltaPose": 0
+    },
+    {
+      "tier": "low",
+      "age": 833,
+      "p99": 0,
+      "over8": 0,
+      "deltaPose": 0
+    },
+    {
+      "tier": "low",
+      "age": 1033,
+      "p99": 0,
+      "over8": 0,
+      "deltaPose": 0
+    },
+    {
+      "tier": "medium",
+      "age": 600,
+      "p99": 0,
+      "over8": 0,
+      "deltaPose": 0
+    },
+    {
+      "tier": "medium",
+      "age": 833,
+      "p99": 0,
+      "over8": 1.6691314173930171e-06,
+      "deltaPose": 0
+    },
+    {
+      "tier": "medium",
+      "age": 1033,
+      "p99": 0,
+      "over8": 3.3382628347860342e-06,
+      "deltaPose": 0
+    },
+    {
+      "tier": "high",
+      "age": 600,
+      "p99": 0,
+      "over8": 0,
+      "deltaPose": 0
+    },
+    {
+      "tier": "high",
+      "age": 833,
+      "p99": 0,
+      "over8": 0,
+      "deltaPose": 0
+    },
+    {
+      "tier": "high",
+      "age": 1033,
+      "p99": 0,
+      "over8": 6.8355814801312435e-06,
+      "deltaPose": 0
+    }
+  ],
+  "candidate": [
+    {
+      "tier": "low",
+      "age": 600,
+      "p99": 0,
+      "over8": 0,
+      "deltaPose": 0
+    },
+    {
+      "tier": "low",
+      "age": 833,
+      "p99": 0,
+      "over8": 0,
+      "deltaPose": 0
+    },
+    {
+      "tier": "low",
+      "age": 1033,
+      "p99": 0,
+      "over8": 0,
+      "deltaPose": 0
+    },
+    {
+      "tier": "medium",
+      "age": 600,
+      "p99": 0,
+      "over8": 0,
+      "deltaPose": 0
+    },
+    {
+      "tier": "medium",
+      "age": 833,
+      "p99": 0,
+      "over8": 0,
+      "deltaPose": 0
+    },
+    {
+      "tier": "medium",
+      "age": 1033,
+      "p99": 0,
+      "over8": 0,
+      "deltaPose": 0
+    },
+    {
+      "tier": "high",
+      "age": 600,
+      "p99": 0,
+      "over8": 0,
+      "deltaPose": 0
+    },
+    {
+      "tier": "high",
+      "age": 833,
+      "p99": 0,
+      "over8": 0,
+      "deltaPose": 0
+    },
+    {
+      "tier": "high",
+      "age": 1033,
+      "p99": 0,
+      "over8": 6.8355814801312435e-06,
+      "deltaPose": 0
+    }
+  ]
+}

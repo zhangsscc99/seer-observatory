@@ -18,6 +18,7 @@ export const DEEP_WATER_LOOK = {
   bubbleTint: 0xc5e6ff,
   bloomThreshold: 0.14,
   bloomRadius: 0.095,
+  minBloomScale: 0.9,
 } as const;
 
 export const DEEP_WATER_QUALITY = {
