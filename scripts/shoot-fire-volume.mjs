@@ -25,13 +25,14 @@ if (process.argv[2] === '--compare') {
 
 const out = process.argv[2] ?? 'data/a97';
 const portrait = process.argv.includes('--portrait');
+const macro = process.argv.includes('--macro');
 const viewport = portrait ? { width: 390, height: 844 } : { width: 960, height: 540 };
 const skills = [[3, 'wheel'], [1, 'blaze']];
 const args = process.platform === 'darwin' ? ['--use-gl=angle', '--use-angle=metal'] :
   ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
 async function capture(page, dir, name, t) {
-  const { shots, metrics } = await page.evaluate(({ name, t }) => {
+  const { shots, metrics } = await page.evaluate(({ name, t, macro }) => {
     const { camera, post, battle, oceanStar } = window.__seer;
     const light = oceanStar.mats.shared.uFireLight.value;
     const fire = post.scene.getObjectByName('battle-skill-effects').children.find(m => m.isInstancedMesh || m.name === 'fire-volume');
@@ -46,13 +47,16 @@ async function capture(page, dir, name, t) {
     const { fov } = camera;
     const center = battle.session.enemyStart.clone();
     const power = light.w;
+    // At macro distances a 30 cm step hides many of the original wisps.
+    // Compare pairs at a smaller baseline and leave the standard A97 pass unchanged.
+    const baseline = macro ? 0.08 : 0.30;
     // Match green-channel structure along horizontal epipolar lines. Use the
     // fire-off view to reject background, glints and stationary UI on both eyes.
     function disparity(left, right, distance) {
       const offsets = [];
       const isFire = ({ on, off }, i) => on[i] - on[i + 2] > 36 &&
         on[i] - off[i] + off[i + 2] - on[i + 2] >= 24;
-      const search = Math.ceil(2 * metrics.focalPx * 0.30 / distance);
+      const search = Math.ceil(2 * metrics.focalPx * baseline / distance);
       for (let y = 20; y < height - 20; y += 20) for (let x = search + 20; x < width - 20; x += 20) {
         const center = 4 * (y * width + x);
         if (!isFire(left, center)) continue;
@@ -142,14 +146,16 @@ async function capture(page, dir, name, t) {
         const target = center.clone();
         target.y += name === 'wheel' ? 1.32 : 2.45;
         camera.lookAt(target);
-        camera.fov = name === 'wheel' ? 32 : 48;
+        camera.fov = macro ? (name === 'wheel' ? 56 : 58) : (name === 'wheel' ? 32 : 48);
+        metrics.baseline = baseline;
         metrics.focalPx = height / (2 * Math.tan(camera.fov * Math.PI / 360));
         for (const prefix of ['far-', '']) {
           camera.position.copy(home).lerp(target, prefix ? 0 : 0.33);
+          if (macro && !prefix) camera.position.sub(target).setLength(name === 'wheel' ? 1.80 : 1.96).add(target);
           const distance = camera.position.distanceTo(target);
           const views = [];
           for (const eye of ['left', 'right']) {
-            if (eye === 'right') camera.translateX(0.30);
+            if (eye === 'right') camera.translateX(baseline);
             const on = shot(prefix + eye);
             fire.visible = false;
             views.push({ on, off: shot(prefix + eye + '-off') });
@@ -177,7 +183,7 @@ async function capture(page, dir, name, t) {
       post.setFireRefraction(light, t / 1000);
     }
     return { shots, metrics };
-  }, { name, t });
+  }, { name, t, macro });
   for (const [id, data] of Object.entries(shots)) writeFileSync(`${dir}/${id}-${t}.jpg`, Buffer.from(data, 'base64'));
   return metrics;
 }

@@ -1,0 +1,314 @@
+[
+  {
+    "skill": "wheel",
+    "t": 688,
+    "metrics": {
+      "floor": 0.03437324007102448,
+      "y": 0.0691268126568659,
+      "waterY": 16.5,
+      "lifeMs": [
+        426,
+        582,
+        668
+      ],
+      "rising": 62,
+      "falling": 0,
+      "particles": {
+        "smoke": 16,
+        "flame": 29,
+        "ember": 62,
+        "spark": 94
+      },
+      "warm": 310216,
+      "edges": 21961,
+      "edgePct": 7.07926090208113,
+      "blue": 0,
+      "heatPixels": 150605
+    },
+    "shape": {
+      "rows": 353,
+      "height": 540,
+      "coverage": 0.6537037037037037,
+      "meanWidth": 0.27223796033994335
+    },
+    "fx": {
+      "move": "flame-wheel",
+      "tier": "high",
+      "attached": true,
+      "particles": 201,
+      "bounces": 0,
+      "ribbonSegments": 0,
+      "volumeSteps": 28,
+      "flameRadius": 1.02,
+      "flameHeight": 3.46,
+      "light": 4.592871362052496,
+      "burstRadius": 0,
+      "shockRadius": 0,
+      "ringRadius": 2.260408261657783,
+      "motion": {
+        "phase": "recoil",
+        "hitstop": false,
+        "shake": 0,
+        "travel": 1.2588945078200136,
+        "visualImpactAt": 4621.13333328565
+      },
+      "heat": 0
+    }
+  },
+  {
+    "skill": "wheel",
+    "t": 880,
+    "metrics": {
+      "floor": 0.03437324007102448,
+      "y": 0.0691268126568659,
+      "waterY": 16.5,
+      "lifeMs": [
+        425,
+        584,
+        673
+      ],
+      "rising": 80,
+      "falling": 0,
+      "particles": {
+        "smoke": 25,
+        "flame": 34,
+        "ember": 80,
+        "spark": 93
+      }
+    },
+    "shape": {
+      "rows": 279,
+      "height": 540,
+      "coverage": 0.5166666666666667,
+      "meanWidth": 0.22367084826762246
+    },
+    "fx": {
+      "move": "flame-wheel",
+      "tier": "high",
+      "attached": true,
+      "particles": 232,
+      "bounces": 18,
+      "ribbonSegments": 0,
+      "volumeSteps": 28,
+      "flameRadius": 1.02,
+      "flameHeight": 3.46,
+      "light": 4.004403807532416,
+      "burstRadius": 0,
+      "shockRadius": 0,
+      "ringRadius": 2.811183513494745,
+      "motion": {
+        "phase": "burn",
+        "hitstop": false,
+        "shake": 0,
+        "travel": 0,
+        "visualImpactAt": 4621.13333328565
+      },
+      "heat": 0
+    }
+  },
+  {
+    "skill": "wheel",
+    "t": 1070,
+    "metrics": {
+      "floor": 0.03437324007102448,
+      "y": 0.0691268126568659,
+      "waterY": 16.5,
+      "lifeMs": [
+        427,
+        582,
+        681
+      ],
+      "rising": 85,
+      "falling": 0,
+      "particles": {
+        "smoke": 27,
+        "ember": 85,
+        "flame": 31,
+        "spark": 39
+      }
+    },
+    "shape": {
+      "rows": 232,
+      "height": 540,
+      "coverage": 0.42962962962962964,
+      "meanWidth": 0.1709680316091954
+    },
+    "fx": {
+      "move": "flame-wheel",
+      "tier": "high",
+      "attached": true,
+      "particles": 182,
+      "bounces": 77,
+      "ribbonSegments": 0,
+      "volumeSteps": 28,
+      "flameRadius": 1.02,
+      "flameHeight": 3.46,
+      "light": 3.1250379239005333,
+      "burstRadius": 0,
+      "shockRadius": 0,
+      "ringRadius": 0,
+      "motion": {
+        "phase": "burn",
+        "hitstop": false,
+        "shake": 0,
+        "travel": 0,
+        "visualImpactAt": 4621.13333328565
+      },
+      "heat": 0
+    }
+  },
+  {
+    "skill": "blaze",
+    "t": 688,
+    "metrics": {
+      "floor": 0.03437324007102448,
+      "y": 0.0691268126568659,
+      "waterY": 16.5,
+      "lifeMs": [
+        425,
+        554,
+        694
+      ],
+      "rising": 70,
+      "falling": 0,
+      "particles": {
+        "smoke": 22,
+        "cinder": 24,
+        "ember": 70,
+        "flame": 32,
+        "spark": 116
+      }
+    },
+    "shape": {
+      "rows": 499,
+      "height": 540,
+      "coverage": 0.924074074074074,
+      "meanWidth": 0.14855126920507683
+    },
+    "fx": {
+      "move": "blazing-charge",
+      "tier": "high",
+      "attached": true,
+      "particles": 264,
+      "bounces": 0,
+      "ribbonSegments": 0,
+      "volumeSteps": 32,
+      "flameRadius": 0.54,
+      "flameHeight": 5.918564475438304,
+      "light": 6.889307043078744,
+      "burstRadius": 0,
+      "shockRadius": 0,
+      "ringRadius": 1.7439242101581993,
+      "motion": {
+        "phase": "recoil",
+        "hitstop": false,
+        "shake": -0.0015769097663803002,
+        "travel": 1.7569608182586354,
+        "visualImpactAt": 4334.833333333334
+      },
+      "heat": 0.2627217681477087
+    }
+  },
+  {
+    "skill": "water",
+    "t": 688,
+    "metrics": {
+      "floor": 0.03437324007102448,
+      "y": 16.26,
+      "waterY": 16.5,
+      "lifeMs": [
+        426,
+        582,
+        668
+      ],
+      "rising": 62,
+      "falling": 0,
+      "particles": {
+        "smoke": 16,
+        "flame": 29,
+        "ember": 62,
+        "spark": 94
+      }
+    },
+    "shape": {
+      "rows": 0,
+      "height": 540,
+      "coverage": 0,
+      "meanWidth": 0
+    },
+    "fx": {
+      "move": "flame-wheel",
+      "tier": "high",
+      "attached": true,
+      "particles": 201,
+      "bounces": 0,
+      "ribbonSegments": 0,
+      "volumeSteps": 28,
+      "flameRadius": 1.02,
+      "flameHeight": 3.46,
+      "light": 4.592871362052496,
+      "burstRadius": 0,
+      "shockRadius": 0,
+      "ringRadius": 2.260408261657783,
+      "motion": {
+        "phase": "recoil",
+        "hitstop": false,
+        "shake": 0,
+        "travel": 1.2588945078200136,
+        "visualImpactAt": 4277.733333309492
+      },
+      "heat": 0
+    }
+  },
+  {
+    "skill": "water",
+    "t": 880,
+    "metrics": {
+      "floor": 0.03437324007102448,
+      "y": 16.26,
+      "waterY": 16.5,
+      "lifeMs": [
+        425,
+        584,
+        673
+      ],
+      "rising": 80,
+      "falling": 0,
+      "particles": {
+        "smoke": 25,
+        "flame": 34,
+        "ember": 80,
+        "spark": 93
+      }
+    },
+    "shape": {
+      "rows": 0,
+      "height": 540,
+      "coverage": 0,
+      "meanWidth": 0
+    },
+    "fx": {
+      "move": "flame-wheel",
+      "tier": "high",
+      "attached": true,
+      "particles": 232,
+      "bounces": 0,
+      "ribbonSegments": 0,
+      "volumeSteps": 28,
+      "flameRadius": 1.02,
+      "flameHeight": 3.46,
+      "light": 4.004403807532416,
+      "burstRadius": 0,
+      "shockRadius": 0,
+      "ringRadius": 2.811183513494745,
+      "motion": {
+        "phase": "burn",
+        "hitstop": false,
+        "shake": 0,
+        "travel": 0,
+        "visualImpactAt": 4277.733333309492
+      },
+      "heat": 0
+    }
+  }
+]

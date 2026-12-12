@@ -266,3 +266,116 @@ done
 |低|59.86 FPS，砂岩顶台|30 FPS|1.006|
 |中|59.76 FPS，砂岩顶台|24 FPS|1.007|
 |高|59.88 FPS，深渊裂隙|18 FPS|1.005|
+
+## A99 · 体积火焰近景细化
+
+设计与实现使用 gpt-6.3-astra，effort high，单 agent。基线为 `40f011b` 生产构建。以下观察和方案在改渲染代码前记录。
+
+### 改前实拍与差距
+
+用固定技能时钟在 960 × 540 横屏实拍。火焰车 688 ms 在 A97 原近景机位（2.79 m，双眼横移 30 cm）仍有 54 px 视差跨度。把相机推到距火轴 1.80 m 后，中央亮区连成大片橙黄，缺少穿插的细亮线与窄暗缝。暖色火区内水平跨 4 px 的绿通道差值达到 24 的像素只占 7.19%。火根 1.84 m 机位没有测到青蓝发光像素。烈焰冲撞的纵向流动比火焰车清楚，但中部也是连续的亮带。
+
+880 ms 仰拍能看到火舌上沿，难以分辨烟柱。余烬集中在低处，爆发主要在命中那一刻，没有单独下落的冷灰。折射开关差分里能看到成片同步的波纹。湿沙上已有暖光和冲击环，缺少随视角变化的亮斑和接触蒸汽。实战落点高出海床 3.48 cm，距上方水面超过 16 m。另用测试脚本将命中点移到真实水面下 24 cm 复拍，未改变水位、地形或场景配置。
+
+### 实现方案
+
+- 保留圆柱内逐光线积分、场景深度软交界和朝轴自阴影。在三维流场中沿上升方向拉长细脊，横向卷曲，用局部缺燃切出暗缝。高档加密采样，低中档沿用原步数。按局部温度区分朱红薄焰、橙色中层和白黄热芯，按离根的实际米数和扰动控制蓝焰。
+- 复用粒子池。按种子分配余烬寿命、尺度、亮度和浮升速度，燃烧期间间歇喷出短命火星。在火梢上方叠出逐渐扩散的烟柱，让暗灰翻转、飘落。按档位缩减发射量，沿用原回合清理时刻。
+- 在现有受深度约束的折射范围内加短波，保留单次偏移采样。湿地与水面分别以支撑高度和真实水位判定接触，沿接触带发射蒸汽。仅在战斗火光开启时让接收面产生随法线、视角和时间变化的反光。
+- 以相同机位、时钟和画质档复拍，另测原镜头三档帧时、纵向覆盖、左右眼视差与区域门禁。技能威力、流程、UI 和场景美术参数保持原样。
+
+### 实拍对照
+
+[本地拖动对照页](reference/oceanstar/skill-vfx/a99/compare.html)可逐张切换，原图均为高档 WebGL 画布。固定技能时钟和机位，环境中的鱼群、气泡、焦散继续运动。水面一组仅在拍摄脚本中移动目标起点，实战仍用原落点。
+
+|机位与时刻|改前|A99|
+|---|---|---|
+|火焰车，1.80 m，688 ms|![改前微距](reference/oceanstar/skill-vfx/a99/before/wheel.jpg)|![卷曲亮丝和暗缝](reference/oceanstar/skill-vfx/a99/after/wheel.jpg)|
+|烈焰冲撞，1.96 m，688 ms|![改前火柱](reference/oceanstar/skill-vfx/a99/before/blaze.jpg)|![纵向火舌](reference/oceanstar/skill-vfx/a99/after/blaze.jpg)|
+|火根，1.84 m，688 ms|![改前火根](reference/oceanstar/skill-vfx/a99/before/root.jpg)|![青蓝火根](reference/oceanstar/skill-vfx/a99/after/root.jpg)|
+|余烬、烟与灰，880 ms|![改前火梢](reference/oceanstar/skill-vfx/a99/before/smoke-880.jpg)|![上升烟柱与落灰](reference/oceanstar/skill-vfx/a99/after/smoke-880.jpg)|
+|热扰动，688 ms|![改前折射](reference/oceanstar/skill-vfx/a99/before/heat.jpg)|![近火短波折射](reference/oceanstar/skill-vfx/a99/after/heat.jpg)|
+|同帧折射开关差分 ×8|![改前差分](reference/oceanstar/skill-vfx/a99/before/diff.jpg)|![短波差分](reference/oceanstar/skill-vfx/a99/after/diff.jpg)|
+|湿地反光，880 ms|![改前湿沙](reference/oceanstar/skill-vfx/a99/before/wet-880.jpg)|![湿沙动态高光](reference/oceanstar/skill-vfx/a99/after/wet-880.jpg)|
+|水面下 24 cm，880 ms|![改前水面](reference/oceanstar/skill-vfx/a99/before/water-880.jpg)|![接触蒸汽和水面碎光](reference/oceanstar/skill-vfx/a99/after/water-880.jpg)|
+|实战原机位，688 ms|![改前全景](reference/oceanstar/skill-vfx/a99/before/game.jpg)|![新版全景](reference/oceanstar/skill-vfx/a99/after/game.jpg)|
+
+### 量化结果
+
+以下取最终配对复拍的[改前记录](reference/oceanstar/skill-vfx/a99/before/metrics.json)和[改后记录](reference/oceanstar/skill-vfx/a99/after/metrics.json)。初拍用于定位问题，复拍统一了火根构图，并剔除每行末尾无法向右取样的 4 个像素。
+
+|项目|改前|A99|
+|---|---:|---:|
+|高档积分步数，火焰车 / 烈焰冲撞|28 / 32|40 / 44|
+|中档、低档步数，分别列两技能|16 / 20、10 / 14|16 / 20、10 / 14|
+|高档主光线的三维噪声层数|3|4|
+|最高横向噪声频率，按局部流场坐标计|9.2|18.4|
+|火焰车 1.8 m 细节占比，688 ms|7.08%|17.16%|
+|火根青蓝发光像素，688 ms|0|15,326|
+|火焰车存活余烬的寿命 P10 / P50 / P90，688 ms|426 / 582 / 668 ms|315 / 690 / 972 ms|
+|火焰车上升余烬 / 下落灰片，880 ms|80 / 0|99 / 30|
+|湿地 / 水面存活蒸汽颗粒，880 ms|0 / 0|30 / 50|
+|热扰动特写内最大通道差 ≥4 的像素，688 ms|150,605|158,832|
+
+微距细节占比在开关体积的同帧差分上计算。保留 R−B ≥36 且相对关火时 R−B 增量 ≥24 的像素，统计其与右移 4 px 处绿通道差值绝对值 ≥24 的比例。改前 21,961 / 310,216，改后 52,943 / 308,523。青蓝像素要求 B−R >35 且 B 比关火时增加超过 32。折射差分分别以[改前关闭](reference/oceanstar/skill-vfx/a99/before/heat-off.jpg)和[改后关闭](reference/oceanstar/skill-vfx/a99/after/heat-off.jpg)为参照。像素数描述受影响范围，细碎程度可看差分图。
+
+高档只在主光线的有效密度区增加第四层噪声，阴影探针保留三层。中低档用现有的三层噪声生成火丝。余烬按各自相位闪烁、冷却，寿命分位数取存活颗粒分配到的总寿命。初次爆燃由落点决定时机，随后间隔 320–478 ms 并对齐发射帧。烟、灰和蒸汽共用原有 448 个粒子槽位，燃烧结束前 205 ms 淡出。热折射保留原有深度和范围限制，只改变取样位置。地面高光随视线和微表面法线变化，水面沿原有波纹反光。
+
+### 帧时与立体感
+
+原机位在 688 ms 固定姿态，预热 15 帧后测 90 帧的平均间隔，计时段无截图读回。[三档原始数据](reference/oceanstar/skill-vfx/a99/frames.csv)同时记录 750 和 850 ms 的轮廓。表中帧时单位为 ms，竖屏高度按可辨认暖色火焰的有效行数计算，青蓝火根不计入。图片链接为改后竖屏原机位。
+
+|画幅与档位|火焰车帧时|烈焰冲撞帧时|改后高度，火焰车 / 烈焰冲撞|
+|---|---:|---:|---:|
+|390 × 844 低|16.67 → 16.62|16.62 → 16.72|[63.67%](reference/oceanstar/skill-vfx/a99/after/wheel-low.jpg) / [97.16%](reference/oceanstar/skill-vfx/a99/after/blaze-low.jpg)|
+|390 × 844 中|16.71 → 16.68|16.67 → 16.62|[61.26%](reference/oceanstar/skill-vfx/a99/after/wheel-medium.jpg) / [96.71%](reference/oceanstar/skill-vfx/a99/after/blaze-medium.jpg)|
+|390 × 844 高|16.65 → 16.67|16.62 → 16.67|[63.86%](reference/oceanstar/skill-vfx/a99/after/wheel-high.jpg) / [96.09%](reference/oceanstar/skill-vfx/a99/after/blaze-high.jpg)|
+|960 × 540 高|16.66 → 16.67|16.65 → 16.74|63.15% / 88.52%|
+
+高档最大平均帧时增量为 +0.09 ms，低中档的变化为 −0.05 至 +0.10 ms，均约 60 FPS。这里测量的是受浏览器刷新率限制的整帧间隔，无法据此分离 GPU 着色耗时。一次并行拍摄的开战时间达到 1,556 ms，超过 1,400 ms。结束其它浏览器测试后独立复跑，通过原门槛。低档的细丝在边缘仍有较明显的采样颗粒。
+
+两项技能继续使用体积积分，火焰主体面片数维持 0。原 A97 横移 30 cm 时，688 ms 火焰车的视差 P90−P10 从 54 降至 24 px，匹配数从 44 降到 15，750 ms 跨度从 94 变为 115 px。烈焰冲撞 688 ms 仅剩 2 个可靠匹配，跨度 1 px，单帧不足以估计厚度。另以 8 cm 基线复拍微距，保留相同的相关性和歧义剔除门槛。
+
+|微距双目，688 ms|匹配数，改前 → 改后|P10–P90，改前 → 改后|视差跨度，改前 → 改后|
+|---|---:|---:|---:|
+|火焰车 1.80 m，[左眼](reference/oceanstar/skill-vfx/a99/after/wheel-left.jpg) / [右眼](reference/oceanstar/skill-vfx/a99/after/wheel-right.jpg)|81 → 60|16–29 → 14–29 px|13 → 15 px|
+|烈焰冲撞 1.96 m，[左眼](reference/oceanstar/skill-vfx/a99/after/blaze-left.jpg) / [右眼](reference/oceanstar/skill-vfx/a99/after/blaze-right.jpg)|105 → 30|18–26 → 18–27 px|8 → 9 px|
+
+微距双目沿原战斗相机方向靠近，构图与上面单眼特写略有差别。750 ms 再测，火焰车跨度 12 → 14 px，烈焰冲撞 5 → 5 px。不同基线和焦距的像素跨度不能直接比较。
+
+### A99 验证与复拍
+
+类型检查、测试包重建、76 项游戏测试、生产构建、完整冒烟、快速与完整画质检查均通过，横屏亮度均值 142.32。冒烟中的开战时间为 1,290 ms，战斗与探索均为 60.0 FPS。保留原有命中、伤害、轮廓高度、宽度、资源释放与回合清理断言。
+
+区域测试在 Apple M5 Max、ANGLE Metal、390 × 844、DPR 2 下完成，浅水与深水共 51 组通过。此表衡量探索帧率，技能开销另用固定时钟测量。没有在实体中低端手机上测量。
+
+|档位|最低 FPS 与地点|门槛|最高 / 最低（上限 2）|
+|---|---|---:|---:|
+|低|59.80，层叠砂岩|30|1.007|
+|中|59.81，遗迹拱门|24|1.005|
+|高|59.86，断柱阵|18|1.004|
+
+在仓库根目录可直接校验已提交的实拍记录。
+
+```sh
+node scripts/shoot-fire-detail.mjs --compare docs/reference/oceanstar/skill-vfx/a99/{before,after}
+```
+
+复拍时将基线和新版生产构建分别服务于 4195 和 4196 端口，用当前分支的脚本依次采样。浏览器需要能启动 Chrome。
+
+```sh
+for side in before after; do
+  port=4195
+  if [ "$side" = after ]; then port=4196; fi
+  export SEER_URL="http://127.0.0.1:$port/seer/"
+  node scripts/shoot-fire-detail.mjs "data/a99/$side"
+  node scripts/shoot-fire-volume.mjs "data/a99/$side-vol"
+  node scripts/shoot-fire-volume.mjs "data/a99/$side-macro" --macro
+  for tier in low medium high; do
+    SEER_TIER=$tier node scripts/shoot-fire-volume.mjs "data/a99/$side-$tier" --portrait
+  done
+done
+node scripts/shoot-fire-detail.mjs --compare data/a99/before data/a99/after
+node scripts/shoot-fire-volume.mjs --compare data/a99/before-vol data/a99/after-vol
+node scripts/shoot-fire-volume.mjs --compare data/a99/before-macro data/a99/after-macro
+```

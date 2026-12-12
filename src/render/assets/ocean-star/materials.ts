@@ -21,6 +21,7 @@ import {
   type MaterialClassPresetSpec,
   type MaterialColorCategory,
 } from '../../../game/ocean-star.ts';
+import { FIRE_LIGHT_HEIGHT } from '../../battle-fire-volume.ts';
 import { ShadowCascadeBlend } from '../../ocean-star-shadows.ts';
 import { ProjectedCaustics, SurfaceSwell } from './surface-optics.ts';
 
@@ -2294,6 +2295,22 @@ function createSeabedTerrainMaterial(
              ` : ''}
            }
            ${fireLight(0.46)}
+           if (uFireLight.w > 0.0 && vOsWorldPos.y <= uWaterSurfaceY) {
+             vec3 source = uFireLight.xyz - vOsWorldPos;
+             float contact = 1.0 - smoothstep(0.24, 0.58, abs(source.y - ${FIRE_LIGHT_HEIGHT}));
+             float reach = contact * upFacing * (1.0 - smoothstep(1.0, 9.0, dot(source.xz, source.xz)));
+             if (reach > 0.0) {
+               // Wet microfacets break the reflected plume into moving highlights.
+               vec2 slope = sin(source.xz * vec2(9.0, 16.0) + uTime * vec2(7.3, -10.2) + shoreNoise * 14.0);
+               vec3 n = normalize(osN + vec3(slope.x, 0.0, slope.y) * 0.085);
+               vec3 eye = normalize(cameraPosition - vOsWorldPos);
+               vec3 halfDir = normalize(eye + normalize(source));
+               float spec = pow(max(dot(n, halfDir), 0.0), 86.0);
+               float dance = sin(11.0 * length(source.xz) - 14.0 * uTime + slope.x + slope.y);
+               vec3 glint = vec3(1.0,0.48,0.11) * spec * (0.19 + 0.36 * wetReflWeight);
+               gl_FragColor.rgb += reach * uFireLight.w * (glint + vec3(0.021,0.008,0.001) * dance);
+             }
+           }
            #include <dithering_fragment>`,
         );
   };
@@ -2317,6 +2334,7 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
     depthWrite: false,
     uniforms: {
       uTime: shared.uTime,
+      uFireLight: shared.uFireLight,
       uSunDirWorld: shared.uSunDirWorld,
       uQualityLevel: shared.uQualityLevel,
       uBiomeLightMul: shared.uBiomeLightMul,
@@ -2342,6 +2360,7 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
     `,
     fragmentShader: `
       uniform float uTime;
+      uniform vec4 uFireLight;
       uniform vec3 uSunDirWorld;
       uniform float uQualityLevel;
       uniform float uBiomeLightMul;
@@ -2483,6 +2502,16 @@ function createWaterSurfaceDomeShader(shared: GenshinSharedUniforms): THREE.Shad
         // Compress bright crests together so the color and slope variations survive the highlight shoulder.
         col = osClampSrgbSaturation(col, 0.68);
         col /= 1.0 + max(0.0, max(col.r, max(col.g, col.b)) - 0.78) * 0.46;
+        float separation = abs(uReflPlaneY - (uFireLight.y - ${FIRE_LIGHT_HEIGHT}));
+        if (uFireLight.w > 0.0 && separation < 0.36 && ceilingMask > 0.0) {
+          float contact = 1.0 - smoothstep(0.22, 0.36, separation);
+          vec2 offset = surfHitWorld.xz - uFireLight.xz + waveGrad * 0.74;
+          float fireFalloff = exp(-dot(offset, offset) * 1.84);
+          // Follow the same broken capillary crests as the transmitted surface light.
+          float glint = smoothstep(0.26, 0.83, rippleLens.r + 0.52 * rippleLens.b + waveGrad.y);
+          glint *= (0.32 + 0.68 * fresnel) * (0.54 + 0.46 * waveFace);
+          col += vec3(1.0,0.37,0.064) * contact * fireFalloff * ceilingMask * uFireLight.w * (0.026 + 0.26 * glint);
+        }
         gl_FragColor = vec4(col, 1.0);
       }
     `,

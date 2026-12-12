@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A99 · 海洋星火焰实拍对照</title>
+<style>
+  :root { color-scheme: dark; background: #0c121a; color: #f4f5f7; font: 16px/1.6 system-ui,sans-serif }
+  body { margin: 3vh auto; width: min(960px,94vw) }
+  h1 { font-size: clamp(20px,4vw,28px); margin: 0 }
+  p { color: #b7c3d4; margin: .5em 0 1em }
+  nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px }
+  button { background: #1a2633; color: inherit; border: 0; border-radius: 6px; padding: .55em .9em; font: inherit; cursor: pointer }
+  button[aria-pressed=true] { background: #ffd695; color: #3f2313 }
+  figure { margin: 0; position: relative; aspect-ratio: 16/9; --split: 50% }
+  img, input { position: absolute; inset: 0; height: 100%; width: 100%; margin: 0 }
+  #before { clip-path: inset(0 calc(100% - var(--split)) 0 0) }
+  figure::after { content: ''; position: absolute; top: 0; left: var(--split); height: 100%; border-left: 2px solid white; pointer-events: none }
+  input { opacity: 0; cursor: ew-resize }
+  figure:focus-within { outline: 2px solid #ffd695 }
+  figcaption { display: flex; justify-content: space-between; position: relative; padding: 10px; pointer-events: none }
+  span { font-size: 14px; background: #0c121ad9; border-radius: 4px; padding: .2em .6em }
+</style>
+<h1>海洋星 · 火焰细节对照</h1>
+<p>拖动分界线，或聚焦图片后按左右键。左侧为改前，右侧为 A99。</p>
+<nav aria-label="切换实拍机位"></nav>
+<figure>
+  <img id="after" alt="A99">
+  <img id="before" alt="改前">
+  <figcaption><span>改前</span><span>A99</span></figcaption>
+  <input type="range" min="0" max="100" value="50" aria-label="显示改前的画面比例">
+</figure>
+<p id="caption" aria-live="polite"></p>
+<script>
+  const frames = [
+    ['wheel','火焰车','688 ms · 距火轴 1.80 m，观察亮丝间的暗缝和卷曲。'],
+    ['blaze','烈焰冲撞','688 ms · 1.96 m 近景，观察纵向火舌。'],
+    ['root','青蓝火根','688 ms · 1.84 m 近景，观察接触带的冷暖过渡。'],
+    ['smoke-880','余烬与烟','880 ms · 暗灰薄片下落，亮点向上飘散。'],
+    ['heat','热扰动','688 ms · 观察火焰左侧的珊瑚边缘。'],
+    ['diff','折射差分','688 ms · 各自对比同帧关闭折射的画面，最大通道差值放大 8 倍。'],
+    ['wet-880','湿沙反光','880 ms · 实战落点，观察火根下方的反光与侧边蒸汽。'],
+    ['water-880','水面蒸汽','880 ms · 测试机位将落点移至真实水面下 24 cm，从水下仰拍。'],
+    ['game','实战全景','688 ms · 原战斗相机，直接读取渲染画布。'],
+  ];
+  const figure = document.querySelector('figure');
+  const slider = document.querySelector('input');
+  slider.oninput = () => figure.style.setProperty('--split', slider.value + '%');
+  const nav = document.querySelector('nav');
+  for (const [file, title, note] of frames) {
+    const button = document.createElement('button');
+    button.textContent = title;
+    button.onclick = () => {
+      for (const item of nav.children) item.setAttribute('aria-pressed', String(item === button));
+      for (const img of figure.querySelectorAll('img')) img.src = img.id + '/' + file + '.jpg';
+      document.querySelector('#caption').textContent = note;
+    };
+    nav.append(button);
+  }
+  nav.firstElementChild.click();
+</script>
+</html>

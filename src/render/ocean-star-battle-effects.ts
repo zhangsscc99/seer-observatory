@@ -5,7 +5,7 @@ import { INSTANCE_PASS_LAYER } from './assets/ocean-star/instanceVisibility.ts';
 import { rushDistance } from './battle-skill-motion.ts';
 import { BattleSkillParticles } from './battle-skill-particles.ts';
 import { BattleSkillRibbon } from './battle-skill-ribbon.ts';
-import { createFireVolume } from './battle-fire-volume.ts';
+import { createFireVolume, FIRE_LIGHT_HEIGHT } from './battle-fire-volume.ts';
 import { createImpactMaterial, createShockMaterial } from './battle-skill-shaders.ts';
 import type { QualityTier } from './quality.ts';
 
@@ -16,7 +16,7 @@ export const BATTLE_EFFECT_QUALITY = {
 } as const satisfies Record<QualityTier, Record<string, number>>;
 
 const FIRE_LAYER = 8;
-const FIRE_STEPS = { low: 10, medium: 16, high: 28 };
+const FIRE_STEPS = { low: 10, medium: 16, high: 40 };
 
 export function battleBurnMs(effect: FireSkillEffect, tier: QualityTier): number {
   const quality = BATTLE_EFFECT_QUALITY[tier];
@@ -38,6 +38,7 @@ export interface BattleEffectFrame {
   travel: number;
   height: number;
   heading: number;
+  waterY: number;
   floor: (x: number, z: number) => number;
 }
 
@@ -57,6 +58,7 @@ export class OceanStarBattleEffects {
   private elapsed = 0;
   private emitAt = 0;
   private released = false;
+  private flareAt = 0;
   private flameHeight = 0;
   private flameRadius = 0;
   private move?: BattleEffectFrame['effect'];
@@ -125,6 +127,7 @@ export class OceanStarBattleEffects {
     const { elapsed, tier, effect, floor, impactAge } = frame;
     if (!this.move) {
       this.move = effect;
+      this.flareAt = 170 + 95 * Math.abs(Math.sin(frame.enemyStart.x * 13 + frame.enemyStart.z));
       this.particles.reset(Math.round(frame.enemyStart.x * 701 + frame.enemyStart.z * 283));
     }
     this.tier = tier;
@@ -217,7 +220,7 @@ export class OceanStarBattleEffects {
         this.tip.copy(player).addScaledVector(axis, 0.17);
         this.tip.y += 0.30;
         this.emit('flame', blaze ? 5 : 4, this.tip, 0.10, 0.48, frame, this.air);
-        this.emit('ember', blaze ? 7 : 6, this.tip, 0.15, 0.82, frame, this.air);
+        this.emit('coal', blaze ? 7 : 6, this.tip, 0.15, 0.82, frame, this.air);
         this.emitAt = elapsed + 29;
       }
     } else this.ribbon.hide();
@@ -250,12 +253,13 @@ export class OceanStarBattleEffects {
 
     const opacity = smoothstep((impactAge + 33) / timing.hitStopMs) *
       (1 - smoothstep((impactAge - burn * 0.64) / (burn * 0.36)));
+    this.particles.mesh.material.uniforms.uFade.value = 1 - smoothstep((impactAge - burn + 205) / 205);
     const outward = smoothstep(impactAge / 250);
     const core = frame.enemyStart;
     const cool = smoothstep((impactAge - (blaze ? 550 : 310)) / (burn * 0.52));
     const strength = opacity * (1 - 0.78 * cool);
     const flicker = 0.91 + 0.06 * Math.sin(seconds * 26) + 0.03 * Math.sin(seconds * 49);
-    this.light.set(core.x, core.y + 0.92, core.z, (blaze ? 7.8 : 5.2) * flicker * strength);
+    this.light.set(core.x, core.y + FIRE_LIGHT_HEIGHT, core.z, (blaze ? 7.8 : 5.2) * flicker * strength);
     this.flame.visible = opacity > 0;
     const distance = frame.camera.position.distanceTo(core);
     this.flameHeight = blaze ? Math.max(4.5, distance * 1.36) : 3.46;
@@ -275,17 +279,36 @@ export class OceanStarBattleEffects {
     uniforms.uColumn.value = Number(blaze);
     uniforms.uCool.value = cool;
     if (impactAge >= timing.hitStopMs && impactAge < burn - 260 && elapsed >= this.emitAt) {
+      const ground = floor(core.x, core.z);
       this.tip.copy(core);
-      this.tip.y = Math.max(floor(core.x, core.z), core.y) + 0.45;
-      this.emit('ember', blaze ? 15 : 13, this.tip, 0.78, 1.23, frame);
-      this.emit('flame', blaze ? 9 : 7, this.tip, 0.76, 0.88, frame);
-      const loft = this.flameHeight * (1 - 0.78 * cool) * outward;
-      this.tip.y += loft * 0.53;
-      this.emit('smoke', blaze ? 5 : 3, this.tip, 0.62, 1.12, frame);
+      this.tip.y += 0.38;
+      this.emit('coal', blaze ? 13 : 11, this.tip, 0.78, 1.23, frame);
+      this.emit('flame', blaze ? 5 : 4, this.tip, 0.76, 0.88, frame);
+      if (impactAge >= this.flareAt) {
+        this.tip.addScaledVector(sideways, 0.55 * Math.sin(seconds * 15));
+        this.tip.y += 0.44;
+        this.air.set(0, 1.8, 0);
+        this.emit('spark', 9, this.tip, 0.09, 1.13, frame, this.air);
+        this.flareAt = impactAge + 320 + 158 * Math.abs(Math.sin(seconds * 17));
+      }
+      // The battle normally takes place on a submerged bed. A suspended impact
+      // away from both interfaces must not emit contact vapour.
+      const surface = Math.abs(core.y - frame.waterY) < 0.36;
+      if (surface || (ground <= frame.waterY && Math.abs(core.y - ground) < 0.24)) {
+        this.tip.copy(core);
+        this.tip.y = surface ? frame.waterY : ground;
+        this.emit('steam', surface ? 10 : 6, this.tip, radius * (blaze ? 0.84 : 0.55), 1.16, frame);
+      }
+      this.tip.copy(core);
+      this.tip.y += height * 0.85;
+      this.air.set(0.32, 1.82, -0.12);
+      this.emit('soot', 4, this.tip, 0.44, 1.08, frame, this.air);
+      this.emit('ash', 6, this.tip, blaze ? 0.82 : 1.36, 1.14, frame);
+      this.emit('coal', 5, this.tip, 0.86, 1.21, frame);
       if (blaze) {
-        this.tip.y += loft * 0.08;
+        this.tip.y -= height * 0.25;
         this.air.set(0, -0.64, 0);
-        this.emit('cinder', 12, this.tip, 0.96, 1.18, frame, this.air);
+        this.emit('cinder', 8, this.tip, 0.96, 1.18, frame, this.air);
       }
       this.emitAt = elapsed + 82;
     }

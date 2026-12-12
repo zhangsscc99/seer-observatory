@@ -659,6 +659,12 @@ const OceanStarColorGradeShader = {
         weight *= smoothstep(0.0, 0.25, z) * smoothstep(-0.42, 0.08, getViewZ(vUv) - z);
         float phase = delta.y * 12.0 - uFireProjection.z * 18.0;
         vec2 ripple = sin(vec2(delta.x * 23.0, delta.x * 15.0) + phase + sin(delta.x * 37.0 - phase * 0.62));
+        if (weight > 0.0) {
+          // Broken short waves travel up through the larger eddies. No gather or blur.
+          vec2 shortWave = mat2(93.0, -57.0, 46.0, 81.0) * delta.xy;
+          shortWave += ripple.yx * 2.4 - uFireProjection.z * vec2(41.0, 58.0);
+          ripple = 0.79 * ripple + 0.51 * sin(shortWave + sin(shortWave.yx * 0.73));
+        }
         uv += ripple * vec2(0.005, 0.002) * weight * uFireView.w / (uFireProjection.xy * max(1.0, z));
       }
       vec4 base = texture2D(tDiffuse, uv);

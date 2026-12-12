@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../game/rng.ts';
 
+export const FIRE_LIGHT_HEIGHT = 0.92;
+
 // Four independently interpolated noise fields, periodic in all three directions.
 function flowTexture(): THREE.Data3DTexture {
   const random = mulberry32(97);
@@ -53,7 +55,7 @@ export function createFireVolume() {
       }
 
       // xz are in plume radii and y is fractional altitude. No camera-dependent flow.
-      vec2 combustion(vec3 p) {
+      vec3 combustion(vec3 p, bool probe) {
         float h = p.y;
         float fan = mix(0.50 + h * 0.71, 0.63 - h * 0.22, uColumn);
         vec3 q = p / vec3(fan, 1.0, fan);
@@ -70,11 +72,30 @@ export function createFireVolume() {
         float ridge = 1.0 - length(cell) * 2.5;
         float turbulence = gust.w * 1.26 + roll.y * 0.94 + lace.w * 0.61;
         float fuel = mix(0.52, 0.62, uColumn) - r * 0.86 - h * mix(0.53, 0.18, uColumn) + turbulence + ridge * 0.56;
-        float density = smoothstep(0.09, 0.39, fuel);
-        density *= smoothstep(0.0, 0.045, h) * (1.0 - smoothstep(0.88, 1.0, h));
+        fuel += uColumn * (0.056 + 0.065 * h);
+        float density = smoothstep(0.06, 0.40, fuel);
+        density *= smoothstep(0.0, 0.036, h) * (1.0 - smoothstep(0.88, 1.0, h));
         density *= 1.0 - smoothstep(0.74, 1.0, length(p.xz));
-        float heat = fuel * 1.33 - 0.29 - h * 0.29 - 0.21 * uCool + 0.34 * roll.z;
-        return vec2(density, heat);
+        // The short shadow ray only needs bulk extinction. Resolve folded, thin
+        // reaction fronts on the primary ray, with the same advection as the plume.
+        if (probe || density <= 0.001) return vec3(density, 0.0, 0.0);
+        vec4 fine = lace;
+        if (uSteps >= 28) {
+          vec3 fold = detail * vec3(18.4, 3.2, 18.4);
+          fold.xz += vec2(-roll.z, roll.x) * 2.8 + lace.xz * 0.94;
+          fine = noise3d(fold);
+        }
+        float seam = abs(roll.x + 0.42 * lace.y + 0.22 * fine.x);
+        float thread = 1.0 - smoothstep(0.008, 0.094, seam);
+        float gap = smoothstep(0.06, 0.34, lace.z + 0.52 * fine.w - roll.w * 0.42);
+        density *= (0.75 + 0.89 * thread) * (1.0 - 0.88 * gap);
+        float heat = fuel * 1.24 - 0.39 - h * 0.28 - 0.24 * uCool + 0.44 * roll.z;
+        heat += 0.59 * thread * smoothstep(0.04, 0.36, fuel) + 0.42 * lace.x + 0.37 * fine.y - 0.34 * gap;
+        float altitude = h * 2.0 * uSize.y;
+        float blue = 1.0 - smoothstep(0.11, 0.35, altitude + 0.32 * roll.y + 0.18 * lace.z);
+        blue *= smoothstep(-0.32, -0.03, gust.x + 0.48 * roll.w);
+        density *= 1.0 + blue;
+        return vec3(density, heat, blue);
       }
 
       void main() {
@@ -105,7 +126,7 @@ export function createFireVolume() {
         start = anchor + floor((start - anchor) / ds) * ds;
         end = min(end, surface);
         float jitter = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584))));
-        float t = start + ds * (0.45 + 0.10 * jitter);
+        float t = start + ds * (0.475 + 0.05 * jitter);
         vec3 radiance = vec3(0.0);
         float trans = 1.0;
         for (int i = 0; i < uSteps; ++i, t += ds) {
@@ -113,23 +134,24 @@ export function createFireVolume() {
           if (t < uClip.x / viewCos) continue;
           vec3 p = (eye + ray * t) / uSize;
           p.y = 0.5 + 0.5 * p.y;
-          vec2 fire = combustion(p);
+          vec3 fire = combustion(p, false);
           if (fire.x <= 0.001) continue;
           float density = fire.x * smoothstep(0.0, 0.16, surface - t);
           float optical = density * ds * 7.6 / uSize.x;
           // Thin the envelope close to receivers but keep a low skirt at the source.
           float base = 1.0 - smoothstep(0.0, 0.42, p.y * 2.0 * uSize.y);
-          optical *= mix(0.025 + 0.38 * base, 1.0, smoothstep(0.32, 1.35, surface - t));
+          optical *= mix(0.025 + 0.55 * base, 1.0, smoothstep(0.32, 1.35, surface - t));
           float alpha = 1.0 - exp(-optical);
           // One short shadow probe towards the hot axis. Extinction on the way
           // to the eye is integrated separately, including across empty gaps.
-          float shadow = combustion(p * vec3(0.68, 1.0, 0.68)).x;
+          float shadow = combustion(p * vec3(0.68, 1.0, 0.68), true).x;
           float incoming = exp(-shadow * length(p.xz) * 2.5);
           float heat = clamp(fire.y, 0.0, 1.0);
-          vec3 emission = mix(vec3(0.42,0.003,0.001), vec3(2.35,0.13,0.004), smoothstep(0.0,0.49,heat));
-          emission += vec3(1.1,1.55,0.21) * smoothstep(0.41,0.92,heat);
-          vec3 scatter = vec3(0.48,0.078,0.005) * incoming * (1.0 - heat);
-          radiance += trans * alpha * (emission + scatter);
+          vec3 emission = mix(vec3(0.39,0.004,0.001), vec3(2.28,0.19,0.006), smoothstep(0.02,0.56,heat));
+          emission += vec3(1.8,2.56,0.87) * smoothstep(0.56,0.99,heat);
+          vec3 scatter = vec3(0.36,0.052,0.004) * incoming * (1.0 - heat);
+          vec3 root = mix(vec3(0.003,0.33,0.99), vec3(0.035,2.15,3.75), heat);
+          radiance += trans * alpha * mix(emission + scatter, root, fire.z);
           trans *= 1.0 - alpha;
           if (trans < 0.015) break;
         }
