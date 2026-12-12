@@ -18,7 +18,7 @@ export function buildDeepSpill() {
   const obelisk = DEEP_WATER_LANDMARKS.columns[0];
   const footZ = obelisk.pos.z + obelisk.depth * 0.92;
   const sources: SpillSource[] = [
-    { pos: { ...rune, z: rune.z + 0.24 }, color: 0x2df8ed, radius: 4.1, power: 0.58 },
+    { pos: { ...rune, z: rune.z + 0.24 }, color: 0x2df8ed, radius: 3.6, power: 0.36 },
     { pos: { x: rune.x, y: deepTerrainHeightAt(rune.x, footZ) + 0.50, z: footZ },
       color: 0x15ddd8, radius: 4.0, power: 0.56 },
     ...DEEP_WATER_RUNES.slice(1).map(({ position }) => ({

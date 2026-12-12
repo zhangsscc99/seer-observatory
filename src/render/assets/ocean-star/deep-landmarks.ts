@@ -68,16 +68,45 @@ function obeliskInlay(spec: DeepWaterRune, strokeWidth: number): THREE.BufferGeo
       addTriangle(b, c, d);
     }
   }
-  for (const [y, rx, ry] of [[0.60, 0.30, 0.38], [-0.10, 0.36, 0.42], [-0.93, 0.13, 0.23]]) {
-    const top = new THREE.Vector2(0, y + ry);
-    const bottom = new THREE.Vector2(0, y - ry);
-    addTriangle(new THREE.Vector2(-rx, y), bottom, top);
-    addTriangle(top, bottom, new THREE.Vector2(rx, y));
-  }
+  // Leave the two diamonds open. Only the pendant below the stem is solid.
+  const top = new THREE.Vector2(0, -0.70);
+  const bottom = new THREE.Vector2(0, -1.07);
+  addTriangle(new THREE.Vector2(-0.105, -0.90), bottom, top);
+  addTriangle(top, bottom, new THREE.Vector2(0.105, -0.90));
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.computeVertexNormals();
   return geometry;
+}
+
+/** Nested stone and bronze bevels around the rune, batched into a single relief. */
+function runeFrame(): THREE.Mesh {
+  const outline = [[0, 1.23], [0.81, 0.65], [0.81, -0.53], [0, -1.25], [-0.81, -0.53], [-0.81, 0.65]];
+  const profile = [
+    [1.04, -0.025, 0x0e233b], [1.0, 0.035, 0x8d744a], [0.97, 0.045, 0xffcd73],
+    [0.94, 0.025, 0x654634], [0.9, 0.012, 0x132f46], [0.87, 0.019, 0xbda361], [0.855, 0.002, 0x12314b],
+  ];
+  const positions: number[] = [], colors: number[] = [], indices: number[] = [];
+  for (const [ring, [scale, depth, color]] of profile.entries()) {
+    const tint = new THREE.Color(color);
+    for (const [i, [x, y]] of outline.entries()) {
+      positions.push(x * scale, y * scale, depth);
+      colors.push(tint.r, tint.g, tint.b);
+      if (!ring) continue;
+      const n = outline.length, a = ring * n + i, b = ring * n + (i + 1) % n;
+      indices.push(a - n, a, b, a - n, b, b - n);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const frame = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.49, metalness: 0.32,
+  }));
+  frame.name = 'deep-obelisk-frame';
+  return frame;
 }
 
 export function lightDeepLandmarks(root: THREE.Group, occlusion: EmissionOcclusion) {
@@ -90,12 +119,15 @@ export function lightDeepLandmarks(root: THREE.Group, occlusion: EmissionOcclusi
     const strength = { value: 1.0 };
     const emission = makeEmissionSource(occlusion, cyan, strength);
     const luminous = new THREE.MeshBasicMaterial({ color: cyan, side: THREE.DoubleSide, fog: false });
-    const geometry = obelisk ? obeliskInlay(spec, 0.22) : host.geometry;
+    const geometry = obelisk ? obeliskInlay(spec, 0.14) : host.geometry;
     const inlay = new THREE.Mesh(geometry, luminous);
     inlay.name = obelisk ? 'deep-obelisk-emission' : `${spec.id}-emission`;
     inlay.position.z = 0.009;
     // The dark cut stays visible outside the flickering inlay on the slab.
-    if (!obelisk) inlay.scale.set(0.95, 0.93, 1);
+    if (obelisk) {
+      host.add(runeFrame());
+      inlay.position.z = 0.012;
+    } else inlay.scale.set(0.95, 0.93, 1);
     host.add(inlay);
 
     const source = new THREE.Mesh(geometry, emission);
@@ -106,7 +138,7 @@ export function lightDeepLandmarks(root: THREE.Group, occlusion: EmissionOcclusi
     phases.push((time) => {
       const phase = obelisk ? time / 6.4 : time / 8.8 - 0.24;
       const pulse = 0.5 + 0.5 * Math.sin(phase * Math.PI * 2);
-      strength.value = obelisk ? 1.85 + 0.68 * pulse : 0.34 + 0.20 * pulse;
+      strength.value = obelisk ? 0.95 + 0.48 * pulse : 0.34 + 0.20 * pulse;
       luminous.color.copy(cyan).multiplyScalar(strength.value);
     });
   }

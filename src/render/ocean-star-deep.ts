@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildCameraObstacles, worldTerrainHeightAt, type CompassDir, type OceanStarWorld } from '../game/ocean-star.ts';
 import type { OceanStarStreamConfig } from '../game/ocean-star-streaming.ts';
 import {
-  buildDeepWaterWorld, DEEP_CONTACT_SEAMS, DEEP_RUIN_ARCH, DEEP_WATER, DEEP_WATER_LANDMARKS, deepArchPart,
+  buildDeepWaterWorld, DEEP_CONTACT_SEAMS, DEEP_RUIN_ARCH, DEEP_WATER, DEEP_WATER_LANDMARKS, deepArchPart, deepStoneRings, deepStoneSeed,
   type DeepReefAsset, type DeepStoneColumn, type DeepWaterRune,
 } from '../game/space.ts';
 import { buildDeepAccents } from './assets/ocean-star/deep-accents.ts';
@@ -23,36 +23,10 @@ import { buildSeabedProps, createSeabedBatch } from './assets/ocean-star/seabed-
 import { OceanStarStreaming } from './assets/ocean-star/streaming.ts';
 import { buildChunkedTerrainSystem } from './assets/ocean-star/terrainChunks.ts';
 
-// Clockwise contours viewed from above. The beveled front edge of the
-// obelisk supports the flat rune panel between its shoulders.
-const OUTLINE = [
-  [-0.32, 0.5], [0.32, 0.5], [0.5, 0.26], [0.49, -0.29],
-  [0.21, -0.5], [-0.28, -0.49], [-0.5, -0.21], [-0.5, 0.29],
-] as const;
-
-// Fractional height, width multiplier, depth multiplier, horizontal lean.
-const PROFILES: Record<DeepStoneColumn['shape'], readonly (readonly [number, number, number, number])[]> = {
-  spire: [[0, 1.14, 1.02, 0], [0.15, 0.93, 0.92, -0.04], [0.42, 0.88, 0.81, 0.05],
-    [0.50, 0.73, 0.72, 0.08], [0.74, 0.64, 0.60, 0.12], [0.92, 0.34, 0.39, 0.19], [1, 0.07, 0.13, 0.26]],
-  broken: [[0, 1.13, 1.12, 0], [0.24, 0.90, 0.86, 0], [0.53, 0.76, 0.75, -0.10],
-    [0.75, 0.91, 0.89, -0.09], [1, 0.78, 0.77, -0.15]],
-  obelisk: [[0, 0.67, 0.83, 0], [0.17, 0.77, 0.75, -0.08], [0.27, 0.49, 0.56, -0.03],
-    [0.38, 0.59, 0.61, 0], [0.48, 1.03, 0.87, 0], [0.69, 1.03, 0.87, 0],
-    [0.74, 0.77, 0.71, 0], [0.80, 1.18, 1.12, 0.02], [0.91, 1.23, 0.96, 0.01], [1, 0.49, 0.40, 0.06]],
-  slab: [[0, 0.61, 0.60, 0], [0.30, 0.75, 0.72, 0.04], [0.83, 1.00, 1.02, 0.02],
-    [0.97, 1.03, 1.02, 0], [1, 0.90, 0.90, 0]],
-};
-
 function stoneGeometry(shape: DeepStoneColumn['shape'], seed = 0): THREE.BufferGeometry {
-  const profile = PROFILES[shape];
-  const rings = profile.map(([y, sx, sz, lean], ringIndex) => OUTLINE.map(([x, z], corner) => {
-    const brokenTop = (shape === 'broken' && ringIndex === profile.length - 1) ? (Math.sin(corner * 1.6) - 1) * 0.075 : 0;
-    const joint = (shape === 'spire' || shape === 'broken') && ringIndex !== 0
-      ? Math.sin(ringIndex * 4.1 + corner * 3.4 + seed) * 0.067 : 0;
-    return [x * sx + lean + joint, y + brokenTop + joint * 0.42, z * sz + joint];
-  }));
+  const rings = deepStoneRings(shape, seed);
   const positions: number[] = [];
-  const count = OUTLINE.length;
+  const count = rings[0].length;
   for (let ring = 1; ring < rings.length; ring++) {
     const lower = rings[ring - 1];
     const upper = rings[ring];
@@ -203,14 +177,14 @@ export async function buildDeepWaterScene(
   const rock = createStratifiedRockMaterial(mats.gradientMap, mats.shared, {
     darkColor: 0x28485c, lightColor: 0xc3d5da, mossStrength: 0.19, normalStrength: 0.82,
     deepFaceLift: 0.47, topBoost: 0.44, topRimStrength: 0.43, warmPreserve: 0.48, coolShadowStrength: 0.48,
-    triplanarScale: 0.62, strataStrength: 0.18, depthAttenScale: 0.66,
+    triplanarScale: 0.28, strataFreq: 1.15, strataStrength: 0.13, depthAttenScale: 0.66,
     causticMap: mats.causticMap, causticStrength: 0.24, causticTint: 0xc2ecf4,
   });
   rock.name = 'deep-water:stratified-slate';
   const obelisk = createStratifiedRockMaterial(mats.gradientMap, mats.shared, {
     darkColor: 0x4d666f, lightColor: 0xe6dfc9, mossStrength: 0.07, normalStrength: 0.69,
     deepFaceLift: 0.47, topBoost: 0.40, topRimStrength: 0.41, warmPreserve: 0.48, coolShadowStrength: 0.46,
-    triplanarScale: 0.57, strataStrength: 0.14, depthAttenScale: 0.61,
+    triplanarScale: 0.38, strataFreq: 1.42, strataStrength: 0.12, depthAttenScale: 0.61,
     causticMap: mats.causticMap, causticStrength: 0.22, causticTint: 0xc8eef4,
   });
   obelisk.name = 'deep-water:obelisk-stone';
@@ -220,7 +194,7 @@ export async function buildDeepWaterScene(
   spill.apply(obelisk);
   const contacts: RadialContactSpec[] = [];
   for (const [index, spec] of DEEP_WATER_LANDMARKS.columns.entries()) {
-    const seed = index * 2.39996;
+    const seed = deepStoneSeed(index);
     const geometry = weatheredStone(stoneGeometry(spec.shape, seed).scale(spec.width, spec.height, spec.depth), seed);
     const mesh = new THREE.Mesh(geometry, spec.shape === 'obelisk' ? obelisk : rock);
     mesh.name = spec.id;

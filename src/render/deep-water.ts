@@ -9,15 +9,15 @@ import type { QualityTier } from './quality.ts';
 export const DEEP_WATER_LOOK = {
   ambientScale: 0.76,
   visibilityScale: 0.96,
-  fogColor: 0x205f84,
-  surfaceColor: 0x3ac4ed,
-  moteSize: 0.19,
+  fogColor: 0x155694,
+  surfaceColor: 0x43cef3,
+  moteSize: 0.155,
   moteColor: 0xb6d8f2,
-  bubbleSizeScale: 0.83,
+  bubbleSizeScale: 0.71,
   bubbleRiseScale: 0.47,
   bubbleTint: 0xc5e6ff,
   bloomThreshold: 0.14,
-  bloomRadius: 0.18,
+  bloomRadius: 0.095,
 } as const;
 
 export const DEEP_WATER_QUALITY = {
@@ -103,7 +103,8 @@ export class DeepWaterPass extends Pass {
           float opticalDepth = 2.995732 * distanceM / uVisibility;
           vec3 transmittance = exp(-opticalDepth * vec3(1.17, 1.0, 0.92));
           float height = smoothstep(-18.0, 2.0, eye.y + offset.y);
-          vec3 water = mix(uFogColor * (0.34 + 0.70 * pathLight + 0.12 * height), uSurfaceColor, pathLight * height * 0.27);
+          vec3 water = mix(uFogColor * (0.34 + 0.70 * pathLight + 0.12 * height), uSurfaceColor, pathLight * height * 0.38);
+          water *= mix(vec3(0.82, 0.88, 1.16), vec3(0.96, 1.15, 1.07), height);
           vec3 filtered = radiance * (0.66 + 1.06 * upperLight) * vec3(0.94, 1.02, 1.03);
           gl_FragColor = vec4(mix(water, filtered, transmittance), 1.0);
         }

@@ -1,0 +1,184 @@
+{
+  "views": {
+    "01-overview": {
+      "median": 99,
+      "p10": 66,
+      "p90": 145,
+      "topP90": 142,
+      "magenta": 0.02626193576388889,
+      "gold": 0.012163628472222222,
+      "cyan": 0.3642078993055556,
+      "nearWhite": 0.00166015625
+    },
+    "02-seabed": {
+      "median": 95,
+      "p10": 53,
+      "p90": 133,
+      "topP90": 125,
+      "magenta": 0.039255642361111114,
+      "gold": 0.0024088541666666668,
+      "cyan": 0.10040364583333333,
+      "nearWhite": 0.000004340277777777778
+    },
+    "03-obelisk": {
+      "median": 92,
+      "p10": 60,
+      "p90": 149,
+      "topP90": 194,
+      "magenta": 0.013931206597222223,
+      "gold": 0.001183810763888889,
+      "cyan": 0.33443901909722223,
+      "nearWhite": 0.011090494791666667
+    },
+    "04-distance": {
+      "median": 96,
+      "p10": 65,
+      "p90": 141,
+      "topP90": 153,
+      "magenta": 0.012062717013888889,
+      "gold": 0.006916232638888889,
+      "cyan": 0.6019476996527777,
+      "nearWhite": 0.0012250434027777778
+    },
+    "06-wall": {
+      "median": 93,
+      "p10": 57,
+      "p90": 132,
+      "topP90": 140,
+      "magenta": 0,
+      "gold": 0,
+      "cyan": 0.029412977430555556,
+      "nearWhite": 0
+    }
+  },
+  "shallow": {},
+  "worlds": {
+    "shallow": {
+      "scene": "ocean-star",
+      "areaM2": 1416,
+      "instances": 554,
+      "terrainAreaM2": 14400,
+      "terrainInstances": 955,
+      "particles": {
+        "motes": 320,
+        "rayDust": 195,
+        "bubbles": 190
+      },
+      "fishSchools": 6,
+      "transparentSystems": [
+        "underwater-marine-motes",
+        "god-ray-dust-motes",
+        "underwater-bubbles-core",
+        "underwater-bubbles-north",
+        "underwater-bubbles-east",
+        "underwater-bubbles-south",
+        "underwater-bubble-sand-puffs",
+        "underwater-bubble-ripples",
+        "underwater-fish-school-fish-loop-shallow-core",
+        "underwater-fish-school-fish-loop-south",
+        "underwater-fish-school-fish-loop-north",
+        "underwater-fish-school-fish-loop-east",
+        "underwater-fish-school-fish-loop-core",
+        "underwater-fish-school-fish-loop-deep-reef",
+        "underwater-small-fish-shoals",
+        "underwater-jellyfish-instanced",
+        "underwater-algae-ribbons-instanced"
+      ],
+      "contactShadows": {
+        "radial": 416,
+        "linear": 12,
+        "drawCalls": 2
+      },
+      "terrain": {
+        "layers": 4,
+        "rippleScales": [
+          "macro-dune",
+          "meso-bifurcated-cross",
+          "micro-grain"
+        ],
+        "wetReflection": true,
+        "causticStrength": 0.58,
+        "causticDepthOffset": 0,
+        "refraction": 1,
+        "depthModulatedCaustics": true
+      },
+      "distant": {
+        "ridgeLayers": 4,
+        "horizonLayers": 4,
+        "shafts": [
+          "mid",
+          "near",
+          "far"
+        ]
+      },
+      "areaParticles": {
+        "motes": 163,
+        "rayDust": 166,
+        "bubbles": 142
+      }
+    },
+    "deep": {
+      "scene": "deep",
+      "areaM2": 1416,
+      "instances": 652,
+      "terrainAreaM2": 14400,
+      "terrainInstances": 998,
+      "particles": {
+        "motes": 248,
+        "rayDust": 97,
+        "bubbles": 86
+      },
+      "fishSchools": 5,
+      "transparentSystems": [
+        "deep-marine-motes",
+        "god-ray-dust-motes",
+        "underwater-bubbles-core",
+        "underwater-bubbles-north",
+        "underwater-bubbles-east",
+        "underwater-bubbles-south",
+        "underwater-bubble-sand-puffs",
+        "underwater-bubble-ripples",
+        "underwater-fish-school-canyon-mouth",
+        "underwater-fish-school-canyon-floor",
+        "underwater-fish-school-canyon-far",
+        "underwater-fish-school-entrance-current",
+        "underwater-fish-school-fissure-current",
+        "underwater-small-fish-shoals",
+        "underwater-jellyfish-instanced",
+        "underwater-algae-ribbons-instanced"
+      ],
+      "contactShadows": {
+        "radial": 454,
+        "linear": 13,
+        "drawCalls": 2
+      },
+      "terrain": {
+        "layers": 4,
+        "rippleScales": [
+          "macro-dune",
+          "meso-bifurcated-cross",
+          "micro-grain"
+        ],
+        "wetReflection": true,
+        "causticStrength": 0.62,
+        "causticDepthOffset": 18,
+        "refraction": 0.76,
+        "depthModulatedCaustics": true
+      },
+      "distant": {
+        "ridgeLayers": 4,
+        "horizonLayers": 4,
+        "shafts": [
+          "mid",
+          "near",
+          "far"
+        ]
+      },
+      "areaParticles": {
+        "motes": 246,
+        "rayDust": 97,
+        "bubbles": 86
+      }
+    }
+  }
+}
