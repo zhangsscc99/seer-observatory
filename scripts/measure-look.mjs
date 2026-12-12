@@ -3,8 +3,8 @@
 // (real hero and spawn assets, zero primitive robot nodes, loading screen hidden),
 // verifies shadows/AO, ground caustics, postprocess, draw-call/tri budgets,
 // luminance band (844x390 landscape + 390x844 portrait), AND A40 colorimetric gates:
-//   - median saturation <= REF6 * 0.95
-//   - per-category material saturation caps (coral<=0.45, rock<=0.30, sand<=0.25, seagrass<=0.40)
+//   - median saturation in [1.06, 1.1872] x REF6 (A109)
+//   - per-category material saturation caps (coral<=0.64, rock<=0.46, sand<=0.42, seagrass<=0.56)
 //   - monotonic distance desaturation on rendered pixels (near > mid > far)
 //   - high-saturation (>0.85) pixel area <= 2.0%
 //   - 5-region circular mean hue delta <= 25 deg.
@@ -732,9 +732,9 @@ async function runViewport(w, h, gate, shotBase, checkRef1 = false) {
       }
 
       const cmp = await compareWithRef1(page, heroPng, { makeSideBySide: false });
-      console.log('── REF5/REF6 underwater colorimetric gate (1280x720, A45)');
+      console.log('── REF5/REF6 underwater colorimetric gate (1280x720, A109)');
       console.log(
-        `${cmp.satPass ? 'PASS' : 'FAIL'}  medSat   ${cmp.shotMedianSat.toFixed(3)} / ref6 ${cmp.refMedianSat.toFixed(3)} (ratio ${cmp.satRatio.toFixed(3)} in 1.000..1.120)`,
+        `${cmp.satPass ? 'PASS' : 'FAIL'}  medSat   ${cmp.shotMedianSat.toFixed(3)} / ref6 ${cmp.refMedianSat.toFixed(3)} (ratio ${cmp.satRatio.toFixed(3)} in 1.060..1.1872)`,
       );
       console.log(
         `${cmp.highSatPass ? 'PASS' : 'FAIL'}  highSat  ${cmp.highSatPct.toFixed(2)}% >0.85 (<= 2.00%)`,

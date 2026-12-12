@@ -1,6 +1,6 @@
 // Underwater seabed colorimetric comparison & side-by-side composite helper (REF5 / REF6 + §0.5).
 // Evaluates against REF6 (Underwater 3D Clear, primary) & REF5 (Underwater 3D Lite, companion):
-//   1. Median HSV saturation <= REF6 median saturation * 0.95 (A40 global desaturation)
+//   1. Median HSV saturation in the A45 REF6 band raised by 6% (A109)
 //   2. High-saturation pixels (HSV sat > 0.85) <= 2.0% of frame area (A40 anti-neon gate)
 //   3. 5-region circular mean hue delta vs REF6 <= 25 deg
 //      (left-cliff / center-coral / right-terrace / foreground-sand / water-surface)
@@ -177,8 +177,8 @@ export async function compareWithRef1(page, shotPngBuffer, opts = {}) {
       }
 
       const satRatio = shotStats.medianSat / Math.max(1e-5, ref6Stats.medianSat);
-      // A45: Restore clean vivid saturation band 1.00..1.12 x REF6 (supersedes A40 over-desaturated <= 0.95)
-      const satPass = satRatio >= 1.0 && satRatio <= 1.12;
+      // A109 shifts the A45 band without changing the A40 high-saturation limit.
+      const satPass = satRatio >= 1.06 && satRatio <= 1.1872;
       const highSatFrac = shotStats.highSatFrac;
       const highSatPass = highSatFrac <= 0.02;
       const avgHueDelta = sumHueDelta / regions.length;

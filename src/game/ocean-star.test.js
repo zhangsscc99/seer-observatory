@@ -174,9 +174,9 @@ var MATERIAL_SATURATION_CAPS = {
   seagrass: 0.56
 };
 var OCEAN_STAR_COLOR_SPEC = {
-  /** A45: Global rendered median HSV saturation target band [1.00, 1.12] x REF6 (clean & vivid, not neon) */
-  globalMedianSatRatioMin: 1,
-  globalMedianSatRatioMax: 1.12,
+  outputSaturationGain: 1.06,
+  globalMedianSatRatioMin: 1.06,
+  globalMedianSatRatioMax: 1.1872,
   /** A45: Target frame mean luminance band [135, 155], darkFrac <= 1.5%, top 1% luma <= 250 */
   meanLumaMin: 135,
   meanLumaMax: 155,
@@ -5548,11 +5548,10 @@ test("A38 \u2461\u2462\u2466 material class presets are pairwise distinct and po
     "postprocess.ts must implement cyan-violet shadow / warm highlight split-toning"
   );
 });
-test("A39/A40/A45 color & saturation discipline: vivid clean REF6 band (1.00-1.12x), per-category caps, 8%/20m monotonic distance desat, emissive x0.7, bloom & warm-gold/cool-blue lighting", () => {
-  assert.ok(
-    OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMin >= 1 && OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax <= 1.12,
-    `globalMedianSatRatio band [${OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMin}, ${OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax}] outside [1.00, 1.12]`
-  );
+test("A39/A40/A45/A109 color & saturation discipline: REF6 band +6%, per-category caps, 8%/20m monotonic distance desat, emissive x0.7, bloom & warm-gold/cool-blue lighting", () => {
+  assert.equal(OCEAN_STAR_COLOR_SPEC.outputSaturationGain, 1.06);
+  assert.equal(OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMin, 1.06);
+  assert.equal(OCEAN_STAR_COLOR_SPEC.globalMedianSatRatioMax, 1.1872);
   assert.equal(OCEAN_STAR_COLOR_SPEC.meanLumaMin, 135);
   assert.equal(OCEAN_STAR_COLOR_SPEC.meanLumaMax, 155);
   assert.ok(OCEAN_STAR_COLOR_SPEC.darkFracMax <= 0.015, `darkFracMax ${OCEAN_STAR_COLOR_SPEC.darkFracMax} > 0.015`);

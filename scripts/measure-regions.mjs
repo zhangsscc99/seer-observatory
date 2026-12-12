@@ -441,6 +441,30 @@ async function capturePixels(page, region, scale = 1) {
   }, scale);
 }
 
+// Only the built-in 84ad513 reference predates A109. Apply its expected HSV
+// adjustment before FXAA, 8-bit quantization and overlays, just like the game.
+// This independent reference scales distances from HSV V, then restores luma.
+function gradeArchivedOutput() {
+  const { material } = window.__seer.post.outputPass;
+  material.fragmentShader = material.fragmentShader.replace('void main() {', 'void archivedOutput() {') + `
+    void main() {
+      archivedOutput();
+      vec3 c = gl_FragColor.rgb;
+      float v = max(c.r, max(c.g, c.b));
+      if (v <= 0.0) return;
+      float s = 1.0 - min(c.r, min(c.g, c.b)) / v;
+      float gain = mix(1.06, 1.0, smoothstep(0.74, 0.84, s));
+      const vec3 weights = vec3(0.299, 0.587, 0.114);
+      float y = dot(c, weights);
+      // Reduce the requested S if restoring luma would push V above 1.
+      float maxGain = v * (1.0 - y) / max(v - y, 1e-5);
+      vec3 graded = mix(vec3(v), c, min(gain, maxGain));
+      gl_FragColor.rgb = graded * (y / dot(graded, weights));
+    }
+  `;
+  material.needsUpdate = true;
+}
+
 function comparePixels(before, after) {
   assert.deepEqual([after.width, after.height], [before.width, before.height], 'Frame dimensions changed');
   const cameraDelta = Math.max(...after.matrix.map((value, index) => Math.abs(value - before.matrix[index])));
@@ -484,7 +508,10 @@ async function checkLook(browser, url, baseline, output, tier, rows, failures, e
       if (!compare && !capture) continue;
       if (scene !== loadedScene) {
         await open(page, url, scene, tier);
-        if (beforePage) await open(beforePage, baseline, scene, tier);
+        if (beforePage) {
+          await open(beforePage, baseline, scene, tier);
+          if (!process.env.SEER_FPS_BASELINE_URL) await beforePage.evaluate(gradeArchivedOutput);
+        }
         loadedScene = scene;
       }
       const shot = await capturePixels(page, region);
