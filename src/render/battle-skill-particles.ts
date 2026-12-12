@@ -16,6 +16,7 @@ export const BATTLE_PARTICLE_PHYSICS = {
   ash: { speed: 0.75, acceleration: -1.7, drag: 0.7, turbulence: 2.2, restitution: 0, lifetime: 0.94 },
   steam: { speed: 0.81, acceleration: 1.6, drag: 2.1, turbulence: 1.3, restitution: 0, lifetime: 0.61 },
   dust: { speed: 0.52, acceleration: -0.5, drag: 0.92, turbulence: 0.8, restitution: 0, lifetime: 0.56 },
+  bubble: { speed: 0.39, acceleration: 5.1, drag: 2.7, turbulence: 1.1, restitution: 0, lifetime: 0.92 },
 } as const;
 
 const KINDS = Object.keys(BATTLE_PARTICLE_PHYSICS) as ParticleKind[];
@@ -37,14 +38,18 @@ interface Particle {
   orbit: number;
   angle: number;
   radius: number;
+  radialSpeed: number;
+  launchRadius: number;
 }
 
 export class BattleSkillParticles {
   private readonly states: Particle[] = Array.from({ length: CAPACITY }, () => ({
     position: new THREE.Vector3(), velocity: new THREE.Vector3(), kind: 'spark',
     size: 0, phase: 0, age: 0, life: 0, floor: 0, bounces: 0, floorCheck: 0, landedAt: 0, orbit: 0, angle: 0, radius: 0,
+    radialSpeed: 0, launchRadius: 0,
   }));
   private readonly axis = new THREE.Vector3();
+  private waterY = Infinity;
   private readonly geometry = new THREE.InstancedBufferGeometry();
   private readonly position = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3);
   private readonly velocity = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3);
@@ -63,8 +68,8 @@ export class BattleSkillParticles {
         float speed = length(dir);
         dir /= speed;
         vec2 side = vec2(dir.y, -dir.x);
-        bool mist = aLife.z > 5.5;
-        float elongation = mist ? 0.81 : aLife.z > 4.5 ? 1.45 : aLife.z > 3.5 ? 1.5 + min(3.2, speed * 0.4)
+        bool mist = aLife.z > 5.5 && aLife.z < 7.5;
+        float elongation = aLife.z > 7.5 ? 1.04 : mist ? 0.81 : aLife.z > 4.5 ? 1.45 : aLife.z > 3.5 ? 1.5 + min(3.2, speed * 0.4)
                          : aLife.z < 0.5 ? 1.0 + min(6.0, speed * 1.24)
                          : aLife.z > 2.5 ? 1.55 + speed * 0.34 : 1.0;
         float size = aLife.x * (mist || (aLife.z > 1.5 && aLife.z < 2.5) ? (0.68 + aLife.y * 1.92) : 1.0);
@@ -85,7 +90,13 @@ export class BattleSkillParticles {
         float fade = 1.0 - smoothstep(0.20, 1.0, vLife.y);
         if (uClip.x > 0.0) fade *= smoothstep(0.0, 0.14, sceneZ() - 1.0 / gl_FragCoord.w);
         float halo = exp(-3.8 * r) * (1.0 - smoothstep(0.55, 1.0, r));
-        if (vLife.z > 5.5) {
+        if (vLife.z > 7.5) {
+          float rim = smoothstep(0.32, 0.76, r) * (1.0 - smoothstep(0.76, 1.0, r));
+          vec2 offset = vParticle - vec2(-0.34, 0.49);
+          float glint = exp(-17.0 * dot(offset, offset));
+          gl_FragColor = vec4(vec3(0.53, 1.16, 1.42) + glint,
+            (0.40 * rim + 0.72 * glint) * fade * smoothstep(0.0, 0.14, vLife.y));
+        } else if (vLife.z > 5.5) {
           float billow = battleNoise(vec3(vParticle * 3.6 + vLife.w, uTime * 2.9));
           float density = halo * smoothstep(0.18, 0.72, billow) * fade * smoothstep(0.0, 0.18, vLife.y);
           vec3 mist = vLife.z > 6.5 ? vec3(0.67, 0.32, 0.105) : vec3(0.74, 1.16, 1.4);
@@ -152,14 +163,16 @@ export class BattleSkillParticles {
   }
 
   emit(kind: ParticleKind, count: number, origin: THREE.Vector3, spread: number, energy: number,
-    lifeScale: number, floor: (x: number, z: number) => number, bias?: THREE.Vector3, vortex?: THREE.Vector3): void {
+    lifeScale: number, floor: (x: number, z: number) => number, bias?: THREE.Vector3, vortex?: THREE.Vector3,
+    remaining = Infinity, waterY = Infinity): void {
     if (vortex) this.axis.copy(vortex);
+    this.waterY = waterY;
     const motion = BATTLE_PARTICLE_PHYSICS[kind];
     const random = this.random;
     for (let i = 0; i < count && this.count < CAPACITY; i++) {
       const particle = this.states[this.count++];
       const angle = random() * Math.PI * 2;
-      const mist = kind === 'steam' || kind === 'dust';
+      const mist = kind === 'steam' || kind === 'dust' || kind === 'bubble';
       const distance = spread * (mist || vortex ? 0.63 + 0.37 * random() : Math.sqrt(random()));
       const outward = motion.speed * energy * (0.19 + 0.81 * random() ** 1.3);
       const x = Math.cos(angle);
@@ -169,28 +182,48 @@ export class BattleSkillParticles {
       if (mist) {
         const ground = floor(particle.position.x, particle.position.z);
         particle.position.y = Math.max(ground, origin.y) + 0.055;
+        if (kind === 'dust') particle.floor = ground;
       }
       particle.velocity.set(x * outward, outward * (0.22 + random() * 0.94), z * outward);
       if (bias) particle.velocity.add(bias);
       particle.life = lifeScale * (kind === 'ember' ? 0.26 + (motion.lifetime - 0.26) * random() ** 1.45
         : motion.lifetime * (0.52 + random() * 0.48));
-      particle.orbit = vortex ? VORTEX_SPEED * (0.79 + 0.43 * random()) : 0;
+      particle.orbit = vortex ? VORTEX_SPEED * (0.66 + 0.26 * random()) : 0;
       particle.angle = angle;
-      particle.radius = distance;
-      if (vortex && !mist) particle.velocity.y += energy * (2.15 + random() * 1.6);
+      particle.radius = particle.launchRadius = distance;
+      if (vortex) {
+        // A short pressure impulse precedes entrainment. Sand barely leaves the bed.
+        const sand = kind === 'dust';
+        particle.radialSpeed = outward * (sand ? 3.4 : 0.47);
+        particle.orbit *= sand ? 0.55 : kind === 'smoke' ? 0.68 : 1;
+        particle.velocity.y += energy * (sand ? 0.24 : mist ? 0.86 : kind === 'ash' ? 1.28 : 2.12) * (0.75 + random());
+        particle.velocity.x = x * particle.radialSpeed - z * distance * particle.orbit;
+        particle.velocity.z = z * particle.radialSpeed + x * distance * particle.orbit;
+      }
       particle.phase = random() * Math.PI * 2;
+      // Cool each cohort over its own remaining lifetime, even at the shorter tier cutoffs.
+      if (remaining < Infinity) {
+        const reserve = kind === 'steam' || kind === 'dust' ? 0.15 : kind === 'smoke' ? 0.10 : 0.025;
+        particle.life = Math.min(particle.life, remaining - reserve - 0.068 * particle.phase / (2 * Math.PI));
+      }
       particle.age = particle.bounces = particle.floorCheck = 0;
       particle.landedAt = 0;
-      particle.floor = kind === 'spark' ? floor(particle.position.x, particle.position.z) : -Infinity;
+      if (kind === 'spark') particle.floor = floor(particle.position.x, particle.position.z);
       const size = 0.37 + random() * 0.63;
-      particle.size = mist ? (0.18 + 0.15 * size) : kind === 'ash' ? 0.008 + 0.014 * size
+      particle.size = kind === 'bubble' ? 0.014 + 0.037 * size ** 2 : mist ? (0.18 + 0.15 * size) * (vortex ? 0.68 : 1)
+        : kind === 'ash' ? 0.008 + 0.014 * size
         : kind === 'ember' ? 0.009 + 0.036 * size ** 2 : kind === 'smoke' ? (0.13 + spread * 0.58) * size
         : kind === 'flame' ? (0.046 + spread * 0.23) * size : (0.011 + 0.020 * size) * Math.min(1.8, Math.sqrt(energy));
     }
   }
 
-  advance(seconds: number, floor: (x: number, z: number) => number): void {
-    this.remainder = Math.min(0.083, this.remainder + Math.max(0, seconds));
+  advance(seconds: number, floor: (x: number, z: number) => number, syncAge = false): void {
+    const elapsed = this.remainder + Math.max(0, seconds);
+    this.remainder = Math.min(0.083, elapsed);
+    // A dropped frame may skip physics steps, never the end of a charge's cooling window.
+    if (syncAge && elapsed > this.remainder) {
+      for (let i = 0; i < this.count; i++) this.states[i].age += elapsed - this.remainder;
+    }
     while (this.remainder >= STEP) {
       this.remainder -= STEP;
       for (let i = this.count - 1; i >= 0; i--) {
@@ -198,25 +231,48 @@ export class BattleSkillParticles {
         p.age += STEP;
         const { drag, acceleration, turbulence, restitution } = BATTLE_PARTICLE_PHYSICS[p.kind];
         const { velocity, position } = p;
-        const temperature = 1 - p.age / p.life;
+        const temperature = Math.max(0, 1 - p.age / p.life);
         const buoyancy = p.kind === 'flame' || p.kind === 'smoke' ? temperature * temperature : 1;
         const flow = p.age * 11.2 + p.phase + (p.kind === 'flame' ? position.y * 3.1 : 0);
-        if (!p.orbit) {
-          velocity.x += Math.sin(flow + position.z * 0.86) * turbulence * STEP;
-          velocity.z += Math.cos(flow * 0.78 - position.x * 0.92) * turbulence * STEP;
-        }
-        velocity.y += (acceleration * buoyancy + Math.sin(flow * 1.23) * turbulence * 0.38) * STEP;
-        velocity.multiplyScalar(1 - STEP * drag);
         if (p.orbit) {
-          // Analytic angle avoids outward drift from Euler integration of strong tangential flow.
-          const angle = p.angle + p.orbit * p.age;
-          const radius = p.radius * (p.kind === 'dust' ? 1 + 0.6 * p.age : 0.72 + 0.28 * temperature);
-          const x = this.axis.x + Math.cos(angle) * radius;
-          const z = this.axis.z + Math.sin(angle) * radius;
+          const sand = p.kind === 'dust';
+          const ash = p.kind === 'ash';
+          const swirl = Math.sin(flow);
+          // Drag damps the initial radial impulse. Conserve angular momentum up to
+          // the inner gas speed, then release cooling flakes into the outer wake.
+          const suction = sand ? 1.65 : p.kind === 'bubble' ? 1.28 : ash ? 0.86 : 0.76;
+          const slip = (ash || p.kind === 'cinder') ? 1.05 * (1 - temperature) : 0;
+          p.radialSpeed += (slip - suction * p.radius + 0.24 * turbulence * swirl - p.radialSpeed) * (7 * STEP);
+          p.radius = Math.max(0.18, p.radius + p.radialSpeed * STEP);
+          const spin = Math.min(1.48, p.launchRadius / p.radius) * (1 + 0.08 * swirl);
+          p.angle += p.orbit * spin * STEP;
+          const x = this.axis.x + Math.cos(p.angle) * p.radius;
+          const z = this.axis.z + Math.sin(p.angle) * p.radius;
           velocity.x = (x - position.x) / STEP;
           velocity.z = (z - position.z) / STEP;
+          const lift = sand ? -3.7 : ash ? 4.6 * temperature - 1.6 : p.kind === 'ember' ? 6.5 * temperature - 4.3
+            : p.kind === 'cinder' ? 3.3 * temperature : 0;
+          velocity.y += (lift + acceleration * buoyancy + Math.sin(flow * 1.23) * turbulence * 0.58
+            - velocity.y * (drag + (ash ? 1.2 : 0))) * STEP;
+        } else {
+          velocity.x += Math.sin(flow + position.z * 0.86) * turbulence * STEP;
+          velocity.z += Math.cos(flow * 0.78 - position.x * 0.92) * turbulence * STEP;
+          velocity.y += (acceleration * buoyancy + Math.sin(flow * 1.23) * turbulence * 0.38) * STEP;
+          velocity.multiplyScalar(1 - STEP * drag);
         }
         position.addScaledVector(velocity, STEP);
+        if (p.kind === 'dust') {
+          if (p.age >= p.floorCheck) {
+            p.floor = floor(position.x, position.z);
+            p.floorCheck = p.age + 0.075;
+          }
+          if (position.y < p.floor + 0.016) {
+            position.y = p.floor + 0.016;
+            velocity.y = 0;
+            p.orbit *= 0.94;
+          }
+        }
+        if (p.kind === 'bubble' && position.y >= this.waterY) p.life = p.age;
         if (p.kind === 'spark' && velocity.y < 0 && position.y < p.floor + 0.21) {
           if (p.age >= p.floorCheck) {
             p.floor = floor(position.x, position.z);

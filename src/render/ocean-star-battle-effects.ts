@@ -129,7 +129,7 @@ export class OceanStarBattleEffects {
       this.particles.reset(Math.round(frame.enemyStart.x * 701 + frame.enemyStart.z * 283));
     }
     this.tier = tier;
-    this.particles.advance((elapsed - this.elapsed) / 1000, floor);
+    this.particles.advance((elapsed - this.elapsed) / 1000, floor, effect === 'blazing-charge');
     this.elapsed = elapsed;
     if (effect === 'tackle') {
       // Resolve the contact plume inside the legacy white model flash. Its light is sampled by the mesh material.
@@ -207,10 +207,20 @@ export class OceanStarBattleEffects {
       const alpha = smoothstep(rush / 0.52) * (1 - smoothstep(impactAge / trailMs));
       const end = Math.min(1, rush);
       const tail = Math.min(end, history);
+      const turn = blaze ? smoothstep((elapsed - timing.impactMs + 30) / 108) : 0;
       this.ribbon.update(ribbon, 3, blaze ? 0.38 : 0.31, alpha, seconds, false, sideways, (t, point) => {
         const offset = rushDistance(end - (1 - t) * tail, travel);
         point.copy(playerStart).addScaledVector(axis, -offset);
         point.y = THREE.MathUtils.lerp(playerStart.y, player.y, t) + 0.27 + Math.sin(t * Math.PI) * 0.16;
+        if (turn > 0 && t > 0.52) {
+          // sideways points clockwise. Bend the last knots from +axis toward -sideways.
+          const hook = smoothstep((t - 0.52) / 0.48) * turn;
+          const angle = hook * (1.8 + Math.max(0, impactAge) * VORTEX_SPEED / 1000);
+          point.lerp(frame.enemyStart, hook)
+            .addScaledVector(axis, 0.42 * hook * Math.cos(angle))
+            .addScaledVector(sideways, -0.42 * hook * Math.sin(angle));
+          point.y += hook * (0.22 + 0.81 * hook);
+        }
       });
       if (elapsed >= this.emitAt && impactAge < 0) {
         this.air.copy(axis).multiplyScalar(0.95);
@@ -232,6 +242,7 @@ export class OceanStarBattleEffects {
       this.shell.scale.setScalar((blaze ? 1.24 : 1.05) * (0.66 + 0.34 * smoothstep(burst)));
       const uniforms = this.shell.material.uniforms;
       uniforms.uBurst.value = blaze ? 2 : 1;
+      uniforms.uRay.value = blaze ? 1 - 0.80 * smoothstep((impactAge - 12) / 68) : 1;
       uniforms.uOpacity.value = 1 - smoothstep(burst);
     }
     if (!this.released) {
@@ -263,8 +274,13 @@ export class OceanStarBattleEffects {
     this.flameRadius = blaze ? 0.54 : 1.02;
     const uniforms = this.flame.material.uniforms;
     const rise = smoothstep((impactAge + 36) / (blaze ? 222 : 159));
-    const height = this.flameHeight * (0.2 + 0.8 * rise) * (1 - 0.78 * cool);
-    const radius = this.flameRadius * (blaze ? 2.06 : 2.18) * (0.42 + 0.58 * outward) * (1 - 0.5 * cool);
+    // Fold the summit outwards after the first crest, inside the existing two-shot.
+    // Cross-fade the descent curves so the crown keeps falling through cooldown.
+    const open = blaze ? smoothstep((impactAge - 425) / 342) : 0;
+    const crownHeight = frame.camera.aspect < 1 ? 0.545 : 0.49;
+    const fall = THREE.MathUtils.lerp(1 - 0.78 * cool, crownHeight * (1 - 0.69 * cool), open);
+    const height = this.flameHeight * (0.2 + 0.8 * rise) * fall;
+    const radius = this.flameRadius * (blaze ? 2.06 : 2.18) * (0.42 + 0.58 * outward) * (1 - 0.5 * cool) * (1 - 0.06 * open);
     this.flame.position.copy(core);
     this.flame.position.y += height * 0.5 - 0.08;
     this.flame.scale.set(radius, height * 0.5, radius);
@@ -275,25 +291,29 @@ export class OceanStarBattleEffects {
     uniforms.uOpacity.value = opacity;
     uniforms.uColumn.value = Number(blaze);
     uniforms.uSpin.value = blaze ? seconds * VORTEX_SPEED : 0;
+    uniforms.uShear.value = Math.min(0.52, impactAge * 0.001 * VORTEX_SPEED * 0.092);
     uniforms.uCool.value = cool;
     if (impactAge >= timing.hitStopMs && impactAge < burn - 260 && elapsed >= this.emitAt) {
       const vortex = blaze ? core : undefined;
       this.tip.copy(core);
       this.tip.y = Math.max(floor(core.x, core.z), core.y);
       const ground = this.tip.y;
-      this.emit('steam', blaze ? 6 : 8, this.tip, blaze ? 1.03 : 1.44, 0.93, frame);
+      this.emit('steam', blaze ? 3 : 8, this.tip, blaze ? 1.03 : 1.44, 0.93, frame, undefined, vortex);
+      if (blaze && ground + 0.12 < frame.waterY) {
+        this.emit('bubble', 3, this.tip, 0.98, 0.92, frame, undefined, vortex);
+      }
       if (blaze) this.emit('dust', 5, this.tip, 1.18, 0.71, frame, undefined, vortex);
       if (ground + 0.35 < frame.waterY && core.y + height >= frame.waterY) {
         this.tip.y = frame.waterY - 0.12;
-        this.emit('steam', 6, this.tip, radius, 0.78, frame);
+        this.emit('steam', 6, this.tip, radius, 0.78, frame, undefined, vortex);
       }
       this.tip.y = ground + 0.28;
       this.emit('ember', blaze ? 12 : 13, this.tip, blaze ? 1.09 : 0.78, 1.23, frame, undefined, vortex);
-      this.emit('flame', blaze ? 5 : 7, this.tip, 0.76, 0.88, frame);
+      this.emit('flame', blaze ? 5 : 7, this.tip, 0.76, 0.88, frame, undefined, vortex);
       this.emit('ash', 5, this.tip, 1.08, 1.08, frame, undefined, vortex);
       this.tip.y = ground + height * 0.55;
       this.air.set(0, 1.46, 0);
-      this.emit('smoke', blaze ? 6 : 4, this.tip, 0.88, 1.12, frame, this.air);
+      this.emit('smoke', 4, this.tip, blaze ? 0.63 : 0.88, 1.12, frame, this.air, vortex);
       if (blaze) {
         this.emit('cinder', 9, this.tip, 1.05, 1.26, frame, undefined, vortex);
         this.tip.y = ground + height * 0.82;
@@ -319,7 +339,10 @@ export class OceanStarBattleEffects {
   private emit(kind: Parameters<BattleSkillParticles['emit']>[0], count: number, point: THREE.Vector3, spread: number,
     energy: number, frame: BattleEffectFrame, bias?: THREE.Vector3, vortex?: THREE.Vector3): void {
     const budget = BATTLE_EFFECT_QUALITY[frame.tier];
-    this.particles.emit(kind, Math.max(1, Math.round(count * budget.density)), point, spread, energy, budget.life, frame.floor, bias, vortex);
+    const remaining = frame.effect === 'blazing-charge' && frame.impactAge >= 0
+      ? (budget.blazeMs - frame.impactAge) / 1000 : Infinity;
+    this.particles.emit(kind, Math.max(1, Math.round(count * budget.density)), point, spread, energy, budget.life,
+      frame.floor, bias, vortex, remaining, frame.waterY);
   }
 }
 

@@ -30,7 +30,7 @@ export function createFireVolume() {
       uFlow: { value: flow }, uSceneDepth: { value: null }, uClip: { value: new THREE.Vector2() },
       uCenter: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector3() },
       uTime: { value: 0 }, uOpacity: { value: 0 }, uColumn: { value: 0 },
-      uSpin: { value: 0 }, uCool: { value: 0 }, uSteps: { value: 0 },
+      uSpin: { value: 0 }, uShear: { value: 0 }, uCool: { value: 0 }, uSteps: { value: 0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vRay;
@@ -46,7 +46,7 @@ export function createFireVolume() {
       varying vec3 vRay;
       uniform sampler3D uFlow;
       uniform vec3 uCenter, uSize;
-      uniform float uTime, uOpacity, uCool, uColumn, uSpin;
+      uniform float uTime, uOpacity, uCool, uColumn, uSpin, uShear;
       uniform int uSteps;
       vec4 noise3d(vec3 p) {
         return textureLod(uFlow, (p + 0.5) / 32.0, 0.0) - 0.5;
@@ -57,21 +57,25 @@ export function createFireVolume() {
       vec4 combustion(vec3 p) {
         float h = p.y;
         float r = length(p.xz);
-        float crown = smoothstep(0.54, 0.96, h);
+        float crown = smoothstep(0.62, 0.98, h);
         float fan = 0.50 + h * 0.71;
         vec3 q = p;
-        float crest = 0.0, tail = 0.0, wall = 0.0;
+        float crest = 0.0, tail = 0.0, wall = 0.0, wake = 0.0, edge = 0.0, strand = 0.0;
+        q.y = h * mix(2.35, 7.3, uColumn) - uTime * 3.1;
         if (uColumn > 0.5) {
           // Fire Pro's vortex separates lift from spin. Backtrace in a
           // co-rotating frame, +X towards +Z. Negative pitch reads as rising.
-          float angle = uSpin - h * 13.8;
+          fan = 0.445 + 0.135 * exp(-h * 10.0) + 0.49 * crown * crown;
+          wall = r / fan;
+          if (wall > 1.62 || h < 0.0 || h > 1.0) return vec4(0.0);
+          edge = smoothstep(0.51, 1.12, wall);
+          float angle = uSpin - h * 11.6 + 1.06 * crown - uShear * edge;
           vec2 axis = vec2(cos(angle), sin(angle));
           q.xz = vec2(dot(p.xz, axis), dot(p.xz, vec2(-axis.y, axis.x)));
-          fan = 0.485 + 0.12 * exp(-h * 10.0) + 0.42 * crown;
-          wall = r / fan;
+          // Hot gas accelerates out of the throat. Ambient water slows the skin.
+          q.y -= (1.0 - edge) * (0.31 * uTime + 0.42 * h * h);
         }
         q.xz /= fan;
-        q.y = h * mix(2.35, 7.3, uColumn) - uTime * 3.1;
         float freq = mix(1.65, 1.0, uColumn);
         vec3 coarse = q * vec3(freq, 1.0, freq) * 1.62;
         vec4 gust = noise3d(coarse);
@@ -81,10 +85,14 @@ export function createFireVolume() {
           vec2 d = q.xz / max(0.01, wall);
           float wave = d.x * d.x - d.y * d.y + 0.23 * d.x;
           float lead = 2.0 * d.x * d.y;
-          float band = wave + 0.54 * gust.x;
-          crest = smoothstep(0.48, 1.18, band + lead * 0.32);
-          tail = smoothstep(-0.79, 0.72, band - lead * 0.78);
-          q.xz += gust.xz * 0.27 + vec2(-q.z, q.x) * (0.20 * gust.y + 0.21 * lead);
+          float band = wave + 0.58 * gust.x;
+          crest = smoothstep(0.34 + 0.25 * crown, 1.08, band + lead * 0.38);
+          tail = smoothstep(-0.56, 0.81, band - lead * 0.94);
+          wake = edge * (1.0 - crest);
+          strand = smoothstep(0.29, 0.92, -lead + gust.x * 0.48) * (1.0 - crown);
+          // Stagger the two tips. Unwind the backs into thin, outward curling spurs.
+          wall -= crown * (0.09 * d.x + 0.12 * lead);
+          q.xz += gust.xz * 0.29 + vec2(-q.z, q.x) * (0.31 * gust.y + 0.24 * lead);
         } else {
           q.xz += (0.34 + h * 0.67) * gust.xz;
           q.xz += vec2(-q.z, q.x) * (0.68 * gust.y + 0.45 * sin(q.y * 2.7 + uTime));
@@ -97,12 +105,19 @@ export function createFireVolume() {
         float fuel;
         float heat;
         if (uColumn > 0.5) {
-          float radial = wall + gust.z * 0.17 + roll.w * 0.16;
-          float lip = 1.0 - smoothstep(0.05, 0.37, abs(radial - 0.94 + 0.15 * tail));
-          float jet = (1.0 - smoothstep(0.19, 0.81, radial)) * (1.0 - crown);
-          float sheet = lip * (0.21 + crest * 0.74 + tail * 0.49);
-          fuel = max(jet * 0.91, sheet) + 0.38 * gust.w + 0.53 * tear + 0.12 * thread;
-          heat = jet * 0.42 + lip * (0.04 + crest * 0.69 + tail * 0.06) + tear * 0.82 + roll.z * 0.41 - 0.08;
+          float radial = wall + gust.z * 0.23 + roll.w * 0.15;
+          float lip = 1.0 - smoothstep(0.045, 0.36 - 0.13 * crown, abs(radial - 0.93 + 0.09 * crest));
+          float jet = (1.0 - smoothstep(0.09, 0.68, radial)) * (1.0 - crown);
+          // Advected cuts are confined to the trailing sheet. Keep the gold lip continuous.
+          float split = smoothstep(-0.18, 0.20, gust.w + roll.y + lace.w * 0.38);
+          float sheet = lip * (0.07 + crest * 0.91 + tail * (0.56 - crown * 0.22));
+          // The peeling sheet can outlive the neck joining it to the hot front.
+          float fray = strand * (1.0 - smoothstep(0.02, 0.21, abs(radial - 1.24 - gust.x * 0.35)));
+          sheet += fray * (0.36 + 0.48 * split);
+          fuel = max(jet * 0.78, sheet) + 0.37 * gust.w + 0.57 * tear + 0.12 * thread
+               - wake * (0.33 * (1.0 - split) + 0.14 * crown);
+          heat = jet * 0.44 + lip * (0.11 + crest * 0.79 + tail * 0.13) + fray * 0.54 + tear * 0.77 + roll.z * 0.36
+               - 0.11 - h * h * 0.14 - wake * (0.20 - 0.14 * split);
         } else {
           vec2 cell = fract(detail.xz * 2.25 + 0.5 + roll.xz * 0.40 + lace.xy * 0.12) - 0.5;
           float ridge = 1.0 - length(cell) * 2.5;
@@ -112,14 +127,15 @@ export function createFireVolume() {
         }
         float density = smoothstep(0.09 + 0.17 * uColumn, 0.39 + 0.20 * uColumn, fuel);
         density *= smoothstep(0.0, 0.016, h) * (1.0 - smoothstep(0.88 + gust.y * 0.14, 1.0, h));
-        density *= 1.0 - smoothstep(0.78, 1.0, r);
+        density *= 1.0 - smoothstep(0.78 + 0.10 * uColumn, 1.0, r);
         float root = 1.0 - smoothstep(0.13, 0.52, h * 2.0 * uSize.y + 0.39 * roll.x + 0.18 * lace.z);
         root *= smoothstep(-0.16, 0.07, gust.y + 0.38 * roll.z - 0.23 * uColumn);
         root = smoothstep(0.17, 0.77, root);
         // Towards the hot axis, use only the coarse advected fuel for shadowing.
         float shadow = 0.0;
         if (density > 0.001) {
-          float inner = noise3d(coarse * vec3(0.68, 1.0, 0.68)).w;
+          // Reuse the local advected field on the 14/20-step paths.
+          float inner = uColumn > 0.5 && uSteps <= 20 ? gust.w : noise3d(coarse * vec3(0.68, 1.0, 0.68)).w;
           shadow = smoothstep(-0.18, 0.32, inner + 0.48 - 0.52 * r / fan - h * 0.16);
         }
         return vec4(density, heat + 0.32 * thread - 0.21 * uCool, root, shadow);
