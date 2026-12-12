@@ -993,3 +993,14 @@
   允许提升高档预算（采样步数/层数），但中低档仍须守住帧率与辨识度。
   要求：先实拍现状写差距与方案，再实现，给 ≥5 项量化改动（层数/采样/纹理频率/粒子寿命分布/蒸汽量/近景细节密度）与前后对照。
   判据：近景（≤2m）能看到火焰内部结构层次与细丝，不看贴图；帧时增量 ≤1.5ms（高档）、中低档不劣化。
+
+**A100** 🔴 「有没有让Astra找过开源项目是怎么写火焰的 最精致的那种3a级别的」
+— 要求 **gpt-6.3-astra（effort high，禁用 6.2-astra）** 先**调研开源实现**再设计，参考（可 curl 源码 / 读文档）：
+  · `mrdoob/three.js` → `examples/webgpu_volume_fire.html`（GPU 流体模拟 semi-Lagrangian + curlNoise + Jacobi 投影 + VolumeNodeMaterial raymarch + blackbody）
+  · `dgreenheck/threejs-fire-pro`（体积火焰/烟/爆炸：raymarch、blackbody 火焰色、自阴影烟、深度正确合成、半分辨率）
+  · `iamtechartist/fire-spell`（流体模拟火焰 + 分层拆解 heat/smoke/speed/fuel）
+  · `mattatz/THREE.Fire`（经典过程式体积火焰 raymarch + ashima noise）
+  · `bandinopla/threejs-easyfire`、`typeWolffo/THREE.Fire`
+  注意：我们是 **WebGL2（three r1xx）**，不是 WebGPU，必须移植成 WebGL2 可行的做法（3D 纹理 raymarch / 多 pass 流体 / 火焰色板 blackbody）。
+  交付：`docs/OCEAN-STAR-FIRE-RESEARCH.md` 逐个项目写"它怎么做的/我们能借鉴什么/移植代价"，再给选型结论与实现；实现后给 ≥5 项量化改进与前后对照。
+  判据：文档至少覆盖 4 个开源实现的技法对比与移植判断；实现里能指出借鉴来源；门禁与区域 fps 不破。
