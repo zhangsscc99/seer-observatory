@@ -25,7 +25,7 @@ import { verifyBattleEffects } from './ocean-star-battle-vfx.mjs';
 import { verifyBattleOcclusion } from './ocean-star-battle-occlusion.mjs';
 import { verifyCompanionFollow, verifyOceanStarPets } from './ocean-star-pets.mjs';
 import { verifyQualityControls } from './quality.mjs';
-import { verifySceneAccess } from './scene-switch.mjs';
+import { sceneShotsDir, verifySceneAccess } from './scene-switch.mjs';
 import {
   captureLoadingCompletion, installLoadingProbe, verifyHudForeground, verifyLoadingProgress, verifyLoadingReveal,
   verifyNoUiEmoji, verifyPortraitHud, verifySettingsUi,
@@ -2248,9 +2248,8 @@ try {
 {
   const browser = await launchChromium();
   try {
-    await verifySceneAccess(browser, rootUrl, process.env.SEER_SCENE_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a98') : undefined);
-    step('A98 no scene switch in the HUD, shallow fallback without building deep water, query and storage debug access, no console errors');
-    step('A68/A86 internal scene round trip: one loading screen per trip, same player, spawn reset and walking');
+    await verifySceneAccess(browser, rootUrl, sceneShotsDir);
+    step('A108 public deep links with and without dev=1 and three HUD round trips, with loading, walking and retained player state');
     const { shallow, deep, storageKeys } = await verifyDemoSession(browser, qsUrl,
       process.env.SEER_DEMO_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a84') : undefined);
     step(`A84 ${shallow.wildCount} wild Beier and ${deep.pickupCount} pickups, same poses over two refreshes and in isolated contexts, ` +
