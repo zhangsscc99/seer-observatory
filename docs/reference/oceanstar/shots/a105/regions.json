@@ -1,0 +1,4901 @@
+{
+  "platform": "darwin",
+  "arch": "arm64",
+  "browser": "158.0.8127.108",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "deviceScaleFactor": 2,
+  "warmupMs": 1400,
+  "sampleMs": 1800,
+  "thresholds": {
+    "low": 30,
+    "medium": 24,
+    "high": 18
+  },
+  "ratios": {
+    "low": 1.0068627631707139,
+    "medium": 1.0060191065085327,
+    "high": 1.0062497060116977
+  },
+  "failures": [],
+  "rows": [
+    {
+      "tier": "low",
+      "region": "spawn",
+      "title": "出生点",
+      "player": [
+        0.25,
+        0.11340823707780409,
+        6
+      ],
+      "camera": [
+        0.25,
+        1.7475440590996831,
+        11.827363413801638,
+        0.007063774242602683,
+        0,
+        0,
+        0.9999750512355045,
+        51
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "中央沙路",
+      "fps": 59.780803718905524,
+      "samples": 108,
+      "p50Ms": 16.299999952316284,
+      "p95Ms": 22.799999952316284,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 143,
+        "tris": 1066231,
+        "textures": 62,
+        "programs": 47,
+        "transparent": 19,
+        "transparentItems": 19,
+        "instanceDraws": 51,
+        "instances": 791,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 77,
+          "tris": 647236,
+          "ms": 1.100208
+        },
+        "shadow": {
+          "calls": 60,
+          "tris": 418798,
+          "ms": 0.117374
+        },
+        "post": {
+          "calls": 6,
+          "tris": 197,
+          "ms": 1.012541
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 1.7999999523162842,
+        "raycast": 0,
+        "instanceSelection": 0,
+        "ecology": 0.19999992847442627,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 4,
+          "ms": 0
+        },
+        "pl-south-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "low",
+      "region": "coral-forest",
+      "title": "珊瑚林",
+      "player": [
+        -4.2,
+        0.16138500110009762,
+        -8.6
+      ],
+      "camera": [
+        -1.0580153671718526,
+        2.234698671900137,
+        -4.8252392427904045,
+        -0.11724489084155496,
+        0.3375026549453501,
+        0.042410659520827676,
+        0.9330310441970301,
+        74.99711533573095
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "左岩壁区 · 气孔青岩与叶纹石碑",
+      "fps": 59.78827272150433,
+      "samples": 109,
+      "p50Ms": 16.600000023841858,
+      "p95Ms": 22.5,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 135,
+        "tris": 887625,
+        "textures": 65,
+        "programs": 51,
+        "transparent": 14,
+        "transparentItems": 14,
+        "instanceDraws": 43,
+        "instances": 619,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 72,
+          "tris": 509574,
+          "ms": 1.629958
+        },
+        "shadow": {
+          "calls": 57,
+          "tris": 377854,
+          "ms": 0.153916
+        },
+        "post": {
+          "calls": 6,
+          "tris": 197,
+          "ms": 1.487541
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 2.799999952316284,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 70,
+          "ms": 0.10000002384185791
+        },
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 44,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 25,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 10,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 7,
+          "ms": 0
+        },
+        "pl-west-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 1,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "low",
+      "region": "sand-plain",
+      "title": "沙原",
+      "player": [
+        0.4,
+        0.20460121950130306,
+        11.4
+      ],
+      "camera": [
+        0.37100850101447036,
+        1.838737041523182,
+        5.572708703908784,
+        -0.00001757141462204613,
+        0.9999719573825209,
+        -0.007063752387778391,
+        -0.0024874770389726976,
+        51
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "中央沙路",
+      "fps": 59.969190140058444,
+      "samples": 109,
+      "p50Ms": 16.799999952316284,
+      "p95Ms": 22.399999976158142,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 129,
+        "tris": 598377,
+        "textures": 68,
+        "programs": 53,
+        "transparent": 13,
+        "transparentItems": 13,
+        "instanceDraws": 43,
+        "instances": 552,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 64,
+          "tris": 195316,
+          "ms": 1.62825
+        },
+        "shadow": {
+          "calls": 59,
+          "tris": 402864,
+          "ms": 0.182333
+        },
+        "post": {
+          "calls": 6,
+          "tris": 197,
+          "ms": 1.532958
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 2,
+        "raycast": 0,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 4,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 2,
+          "ms": 0
+        },
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "low",
+      "region": "cliff",
+      "title": "断崖",
+      "player": [
+        8.2,
+        0.3147610739542491,
+        0.8
+      ],
+      "camera": [
+        3.597926396138254,
+        2.504810040546124,
+        2.0196801682425036,
+        -0.11072924564815764,
+        -0.6038609539165085,
+        -0.0852056757817963,
+        0.7847489887268423,
+        74.99729338500798
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 59.96002664731339,
+      "samples": 108,
+      "p50Ms": 16.300000071525574,
+      "p95Ms": 22.09999990463257,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 141,
+        "tris": 692183,
+        "textures": 71,
+        "programs": 55,
+        "transparent": 15,
+        "transparentItems": 15,
+        "instanceDraws": 47,
+        "instances": 581,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 75,
+          "tris": 290766,
+          "ms": 1.197625
+        },
+        "shadow": {
+          "calls": 59,
+          "tris": 401184,
+          "ms": 0.126791
+        },
+        "post": {
+          "calls": 7,
+          "tris": 233,
+          "ms": 1.209374
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 4.200000047683716,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0.10000002384185791,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 70,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 70,
+          "ms": 0
+        },
+        "pl-south-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 10,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 2,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 7,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "low",
+      "region": "cave",
+      "title": "水晶洞口",
+      "player": [
+        10,
+        0.24357599545317443,
+        0.65
+      ],
+      "camera": [
+        5.288992533039092,
+        2.43362496204505,
+        1.33782978592357,
+        -0.10569112402474036,
+        -0.6476211233156332,
+        -0.09138030055558793,
+        0.7490433282582222,
+        74.99730229279601
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 59.82385199293891,
+      "samples": 108,
+      "p50Ms": 16.90000009536743,
+      "p95Ms": 21.5,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 134,
+        "tris": 679853,
+        "textures": 71,
+        "programs": 55,
+        "transparent": 14,
+        "transparentItems": 14,
+        "instanceDraws": 43,
+        "instances": 569,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 68,
+          "tris": 287412,
+          "ms": 2.619916
+        },
+        "shadow": {
+          "calls": 59,
+          "tris": 392208,
+          "ms": 0.251999
+        },
+        "post": {
+          "calls": 7,
+          "tris": 233,
+          "ms": 2.732999
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 2.200000047683716,
+        "raycast": 0.19999980926513672,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 70,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 70,
+          "ms": 0
+        },
+        "pl-south-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 1,
+          "ms": 0
+        },
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 14,
+          "ms": 0
+        },
+        "pl-se-gate-gate-glb": {
+          "triangles": 5898,
+          "calls": 1,
+          "ms": 0
+        },
+        "pl-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 3,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "low",
+      "region": "terrace",
+      "title": "层叠砂岩",
+      "player": [
+        8.771489754008057,
+        2.42,
+        -12.746475255261501
+      ],
+      "camera": [
+        8.161967843020468,
+        3.7674353746891835,
+        -11.436993195321822,
+        -0.17028538411781335,
+        -0.21279074823453228,
+        -0.03768973278198534,
+        0.9614065058363499,
+        76
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 60,
+      "samples": 108,
+      "p50Ms": 16.600000023841858,
+      "p95Ms": 19.799999952316284,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 97,
+        "tris": 580981,
+        "textures": 71,
+        "programs": 55,
+        "transparent": 9,
+        "transparentItems": 9,
+        "instanceDraws": 14,
+        "instances": 477,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 35,
+          "tris": 195564,
+          "ms": 0.661208
+        },
+        "shadow": {
+          "calls": 56,
+          "tris": 385210,
+          "ms": 0.103458
+        },
+        "post": {
+          "calls": 6,
+          "tris": 207,
+          "ms": 0.654999
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 6.800000071525574,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 70,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 28,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 43,
+          "ms": 0
+        },
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 8,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 8,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "low",
+      "region": "terrace-cave",
+      "title": "右台地区",
+      "player": [
+        8.5,
+        0.557,
+        -4.5
+      ],
+      "camera": [
+        3.739113458283285,
+        2.7470489665918754,
+        -4.525700293106337,
+        -0.09852815875918296,
+        -0.7020583263742121,
+        -0.09906147060672918,
+        0.6982786931744358,
+        74.99729264718817
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 60.065024520381264,
+      "samples": 109,
+      "p50Ms": 16.699999928474426,
+      "p95Ms": 21.899999976158142,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 137,
+        "tris": 722495,
+        "textures": 71,
+        "programs": 55,
+        "transparent": 14,
+        "transparentItems": 14,
+        "instanceDraws": 45,
+        "instances": 569,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 72,
+          "tris": 324108,
+          "ms": 2.235458
+        },
+        "shadow": {
+          "calls": 58,
+          "tris": 398154,
+          "ms": 0.195125
+        },
+        "post": {
+          "calls": 7,
+          "tris": 233,
+          "ms": 2.15025
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 5.600000023841858,
+        "raycast": 0.3999999761581421,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 21,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 13,
+          "ms": 0
+        },
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 82,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 82,
+          "ms": 0.10000002384185791
+        },
+        "pl-nw-spire-spire-glb": {
+          "triangles": 5890,
+          "calls": 1,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 4,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "low",
+      "region": "terrace-approach",
+      "title": "右台地前路",
+      "player": [
+        5.4,
+        0.16663691857240814,
+        2.7
+      ],
+      "camera": [
+        1.6032796485177898,
+        2.239950589372448,
+        5.815413420356693,
+        -0.11270712660049993,
+        -0.42425238840402374,
+        -0.053311650536243836,
+        0.8969196633277932,
+        74.99730213606155
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 59.83379501385041,
+      "samples": 108,
+      "p50Ms": 16.5,
+      "p95Ms": 22.300000071525574,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 153,
+        "tris": 783927,
+        "textures": 72,
+        "programs": 57,
+        "transparent": 15,
+        "transparentItems": 15,
+        "instanceDraws": 55,
+        "instances": 637,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 86,
+          "tris": 379278,
+          "ms": 3.843791
+        },
+        "shadow": {
+          "calls": 60,
+          "tris": 404416,
+          "ms": 0.336374
+        },
+        "post": {
+          "calls": 7,
+          "tris": 233,
+          "ms": 3.802999
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 7,
+        "raycast": 0.30000007152557373,
+        "instanceSelection": 0.09999990463256836,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 37,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 28,
+          "ms": 0
+        },
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 13,
+          "ms": 0
+        },
+        "blob-coral-glb": {
+          "triangles": 2386,
+          "calls": 15,
+          "ms": 0.09999990463256836
+        },
+        "pl-south-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "pl-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 1,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 4,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 1,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "low",
+      "region": "terrace-summit",
+      "title": "砂岩顶台",
+      "player": [
+        25.92107192930397,
+        15.48,
+        -32.415205212404075
+      ],
+      "camera": [
+        23.617286767390937,
+        16.07,
+        -28.654622161832705,
+        0.008728548830278906,
+        -0.27136387447239274,
+        0.002461064940388786,
+        0.962434103316174,
+        74.99635555217915
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 59.82385199293891,
+      "samples": 108,
+      "p50Ms": 16.399999976158142,
+      "p95Ms": 22.600000023841858,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 66,
+        "tris": 340517,
+        "textures": 72,
+        "programs": 57,
+        "transparent": 7,
+        "transparentItems": 7,
+        "instanceDraws": 11,
+        "instances": 463,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 32,
+          "tris": 184014,
+          "ms": 0.636125
+        },
+        "shadow": {
+          "calls": 27,
+          "tris": 156270,
+          "ms": 0.062124
+        },
+        "post": {
+          "calls": 7,
+          "tris": 233,
+          "ms": 0.602624
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 6.900000095367432,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 69,
+          "ms": 0.09999990463256836
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 1,
+          "ms": 0
+        },
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "low",
+      "region": "outer-reef",
+      "title": "外环珊瑚礁",
+      "player": [
+        20,
+        0.0779448769173512,
+        12.5
+      ],
+      "camera": [
+        15.088705857526733,
+        2.151258547717391,
+        12.508720848902124,
+        -0.08824010228398878,
+        -0.7009660850838804,
+        -0.0880835558907047,
+        0.7022118762116876,
+        74.99711174228264
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 59.943386799767815,
+      "samples": 108,
+      "p50Ms": 16.700000047683716,
+      "p95Ms": 22.5,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 110,
+        "tris": 596521,
+        "textures": 72,
+        "programs": 60,
+        "transparent": 8,
+        "transparentItems": 8,
+        "instanceDraws": 28,
+        "instances": 487,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 53,
+          "tris": 217784,
+          "ms": 1.423875
+        },
+        "shadow": {
+          "calls": 51,
+          "tris": 378540,
+          "ms": 0.156124
+        },
+        "post": {
+          "calls": 6,
+          "tris": 197,
+          "ms": 1.322291
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 4.399999976158142,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 7,
+          "ms": 0
+        },
+        "pl-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 13,
+          "ms": 0
+        },
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 10,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 4,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 5,
+          "ms": 0
+        },
+        "pl-south-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "pl-se-gate-gate-glb": {
+          "triangles": 5898,
+          "calls": 6,
+          "ms": 0
+        },
+        "pl-se-crystal-cave-crystal-glb": {
+          "triangles": 3474,
+          "calls": 2,
+          "ms": 0
+        },
+        "pl-ne-spire-spire-glb": {
+          "triangles": 5890,
+          "calls": 4,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "low",
+      "region": "deep-entry",
+      "title": "深水区入口",
+      "player": [
+        0,
+        -15.019186639786316,
+        16.5
+      ],
+      "camera": [
+        4.3298208203184645,
+        -12.745974731568547,
+        18.084416491397917,
+        -0.12471097922233432,
+        0.5661976363657656,
+        0.08716285571157323,
+        0.8101049591376602,
+        74.99730229343285
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 60.00550509221029,
+      "samples": 109,
+      "p50Ms": 16.399999976158142,
+      "p95Ms": 22.59999990463257,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 145,
+        "tris": 310636,
+        "textures": 51,
+        "programs": 40,
+        "transparent": 12,
+        "transparentItems": 12,
+        "instanceDraws": 53,
+        "instances": 639,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 79,
+          "tris": 185326,
+          "ms": 1.213125
+        },
+        "shadow": {
+          "calls": 60,
+          "tris": 125270,
+          "ms": 0.110416
+        },
+        "post": {
+          "calls": 6,
+          "tris": 40,
+          "ms": 1.156416
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 3.700000047683716,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0.09999990463256836,
+        "ecology": 0.09999990463256836,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-obelisk": {
+          "triangles": 156,
+          "calls": 4,
+          "ms": 0
+        },
+        "deep-rear-crown": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "low",
+      "region": "deep-canyon",
+      "title": "深水区峡谷",
+      "player": [
+        -0.34176895795381224,
+        -18.71336727172603,
+        -9
+      ],
+      "camera": [
+        0.3691315772238377,
+        -16.272484373332425,
+        -3.2161617600767904,
+        -0.0544376911388268,
+        0.061020017184155305,
+        0.0033329697406480558,
+        0.9966453665166096,
+        51
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 60.04517159855846,
+      "samples": 109,
+      "p50Ms": 16.700000047683716,
+      "p95Ms": 23.59999990463257,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 167,
+        "tris": 347666,
+        "textures": 51,
+        "programs": 46,
+        "transparent": 16,
+        "transparentItems": 16,
+        "instanceDraws": 64,
+        "instances": 785,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 99,
+          "tris": 194070,
+          "ms": 2.604749
+        },
+        "shadow": {
+          "calls": 62,
+          "tris": 153556,
+          "ms": 0.270833
+        },
+        "post": {
+          "calls": 6,
+          "tris": 40,
+          "ms": 2.516583
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 1.5999999046325684,
+        "raycast": 0,
+        "instanceSelection": 0.10000002384185791,
+        "ecology": 0.10000002384185791,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-obelisk": {
+          "triangles": 156,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-rear-broken": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "low",
+      "region": "deep-stairs",
+      "title": "深水区阶梯",
+      "player": [
+        3.6,
+        -14.738739975246238,
+        16.5
+      ],
+      "camera": [
+        4.305899078461948,
+        -10.654604153224358,
+        22.284450781840956,
+        -0.1608815609716736,
+        0.059886066986034055,
+        0.009780224150851514,
+        0.9851066589643079,
+        51
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 60.065024520381264,
+      "samples": 109,
+      "p50Ms": 16.199999928474426,
+      "p95Ms": 22.899999976158142,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 200,
+        "tris": 386766,
+        "textures": 51,
+        "programs": 49,
+        "transparent": 21,
+        "transparentItems": 21,
+        "instanceDraws": 85,
+        "instances": 1101,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 137,
+          "tris": 271472,
+          "ms": 2.053833
+        },
+        "shadow": {
+          "calls": 57,
+          "tris": 115254,
+          "ms": 0.12625
+        },
+        "post": {
+          "calls": 6,
+          "tris": 40,
+          "ms": 2.01525
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 2.5,
+        "raycast": 0,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {}
+    },
+    {
+      "tier": "low",
+      "region": "deep-arch",
+      "title": "遗迹拱门",
+      "player": [
+        5.1,
+        -15.854276817123791,
+        0.3
+      ],
+      "camera": [
+        5.1,
+        -14.22014099510191,
+        6.127363413801638,
+        0.0070637742426025545,
+        0,
+        0,
+        0.9999750512355045,
+        51
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 59.940059937680516,
+      "samples": 108,
+      "p50Ms": 16.700000047683716,
+      "p95Ms": 23.399999976158142,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 190,
+        "tris": 411620,
+        "textures": 51,
+        "programs": 49,
+        "transparent": 19,
+        "transparentItems": 19,
+        "instanceDraws": 85,
+        "instances": 933,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 122,
+          "tris": 262846,
+          "ms": 2.733999
+        },
+        "shadow": {
+          "calls": 62,
+          "tris": 148734,
+          "ms": 0.274208
+        },
+        "post": {
+          "calls": 6,
+          "tris": 40,
+          "ms": 2.578999
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 1.5,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0.10000002384185791,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-crystal-ledge": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-east-fin": {
+          "triangles": 108,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-east-stump": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-rear-fin": {
+          "triangles": 108,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-ruin-arch": {
+          "triangles": 932,
+          "calls": 2,
+          "ms": 0.10000002384185791
+        }
+      }
+    },
+    {
+      "tier": "low",
+      "region": "deep-columns",
+      "title": "断柱阵",
+      "player": [
+        -3.5,
+        -25.492940467756224,
+        -26.3
+      ],
+      "camera": [
+        2.32231151565757,
+        -23.858804645734345,
+        -26.057403686847604,
+        0.0050977515607180555,
+        0.692214430511481,
+        -0.00488976845828665,
+        0.7216573184587791,
+        51
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 60.07164508128961,
+      "samples": 109,
+      "p50Ms": 16.399999976158142,
+      "p95Ms": 24.200000047683716,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 128,
+        "tris": 246290,
+        "textures": 51,
+        "programs": 49,
+        "transparent": 11,
+        "transparentItems": 11,
+        "instanceDraws": 33,
+        "instances": 569,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 61,
+          "tris": 115056,
+          "ms": 1.416124
+        },
+        "shadow": {
+          "calls": 61,
+          "tris": 131194,
+          "ms": 0.271499
+        },
+        "post": {
+          "calls": 6,
+          "tris": 40,
+          "ms": 1.359124
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 1.5,
+        "raycast": 0,
+        "instanceSelection": 0.10000002384185791,
+        "ecology": 0.09999990463256836,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-east-needle": {
+          "triangles": 108,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "low",
+      "region": "deep-fissure",
+      "title": "深渊裂隙",
+      "player": [
+        0.5,
+        -25.892264356414806,
+        -35
+      ],
+      "camera": [
+        -3.9844554338673,
+        -23.763814221773448,
+        -32.99736531819809,
+        -0.10897642605123069,
+        -0.5395587484880711,
+        -0.07068331061998534,
+        0.8318679973979561,
+        70.48699980304346
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 60.05509641873278,
+      "samples": 109,
+      "p50Ms": 16.5,
+      "p95Ms": 22.899999976158142,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 126,
+        "tris": 257864,
+        "textures": 51,
+        "programs": 49,
+        "transparent": 8,
+        "transparentItems": 8,
+        "instanceDraws": 37,
+        "instances": 610,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 60,
+          "tris": 141548,
+          "ms": 1.836749
+        },
+        "shadow": {
+          "calls": 60,
+          "tris": 116276,
+          "ms": 0.215708
+        },
+        "post": {
+          "calls": 6,
+          "tris": 40,
+          "ms": 1.758125
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 3.700000047683716,
+        "raycast": 0.19999992847442627,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-rear-crown": {
+          "triangles": 76,
+          "calls": 46,
+          "ms": 0.09999990463256836
+        },
+        "deep-rear-broken": {
+          "triangles": 76,
+          "calls": 18,
+          "ms": 0
+        },
+        "deep-west-fork": {
+          "triangles": 108,
+          "calls": 4,
+          "ms": 0.09999990463256836
+        },
+        "deep-west-broken": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-west-stump": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-west-cliff-flank": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-east-stump": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-ruin-arch": {
+          "triangles": 932,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "low",
+      "region": "deep-fungi",
+      "title": "发光菌落",
+      "player": [
+        -4.35,
+        -15.254275776773813,
+        4.25
+      ],
+      "camera": [
+        1.4766294427156872,
+        -13.620139954751934,
+        4.342486181630408,
+        0.005034323250643664,
+        0.7014555860428225,
+        -0.004955047523332846,
+        0.7126781629198202,
+        51
+      ],
+      "buffer": [
+        292,
+        633
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 60.191065216983304,
+      "samples": 109,
+      "p50Ms": 16.59999990463257,
+      "p95Ms": 21.40000009536743,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 121,
+        "tris": 276478,
+        "textures": 51,
+        "programs": 49,
+        "transparent": 9,
+        "transparentItems": 9,
+        "instanceDraws": 25,
+        "instances": 583,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 52,
+          "tris": 118650,
+          "ms": 0.403624
+        },
+        "shadow": {
+          "calls": 63,
+          "tris": 157788,
+          "ms": 0.106291
+        },
+        "post": {
+          "calls": 6,
+          "tris": 40,
+          "ms": 0.390749
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 1.600000023841858,
+        "raycast": 0,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-east-cliff-flank": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-left-rune-table": {
+          "triangles": 76,
+          "calls": 4,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "spawn",
+      "title": "出生点",
+      "player": [
+        0.25,
+        0.11340823707780409,
+        6
+      ],
+      "camera": [
+        0.25,
+        1.7475440590996831,
+        11.827363413801638,
+        0.007063774242602683,
+        0,
+        0,
+        0.9999750512355045,
+        51
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "中央沙路",
+      "fps": 60.191065216983304,
+      "samples": 109,
+      "p50Ms": 16.199999928474426,
+      "p95Ms": 23,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 158,
+        "tris": 1118139,
+        "textures": 75,
+        "programs": 64,
+        "transparent": 19,
+        "transparentItems": 19,
+        "instanceDraws": 50,
+        "instances": 860,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 76,
+          "tris": 657428,
+          "ms": 2.790499
+        },
+        "shadow": {
+          "calls": 40,
+          "tris": 321462,
+          "ms": 0.283499
+        },
+        "post": {
+          "calls": 22,
+          "tris": 333,
+          "ms": 5.594041
+        },
+        "reflection": {
+          "calls": 20,
+          "tris": 138916,
+          "ms": 0.565874
+        }
+      },
+      "cpu": {
+        "update": 1.600000023841858,
+        "raycast": 0.09999990463256836,
+        "instanceSelection": 0,
+        "ecology": 0.19999992847442627,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 4,
+          "ms": 0
+        },
+        "pl-south-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "coral-forest",
+      "title": "珊瑚林",
+      "player": [
+        -4.2,
+        0.16138500110009762,
+        -8.6
+      ],
+      "camera": [
+        -1.0580153671718526,
+        2.234698671900137,
+        -4.8252392427904045,
+        -0.11724489084155496,
+        0.3375026549453501,
+        0.042410659520827676,
+        0.9330310441970301,
+        74.99633523120498
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "左岩壁区 · 气孔青岩与叶纹石碑",
+      "fps": 60.09814191825235,
+      "samples": 109,
+      "p50Ms": 16.09999990463257,
+      "p95Ms": 22.59999990463257,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 151,
+        "tris": 950265,
+        "textures": 78,
+        "programs": 71,
+        "transparent": 14,
+        "transparentItems": 14,
+        "instanceDraws": 42,
+        "instances": 626,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 73,
+          "tris": 532606,
+          "ms": 2.515041
+        },
+        "shadow": {
+          "calls": 33,
+          "tris": 266394,
+          "ms": 0.669958
+        },
+        "post": {
+          "calls": 22,
+          "tris": 333,
+          "ms": 5.116833
+        },
+        "reflection": {
+          "calls": 23,
+          "tris": 150932,
+          "ms": 0.728166
+        }
+      },
+      "cpu": {
+        "update": 3.8000000715255737,
+        "raycast": 0.19999992847442627,
+        "instanceSelection": 0.09999990463256836,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 70,
+          "ms": 0.10000002384185791
+        },
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 44,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 25,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 10,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 7,
+          "ms": 0
+        },
+        "pl-west-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 1,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "sand-plain",
+      "title": "沙原",
+      "player": [
+        0.4,
+        0.20460121950130306,
+        11.4
+      ],
+      "camera": [
+        0.37100850101447036,
+        1.838737041523182,
+        5.572708703908784,
+        -0.00001757141462204613,
+        0.9999719573825209,
+        -0.007063752387778391,
+        -0.0024874770389726976,
+        51
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "中央沙路",
+      "fps": 59.99559665503127,
+      "samples": 109,
+      "p50Ms": 16.600000023841858,
+      "p95Ms": 24.100000023841858,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 130,
+        "tris": 389501,
+        "textures": 81,
+        "programs": 75,
+        "transparent": 13,
+        "transparentItems": 13,
+        "instanceDraws": 43,
+        "instances": 567,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 64,
+          "tris": 218114,
+          "ms": 1.78525
+        },
+        "shadow": {
+          "calls": 23,
+          "tris": 72460,
+          "ms": 0.05975
+        },
+        "post": {
+          "calls": 22,
+          "tris": 333,
+          "ms": 3.283749
+        },
+        "reflection": {
+          "calls": 21,
+          "tris": 98594,
+          "ms": 0.670999
+        }
+      },
+      "cpu": {
+        "update": 1,
+        "raycast": 0,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 4,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 2,
+          "ms": 0
+        },
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "cliff",
+      "title": "断崖",
+      "player": [
+        8.2,
+        0.3147610739542491,
+        0.8
+      ],
+      "camera": [
+        3.597926396138254,
+        2.504810040546124,
+        2.0196801682425036,
+        -0.11072924564815764,
+        -0.6038609539165085,
+        -0.0852056757817963,
+        0.7847489887268423,
+        74.99710631774747
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 59.962592145923225,
+      "samples": 109,
+      "p50Ms": 16.59999990463257,
+      "p95Ms": 23,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 150,
+        "tris": 622687,
+        "textures": 84,
+        "programs": 77,
+        "transparent": 15,
+        "transparentItems": 15,
+        "instanceDraws": 46,
+        "instances": 595,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 74,
+          "tris": 302888,
+          "ms": 3.988916
+        },
+        "shadow": {
+          "calls": 31,
+          "tris": 179998,
+          "ms": 0.120916
+        },
+        "post": {
+          "calls": 23,
+          "tris": 369,
+          "ms": 9.162791
+        },
+        "reflection": {
+          "calls": 22,
+          "tris": 139432,
+          "ms": 1.138124
+        }
+      },
+      "cpu": {
+        "update": 4.100000023841858,
+        "raycast": 0.09999990463256836,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 70,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 70,
+          "ms": 0
+        },
+        "pl-south-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 10,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 2,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 7,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "cave",
+      "title": "水晶洞口",
+      "player": [
+        10,
+        0.24357599545317443,
+        0.65
+      ],
+      "camera": [
+        5.288992533039092,
+        2.43362496204505,
+        1.33782978592357,
+        -0.10569112402474036,
+        -0.6476211233156332,
+        -0.09138030055558793,
+        0.7490433282582222,
+        74.99730303540728
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 60.134613261925566,
+      "samples": 109,
+      "p50Ms": 16.200000047683716,
+      "p95Ms": 23.199999928474426,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 150,
+        "tris": 720993,
+        "textures": 84,
+        "programs": 78,
+        "transparent": 13,
+        "transparentItems": 13,
+        "instanceDraws": 41,
+        "instances": 569,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 70,
+          "tris": 336904,
+          "ms": 3.276
+        },
+        "shadow": {
+          "calls": 33,
+          "tris": 215378,
+          "ms": 0.903249
+        },
+        "post": {
+          "calls": 23,
+          "tris": 369,
+          "ms": 7.388375
+        },
+        "reflection": {
+          "calls": 24,
+          "tris": 168342,
+          "ms": 1.023999
+        }
+      },
+      "cpu": {
+        "update": 2.100000023841858,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 70,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 70,
+          "ms": 0
+        },
+        "pl-south-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 1,
+          "ms": 0
+        },
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 14,
+          "ms": 0
+        },
+        "pl-se-gate-gate-glb": {
+          "triangles": 5898,
+          "calls": 1,
+          "ms": 0
+        },
+        "pl-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 3,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "terrace",
+      "title": "层叠砂岩",
+      "player": [
+        8.771489754008057,
+        2.42,
+        -12.746475255261501
+      ],
+      "camera": [
+        8.161967843020468,
+        3.7674353746891835,
+        -11.436993195321822,
+        -0.17028538411781335,
+        -0.21279074823453228,
+        -0.03768973278198534,
+        0.9614065058363499,
+        76
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 60.02533179218631,
+      "samples": 109,
+      "p50Ms": 16.40000009536743,
+      "p95Ms": 22.699999928474426,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 97,
+        "tris": 488857,
+        "textures": 84,
+        "programs": 78,
+        "transparent": 9,
+        "transparentItems": 9,
+        "instanceDraws": 14,
+        "instances": 477,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 35,
+          "tris": 200172,
+          "ms": 3.074333
+        },
+        "shadow": {
+          "calls": 19,
+          "tris": 155520,
+          "ms": 0.709375
+        },
+        "post": {
+          "calls": 22,
+          "tris": 343,
+          "ms": 7.018083
+        },
+        "reflection": {
+          "calls": 21,
+          "tris": 132822,
+          "ms": 0.809999
+        }
+      },
+      "cpu": {
+        "update": 6,
+        "raycast": 0.09999990463256836,
+        "instanceSelection": 0.09999990463256836,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 70,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 28,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 43,
+          "ms": 0
+        },
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 8,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 8,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "terrace-cave",
+      "title": "右台地区",
+      "player": [
+        8.5,
+        0.557,
+        -4.5
+      ],
+      "camera": [
+        3.739113458283285,
+        2.7470489665918754,
+        -4.525700293106337,
+        -0.09852815875918296,
+        -0.7020583263742121,
+        -0.09906147060672918,
+        0.6982786931744358,
+        74.9973033517943
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 60.16780746222427,
+      "samples": 109,
+      "p50Ms": 16.199999928474426,
+      "p95Ms": 23,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 158,
+        "tris": 749855,
+        "textures": 84,
+        "programs": 79,
+        "transparent": 14,
+        "transparentItems": 14,
+        "instanceDraws": 44,
+        "instances": 574,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 75,
+          "tris": 364334,
+          "ms": 1.518875
+        },
+        "shadow": {
+          "calls": 35,
+          "tris": 215994,
+          "ms": 0.444791
+        },
+        "post": {
+          "calls": 23,
+          "tris": 369,
+          "ms": 3.334708
+        },
+        "reflection": {
+          "calls": 25,
+          "tris": 169158,
+          "ms": 0.645749
+        }
+      },
+      "cpu": {
+        "update": 4.399999976158142,
+        "raycast": 0.20000004768371582,
+        "instanceSelection": 0.09999990463256836,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 21,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 13,
+          "ms": 0
+        },
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 82,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 82,
+          "ms": 0.10000002384185791
+        },
+        "pl-nw-spire-spire-glb": {
+          "triangles": 5890,
+          "calls": 1,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 4,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "terrace-approach",
+      "title": "右台地前路",
+      "player": [
+        5.4,
+        0.16663691857240814,
+        2.7
+      ],
+      "camera": [
+        1.6032796485177898,
+        2.239950589372448,
+        5.815413420356693,
+        -0.11270712660049993,
+        -0.42425238840402374,
+        -0.053311650536243836,
+        0.8969196633277932,
+        74.99730237536163
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 59.89352262485806,
+      "samples": 108,
+      "p50Ms": 16.5,
+      "p95Ms": 22.799999952316284,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 168,
+        "tris": 771161,
+        "textures": 85,
+        "programs": 81,
+        "transparent": 15,
+        "transparentItems": 15,
+        "instanceDraws": 53,
+        "instances": 658,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 84,
+          "tris": 389140,
+          "ms": 1.402416
+        },
+        "shadow": {
+          "calls": 35,
+          "tris": 228594,
+          "ms": 0.425708
+        },
+        "post": {
+          "calls": 23,
+          "tris": 369,
+          "ms": 2.949083
+        },
+        "reflection": {
+          "calls": 26,
+          "tris": 153058,
+          "ms": 0.477458
+        }
+      },
+      "cpu": {
+        "update": 5,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 37,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 28,
+          "ms": 0
+        },
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 13,
+          "ms": 0
+        },
+        "blob-coral-glb": {
+          "triangles": 2386,
+          "calls": 15,
+          "ms": 0
+        },
+        "pl-south-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "pl-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 1,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 4,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 1,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "terrace-summit",
+      "title": "砂岩顶台",
+      "player": [
+        25.92107192930397,
+        15.48,
+        -32.415205212404075
+      ],
+      "camera": [
+        23.617286767390937,
+        16.07,
+        -28.654622161832705,
+        0.008728548830278906,
+        -0.27136387447239274,
+        0.002461064940388786,
+        0.962434103316174,
+        74.9963660102268
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 59.83093643805739,
+      "samples": 109,
+      "p50Ms": 16.59999990463257,
+      "p95Ms": 22.5,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 88,
+        "tris": 405727,
+        "textures": 85,
+        "programs": 84,
+        "transparent": 7,
+        "transparentItems": 7,
+        "instanceDraws": 11,
+        "instances": 463,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 32,
+          "tris": 185358,
+          "ms": 2.115249
+        },
+        "shadow": {
+          "calls": 6,
+          "tris": 75312,
+          "ms": 0.888458
+        },
+        "post": {
+          "calls": 23,
+          "tris": 369,
+          "ms": 4.235916
+        },
+        "reflection": {
+          "calls": 27,
+          "tris": 144688,
+          "ms": 0.993958
+        }
+      },
+      "cpu": {
+        "update": 5.799999952316284,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 69,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 1,
+          "ms": 0
+        },
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "outer-reef",
+      "title": "外环珊瑚礁",
+      "player": [
+        20,
+        0.0779448769173512,
+        12.5
+      ],
+      "camera": [
+        15.088705857526733,
+        2.151258547717391,
+        12.508720848902124,
+        -0.08824010228398878,
+        -0.7009660850838804,
+        -0.0880835558907047,
+        0.7022118762116876,
+        74.9972932856784
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 59.97001499329768,
+      "samples": 108,
+      "p50Ms": 16.600000023841858,
+      "p95Ms": 22.399999976158142,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 117,
+        "tris": 520017,
+        "textures": 85,
+        "programs": 85,
+        "transparent": 8,
+        "transparentItems": 8,
+        "instanceDraws": 28,
+        "instances": 487,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 53,
+          "tris": 240214,
+          "ms": 1.531666
+        },
+        "shadow": {
+          "calls": 22,
+          "tris": 158918,
+          "ms": 0.428416
+        },
+        "post": {
+          "calls": 22,
+          "tris": 333,
+          "ms": 2.8845
+        },
+        "reflection": {
+          "calls": 20,
+          "tris": 120552,
+          "ms": 0.643999
+        }
+      },
+      "cpu": {
+        "update": 3.1999999284744263,
+        "raycast": 0.09999990463256836,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 7,
+          "ms": 0
+        },
+        "pl-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 13,
+          "ms": 0
+        },
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 10,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 4,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 5,
+          "ms": 0
+        },
+        "pl-south-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "pl-se-gate-gate-glb": {
+          "triangles": 5898,
+          "calls": 6,
+          "ms": 0
+        },
+        "pl-se-crystal-cave-crystal-glb": {
+          "triangles": 3474,
+          "calls": 2,
+          "ms": 0
+        },
+        "pl-ne-spire-spire-glb": {
+          "triangles": 5890,
+          "calls": 4,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "deep-entry",
+      "title": "深水区入口",
+      "player": [
+        0,
+        -15.019186639786316,
+        16.5
+      ],
+      "camera": [
+        4.3298208203184645,
+        -12.745974731568547,
+        18.084416491397917,
+        -0.12471097922233432,
+        0.5661976363657656,
+        0.08716285571157323,
+        0.8101049591376602,
+        74.99729537762153
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 59.930081574671426,
+      "samples": 108,
+      "p50Ms": 16.700000047683716,
+      "p95Ms": 23.5,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 144,
+        "tris": 314109,
+        "textures": 65,
+        "programs": 54,
+        "transparent": 12,
+        "transparentItems": 12,
+        "instanceDraws": 54,
+        "instances": 642,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 80,
+          "tris": 203510,
+          "ms": 3.372583
+        },
+        "shadow": {
+          "calls": 29,
+          "tris": 68124,
+          "ms": 0.127916
+        },
+        "post": {
+          "calls": 24,
+          "tris": 119,
+          "ms": 7.058458
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 3.700000047683716,
+        "raycast": 0,
+        "instanceSelection": 0,
+        "ecology": 0.10000002384185791,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-obelisk": {
+          "triangles": 156,
+          "calls": 4,
+          "ms": 0
+        },
+        "deep-rear-crown": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "deep-canyon",
+      "title": "深水区峡谷",
+      "player": [
+        -0.34176895795381224,
+        -18.71336727172603,
+        -9
+      ],
+      "camera": [
+        0.3691315772238377,
+        -16.272484373332425,
+        -3.2161617600767904,
+        -0.0544376911388268,
+        0.061020017184155305,
+        0.0033329697406480558,
+        0.9966453665166096,
+        51
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 60.06502452432699,
+      "samples": 109,
+      "p50Ms": 16.5,
+      "p95Ms": 24.100000023841858,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 185,
+        "tris": 397251,
+        "textures": 65,
+        "programs": 61,
+        "transparent": 16,
+        "transparentItems": 16,
+        "instanceDraws": 64,
+        "instances": 867,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 99,
+          "tris": 256338,
+          "ms": 1.831
+        },
+        "shadow": {
+          "calls": 52,
+          "tris": 95878,
+          "ms": 0.109
+        },
+        "post": {
+          "calls": 25,
+          "tris": 423,
+          "ms": 3.643083
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 1.5,
+        "raycast": 0.09999990463256836,
+        "instanceSelection": 0.09999990463256836,
+        "ecology": 0.10000002384185791,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-obelisk": {
+          "triangles": 156,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-rear-broken": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "deep-stairs",
+      "title": "深水区阶梯",
+      "player": [
+        3.6,
+        -14.738739975246238,
+        16.5
+      ],
+      "camera": [
+        4.305899078461948,
+        -10.654604153224358,
+        22.284450781840956,
+        -0.1608815609716736,
+        0.059886066986034055,
+        0.009780224150851514,
+        0.9851066589643079,
+        51
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 60.14456767801573,
+      "samples": 109,
+      "p50Ms": 16.600000023841858,
+      "p95Ms": 23,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 231,
+        "tris": 579617,
+        "textures": 65,
+        "programs": 64,
+        "transparent": 22,
+        "transparentItems": 22,
+        "instanceDraws": 92,
+        "instances": 1339,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 144,
+          "tris": 432338,
+          "ms": 3.1425
+        },
+        "shadow": {
+          "calls": 52,
+          "tris": 101600,
+          "ms": 0.083875
+        },
+        "post": {
+          "calls": 26,
+          "tris": 1067,
+          "ms": 5.185999
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 1.2999999523162842,
+        "raycast": 0,
+        "instanceSelection": 0.10000002384185791,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {}
+    },
+    {
+      "tier": "medium",
+      "region": "deep-arch",
+      "title": "遗迹拱门",
+      "player": [
+        5.1,
+        -15.854276817123791,
+        0.3
+      ],
+      "camera": [
+        5.1,
+        -14.22014099510191,
+        6.127363413801638,
+        0.0070637742426025545,
+        0,
+        0,
+        0.9999750512355045,
+        51
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 59.94610350484433,
+      "samples": 109,
+      "p50Ms": 16.299999952316284,
+      "p95Ms": 24.299999952316284,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 205,
+        "tris": 469539,
+        "textures": 65,
+        "programs": 64,
+        "transparent": 19,
+        "transparentItems": 19,
+        "instanceDraws": 82,
+        "instances": 1011,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 119,
+          "tris": 325462,
+          "ms": 0.816624
+        },
+        "shadow": {
+          "calls": 48,
+          "tris": 97546,
+          "ms": 0.04625
+        },
+        "post": {
+          "calls": 26,
+          "tris": 767,
+          "ms": 1.580499
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 1.399999976158142,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0,
+        "ecology": 0.10000002384185791,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-crystal-ledge": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-east-fin": {
+          "triangles": 108,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-east-stump": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-rear-fin": {
+          "triangles": 108,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-ruin-arch": {
+          "triangles": 932,
+          "calls": 2,
+          "ms": 0.10000002384185791
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "deep-columns",
+      "title": "断柱阵",
+      "player": [
+        -3.5,
+        -25.492940467756224,
+        -26.3
+      ],
+      "camera": [
+        2.32231151565757,
+        -23.858804645734345,
+        -26.057403686847604,
+        0.0050977515607180555,
+        0.692214430511481,
+        -0.00488976845828665,
+        0.7216573184587791,
+        51
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 60.10808426239831,
+      "samples": 109,
+      "p50Ms": 16.200000047683716,
+      "p95Ms": 22.600000023841858,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 132,
+        "tris": 218343,
+        "textures": 65,
+        "programs": 64,
+        "transparent": 11,
+        "transparentItems": 11,
+        "instanceDraws": 32,
+        "instances": 573,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 60,
+          "tris": 115770,
+          "ms": 0.486375
+        },
+        "shadow": {
+          "calls": 38,
+          "tris": 60136,
+          "ms": 0.031874
+        },
+        "post": {
+          "calls": 23,
+          "tris": 81,
+          "ms": 0.58575
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 1.2999999523162842,
+        "raycast": 0,
+        "instanceSelection": 0.10000002384185791,
+        "ecology": 0.09999990463256836,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-east-needle": {
+          "triangles": 108,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "deep-fissure",
+      "title": "深渊裂隙",
+      "player": [
+        0.5,
+        -25.892264356414806,
+        -35
+      ],
+      "camera": [
+        -3.9844554338673,
+        -23.763814221773448,
+        -32.99736531819809,
+        -0.10897642605123069,
+        -0.5395587484880711,
+        -0.07068331061998534,
+        0.8318679973979561,
+        70.48699539923525
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 59.943386799767815,
+      "samples": 108,
+      "p50Ms": 16.5,
+      "p95Ms": 23.5,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 125,
+        "tris": 234801,
+        "textures": 65,
+        "programs": 64,
+        "transparent": 8,
+        "transparentItems": 8,
+        "instanceDraws": 38,
+        "instances": 610,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 61,
+          "tris": 147200,
+          "ms": 2.660833
+        },
+        "shadow": {
+          "calls": 32,
+          "tris": 46226,
+          "ms": 0.130041
+        },
+        "post": {
+          "calls": 24,
+          "tris": 171,
+          "ms": 6.157041
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 3.399999976158142,
+        "raycast": 0.19999992847442627,
+        "instanceSelection": 0,
+        "ecology": 0.09999990463256836,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-rear-crown": {
+          "triangles": 76,
+          "calls": 46,
+          "ms": 0.10000002384185791
+        },
+        "deep-rear-broken": {
+          "triangles": 76,
+          "calls": 18,
+          "ms": 0
+        },
+        "deep-west-fork": {
+          "triangles": 108,
+          "calls": 4,
+          "ms": 0
+        },
+        "deep-west-broken": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-west-stump": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-west-cliff-flank": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-east-stump": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-ruin-arch": {
+          "triangles": 932,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "deep-fungi",
+      "title": "发光菌落",
+      "player": [
+        -4.35,
+        -15.254275776773813,
+        4.25
+      ],
+      "camera": [
+        1.4766294427156872,
+        -13.620139954751934,
+        4.342486181630408,
+        0.005034323250643664,
+        0.7014555860428225,
+        -0.004955047523332846,
+        0.7126781629198202,
+        51
+      ],
+      "buffer": [
+        526,
+        1139
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 59.88688033793269,
+      "samples": 108,
+      "p50Ms": 16.399999976158142,
+      "p95Ms": 22.899999976158142,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 115,
+        "tris": 240457,
+        "textures": 65,
+        "programs": 64,
+        "transparent": 9,
+        "transparentItems": 9,
+        "instanceDraws": 24,
+        "instances": 583,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 51,
+          "tris": 129702,
+          "ms": 2.616249
+        },
+        "shadow": {
+          "calls": 28,
+          "tris": 68190,
+          "ms": 0.438624
+        },
+        "post": {
+          "calls": 25,
+          "tris": 209,
+          "ms": 5.596416
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 1.3000000715255737,
+        "raycast": 0,
+        "instanceSelection": 0,
+        "ecology": 0.09999990463256836,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-east-cliff-flank": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-left-rune-table": {
+          "triangles": 76,
+          "calls": 4,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "spawn",
+      "title": "出生点",
+      "player": [
+        0.25,
+        0.11340823707780409,
+        6
+      ],
+      "camera": [
+        0.25,
+        1.7475440590996831,
+        11.827363413801638,
+        0.007063774242602683,
+        0,
+        0,
+        0.9999750512355045,
+        51
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "中央沙路",
+      "fps": 59.93340732519423,
+      "samples": 108,
+      "p50Ms": 16.5,
+      "p95Ms": 23.299999952316284,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 176,
+        "tris": 1284440,
+        "textures": 78,
+        "programs": 65,
+        "transparent": 19,
+        "transparentItems": 19,
+        "instanceDraws": 49,
+        "instances": 897,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 75,
+          "tris": 664636,
+          "ms": 3.097124
+        },
+        "shadow": {
+          "calls": 58,
+          "tris": 479114,
+          "ms": 1.219749
+        },
+        "post": {
+          "calls": 23,
+          "tris": 430,
+          "ms": 6.874624
+        },
+        "reflection": {
+          "calls": 20,
+          "tris": 140260,
+          "ms": 1.18575
+        }
+      },
+      "cpu": {
+        "update": 1.600000023841858,
+        "raycast": 0,
+        "instanceSelection": 0,
+        "ecology": 0.20000004768371582,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 4,
+          "ms": 0
+        },
+        "pl-south-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "coral-forest",
+      "title": "珊瑚林",
+      "player": [
+        -4.2,
+        0.16138500110009762,
+        -8.6
+      ],
+      "camera": [
+        -1.0580153671718526,
+        2.234698671900137,
+        -4.8252392427904045,
+        -0.11724489084155496,
+        0.3375026549453501,
+        0.042410659520827676,
+        0.9330310441970301,
+        74.99633339511254
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "左岩壁区 · 气孔青岩与叶纹石碑",
+      "fps": 59.98239048929111,
+      "samples": 109,
+      "p50Ms": 16.600000023841858,
+      "p95Ms": 24.5,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 178,
+        "tris": 1135482,
+        "textures": 81,
+        "programs": 72,
+        "transparent": 14,
+        "transparentItems": 14,
+        "instanceDraws": 42,
+        "instances": 628,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 73,
+          "tris": 546882,
+          "ms": 3.589541
+        },
+        "shadow": {
+          "calls": 59,
+          "tris": 434550,
+          "ms": 0.315958
+        },
+        "post": {
+          "calls": 23,
+          "tris": 430,
+          "ms": 7.903999
+        },
+        "reflection": {
+          "calls": 23,
+          "tris": 153620,
+          "ms": 1.211374
+        }
+      },
+      "cpu": {
+        "update": 4,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0,
+        "ecology": 0.09999990463256836,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 70,
+          "ms": 0
+        },
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 44,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 25,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 10,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 7,
+          "ms": 0
+        },
+        "pl-west-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 1,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "sand-plain",
+      "title": "沙原",
+      "player": [
+        0.4,
+        0.20460121950130306,
+        11.4
+      ],
+      "camera": [
+        0.37100850101447036,
+        1.838737041523182,
+        5.572708703908784,
+        -0.00001757141462204613,
+        0.9999719573825209,
+        -0.007063752387778391,
+        -0.0024874770389726976,
+        51
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "中央沙路",
+      "fps": 59.98899284534948,
+      "samples": 109,
+      "p50Ms": 16.5,
+      "p95Ms": 23.299999952316284,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 168,
+        "tris": 832138,
+        "textures": 84,
+        "programs": 77,
+        "transparent": 13,
+        "transparentItems": 13,
+        "instanceDraws": 43,
+        "instances": 572,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 66,
+          "tris": 255298,
+          "ms": 3.177625
+        },
+        "shadow": {
+          "calls": 58,
+          "tris": 475128,
+          "ms": 1.302374
+        },
+        "post": {
+          "calls": 23,
+          "tris": 430,
+          "ms": 6.828708
+        },
+        "reflection": {
+          "calls": 21,
+          "tris": 101282,
+          "ms": 1.275958
+        }
+      },
+      "cpu": {
+        "update": 1.600000023841858,
+        "raycast": 0,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 4,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 2,
+          "ms": 0
+        },
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "cliff",
+      "title": "断崖",
+      "player": [
+        8.2,
+        0.3147610739542491,
+        0.8
+      ],
+      "camera": [
+        3.597926396138254,
+        2.504810040546124,
+        2.0196801682425036,
+        -0.11072924564815764,
+        -0.6038609539165085,
+        -0.0852056757817963,
+        0.7847489887268423,
+        74.9972955169597
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 60.12134583563155,
+      "samples": 109,
+      "p50Ms": 16.5,
+      "p95Ms": 23,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 185,
+        "tris": 954022,
+        "textures": 87,
+        "programs": 80,
+        "transparent": 15,
+        "transparentItems": 15,
+        "instanceDraws": 46,
+        "instances": 607,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 79,
+          "tris": 340798,
+          "ms": 3.613333
+        },
+        "shadow": {
+          "calls": 60,
+          "tris": 471982,
+          "ms": 1.326124
+        },
+        "post": {
+          "calls": 24,
+          "tris": 466,
+          "ms": 8.257625
+        },
+        "reflection": {
+          "calls": 22,
+          "tris": 140776,
+          "ms": 1.217166
+        }
+      },
+      "cpu": {
+        "update": 5.299999952316284,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0,
+        "ecology": 0.09999990463256836,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 70,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 70,
+          "ms": 0
+        },
+        "pl-south-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 10,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 2,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 7,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "cave",
+      "title": "水晶洞口",
+      "player": [
+        10,
+        0.24357599545317443,
+        0.65
+      ],
+      "camera": [
+        5.288992533039092,
+        2.43362496204505,
+        1.33782978592357,
+        -0.10569112402474036,
+        -0.6476211233156332,
+        -0.09138030055558793,
+        0.7490433282582222,
+        74.99729240893531
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 60.02533179218631,
+      "samples": 109,
+      "p50Ms": 16.600000023841858,
+      "p95Ms": 19.799999952316284,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 178,
+        "tris": 1017710,
+        "textures": 87,
+        "programs": 80,
+        "transparent": 14,
+        "transparentItems": 14,
+        "instanceDraws": 41,
+        "instances": 573,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 71,
+          "tris": 359978,
+          "ms": 2.640791
+        },
+        "shadow": {
+          "calls": 60,
+          "tris": 477352,
+          "ms": 1.168666
+        },
+        "post": {
+          "calls": 24,
+          "tris": 466,
+          "ms": 6.504041
+        },
+        "reflection": {
+          "calls": 23,
+          "tris": 179914,
+          "ms": 1.148541
+        }
+      },
+      "cpu": {
+        "update": 2.5999999046325684,
+        "raycast": 0.19999980926513672,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 70,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 70,
+          "ms": 0
+        },
+        "pl-south-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 1,
+          "ms": 0
+        },
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 14,
+          "ms": 0
+        },
+        "pl-se-gate-gate-glb": {
+          "triangles": 5898,
+          "calls": 1,
+          "ms": 0
+        },
+        "pl-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 3,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "terrace",
+      "title": "层叠砂岩",
+      "player": [
+        8.771489754008057,
+        2.42,
+        -12.746475255261501
+      ],
+      "camera": [
+        8.161967843020468,
+        3.7674353746891835,
+        -11.436993195321822,
+        -0.17028538411781335,
+        -0.21279074823453228,
+        -0.03768973278198534,
+        0.9614065058363499,
+        76
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 59.976675735625086,
+      "samples": 108,
+      "p50Ms": 16.300000071525574,
+      "p95Ms": 21.699999928474426,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 139,
+        "tris": 753618,
+        "textures": 87,
+        "programs": 80,
+        "transparent": 9,
+        "transparentItems": 9,
+        "instanceDraws": 14,
+        "instances": 477,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 35,
+          "tris": 200172,
+          "ms": 2.4495
+        },
+        "shadow": {
+          "calls": 60,
+          "tris": 420184,
+          "ms": 0.690874
+        },
+        "post": {
+          "calls": 23,
+          "tris": 440,
+          "ms": 6.558499
+        },
+        "reflection": {
+          "calls": 21,
+          "tris": 132822,
+          "ms": 0.83525
+        }
+      },
+      "cpu": {
+        "update": 6.600000023841858,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0.09999990463256836,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 70,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 28,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 43,
+          "ms": 0
+        },
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 8,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 8,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "terrace-cave",
+      "title": "右台地区",
+      "player": [
+        8.5,
+        0.557,
+        -4.5
+      ],
+      "camera": [
+        3.739113458283285,
+        2.7470489665918754,
+        -4.525700293106337,
+        -0.09852815875918296,
+        -0.7020583263742121,
+        -0.09906147060672918,
+        0.6982786931744358,
+        74.99730317581194
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 59.81722514538909,
+      "samples": 108,
+      "p50Ms": 16.699999928474426,
+      "p95Ms": 21.899999976158142,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 184,
+        "tris": 987686,
+        "textures": 87,
+        "programs": 81,
+        "transparent": 14,
+        "transparentItems": 14,
+        "instanceDraws": 44,
+        "instances": 576,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 75,
+          "tris": 387494,
+          "ms": 2.358916
+        },
+        "shadow": {
+          "calls": 60,
+          "tris": 427880,
+          "ms": 0.886416
+        },
+        "post": {
+          "calls": 24,
+          "tris": 466,
+          "ms": 5.361208
+        },
+        "reflection": {
+          "calls": 25,
+          "tris": 171846,
+          "ms": 1.084166
+        }
+      },
+      "cpu": {
+        "update": 5.5,
+        "raycast": 0.3999999761581421,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 21,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 13,
+          "ms": 0
+        },
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 82,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 82,
+          "ms": 0.20000004768371582
+        },
+        "pl-nw-spire-spire-glb": {
+          "triangles": 5890,
+          "calls": 1,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 4,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "terrace-approach",
+      "title": "右台地前路",
+      "player": [
+        5.4,
+        0.16663691857240814,
+        2.7
+      ],
+      "camera": [
+        1.6032796485177898,
+        2.239950589372448,
+        5.815413420356693,
+        -0.11270712660049993,
+        -0.42425238840402374,
+        -0.053311650536243836,
+        0.8969196633277932,
+        74.99729308352433
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 60.06833462235675,
+      "samples": 109,
+      "p50Ms": 16.40000009536743,
+      "p95Ms": 22.09999990463257,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 192,
+        "tris": 994092,
+        "textures": 88,
+        "programs": 83,
+        "transparent": 15,
+        "transparentItems": 15,
+        "instanceDraws": 53,
+        "instances": 671,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 84,
+          "tris": 393984,
+          "ms": 2.741166
+        },
+        "shadow": {
+          "calls": 58,
+          "tris": 443896,
+          "ms": 0.989916
+        },
+        "post": {
+          "calls": 24,
+          "tris": 466,
+          "ms": 6.509666
+        },
+        "reflection": {
+          "calls": 26,
+          "tris": 155746,
+          "ms": 1.024875
+        }
+      },
+      "cpu": {
+        "update": 5.899999976158142,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0.09999990463256836,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 37,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 28,
+          "ms": 0
+        },
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 13,
+          "ms": 0
+        },
+        "blob-coral-glb": {
+          "triangles": 2386,
+          "calls": 15,
+          "ms": 0
+        },
+        "pl-south-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "pl-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 1,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 4,
+          "ms": 0
+        },
+        "orange-coral-glb": {
+          "triangles": 19872,
+          "calls": 1,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "terrace-summit",
+      "title": "砂岩顶台",
+      "player": [
+        25.92107192930397,
+        15.48,
+        -32.415205212404075
+      ],
+      "camera": [
+        23.617286767390937,
+        16.07,
+        -28.654622161832705,
+        0.008728548830278906,
+        -0.27136387447239274,
+        0.002461064940388786,
+        0.962434103316174,
+        74.99636841079516
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 60.191065216983304,
+      "samples": 109,
+      "p50Ms": 16.5,
+      "p95Ms": 23.799999952316284,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 147,
+        "tris": 720280,
+        "textures": 88,
+        "programs": 85,
+        "transparent": 7,
+        "transparentItems": 7,
+        "instanceDraws": 11,
+        "instances": 463,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 34,
+          "tris": 189390,
+          "ms": 3.46925
+        },
+        "shadow": {
+          "calls": 60,
+          "tris": 381704,
+          "ms": 2.152999
+        },
+        "post": {
+          "calls": 24,
+          "tris": 466,
+          "ms": 7.630999
+        },
+        "reflection": {
+          "calls": 29,
+          "tris": 148720,
+          "ms": 2.131041
+        }
+      },
+      "cpu": {
+        "update": 6.800000071525574,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0.09999990463256836,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 69,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 1,
+          "ms": 0
+        },
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "outer-reef",
+      "title": "外环珊瑚礁",
+      "player": [
+        20,
+        0.0779448769173512,
+        12.5
+      ],
+      "camera": [
+        15.088705857526733,
+        2.151258547717391,
+        12.508720848902124,
+        -0.08824010228398878,
+        -0.7009660850838804,
+        -0.0880835558907047,
+        0.7022118762116876,
+        74.99729934141989
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "右台地区 · 层叠砂岩与水晶洞口",
+      "fps": 60.03525005428985,
+      "samples": 109,
+      "p50Ms": 16.5,
+      "p95Ms": 23.100000023841858,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 154,
+        "tris": 859092,
+        "textures": 88,
+        "programs": 86,
+        "transparent": 8,
+        "transparentItems": 8,
+        "instanceDraws": 27,
+        "instances": 487,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 52,
+          "tris": 250442,
+          "ms": 3.752124
+        },
+        "shadow": {
+          "calls": 59,
+          "tris": 487668,
+          "ms": 1.2205
+        },
+        "post": {
+          "calls": 23,
+          "tris": 430,
+          "ms": 8.719833
+        },
+        "reflection": {
+          "calls": 20,
+          "tris": 120552,
+          "ms": 1.108083
+        }
+      },
+      "cpu": {
+        "update": 4.200000047683716,
+        "raycast": 0,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "pitted-cliff-glb": {
+          "triangles": 31032,
+          "calls": 7,
+          "ms": 0
+        },
+        "pl-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 13,
+          "ms": 0
+        },
+        "sandstone-terrace-monolithic": {
+          "triangles": 50688,
+          "calls": 10,
+          "ms": 0
+        },
+        "cave-opening-glb": {
+          "triangles": 22944,
+          "calls": 4,
+          "ms": 0
+        },
+        "pl-north-east-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 5,
+          "ms": 0
+        },
+        "pl-south-arch-arch-glb": {
+          "triangles": 7846,
+          "calls": 2,
+          "ms": 0
+        },
+        "pl-se-gate-gate-glb": {
+          "triangles": 5898,
+          "calls": 6,
+          "ms": 0
+        },
+        "pl-se-crystal-cave-crystal-glb": {
+          "triangles": 3474,
+          "calls": 2,
+          "ms": 0
+        },
+        "pl-ne-spire-spire-glb": {
+          "triangles": 5890,
+          "calls": 4,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "deep-entry",
+      "title": "深水区入口",
+      "player": [
+        0,
+        -15.019186639786316,
+        16.5
+      ],
+      "camera": [
+        4.3298208203184645,
+        -12.745974731568547,
+        18.084416491397917,
+        -0.12471097922233432,
+        0.5661976363657656,
+        0.08716285571157323,
+        0.8101049591376602,
+        74.99729323857096
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 59.92343117286654,
+      "samples": 108,
+      "p50Ms": 16.299999952316284,
+      "p95Ms": 23.299999952316284,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 177,
+        "tris": 441140,
+        "textures": 68,
+        "programs": 56,
+        "transparent": 12,
+        "transparentItems": 12,
+        "instanceDraws": 50,
+        "instances": 644,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 76,
+          "tris": 215436,
+          "ms": 2.904625
+        },
+        "shadow": {
+          "calls": 65,
+          "tris": 183192,
+          "ms": 0.411874
+        },
+        "post": {
+          "calls": 25,
+          "tris": 156,
+          "ms": 6.824041
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 3.5,
+        "raycast": 0,
+        "instanceSelection": 0,
+        "ecology": 0.10000002384185791,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-obelisk": {
+          "triangles": 156,
+          "calls": 4,
+          "ms": 0
+        },
+        "deep-rear-crown": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "deep-canyon",
+      "title": "深水区峡谷",
+      "player": [
+        -0.34176895795381224,
+        -18.71336727172603,
+        -9
+      ],
+      "camera": [
+        0.3691315772238377,
+        -16.272484373332425,
+        -3.2161617600767904,
+        -0.0544376911388268,
+        0.061020017184155305,
+        0.0033329697406480558,
+        0.9966453665166096,
+        51
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 59.88688033793269,
+      "samples": 108,
+      "p50Ms": 16.5,
+      "p95Ms": 22.600000023841858,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 201,
+        "tris": 529506,
+        "textures": 68,
+        "programs": 62,
+        "transparent": 16,
+        "transparentItems": 16,
+        "instanceDraws": 66,
+        "instances": 906,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 101,
+          "tris": 299052,
+          "ms": 3.477916
+        },
+        "shadow": {
+          "calls": 65,
+          "tris": 185382,
+          "ms": 0.497666
+        },
+        "post": {
+          "calls": 26,
+          "tris": 460,
+          "ms": 8.779333
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 1.4000000953674316,
+        "raycast": 0,
+        "instanceSelection": 0.09999990463256836,
+        "ecology": 0.10000002384185791,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-obelisk": {
+          "triangles": 156,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-rear-broken": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "deep-stairs",
+      "title": "深水区阶梯",
+      "player": [
+        3.6,
+        -14.738739975246238,
+        16.5
+      ],
+      "camera": [
+        4.305899078461948,
+        -10.654604153224358,
+        22.284450781840956,
+        -0.1608815609716736,
+        0.059886066986034055,
+        0.009780224150851514,
+        0.9851066589643079,
+        51
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 59.89352262485806,
+      "samples": 108,
+      "p50Ms": 16.600000023841858,
+      "p95Ms": 22.899999976158142,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 242,
+        "tris": 794528,
+        "textures": 68,
+        "programs": 65,
+        "transparent": 22,
+        "transparentItems": 22,
+        "instanceDraws": 89,
+        "instances": 1463,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 141,
+          "tris": 574364,
+          "ms": 4.089708
+        },
+        "shadow": {
+          "calls": 65,
+          "tris": 174448,
+          "ms": 0.231166
+        },
+        "post": {
+          "calls": 27,
+          "tris": 1104,
+          "ms": 8.743416
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 2.100000023841858,
+        "raycast": 0,
+        "instanceSelection": 0,
+        "ecology": 0.19999992847442627,
+        "sort": 0
+      },
+      "rayMeshes": {}
+    },
+    {
+      "tier": "high",
+      "region": "deep-arch",
+      "title": "遗迹拱门",
+      "player": [
+        5.1,
+        -15.854276817123791,
+        0.3
+      ],
+      "camera": [
+        5.1,
+        -14.22014099510191,
+        6.127363413801638,
+        0.0070637742426025545,
+        0,
+        0,
+        0.9999750512355045,
+        51
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 60.131295859381545,
+      "samples": 109,
+      "p50Ms": 16.399999976158142,
+      "p95Ms": 23.300000071525574,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 217,
+        "tris": 590266,
+        "textures": 68,
+        "programs": 65,
+        "transparent": 19,
+        "transparentItems": 19,
+        "instanceDraws": 76,
+        "instances": 1055,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 113,
+          "tris": 360674,
+          "ms": 2.669083
+        },
+        "shadow": {
+          "calls": 65,
+          "tris": 182064,
+          "ms": 0.600666
+        },
+        "post": {
+          "calls": 27,
+          "tris": 804,
+          "ms": 6.73875
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 1.2000000476837158,
+        "raycast": 0.10000002384185791,
+        "instanceSelection": 0,
+        "ecology": 0.10000002384185791,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-crystal-ledge": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-east-fin": {
+          "triangles": 108,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-east-stump": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-rear-fin": {
+          "triangles": 108,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-ruin-arch": {
+          "triangles": 932,
+          "calls": 2,
+          "ms": 0.09999990463256836
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "deep-columns",
+      "title": "断柱阵",
+      "player": [
+        -3.5,
+        -25.492940467756224,
+        -26.3
+      ],
+      "camera": [
+        2.32231151565757,
+        -23.858804645734345,
+        -26.057403686847604,
+        0.0050977515607180555,
+        0.692214430511481,
+        -0.00488976845828665,
+        0.7216573184587791,
+        51
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 60.16116568920241,
+      "samples": 109,
+      "p50Ms": 16.799999952316284,
+      "p95Ms": 23.299999952316284,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 158,
+        "tris": 348292,
+        "textures": 68,
+        "programs": 65,
+        "transparent": 11,
+        "transparentItems": 11,
+        "instanceDraws": 29,
+        "instances": 576,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 57,
+          "tris": 126226,
+          "ms": 1.593749
+        },
+        "shadow": {
+          "calls": 66,
+          "tris": 179592,
+          "ms": 0.421708
+        },
+        "post": {
+          "calls": 24,
+          "tris": 118,
+          "ms": 3.222416
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 1.399999976158142,
+        "raycast": 0,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-east-needle": {
+          "triangles": 108,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "deep-fissure",
+      "title": "深渊裂隙",
+      "player": [
+        0.5,
+        -25.892264356414806,
+        -35
+      ],
+      "camera": [
+        -3.9844554338673,
+        -23.763814221773448,
+        -32.99736531819809,
+        -0.10897642605123069,
+        -0.5395587484880711,
+        -0.07068331061998534,
+        0.8318679973979561,
+        70.48700511382933
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 59.840425529543374,
+      "samples": 108,
+      "p50Ms": 16.5,
+      "p95Ms": 23.40000009536743,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 160,
+        "tris": 375768,
+        "textures": 68,
+        "programs": 65,
+        "transparent": 8,
+        "transparentItems": 8,
+        "instanceDraws": 39,
+        "instances": 610,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 62,
+          "tris": 160678,
+          "ms": 1.393541
+        },
+        "shadow": {
+          "calls": 65,
+          "tris": 173678,
+          "ms": 0.214374
+        },
+        "post": {
+          "calls": 25,
+          "tris": 208,
+          "ms": 3.455416
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 3.5,
+        "raycast": 0.20000004768371582,
+        "instanceSelection": 0,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-rear-crown": {
+          "triangles": 76,
+          "calls": 46,
+          "ms": 0.10000002384185791
+        },
+        "deep-rear-broken": {
+          "triangles": 76,
+          "calls": 18,
+          "ms": 0
+        },
+        "deep-west-fork": {
+          "triangles": 108,
+          "calls": 4,
+          "ms": 0
+        },
+        "deep-west-broken": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-west-stump": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-west-cliff-flank": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-east-stump": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-ruin-arch": {
+          "triangles": 932,
+          "calls": 2,
+          "ms": 0
+        }
+      }
+    },
+    {
+      "tier": "high",
+      "region": "deep-fungi",
+      "title": "发光菌落",
+      "player": [
+        -4.35,
+        -15.254275776773813,
+        4.25
+      ],
+      "camera": [
+        1.4766294427156872,
+        -13.620139954751934,
+        4.342486181630408,
+        0.005034323250643664,
+        0.7014555860428225,
+        -0.004955047523332846,
+        0.7126781629198202,
+        51
+      ],
+      "buffer": [
+        780,
+        1688
+      ],
+      "hudFps": "60 FPS",
+      "zone": "海底峡谷",
+      "fps": 60.03194360144157,
+      "samples": 109,
+      "p50Ms": 16.600000023841858,
+      "p95Ms": 23.399999976158142,
+      "timing": "GPU timer query",
+      "info": {
+        "calls": 152,
+        "tris": 369716,
+        "textures": 68,
+        "programs": 65,
+        "transparent": 9,
+        "transparentItems": 9,
+        "instanceDraws": 24,
+        "instances": 583,
+        "adaptiveScale": 1
+      },
+      "passes": {
+        "scene": {
+          "calls": 51,
+          "tris": 134488,
+          "ms": 1.465791
+        },
+        "shadow": {
+          "calls": 64,
+          "tris": 190706,
+          "ms": 0.248875
+        },
+        "post": {
+          "calls": 26,
+          "tris": 246,
+          "ms": 3.257708
+        },
+        "reflection": {
+          "calls": 0,
+          "tris": 0,
+          "ms": 0
+        }
+      },
+      "cpu": {
+        "update": 1.2999999523162842,
+        "raycast": 0,
+        "instanceSelection": 0.10000002384185791,
+        "ecology": 0,
+        "sort": 0
+      },
+      "rayMeshes": {
+        "deep-east-cliff-flank": {
+          "triangles": 76,
+          "calls": 2,
+          "ms": 0
+        },
+        "deep-left-rune-table": {
+          "triangles": 76,
+          "calls": 4,
+          "ms": 0
+        }
+      }
+    }
+  ]
+}

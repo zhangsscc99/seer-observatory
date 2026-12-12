@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../game/rng.ts';
+import { createFireSpine } from './battle-fire-spine.ts';
 
 // Four independently interpolated noise fields, periodic in all three directions.
 function flowTexture(): THREE.Data3DTexture {
@@ -23,10 +24,12 @@ export const SOFT_DEPTH = /* glsl */ `
   }
 `;
 
-export function createFireVolume() {
+export function createFireVolume(vortexSpeed: number) {
   const flow = flowTexture();
+  const spine = createFireSpine(vortexSpeed);
   const material = new THREE.ShaderMaterial({
     uniforms: {
+      uSpine: { value: spine }, uSpineTime: { value: 0 },
       uFlow: { value: flow }, uSceneDepth: { value: null }, uClip: { value: new THREE.Vector2() },
       uCenter: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector3() },
       uTime: { value: 0 }, uOpacity: { value: 0 }, uColumn: { value: 0 },
@@ -45,6 +48,12 @@ export function createFireVolume() {
       ${SOFT_DEPTH}
       varying vec3 vRay;
       uniform sampler3D uFlow;
+      uniform sampler2D uSpine;
+      uniform float uSpineTime;
+      vec4 spineAt(float h, float offset) {
+        float at = h + (0.5 - h) / float(textureSize(uSpine, 0).x);
+        return textureLod(uSpine, vec2(at, uSpineTime + offset), 0.0);
+      }
       uniform vec3 uCenter, uSize;
       uniform float uTime, uOpacity, uCool, uColumn, uSpin, uShear;
       uniform int uSteps;
@@ -60,16 +69,22 @@ export function createFireVolume() {
         float crown = smoothstep(0.62, 0.98, h);
         float fan = 0.50 + h * 0.71;
         vec3 q = p;
+        vec3 tongue = vec3(0.0);
         float crest = 0.0, tail = 0.0, wall = 0.0, wake = 0.0, edge = 0.0, strand = 0.0;
         q.y = h * mix(2.35, 7.3, uColumn) - uTime * 3.1;
         if (uColumn > 0.5) {
           // Fire Pro's vortex separates lift from spin. Backtrace in a
           // co-rotating frame, +X towards +Z. Negative pitch reads as rising.
-          fan = 0.445 + 0.135 * exp(-h * 10.0) + 0.49 * crown * crown;
-          wall = r / fan;
-          if (wall > 1.62 || h < 0.0 || h > 1.0) return vec4(0.0);
+          if (h < 0.0 || h > 1.0) return vec4(0.0);
+          vec4 spine = spineAt(h, 0.0);
+          vec4 joint = spineAt(h, 0.5);
+          p.xz -= spine.xy;
+          fan = spine.z;
+          wall = length(p.xz) / fan;
+          tongue = vec3(length(joint.xy - p.xz), joint.zw);
+          if (wall > 1.62 && tongue.x > tongue.y * 1.55) return vec4(0.0);
           edge = smoothstep(0.51, 1.12, wall);
-          float angle = uSpin - h * 11.6 + 1.06 * crown - uShear * edge;
+          float angle = uSpin - h * 11.6 + 1.06 * crown - uShear * edge + spine.w;
           vec2 axis = vec2(cos(angle), sin(angle));
           q.xz = vec2(dot(p.xz, axis), dot(p.xz, vec2(-axis.y, axis.x)));
           // Hot gas accelerates out of the throat. Ambient water slows the skin.
@@ -118,6 +133,15 @@ export function createFireVolume() {
                - wake * (0.33 * (1.0 - split) + 0.14 * crown);
           heat = jet * 0.44 + lip * (0.11 + crest * 0.79 + tail * 0.13) + fray * 0.54 + tear * 0.77 + roll.z * 0.36
                - 0.11 - h * h * 0.14 - wake * (0.20 - 0.14 * split);
+          // A narrow, hot filament and its cooler sheath share the advected
+          // turbulence. Vanishing width really opens a gap in the volume.
+          float width = tongue.y * (1.0 + 0.61 * gust.z + 0.46 * roll.w);
+          if (tongue.x < width) {
+            float filament = (1.0 - smoothstep(0.0, width, tongue.x)) * smoothstep(0.0, 0.044, width);
+            float jetFuel = filament * (1.48 + tear + 0.42 * thread);
+            heat = mix(heat, tongue.z + filament * 0.47 + tear * 0.95, smoothstep(0.04, 0.47, filament));
+            fuel = max(fuel, jetFuel);
+          }
         } else {
           vec2 cell = fract(detail.xz * 2.25 + 0.5 + roll.xz * 0.40 + lace.xy * 0.12) - 0.5;
           float ridge = 1.0 - length(cell) * 2.5;
@@ -204,7 +228,7 @@ export function createFireVolume() {
     `,
     side: THREE.BackSide, transparent: true, premultipliedAlpha: true, depthWrite: false,
   });
-  material.addEventListener('dispose', () => flow.dispose());
+  material.addEventListener('dispose', () => { flow.dispose(); spine.dispose(); });
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), material);
   mesh.name = 'fire-volume';
   return mesh;

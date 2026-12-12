@@ -9,15 +9,24 @@ export async function sampleRings(page, wake = false) {
     const probe = original.clone();
     probe.uniforms = original.uniforms;
     probe.vertexShader = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }';
+    // Follow the moving wall for the local wake only. Global turn angles
+    // below remain on world-space rings. A104 has no spine texture.
+    const frame = original.uniforms.uSpine ? `
+        vec4 spine = spineAt(0.46, 0.0);
+        vec2 center = spine.xy;
+        float dilation = spine.z / (0.445 + 0.135 * exp(-4.6));
+        angle += spine.w;` : 'vec2 center = vec2(0.0); float dilation = 1.0;';
     // In the co-rotating frame, the thin skin passes outside the bright lip.
     // Keep cool red fragments in this profile even after their heat drops.
     probe.fragmentShader = original.fragmentShader.split('void main()')[0] + (wake ? `
       void main() {
         float angle = gl_FragCoord.x * 6.2831853 / 360.0 + uSpin - 11.6 * 0.46;
+        ${frame}
         float signal = 0.0;
         for (int i = 14; i < 25; ++i) {
           float r = 0.30 + 0.015 * float(i);
-          vec4 f = combustion(vec3(r * cos(angle), 0.46, r * sin(angle)));
+          vec2 xz = center + r * dilation * vec2(cos(angle), sin(angle));
+          vec4 f = combustion(vec3(xz.x, 0.46, xz.y));
           signal += f.x * (0.28 + 0.72 * clamp(f.y, 0.0, 1.0));
         }
         gl_FragColor = vec4(vec3(signal / 11.0), 1.0);

@@ -5,6 +5,7 @@ import { INSTANCE_PASS_LAYER } from './assets/ocean-star/instanceVisibility.ts';
 import { rushDistance } from './battle-skill-motion.ts';
 import { BattleSkillParticles, VORTEX_SPEED } from './battle-skill-particles.ts';
 import { BattleSkillRibbon } from './battle-skill-ribbon.ts';
+import { spineTime } from './battle-fire-spine.ts';
 import { createFireVolume } from './battle-fire-volume.ts';
 import { createImpactMaterial, createShockMaterial } from './battle-skill-shaders.ts';
 import type { QualityTier } from './quality.ts';
@@ -46,7 +47,7 @@ export class OceanStarBattleEffects {
   private readonly group = new THREE.Group();
   private readonly particles = new BattleSkillParticles();
   private readonly ribbon = new BattleSkillRibbon();
-  private readonly flame = createFireVolume();
+  private readonly flame = createFireVolume(VORTEX_SPEED);
   private readonly shell = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 22), createShockMaterial());
   private readonly ring = new THREE.Mesh(new THREE.RingGeometry(0.52, 1, 64).rotateX(-Math.PI / 2),
     createImpactMaterial(0xff631f));
@@ -291,6 +292,7 @@ export class OceanStarBattleEffects {
     uniforms.uOpacity.value = opacity;
     uniforms.uColumn.value = Number(blaze);
     uniforms.uSpin.value = blaze ? seconds * VORTEX_SPEED : 0;
+    if (blaze) uniforms.uSpineTime.value = spineTime(impactAge);
     uniforms.uShear.value = Math.min(0.52, impactAge * 0.001 * VORTEX_SPEED * 0.092);
     uniforms.uCool.value = cool;
     if (impactAge >= timing.hitStopMs && impactAge < burn - 260 && elapsed >= this.emitAt) {
