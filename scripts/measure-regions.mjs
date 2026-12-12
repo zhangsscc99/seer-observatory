@@ -92,6 +92,7 @@ async function preview() {
 async function open(page, base, scene, tier) {
   const url = new URL(base);
   url.searchParams.set('scene', scene);
+  if (scene === 'deep') url.searchParams.set('dev', '1');
   url.searchParams.set('quality', tier);
   await page.goto(url.href, { waitUntil: 'commit', timeout: 30000 });
   await page.waitForFunction(() => window.__seer?.isReady || window.__seer?.lastLoadError, undefined, { polling: 100, timeout: 120000 });

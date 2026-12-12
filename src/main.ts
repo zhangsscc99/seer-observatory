@@ -13,7 +13,7 @@ import { OCEAN_STAR, OCEAN_STAR_CAMERAS, type CameraMode } from './game/ocean-st
 import { OCEAN_STAR_SCENES, type OceanStarSceneId } from './game/ocean-star-scenes.ts';
 import { Controls } from './input/controls.ts';
 import { OceanStarBattle } from './ocean-star-battle.ts';
-import { migratePlayerStorage } from './player-preferences.ts';
+import { migratePlayerStorage, readDeepWaterDebugFlag } from './player-preferences.ts';
 import { OCEAN_STAR_STARTUP_ASSET_COUNT, OceanStarController, type OceanStarCameraState } from './render/ocean-star.ts';
 import { OceanStarPostPipeline, type PostProcessStatus } from './render/postprocess.ts';
 import { OCEAN_STAR_HIGH_BASELINE, readQualityTier, saveQualityTier, type QualityTier } from './render/quality.ts';
@@ -35,7 +35,9 @@ window.addEventListener('pageshow', (event) => {
 });
 
 const deepSceneId = OCEAN_STAR_SCENES.deep.id;
-let requestedScene: OceanStarSceneId = new URLSearchParams(window.location.search).get('scene') === deepSceneId
+const sceneParams = new URLSearchParams(window.location.search);
+const allowDeepWater = sceneParams.get('dev') === '1' || readDeepWaterDebugFlag();
+let requestedScene: OceanStarSceneId = allowDeepWater && sceneParams.get('scene') === deepSceneId
   ? deepSceneId : OCEAN_STAR.id;
 const initialSceneTitle = OCEAN_STAR_SCENES[requestedScene].title;
 document.title = initialSceneTitle;
@@ -88,7 +90,7 @@ const post = new OceanStarPostPipeline(renderer, scene, camera, initialQuality);
 const controls = new Controls(canvas);
 controls.setSuspended(true);
 const robotView = buildRobot();
-const oceanStar = new OceanStarController();
+const oceanStar = new OceanStarController(undefined, allowDeepWater);
 const cam: OceanStarCameraState = { yaw: 0.0, pitch: OCEAN_STAR_CAMERAS.freePlay.defaultPitch, zoom: 1.0 };
 
 oceanStar.mount(scene, renderer, robotView, {
@@ -130,7 +132,6 @@ const hud = new OceanStarHud({
     sfx.play('confirm');
     hud.showToast('已回到起点');
   },
-  onSceneSwitch: switchScene,
   onSprintHold(down) {
     controls.runBtn = down;
     if (down) sfx.unlock();
@@ -421,7 +422,6 @@ async function runAssetLoad(): Promise<void> {
     loadingScreen.setProgress(1, 1);
     const inDeepWater = oceanStar.sceneId === deepSceneId;
     hud.setSceneTitle(OCEAN_STAR_SCENES[oceanStar.sceneId].title);
-    hud.setSceneDestination(inDeepWater ? `返回${OCEAN_STAR.title}` : `前往${OCEAN_STAR_SCENES.deep.title}`);
     if (inDeepWater) hud.banner.setSubtitle('海底峡谷');
     hud.hideLoading(true);
     last = performance.now();
@@ -494,6 +494,7 @@ window.__seer = {
   cam,
   ready: readyPromise,
   retryLoad: () => runAssetLoad(),
+  ...(allowDeepWater ? { switchScene } : {}),
   setQuality,
   setCameraMode: (mode: CameraMode, opts?: { showHero?: boolean }) => oceanStar.setCameraMode(mode, opts),
   toggleCameraMode: () => oceanStar.toggleCameraMode(),

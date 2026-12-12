@@ -79,7 +79,7 @@ const waitReady = (page, scene) => page.waitForFunction(
 );
 
 async function switchScene(page, scene) {
-  await page.locator('#osSceneSwitch').tap();
+  await page.evaluate(() => window.__seer.switchScene());
   await waitReady(page, scene);
 }
 
@@ -99,6 +99,8 @@ async function collectSamples(page, pickups) {
 }
 
 export async function verifyDemoSession(browser, url, shotsDir) {
+  const debugUrl = new URL(url);
+  debugUrl.searchParams.set('dev', '1');
   const legacyInventory = JSON.stringify({
     pets: [{ id: 'beier', level: 22, xp: 80, xpNext: 300 }], equippedPet: 'beier', items: [], battleItems: [],
     scans: ['coral-forest'], captures: [{ pet: 'beier', encounterId: 'ocean-star:beier:0', outcome: 'captured' }],
@@ -128,7 +130,7 @@ export async function verifyDemoSession(browser, url, shotsDir) {
           .map((value) => Math.round(value * 1e6) / 1e6);
       }));
       const page = await context.newPage();
-      await page.goto(url, { waitUntil: 'commit' });
+      await page.goto(debugUrl.href, { waitUntil: 'commit' });
       await waitReady(page, 'ocean-star');
       return { context, page };
     } catch (error) {
