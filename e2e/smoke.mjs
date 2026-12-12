@@ -2111,7 +2111,7 @@ try {
   assert.ok(orientFovSmooth.heroH >= 0.16 && orientFovSmooth.heroH <= 0.28, `portrait heroH ${(orientFovSmooth.heroH * 100).toFixed(1)}% outside 16..28%`);
   assert.equal(orientFovSmooth.mode, 'free-play', 'portrait switch must keep free-play mode');
   const portraitCheck = await E(() => {
-    const ids = ['osResetBtn', 'osMuteBtn', 'osSprintBtn', 'osAscendBtn', 'osDescendBtn', 'osInventoryBtn'];
+    const ids = ['osResetBtn', 'osMuteBtn', 'osMapBtn', 'osSprintBtn', 'osAscendBtn', 'osDescendBtn', 'osInventoryBtn'];
     const btns = ids.map((id) => {
       const el = document.getElementById(id);
       if (!el) return null;
@@ -2250,6 +2250,7 @@ try {
   try {
     await verifySceneAccess(browser, rootUrl, sceneShotsDir);
     step('A108 public deep links with and without dev=1 and three HUD round trips, with loading, walking and retained player state');
+    step('A110 star map, locked nodes, portrait layout, contrast, input suspension and scene travel');
     const { shallow, deep, storageKeys } = await verifyDemoSession(browser, qsUrl,
       process.env.SEER_DEMO_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a84') : undefined);
     step(`A84 ${shallow.wildCount} wild Beier and ${deep.pickupCount} pickups, same poses over two refreshes and in isolated contexts, ` +

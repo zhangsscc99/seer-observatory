@@ -1,8 +1,9 @@
-// Run after npm run build. Set SEER_SCENE_SHOTS=1 to capture the A108 portrait round trip.
+// Run after npm run build. Set SEER_SCENE_SHOTS=1 for A108 or SEER_MAP_SHOTS=1 for A110 screenshots.
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verifyStarMap } from './star-map.mjs';
 
 const readyTimeout = { timeout: 120000 };
 const shallowScene = 'ocean-star';
@@ -12,6 +13,8 @@ const scenes = {
 };
 export const sceneShotsDir = process.env.SEER_SCENE_SHOTS
   ? fileURLToPath(new URL('../docs/reference/oceanstar/shots/a108/', import.meta.url)) : undefined;
+const mapShotsDir = process.env.SEER_MAP_SHOTS
+  ? fileURLToPath(new URL('../docs/reference/oceanstar/shots/a110/', import.meta.url)) : undefined;
 
 async function verifySceneReady(page, expectedScene) {
   await page.waitForFunction(() => window.__seer?.isReady || window.__seer?.lastLoadError, undefined, readyTimeout);
@@ -56,6 +59,10 @@ export async function verifySceneAccess(browser, base, shotsDir) {
     await visit('', shallowScene);
     assert.equal(await page.evaluate(() => Boolean(window.__seer.oceanStar.group.getObjectByName('deep-water'))), false);
     await verifySceneSwitch(page, shotsDir);
+
+    await visit('', shallowScene);
+    if (mapShotsDir) mkdirSync(mapShotsDir, { recursive: true });
+    await verifyStarMap(page, mapShotsDir);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
@@ -202,6 +209,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     });
     await verifySceneAccess(browser, process.env.SEER_URL ?? server.resolvedUrls.local[0], sceneShotsDir);
     console.log('ok  A108 public deep links and three HUD round trips with loading, walking and retained player state');
+    console.log('ok  A110 star map locks, dismissal, current location and travel in both directions');
   } finally {
     await browser?.close();
     await server?.close();

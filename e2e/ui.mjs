@@ -266,10 +266,10 @@ async function verifyMainHudLayout(page) {
   assert.ok(sceneSwitch.visible && sceneSwitch.box.width >= 48 && sceneSwitch.box.height >= 48);
   assert.ok(sceneSwitch.box.left === card.box.left && sceneSwitch.box.top > card.box.bottom);
 
-  assert.deepEqual(top.map(({ id }) => id), ['osResetBtn', 'osMuteBtn']);
-  assert.ok(card.box.right < top[0].box.left && top[0].box.right < top[1].box.left);
+  assert.deepEqual(top.map(({ id }) => id), ['osResetBtn', 'osMuteBtn', 'osMapBtn']);
+  assert.ok(card.box.right < top[0].box.left && top[0].box.right < top[1].box.left && top[1].box.right < top[2].box.left);
   assert.ok(top.every(({ box }) => Math.abs(box.top - card.box.top) < 1));
-  assert.ok(width - top[1].box.right >= 8 && width - top[1].box.right <= 18);
+  assert.ok(width - top[2].box.right >= 8 && width - top[2].box.right <= 18);
 
   assert.equal(hint.text, '左摇杆移动 · 右滑转视角');
   assert.equal(hint.radius, '999px');
@@ -280,7 +280,7 @@ async function verifyMainHudLayout(page) {
   assert.ok(actions.every(({ box }) => Math.abs(box.bottom - actions[0].box.bottom) < 1));
   assert.ok(Math.abs(actions[0].box.bottom - hint.box.bottom) < 12);
   assert.ok(height - actions[0].box.bottom >= 12 && height - actions[0].box.bottom <= 22);
-  assert.ok(Math.abs(actions[2].box.right - top[1].box.right) < 1);
+  assert.ok(Math.abs(actions[2].box.right - top[2].box.right) < 1);
   for (const { box, visible, radius } of [...top, ...actions]) {
     assert.ok(visible && box.width >= 48 && box.height >= 48);
     assert.ok(Math.abs(box.width / box.height - 1) <= 0.05, `button is ${box.width}×${box.height}`);
@@ -310,6 +310,7 @@ export async function verifyPortraitHud(page, shotsDir) {
     '#osSceneSwitch': 0.14,
     '#osResetBtn': 0.08,
     '#osMuteBtn': 0.08,
+    '#osMapBtn': 0.08,
     '#osQualityBtn': 0.08,
     '#osFps': 0.08,
     '#osSprintBtn': 0.14,
@@ -324,7 +325,7 @@ export async function verifyPortraitHud(page, shotsDir) {
   });
   assert.equal(await fps.evaluate((el) => getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')), true);
   assert.doesNotMatch(await page.locator('body').innerHTML(), EMOJI);
-  assert.equal(await page.locator(':is(.os-location, .os-top-actions, .os-quality-toolbar, .os-bottom-actions) button > svg').count(), 9);
+  assert.equal(await page.locator(':is(.os-location, .os-top-actions, .os-quality-toolbar, .os-bottom-actions) button > svg').count(), 10);
 
   const safeBounds = await page.evaluate(() => {
     const style = document.documentElement.style;
@@ -336,7 +337,7 @@ export async function verifyPortraitHud(page, shotsDir) {
     for (const name of Object.keys(insets)) style.removeProperty(name);
     return boxes;
   });
-  assert.equal(safeBounds.length, 9);
+  assert.equal(safeBounds.length, 10);
   for (const box of safeBounds) {
     assert.ok(box.width >= 48 && box.height >= 48);
     assert.ok(box.left >= 28 && box.right <= 360 && box.top >= 52 && box.bottom <= 800);

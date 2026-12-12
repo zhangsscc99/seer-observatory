@@ -185,3 +185,29 @@ export function iconLoading(size = 20): SVGSVGElement {
     { tag: 'path', attrs: { d: 'M12 3.5a8.5 8.5 0 0 1 8.5 8.5' } },
   ]);
 }
+
+export function iconMap(size = 22): SVGSVGElement {
+  return createIcon(size, [
+    { tag: 'path', attrs: { d: 'M3 5.5 9 3l6 2.5L21 3v15.5L15 21l-6-2.5L3 21ZM9 3v15.5m6-13V21' } },
+  ]);
+}
+
+export function iconLock(size = 15): SVGSVGElement {
+  return createIcon(size, [
+    { tag: 'rect', attrs: { x: '5', y: '10', width: '14', height: '11', rx: '3', fill: 'currentColor' } },
+    { tag: 'path', attrs: { d: 'M7.5 10V7a4.5 4.5 0 0 1 9 0v3', 'stroke-width': '2.3' } },
+  ]);
+}
+
+const cabinPaths = {
+  船长室: 'M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3M19.5 12a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+  机械室: 'M21 8a6 6 0 0 1-7.8 6L6.7 20.5a2.5 2.5 0 0 1-3.5-3.6l6.5-6.5a6 6 0 0 1 7.5-7.5L13 7l4 4 4-4Z',
+  精灵中心: 'M7 7 4 3 3 10a9 8 0 1 0 18 0l-1-7-4 4Q12 5 7 7Zm1 6h.1m7.9 0h.1M10 16q2 2 4 0',
+  训练室: 'M5 12a7 7 0 1 1 14 0 7 7 0 1 1-14 0ZM12 2v5m0 10v5M2 12h5m10 0h5m-8 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+  传送舱: 'M8 15c-3 .5-5 1.5-5 3 0 4 18 4 18 0 0-1.5-2-2.5-5-3M12 17V3m-5 5 5-5 5 5',
+  储物仓: 'm3 7 9-5 9 5v10l-9 5-9-5Zm0 0 9 5 9-5m-9 5v10M7.5 4.5l9 5v4',
+};
+
+export function iconCabin(name: keyof typeof cabinPaths): SVGSVGElement {
+  return createIcon(24, [{ tag: 'path', attrs: { d: cabinPaths[name] } }]);
+}

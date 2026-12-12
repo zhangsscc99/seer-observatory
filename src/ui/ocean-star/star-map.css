@@ -1,0 +1,332 @@
+.os-map {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  margin: 0;
+  padding: var(--os-st) var(--os-sr) var(--os-sb) var(--os-sl);
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  overflow: hidden;
+  color: white;
+  font: 500 14px/1.35 var(--os-font);
+  letter-spacing: .04em;
+  text-shadow: var(--os-text-shadow);
+  background:
+    radial-gradient(ellipse at 50% 30%, #1888a935, transparent 56%),
+    linear-gradient(152deg, #193044d9, #0a1933e8 60%, #112e42d9);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+
+.os-map, .os-map * { box-sizing: border-box; }
+.os-map[open] { display: flex; flex-direction: column; }
+:root[data-os-glass='fallback'] .os-map { background-color: #12273f; backdrop-filter: none; }
+body:has(.os-map[open]) #ocean-star-hud { visibility: hidden; }
+
+.os-map::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 8px 17px, #ffffff75 .7px, transparent 1.2px) 0 0 / 139px 117px,
+    radial-gradient(circle at 49px 67px, #8ac8ff65 .6px, transparent 1px) 0 0 / 76px 87px,
+    radial-gradient(circle at 64px 21px, #ffffff50 .6px, transparent 1px) 0 0 / 97px 57px;
+}
+
+.os-map header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--os-border-subtle);
+  background: #ffffff0a;
+}
+
+.os-map h1, .os-map h2, .os-map h3 { margin: 0; }
+.os-map h1 { display: flex; align-items: center; gap: 12px; font-size: 23px; letter-spacing: .12em; }
+.os-map header button { border-radius: 50%; backdrop-filter: none; }
+.os-map-scroll { position: relative; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.os-map-chart { width: min(100%, 460px); margin: auto; padding: 20px 14px 24px; }
+
+.os-map h2 {
+  display: flex;
+  align-items: center;
+  margin: 0 8px;
+  gap: 12px;
+  font-size: 17px;
+  letter-spacing: .1em;
+}
+
+.os-map h2::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border: 1px solid #ccfaff;
+  background: #aff6ff70;
+  box-shadow: 0 0 10px #7ddfff80;
+  transform: rotate(45deg);
+}
+
+.os-map h2::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, #d9fbff70, #ffffff12);
+}
+
+.os-map-orbits {
+  position: relative;
+  height: 426px;
+  margin: 4px 0 14px;
+  background: url('./map-orbits.svg') center / 100% 100% no-repeat;
+}
+
+.os-map-ocean {
+  position: absolute;
+  top: 207px;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+}
+
+.os-map-ocean h3 {
+  font-size: 18px;
+  letter-spacing: .14em;
+  text-indent: .14em;
+  margin-inline: auto;
+  width: fit-content;
+}
+
+.os-map-ocean h3::after {
+  content: '';
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 114px;
+  height: 114px;
+  background: url('./ocean-planet.svg') center / contain;
+  filter: drop-shadow(0 0 9px #42daff96) drop-shadow(0 0 24px #10c3ff80);
+}
+
+.os-map-zones {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  margin-top: 21px;
+}
+
+.os-map-zones::before {
+  content: '';
+  position: absolute;
+  inset: -12px 25% 100%;
+  border: 1px solid #afedffab;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+}
+
+.os-map-zones::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 12px);
+  height: 7px;
+  border-left: 1px solid #afedffab;
+}
+
+.os-map-zone {
+  width: 108px;
+  height: 50px;
+  border: 1px solid var(--os-border);
+  border-radius: 25px;
+  background: #334a61;
+  box-shadow: var(--os-shadow-subtle);
+  color: white;
+  font-weight: 600;
+}
+
+.os-map-zone::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: solid white;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+
+.os-map-zone[aria-current] {
+  background: #145368;
+  border: 2px solid #8cfff1;
+  box-shadow: 0 0 16px #39fff640, inset 0 0 14px #52ffe52e;
+}
+
+.os-map-zone[aria-current]::after { display: none; }
+.os-map-zone[aria-current]::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #9bffec;
+  box-shadow: 0 0 9px #62ffdb;
+}
+
+.os-map-locked {
+  position: relative;
+  flex-direction: column;
+  gap: 7px;
+  width: 88px;
+  height: 84px;
+  color: #e4ebf3;
+  padding: 0;
+  background: none;
+  border: 0;
+  font-size: 13px;
+}
+
+.os-map-locked[data-planet] { position: absolute; left: calc(24% - 44px); top: 2px; }
+.os-map-locked[data-planet]:nth-of-type(even) { left: auto; right: calc(24% - 44px); }
+.os-map-locked[data-planet]:nth-of-type(3) { left: 0; top: 145px; }
+.os-map-locked[data-planet]:nth-of-type(4) { right: 0; top: 145px; }
+.os-map-locked[data-planet]:nth-of-type(n+5) { top: 323px; }
+
+.os-map-label, .os-map-ocean h3 {
+  isolation: isolate;
+  position: relative;
+}
+
+/* Soften orbit lines and glow only behind the labels. */
+.os-map-label::before, .os-map-ocean h3::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -1px -4px;
+  border-radius: 8px;
+  background: #10253e9c;
+  filter: blur(3px);
+}
+
+.os-map-symbol {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  color: #ced7e0;
+  border: 1px solid #ffffff57;
+  box-shadow: var(--os-shadow-subtle);
+  background: linear-gradient(145deg, #536478, #273548);
+}
+
+[data-planet] .os-map-symbol {
+  width: 42px;
+  height: 42px;
+  --surface: repeating-linear-gradient(var(--tilt, 25deg), #899aaa 0 6px, #73818f 7px 10px, #9baab5 12px 15px);
+  background:
+    radial-gradient(circle at 25% 19%, #fff6, transparent 45%, #0b13223d 60%, #06111ed1 85%),
+    var(--surface);
+}
+
+[data-planet="火山星"] .os-map-symbol {
+  --surface: radial-gradient(circle at 68% 43%, #596878 10%, transparent 12%),
+    radial-gradient(circle at 26% 62%, #516170 14%, transparent 16%),
+    radial-gradient(circle at 40% 22%, #5b6a7b 8%, #8291a1 10%);
+}
+
+[data-planet="云霄星"] .os-map-symbol {
+  --surface: repeating-radial-gradient(ellipse at 30% -40%, #838fa0, #b6c4d1 13%, #808d9c 16%);
+}
+
+[data-planet="塞西利亚星"] .os-map-symbol { --tilt: -35deg; }
+[data-planet="赫尔卡星"] .os-map-symbol {
+  --surface: repeating-linear-gradient(-45deg, #8192a3 0 7px, #536678 8px 9px);
+}
+
+[data-planet="拜伦号"] .os-map-symbol {
+  --surface: linear-gradient(145deg, #8e9aaa, #384758);
+}
+
+[data-planet="拜伦号"] .os-map-symbol::before {
+  content: '';
+  position: absolute;
+  inset: 9px 6px;
+  background: #edf6ff;
+  clip-path: polygon(0 50%, 98% 0, 66% 98%, 47% 68%, 76% 24%, 35% 60%);
+}
+
+[data-planet]:nth-of-type(3n+1) .os-map-symbol::before {
+  content: '';
+  position: absolute;
+  inset: 13px -10px;
+  border-radius: 50%;
+  border: 2px solid #b8c4d0;
+  border-top-color: transparent;
+  transform: rotate(-25deg);
+}
+
+.os-map-symbol i {
+  position: absolute;
+  bottom: -3px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  color: white;
+  background: #293644;
+  border: 1px solid #a9b7c7;
+  border-radius: 50%;
+}
+
+.os-map-deck {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  justify-items: center;
+  gap: 16px 0;
+  margin-top: 18px;
+  padding: 10px 0;
+  background: linear-gradient(135deg, #ffffff14, #ffffff08);
+  border: 1px solid var(--os-border-subtle);
+  border-radius: 26px;
+  box-shadow: var(--os-shadow-subtle);
+}
+
+.os-map-deck::before {
+  content: '';
+  position: absolute;
+  inset: 41px 16.66% auto;
+  height: 100px;
+  border: 1px solid #dae9ff47;
+  background: linear-gradient(#dae9ff47, #dae9ff47) center / 1px 100% no-repeat;
+}
+
+.os-map-notice:not(:empty) {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--os-st) + 16px);
+  transform: translateX(-50%);
+  padding: 10px 22px;
+  border-radius: 24px;
+  border: 1px solid var(--os-border);
+  background: #344e66;
+  box-shadow: var(--os-shadow);
+  pointer-events: none;
+}
+
+@media (min-width: 760px) {
+  .os-map-chart {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: 36px;
+    width: min(96%, 1000px);
+    padding-block: 36px;
+  }
+  .os-map-deck { grid-template-columns: repeat(2, 1fr); gap: 36px 0; padding: 40px 0; }
+  .os-map-deck::before { inset: 70px 25% auto; height: 240px; background-size: 100% 1px; }
+}

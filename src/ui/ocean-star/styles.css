@@ -23,7 +23,7 @@
   --os-control-gap: 8px;
   --os-top-button-size: calc(var(--os-touch-min) + 4px);
   --os-pad-size: clamp(var(--os-touch-min), 15.4vw, var(--os-grid) * 5);
-  --os-location-width: calc(100% - var(--os-sl) - var(--os-sr) - 2 * var(--os-top-button-size) - 3 * var(--os-grid) - var(--os-control-gap));
+  --os-location-width: calc(100% - var(--os-sl) - var(--os-sr) - 3 * var(--os-top-button-size) - 3 * var(--os-grid) - 2 * var(--os-control-gap));
   --os-quality-toolbar-top: calc(var(--os-grid) + var(--os-st) + var(--os-top-button-size) + var(--os-control-gap));
   position: fixed;
   inset: 0;

@@ -20,6 +20,7 @@ import { OCEAN_STAR_HIGH_BASELINE, readQualityTier, saveQualityTier, type Qualit
 import { buildRobot } from './render/robot.ts';
 import { LoadingScreen, OceanStarHud } from './ui/ocean-star/index.ts';
 import { InventoryPanel } from './ui/ocean-star/InventoryPanel.ts';
+import { StarMap } from './ui/ocean-star/StarMap.ts';
 import type { HudMoveState } from './ui/ocean-star/OceanStarHud.ts';
 
 declare global {
@@ -133,7 +134,7 @@ const hud = new OceanStarHud({
     sfx.play('confirm');
     hud.showToast('已回到起点');
   },
-  onSceneSwitch: switchScene,
+  onSceneSwitch: () => switchScene(),
   onSprintHold(down) {
     controls.runBtn = down;
     if (down) sfx.unlock();
@@ -149,7 +150,16 @@ const hud = new OceanStarHud({
 });
 const inventory = new Inventory();
 const inventoryPanel = new InventoryPanel(inventory, hud.touchPad.bottomCluster, (open) => controls.setSuspended(open));
-const canExplore = () => isReady && !inventoryPanel.isOpen;
+const starMap = new StarMap(hud.touchPad.topCluster, {
+  current: () => oceanStar.sceneId,
+  onOpenChange(open) {
+    hudMount.inert = open || !isReady;
+    controls.setSuspended(hudMount.inert);
+    if (open) hud.hideToast();
+  },
+  onTravel: switchScene,
+});
+const canExplore = () => isReady && !inventoryPanel.isOpen && !starMap.isOpen;
 const battle = new OceanStarBattle({
   mount: hudMount, canvas, camera, oceanStar, post, inventory, controls, sfx,
   canStart: () => canExplore() && oceanStar.sceneId === OCEAN_STAR.id,
@@ -226,6 +236,10 @@ controls.onReset = () => {
 };
 window.addEventListener('keydown', (e) => {
   if (!isReady || battle.active) return;
+  if (starMap.isOpen) {
+    if (e.key === 'Escape') starMap.close();
+    return;
+  }
   if (inventoryPanel.handleShortcut(e) || inventoryPanel.isOpen) return;
   if (e.code === 'KeyM') {
     sfx.unlock();
@@ -397,9 +411,10 @@ function loop(now: number): void {
   requestAnimationFrame(loop);
 }
 
-function switchScene(): void {
+function switchScene(destination?: OceanStarSceneId): void {
   if (!isReady || battle.active || inventoryPanel.isOpen) return;
-  requestedScene = oceanStar.sceneId === deepSceneId ? OCEAN_STAR.id : deepSceneId;
+  requestedScene = destination ?? (oceanStar.sceneId === deepSceneId ? OCEAN_STAR.id : deepSceneId);
+  if (requestedScene === oceanStar.sceneId) oceanStar.resetToSpawn(cam);
   loadStartedAt = performance.now();
   isReady = false;
   readyMs = null;
@@ -468,6 +483,7 @@ async function runAssetLoad(): Promise<void> {
     return;
   }
 
+  starMap.close();
   canvas.classList.add('is-ready');
   hudMount.classList.add('is-ready');
 
