@@ -13,13 +13,14 @@ import { OCEAN_STAR, OCEAN_STAR_CAMERAS, type CameraMode, type ZoneId } from './
 import { OCEAN_STAR_SCENES, type OceanStarSceneId } from './game/ocean-star-scenes.ts';
 import { Controls } from './input/controls.ts';
 import { OceanStarBattle } from './ocean-star-battle.ts';
-import { migratePlayerStorage, readDeepWaterDebugFlag } from './player-preferences.ts';
+import { migratePlayerStorage } from './player-preferences.ts';
 import { OCEAN_STAR_STARTUP_ASSET_COUNT, OceanStarController, type OceanStarCameraState } from './render/ocean-star.ts';
 import { OceanStarPostPipeline, type PostProcessStatus } from './render/postprocess.ts';
 import { OCEAN_STAR_HIGH_BASELINE, readQualityTier, saveQualityTier, type QualityTier } from './render/quality.ts';
 import { buildRobot } from './render/robot.ts';
 import { LoadingScreen, OceanStarHud } from './ui/ocean-star/index.ts';
 import { InventoryPanel } from './ui/ocean-star/InventoryPanel.ts';
+import { StarMap } from './ui/ocean-star/StarMap.ts';
 import type { HudMoveState } from './ui/ocean-star/OceanStarHud.ts';
 
 declare global {
@@ -37,8 +38,7 @@ window.addEventListener('pageshow', (event) => {
 
 const deepSceneId = OCEAN_STAR_SCENES.deep.id;
 const sceneParams = new URLSearchParams(window.location.search);
-const allowDeepWater = sceneParams.get('dev') === '1' || readDeepWaterDebugFlag();
-let requestedScene: OceanStarSceneId = allowDeepWater && sceneParams.get('scene') === deepSceneId
+let requestedScene: OceanStarSceneId = sceneParams.get('scene') === deepSceneId
   ? deepSceneId : OCEAN_STAR.id;
 const initialSceneTitle = OCEAN_STAR_SCENES[requestedScene].title;
 document.title = initialSceneTitle;
@@ -92,7 +92,7 @@ const post = new OceanStarPostPipeline(renderer, scene, camera, initialQuality);
 const controls = new Controls(canvas);
 controls.setSuspended(true);
 const robotView = buildRobot();
-const oceanStar = new OceanStarController(undefined, allowDeepWater);
+const oceanStar = new OceanStarController();
 const cam: OceanStarCameraState = { yaw: 0.0, pitch: OCEAN_STAR_CAMERAS.freePlay.defaultPitch, zoom: 1.0 };
 
 oceanStar.mount(scene, renderer, robotView, {
@@ -149,7 +149,16 @@ const hud = new OceanStarHud({
 });
 const inventory = new Inventory();
 const inventoryPanel = new InventoryPanel(inventory, hud.touchPad.bottomCluster, (open) => controls.setSuspended(open));
-const canExplore = () => isReady && !inventoryPanel.isOpen;
+const starMap = new StarMap(hud.touchPad.topCluster, {
+  current: () => oceanStar.sceneId,
+  onOpenChange(open) {
+    hudMount.inert = open || !isReady;
+    controls.setSuspended(hudMount.inert);
+    if (open) hud.hideToast();
+  },
+  onTravel: switchScene,
+});
+const canExplore = () => isReady && !inventoryPanel.isOpen && !starMap.isOpen;
 const battle = new OceanStarBattle({
   mount: hudMount, canvas, camera, oceanStar, post, inventory, controls, sfx,
   canStart: () => canExplore() && oceanStar.sceneId === OCEAN_STAR.id,
@@ -226,6 +235,10 @@ controls.onReset = () => {
 };
 window.addEventListener('keydown', (e) => {
   if (!isReady || battle.active) return;
+  if (starMap.isOpen) {
+    if (e.key === 'Escape') starMap.close();
+    return;
+  }
   if (inventoryPanel.handleShortcut(e) || inventoryPanel.isOpen) return;
   if (e.code === 'KeyM') {
     sfx.unlock();
@@ -397,9 +410,10 @@ function loop(now: number): void {
   requestAnimationFrame(loop);
 }
 
-function switchScene(): void {
+function switchScene(destination?: OceanStarSceneId): void {
   if (!isReady || battle.active || inventoryPanel.isOpen) return;
-  requestedScene = oceanStar.sceneId === deepSceneId ? OCEAN_STAR.id : deepSceneId;
+  requestedScene = destination ?? (oceanStar.sceneId === deepSceneId ? OCEAN_STAR.id : deepSceneId);
+  if (requestedScene === oceanStar.sceneId) oceanStar.resetToSpawn(cam);
   loadStartedAt = performance.now();
   isReady = false;
   readyMs = null;
@@ -467,6 +481,7 @@ async function runAssetLoad(): Promise<void> {
     return;
   }
 
+  starMap.close();
   canvas.classList.add('is-ready');
   hudMount.classList.add('is-ready');
 
@@ -527,7 +542,7 @@ window.__seer = {
   cam,
   ready: readyPromise,
   retryLoad: () => runAssetLoad(),
-  ...(allowDeepWater ? { switchScene } : {}),
+  switchScene,
   setQuality,
   setCameraMode: (mode: CameraMode, opts?: { showHero?: boolean }) => oceanStar.setCameraMode(mode, opts),
   toggleCameraMode: () => oceanStar.toggleCameraMode(),

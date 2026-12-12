@@ -2111,7 +2111,7 @@ try {
   assert.ok(orientFovSmooth.heroH >= 0.16 && orientFovSmooth.heroH <= 0.28, `portrait heroH ${(orientFovSmooth.heroH * 100).toFixed(1)}% outside 16..28%`);
   assert.equal(orientFovSmooth.mode, 'free-play', 'portrait switch must keep free-play mode');
   const portraitCheck = await E(() => {
-    const ids = ['osResetBtn', 'osMuteBtn', 'osSprintBtn', 'osAscendBtn', 'osDescendBtn', 'osInventoryBtn'];
+    const ids = ['osResetBtn', 'osMuteBtn', 'osMapBtn', 'osSprintBtn', 'osAscendBtn', 'osDescendBtn', 'osInventoryBtn'];
     const btns = ids.map((id) => {
       const el = document.getElementById(id);
       if (!el) return null;
@@ -2248,8 +2248,8 @@ try {
 {
   const browser = await launchChromium();
   try {
-    await verifySceneAccess(browser, rootUrl, process.env.SEER_SCENE_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a98') : undefined);
-    step('A98 no scene switch in the HUD, shallow fallback without building deep water, query and storage debug access, no console errors');
+    await verifySceneAccess(browser, rootUrl, process.env.SEER_SCENE_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a110') : undefined);
+    step('A110 star map, locked nodes, portrait layout, contrast, input suspension and scene travel');
     step('A68/A86 internal scene round trip: one loading screen per trip, same player, spawn reset and walking');
     const { shallow, deep, storageKeys } = await verifyDemoSession(browser, qsUrl,
       process.env.SEER_DEMO_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a84') : undefined);

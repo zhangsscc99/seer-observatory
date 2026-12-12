@@ -1,5 +1,6 @@
-// Run after npm run build. Set SEER_SCENE_SHOTS=1 to capture the three A98 routes.
+// Run after npm run build. Set SEER_SCENE_SHOTS=1 to capture the A110 portrait views.
 import assert from 'node:assert/strict';
+import { verifyStarMap } from './star-map.mjs';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +31,7 @@ export async function verifySceneAccess(browser, base, shotsDir) {
     if (message.type() === 'error') errors.push(message.text());
   });
 
-  async function visit(search, expectedScene, shot) {
+  async function visit(search, expectedScene) {
     const url = new URL(base);
     url.search = search;
     await page.goto(url.href, { waitUntil: 'commit' });
@@ -44,22 +45,15 @@ export async function verifySceneAccess(browser, base, shotsDir) {
     }), { scene: expectedScene, world: expectedScene, deepBuilt: deep, lastLoadError: null });
     await verifyLocationCopy(page, deep ? deepTitle : shallowTitle);
     assert.equal(await page.locator('#osLoadingScreen').isVisible(), false);
-    if (shotsDir && shot) {
-      await page.waitForFunction(() => /^\d+ FPS$/.test(document.getElementById('osFps').textContent), undefined, readyTimeout);
-      await page.screenshot({ path: path.join(shotsDir, `${shot}-390x844.png`), scale: 'css' });
-    }
   }
 
   try {
     if (shotsDir) mkdirSync(shotsDir, { recursive: true });
-    await visit('', shallowScene, '01-shallow');
-    await visit('?scene=deep', shallowScene, '02-deep-fallback');
-    assert.deepEqual(await page.evaluate(async () => {
-      const { oceanStar, switchScene } = window.__seer;
-      const scene = await oceanStar.switchScene('deep');
-      return { scene, deepBuilt: Boolean(oceanStar.group.getObjectByName('deep-water')), switchHook: typeof switchScene };
-    }), { scene: shallowScene, deepBuilt: false, switchHook: 'undefined' });
-    await visit('?scene=deep&dev=1', 'deep', '03-dev-deep');
+    await visit('', shallowScene);
+    await verifyStarMap(page, shotsDir);
+    assert.equal(await page.evaluate((key) => localStorage.getItem(key), debugKey), null);
+    await visit('?scene=deep', 'deep');
+    await visit('?scene=deep&dev=1', 'deep');
     assert.equal(await page.evaluate((key) => localStorage.getItem(key), debugKey), null);
     await page.evaluate((key) => localStorage.setItem(key, '1'), debugKey);
     await visit('?scene=deep', 'deep');
@@ -180,9 +174,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (!String(error).includes("Executable doesn't exist")) throw error;
       return chromium.launch({ headless: true, channel: 'chrome', args });
     });
-    const shotsDir = process.env.SEER_SCENE_SHOTS ? path.join(root, 'docs/reference/oceanstar/shots/a98') : undefined;
+    const shotsDir = process.env.SEER_SCENE_SHOTS ? path.join(root, 'docs/reference/oceanstar/shots/a110') : undefined;
     await verifySceneAccess(browser, process.env.SEER_URL ?? server.resolvedUrls.local[0], shotsDir);
-    console.log('ok  A98 shallow entry, deep fallback, developer access and internal scene round trip');
+    console.log('ok  A110 star map, direct entry and internal scene round trip');
   } finally {
     await browser?.close();
     await server?.close();
