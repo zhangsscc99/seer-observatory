@@ -150,13 +150,18 @@ const canExplore = () => isReady && !inventoryPanel.isOpen;
 const battle = new OceanStarBattle({
   mount: hudMount, canvas, camera, oceanStar, post, inventory, controls, sfx,
   canStart: () => canExplore() && oceanStar.sceneId === OCEAN_STAR.id,
-  onExit(outcome) {
+  onExit(outcome, viewPet) {
+    oceanStar.pets.setCompanion(inventory.lead);
+    if (viewPet) inventoryPanel.openPet(viewPet);
     if (outcome === 'fled' || outcome === 'defeat') hud.showToast(outcome === 'fled' ? '已撤离战斗' : '战斗失败 · 已返回探索');
   },
 });
 
 window.addEventListener('ocean-star:scene-change', () => oceanStar.deepPickups?.updateCollected(inventory.snapshot.scans));
-inventory.subscribe(({ scans }) => oceanStar.deepPickups?.updateCollected(scans));
+inventory.subscribe(({ scans }) => {
+  oceanStar.deepPickups?.updateCollected(scans);
+  if (!battle.active) oceanStar.pets.setCompanion(inventory.lead);
+});
 
 const pointer = new THREE.Vector2();
 controls.surfaceTargets = {
@@ -177,7 +182,8 @@ controls.surfaceTargets = {
   activate(target) {
     if (!canExplore() || battle.active) return;
     if (target.kind === 'beier') {
-      battle.start(target.index);
+      if (inventory.lead) battle.start(target.index);
+      else hud.showToast('需要一只随行精灵才能战斗');
       return;
     }
     const sample = oceanStar.deepPickups?.sampleAt(target.index, oceanStar.walker);

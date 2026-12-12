@@ -9,7 +9,7 @@ export function readInventoryLayout(dialog) {
   return dialog.evaluate((root) => {
     const elements = [];
     function measure(element, depth) {
-      if (!element?.getClientRects().length) return;
+      if (!element?.getClientRects().length || element.matches('.inventory-manage, .inventory-capture-facts')) return;
       const label = element.dataset.category ?? element.dataset.pet ??
         (element.matches('.inventory-pet-stats dt') ? element.textContent : '');
       const name = [element.id || element.classList[0] || element.localName, label].filter(Boolean).join(' ');
@@ -19,7 +19,7 @@ export function readInventoryLayout(dialog) {
 
       if (element.matches('.inventory-stage-view')) {
         measure(element.querySelector('canvas'), depth + 1);
-      } else if (!element.matches('svg, .inventory-skill small')) {
+      } else if (!element.matches('svg, .inventory-skill small, button.inventory-pet-card')) {
         for (const child of element.children) measure(child, depth + 1);
       }
     }
@@ -34,7 +34,12 @@ function variance(values) {
 }
 
 export async function verifyFrozenInventoryLayout(dialog) {
-  const expected = JSON.parse(readFileSync(fixture, 'utf8'));
+  // A90 changes card contents and adds controls inside the detail panel. Keep the A74 fixture for their containers.
+  let measuringCard = false;
+  const expected = JSON.parse(readFileSync(fixture, 'utf8')).filter(([depth, name]) => {
+    if (depth <= 5) measuringCard = depth === 5 && name.startsWith('inventory-pet-card ');
+    return !measuringCard || depth === 5;
+  });
   const actual = await readInventoryLayout(dialog);
   const shape = (elements) => elements.map(([depth, name]) => [depth, name]);
   assert.deepEqual(shape(actual), shape(expected), 'inventory elements and order must match 6742aa6');

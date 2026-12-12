@@ -9,24 +9,26 @@ const FONT = '700 58px "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", san
 const FADE_NEAR = 4.5;
 const FADE_FAR = 11;
 
-function makeAtlas(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = ATLAS_WIDTH;
-  canvas.height = ATLAS_HEIGHT;
-  const ctx = canvas.getContext('2d')!;
+function drawName(ctx: CanvasRenderingContext2D, name: string, index: number, width: number): void {
+  ctx.clearRect(0, index * TILE_HEIGHT, ATLAS_WIDTH, TILE_HEIGHT);
   ctx.font = FONT;
   ctx.textAlign = 'center';
   ctx.lineJoin = 'round';
   ctx.lineWidth = 9;
   ctx.strokeStyle = '#091522';
   ctx.fillStyle = '#fcfbf3';
-  NAMES.forEach((name, index) => {
-    const { actualBoundingBoxAscent, actualBoundingBoxDescent } = ctx.measureText(name);
-    const x = TILE_WIDTHS[index] * 0.5;
-    const y = index * TILE_HEIGHT + (TILE_HEIGHT + actualBoundingBoxAscent - actualBoundingBoxDescent) * 0.5;
-    ctx.strokeText(name, x, y);
-    ctx.fillText(name, x, y);
-  });
+  const { actualBoundingBoxAscent, actualBoundingBoxDescent } = ctx.measureText(name);
+  const y = index * TILE_HEIGHT + (TILE_HEIGHT + actualBoundingBoxAscent - actualBoundingBoxDescent) * 0.5;
+  ctx.strokeText(name, width * 0.5, y, width - 16);
+  ctx.fillText(name, width * 0.5, y, width - 16);
+}
+
+function makeAtlas(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = ATLAS_WIDTH;
+  canvas.height = ATLAS_HEIGHT;
+  const ctx = canvas.getContext('2d')!;
+  NAMES.forEach((name, index) => drawName(ctx, name, index, TILE_WIDTHS[index]));
   const atlas = new THREE.CanvasTexture(canvas);
   atlas.colorSpace = THREE.SRGBColorSpace;
   return atlas;
@@ -37,7 +39,9 @@ type PetBody = THREE.Mesh<THREE.BufferGeometry>;
 /** Camera-facing text composited in one draw and masked by scene depth. */
 export class OceanStarPetNames {
   readonly mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
-  readonly names: ReadonlyArray<typeof NAMES[number]>;
+  readonly names: string[];
+  private readonly atlas = makeAtlas();
+  private companionTileWidth: number = TILE_WIDTHS[0];
   private readonly scene = new THREE.Scene();
   private readonly occlusion: THREE.InstancedBufferAttribute;
   private readonly opacity: THREE.InstancedBufferAttribute;
@@ -63,7 +67,7 @@ export class OceanStarPetNames {
     geometry.setAttribute('petOpacity', this.opacity);
     const material = new THREE.ShaderMaterial({
       uniforms: {
-        uAtlas: { value: makeAtlas() },
+        uAtlas: { value: this.atlas },
         uDepth: { value: null },
         uHasDepth: { value: false },
         uOutputSize: { value: this.outputSize },
@@ -121,6 +125,19 @@ export class OceanStarPetNames {
     this.scene.add(this.mesh);
   }
 
+  setCompanionName(name: string): void {
+    if (name === this.names[0]) return;
+    const ctx = (this.atlas.image as HTMLCanvasElement).getContext('2d')!;
+    ctx.font = FONT;
+    this.companionTileWidth = name === NAMES[0] ? TILE_WIDTHS[0] : Math.min(ATLAS_WIDTH, Math.ceil(ctx.measureText(name).width + 28));
+    drawName(ctx, name, 0, this.companionTileWidth);
+    this.atlas.needsUpdate = true;
+    this.names[0] = name;
+    const tiles = this.mesh.geometry.getAttribute('atlasTile');
+    tiles.setX(0, this.companionTileWidth / ATLAS_WIDTH);
+    tiles.needsUpdate = true;
+  }
+
   render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, depth: THREE.DepthTexture | null) {
     const empty = { calls: 0, triangles: 0 };
     if (!this.wild.parent?.visible || !this.wild.parent.parent?.visible) return empty;
@@ -164,7 +181,7 @@ export class OceanStarPetNames {
 
       const pixels = THREE.MathUtils.clamp(26 - 0.65 * distance, 17, 25);
       const heightNdc = 2 * pixels / viewportHeight;
-      const ratio = TILE_WIDTHS[isCompanion ? 0 : 1] / TILE_HEIGHT;
+      const ratio = (isCompanion ? this.companionTileWidth : TILE_WIDTHS[1]) / TILE_HEIGHT;
       const halfWidthNdc = heightNdc * ratio / camera.aspect * 0.5;
       const leftEdge = -0.985 + halfWidthNdc;
       const rightEdge = 0.985 - halfWidthNdc;

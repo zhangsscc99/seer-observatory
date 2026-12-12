@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Sfx } from './audio/sfx.ts';
-import { PET_SPECIES, type Inventory } from './game/inventory.ts';
+import type { Inventory, PetInstanceId } from './game/inventory.ts';
 import {
   BATTLE_CAPTURE_IMPACT_MS, BATTLE_INTRO_MS, BATTLE_PUSH_MS, BATTLE_TURN_MS, FIRE_SKILL_TIMING, BeierBattle, battleIntro, smoothstep,
   type BattleAction, type BattleCommand, type BattleOutcome,
@@ -35,6 +35,7 @@ interface Encounter {
   readonly gap: number;
   introMs?: number;
   returnAt?: number;
+  viewPet?: PetInstanceId;
 }
 
 interface BattleOptions {
@@ -47,7 +48,7 @@ interface BattleOptions {
   controls: Controls;
   sfx: Sfx;
   canStart: () => boolean;
-  onExit: (outcome: BattleOutcome) => void;
+  onExit: (outcome: BattleOutcome, viewPet?: PetInstanceId) => void;
 }
 
 export class OceanStarBattle {
@@ -74,7 +75,8 @@ export class OceanStarBattle {
   private readonly floor = (x: number, z: number) => supportHeightAt(x, z, this.options.oceanStar.world);
 
   constructor(private readonly options: BattleOptions) {
-    this.hud = new BattleHud(options.mount, (command) => this.choose(command), () => this.leave(performance.now()));
+    this.hud = new BattleHud(options.mount, (command) => this.choose(command),
+      (viewPet) => this.leave(performance.now(), viewPet), (id) => this.resolveCapture(id));
   }
 
   get active(): boolean {
@@ -110,7 +112,8 @@ export class OceanStarBattle {
 
   start(index: number): void {
     const { camera, oceanStar, controls, inventory, sfx, canStart } = this.options;
-    if (this.active || !canStart()) return;
+    const lead = inventory.lead;
+    if (this.active || !canStart() || !lead || inventory.snapshot.pendingCapture) return;
     const startedAt = performance.now();
     if (!oceanStar.pets.beginEncounter(index)) return;
     controls.setSuspended(true);
@@ -121,13 +124,13 @@ export class OceanStarBattle {
     const gap = axis.length();
     axis.normalize();
     this.session = {
-      index, shot, startedAt, rounds: new BeierBattle(inventory), axis, gap,
+      index, shot, startedAt, rounds: new BeierBattle(inventory, lead, beierEncounterId(index)), axis, gap,
       sideways: new THREE.Vector3(axis.z, 0, -axis.x),
       playerStart: new THREE.Vector3().copy(oceanStar.pets.follow.position),
       playerHeading: oceanStar.pets.follow.heading,
       enemyStart, enemyHeading: enemy.heading,
     };
-    this.hud.begin(this.session.rounds.playerLevel);
+    this.hud.begin(lead);
     sfx.play('prompt');
   }
 
@@ -145,11 +148,20 @@ export class OceanStarBattle {
     return true;
   }
 
-  private leave(now: number): void {
-    if (!this.session || this.session.returnAt !== undefined) return;
+  private leave(now: number, viewPet?: PetInstanceId): void {
+    if (!this.session || this.session.returnAt !== undefined || this.options.inventory.snapshot.pendingCapture) return;
+    this.session.viewPet = viewPet;
     this.session.returnAt = now;
     this.clearEffects();
     this.hud.hide();
+  }
+
+  private resolveCapture(releaseId: PetInstanceId): void {
+    const id = this.session?.rounds.snapshot.capturedId;
+    const { inventory } = this.options;
+    const { pendingCapture } = inventory.snapshot;
+    if (!id || !pendingCapture || !inventory.resolveCapture(id, releaseId)) return;
+    this.hud.showCapture(pendingCapture, inventory.snapshot.pets, releaseId === id ? 'released' : 'joined');
   }
 
   private syncRound(session: Encounter, now: number): void {
@@ -160,7 +172,6 @@ export class OceanStarBattle {
       return;
     }
     if (state.outcome === 'victory' || state.outcome === 'captured') {
-      inventory.recordPetCapture('beier', beierEncounterId(session.index), state.outcome);
       oceanStar.pets.retireParticipant();
       sfx.play('confirm');
     }
@@ -171,6 +182,11 @@ export class OceanStarBattle {
       this.hud.clearDamage();
     }
     this.hud.update(state);
+    if (state.capturedId) {
+      const { pendingCapture, pets } = inventory.snapshot;
+      const captured = pendingCapture ?? pets.find(({ id }) => id === state.capturedId);
+      if (captured) this.hud.showCapture(captured, pets, pendingCapture ? 'pending' : 'joined');
+    }
   }
 
   prepareFrame(now: number): OceanStarBattleFrame | undefined {
@@ -223,8 +239,9 @@ export class OceanStarBattle {
     const enemyHeading = this.turnToward(session.enemyHeading, facing + Math.PI, staged);
     let meshFrame: BattlePetFrame | undefined;
     let cameraShake = 0;
+    const { player } = session.rounds;
     const move = !returning && action?.actor === 'player' && action.command.kind === 'skill'
-      ? action.effect ?? 'tackle' : undefined;
+      ? action.effect ?? (player.species === 'yanhuohou' ? 'tackle' : undefined) : undefined;
     if (move && action?.command.kind === 'skill') {
       if (this.effectAction !== action) {
         this.clearEffects();
@@ -241,7 +258,7 @@ export class OceanStarBattle {
         this.skillPhase = { phase: 'legacy', hitstop: false, shake: 0, travel: 0, visualImpactAt: impactAt };
       } else {
         const motion = sampleFireMotion(move, moveAge, impactAge, knockoutAt === null ? -1 : now - knockoutAt,
-          travel, PET_SPECIES.yanhuohou.skills[action.command.slot].power, battleBurnMs(move, tier));
+          travel, player.skills[action.command.slot].power ?? 0, battleBurnMs(move, tier));
         const { caster, target } = motion;
         this.playerPosition.addScaledVector(session.axis, -caster.travel);
         const approach = Math.max(0, caster.travel) / Math.max(0.01, gap);
@@ -282,14 +299,14 @@ export class OceanStarBattle {
       post.setBattleLens(opening, this.flashCenter);
     } else if (hit && !returning) {
       const playerHit = hit.target === 'player';
-      const height = playerHit ? COMPANION.height : oceanStar.pets.beier[session.index].home.height;
+      const height = playerHit ? oceanStar.pets.companionHeight : oceanStar.pets.beier[session.index].home.height;
       this.projected.copy(playerHit ? this.playerPosition : this.enemyPosition);
       this.projected.y += height + 0.07;
       this.projected.project(camera);
       this.hud.positionDamage(50 + 50 * this.projected.x, 50 - 50 * this.projected.y);
     } else if (!returning && action?.command.kind === 'capture' && !this.reducedMotion.matches) {
       this.captureOrigin.copy(this.playerPosition);
-      this.captureOrigin.y += COMPANION.height * 0.73;
+      this.captureOrigin.y += oceanStar.pets.companionHeight * 0.73;
       this.captureTarget.copy(this.enemyPosition);
       this.captureTarget.y += oceanStar.pets.beier[session.index].home.height * 0.50;
       const flash = this.capsule.update(this.hud.captureImage(action.command.id), now - action.startedAt,
@@ -309,7 +326,8 @@ export class OceanStarBattle {
 
   finishFrame(): void {
     if (!this.returnFinished || !this.session) return;
-    const outcome = this.session.rounds.snapshot.outcome;
+    const { rounds, viewPet } = this.session;
+    const outcome = rounds.snapshot.outcome;
     this.returnFinished = false;
     this.session = undefined;
     this.effects?.dispose();
@@ -317,7 +335,7 @@ export class OceanStarBattle {
     this.options.oceanStar.pets.endEncounter();
     this.options.controls.setSuspended(false);
     this.hud.end();
-    if (outcome) this.options.onExit(outcome);
+    if (outcome) this.options.onExit(outcome, viewPet);
   }
 
   private turnToward(from: number, to: number, progress: number): number {

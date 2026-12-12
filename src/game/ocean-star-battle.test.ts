@@ -18,9 +18,13 @@ function stock(inventory: Inventory, id: InventoryItemId): number {
   return [...items, ...battleItems].find((stack) => stack.id === id)?.quantity ?? 0;
 }
 
+function startBattle(inventory: Inventory, random = Math.random, encounterId = 'wild-0'): BeierBattle {
+  return new BeierBattle(inventory, inventory.lead!, encounterId, random);
+}
+
 function failedThrows(inventory: Inventory): BeierBattle {
   let failureRoll = true;
-  return new BeierBattle(inventory, () => {
+  return startBattle(inventory, () => {
     const roll = failureRoll ? 0.99 : 0;
     failureRoll = !failureRoll;
     return roll;
@@ -70,7 +74,7 @@ test('the intro eases in place from the original view to a two-shot and clears t
 });
 
 test('PP is spent on selection, HP changes at impact and the log precedes the counterturn', () => {
-  const battle = new BeierBattle(new Inventory(), () => 0.55);
+  const battle = startBattle(new Inventory(), () => 0.55);
   assert.ok(BATTLE_TURN_MS >= 600 && BATTLE_TURN_MS <= 1000);
   const initial = battle.snapshot;
   const { impactMs, afterImpactMs } = FIRE_SKILL_TIMING.spark;
@@ -97,7 +101,7 @@ test('PP is spent on selection, HP changes at impact and the log precedes the co
 });
 
 test('Tackle hits like the old basic attack and does not buff the next move', () => {
-  const battle = new BeierBattle(new Inventory(), () => 0);
+  const battle = startBattle(new Inventory(), () => 0);
   assert.equal(PET_SPECIES.yanhuohou.skills.length, 4);
   assert.deepEqual(PET_SPECIES.yanhuohou.skills.map(({ name }) => name), ['火花', '烈焰冲撞', '撞击', '火焰车']);
   assert.ok(battle.choose(TACKLE, 0));
@@ -115,7 +119,7 @@ test('Tackle hits like the old basic attack and does not buff the next move', ()
 });
 
 test('Beier can still guard against the next strike', () => {
-  const battle = new BeierBattle(new Inventory(), () => 0.30);
+  const battle = startBattle(new Inventory(), () => 0.30);
   const now = play(battle, TACKLE, 0);
   assert.match(battle.snapshot.log.at(-1)!, /缩壳/);
   assert.ok(battle.choose(HEAVY, now));
@@ -135,7 +139,7 @@ test('HP and capsule rarity affect the capture rate, while the ultimate tier is 
 
 test('a failed throw at full HP spends only the chosen capsule and gives Beier the next turn', () => {
   const inventory = new Inventory();
-  const battle = new BeierBattle(inventory, () => 0.15);
+  const battle = startBattle(inventory, () => 0.15);
   const count = stock(inventory, BASIC.id);
   assert.ok(battle.choose(BASIC, 0));
   assert.equal(stock(inventory, BASIC.id), count - 1);
@@ -155,16 +159,28 @@ test('a failed throw at full HP spends only the chosen capsule and gives Beier t
 test('super and ultimate capsules can catch at full HP and out-of-stock capsules leave the turn available', () => {
   for (const [id, roll] of [['super-capsule', 0.44], ['ultimate-capsule', 0.99]] as const) {
     const inventory = new Inventory();
-    const battle = new BeierBattle(inventory, () => roll);
+    const rolls = [roll, 0.99, 0.55];
+    const battle = startBattle(inventory, () => rolls.shift() ?? 0);
     assert.ok(inventory.removeItem(BASIC.id, stock(inventory, BASIC.id)));
     assert.equal(battle.choose(BASIC, 0), false);
     assert.equal(battle.snapshot.canChoose, true);
 
     const count = stock(inventory, id);
-    play(battle, { kind: 'capture', id }, 0);
+    assert.ok(battle.choose({ kind: 'capture', id }, 0));
+    assert.ok(battle.advance(BATTLE_CAPTURE_IMPACT_MS));
+    assert.equal(battle.snapshot.captureResult, 'success');
+    assert.equal(inventory.snapshot.pets.length, 2);
+    assert.ok(battle.advance(BATTLE_CAPTURE_TURN_MS));
     assert.equal(stock(inventory, id), count - 1);
     assert.equal(battle.snapshot.outcome, 'captured');
     assert.equal(battle.snapshot.action, null);
+    const recruited = inventory.snapshot.pets.at(-1)!;
+    assert.equal(inventory.snapshot.pets.length, 3);
+    assert.equal(recruited.id, battle.snapshot.capturedId);
+    assert.equal(recruited.level, PET_SPECIES.beier.starter.level + 1);
+    assert.equal(recruited.capture?.capsule, id);
+    assert.equal(battle.advance(BATTLE_CAPTURE_TURN_MS + 1), false);
+    assert.equal(inventory.snapshot.captures.length, 1);
     assert.equal(battle.choose(HEAVY, BATTLE_CAPTURE_TURN_MS), false);
   }
 });
@@ -188,7 +204,7 @@ test('potions heal on impact, cap recovery at max HP and decrement their shared 
   }
 
   const inventory = new Inventory();
-  const battle = new BeierBattle(inventory, () => 0);
+  const battle = startBattle(inventory, () => 0);
   const now = play(battle, TACKLE, 0);
   assert.equal(battle.snapshot.hp.player, 52);
   assert.ok(battle.choose({ kind: 'item', id: 'small-potion' }, now));
@@ -196,7 +212,7 @@ test('potions heal on impact, cap recovery at max HP and decrement their shared 
   assert.equal(battle.snapshot.hp.player, BATTLE_HP.player);
 });
 
-test('A89 Super HP Potion restores exactly 150 when more HP is missing', (t) => {
+test('A89 Super HP Potion restores exactly 150 when more HP is missing', () => {
   const potion = { kind: 'item', id: 'full-potion' } as const;
   const definition = BATTLE_POTIONS[potion.id];
   assert.deepEqual(Object.values(BATTLE_POTIONS).map(({ name }) => name), ['小型体力药剂', '体力药剂', '超级体力药剂']);
@@ -204,12 +220,10 @@ test('A89 Super HP Potion restores exactly 150 when more HP is missing', (t) => 
   assert.equal(INVENTORY_ITEMS[potion.id], definition);
 
   const inventory = new Inventory();
-  const battle = new BeierBattle(inventory);
+  const lead = inventory.lead!;
+  const battle = new BeierBattle(inventory, { ...lead, abilities: { ...lead.abilities, 体力: lead.hp + 200 } }, 'wild-0');
   const hpBefore = battle.snapshot.hp.player;
   const quantity = stock(inventory, potion.id);
-  const originalMaxHp = BATTLE_HP.player;
-  Object.defineProperty(BATTLE_HP, 'player', { value: hpBefore + 200 });
-  t.after(() => Object.defineProperty(BATTLE_HP, 'player', { value: originalMaxHp }));
 
   assert.ok(battle.choose(potion, 0));
   assert.ok(battle.advance(BATTLE_IMPACT_MS));
@@ -218,7 +232,7 @@ test('A89 Super HP Potion restores exactly 150 when more HP is missing', (t) => 
 });
 
 test('victory, defeat and fleeing all stop subsequent commands', () => {
-  const victor = new BeierBattle(new Inventory(), () => 0);
+  const victor = startBattle(new Inventory(), () => 0);
   let now = 0;
   for (let i = 0; i < 2; i++) now = play(victor, HEAVY, now);
   assert.equal(victor.snapshot.outcome, 'victory');
@@ -233,7 +247,7 @@ test('victory, defeat and fleeing all stop subsequent commands', () => {
   assert.equal(defeated.snapshot.hp.player, 0);
   assert.equal(defeated.choose({ kind: 'flee' }, now), false);
 
-  const fled = new BeierBattle(new Inventory());
+  const fled = startBattle(new Inventory());
   assert.ok(fled.choose({ kind: 'flee' }, 0));
   assert.equal(fled.snapshot.outcome, 'fled');
   assert.deepEqual(fled.snapshot.hp, BATTLE_HP);
@@ -248,7 +262,7 @@ test('flame charges share contact timing and settle discrete burn ticks after th
   assert.equal(wheel.impactMs, blaze.impactMs);
   assert.ok(blaze.hitStopMs > wheel.hitStopMs);
 
-  const battle = new BeierBattle(new Inventory(), () => 0);
+  const battle = startBattle(new Inventory(), () => 0);
   assert.ok(battle.choose(WHEEL, 0));
   const contact = wheel.impactMs + 28;
   assert.ok(battle.advance(contact));
@@ -264,7 +278,7 @@ test('flame charges share contact timing and settle discrete burn ticks after th
 });
 
 test('a delayed lethal burn keeps the departure window and cannot apply damage twice', () => {
-  const battle = new BeierBattle(new Inventory(), () => 0);
+  const battle = startBattle(new Inventory(), () => 0);
   let now = play(battle, SPARK, 0);
   assert.ok(battle.choose(WHEEL, now));
   const { impactMs, afterImpactMs } = FIRE_SKILL_TIMING['flame-wheel'];
@@ -278,4 +292,21 @@ test('a delayed lethal burn keeps the departure window and cannot apply damage t
   assert.equal(battle.advance(now + FIRE_DEPARTURE_MS - 1), false);
   assert.ok(battle.advance(now + FIRE_DEPARTURE_MS));
   assert.equal(battle.snapshot.outcome, 'victory');
+});
+
+test('A90 the selected individual supplies the battle skills and keeps its own HP and PP', () => {
+  const inventory = new Inventory();
+  const id = inventory.snapshot.pets[1].id;
+  assert.ok(inventory.equipPet(id));
+  assert.ok(inventory.renamePet(id, '潮贝'));
+  const battle = startBattle(inventory, () => 0);
+  assert.equal(battle.snapshot.maxHp.player, PET_SPECIES.beier.abilities.体力);
+  const now = play(battle, { kind: 'skill', slot: 1 }, 0);
+  assert.match(battle.snapshot.log[1], /潮贝使用缩壳/);
+  assert.equal(battle.snapshot.hp.player, 31);
+  assert.ok(battle.choose({ kind: 'flee' }, now));
+  const next = startBattle(inventory, () => 0, 'wild-1');
+  assert.equal(next.snapshot.hp.player, 31);
+  assert.equal(next.snapshot.pp[1], 29);
+  assert.equal(inventory.snapshot.pets[0].hp, BATTLE_HP.player);
 });

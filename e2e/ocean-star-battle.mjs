@@ -200,7 +200,7 @@ async function verifyBattleColumns(page) {
   return columns.map(({ width }) => width);
 }
 
-async function verifyHud(page) {
+async function verifyHud(page, playerHp = 64) {
   const { width, height } = page.viewportSize();
   const cards = await page.locator('.os-battle-card').evaluateAll((items) => items.map((card) => ({
     name: card.querySelector('strong').textContent,
@@ -211,7 +211,7 @@ async function verifyHud(page) {
     left: card.getBoundingClientRect().left,
   })));
   assert.deepEqual(cards.map(({ name, loaded, lv, hp, meter }) => ({ name, loaded, lv, hp, meter })), [
-    { name: '炎火猴', loaded: true, lv: 'LV 18', hp: '64 / 64', meter: '64' },
+    { name: '炎火猴', loaded: true, lv: 'LV 18', hp: `${playerHp} / 64`, meter: String(playerHp) },
     { name: '贝尔', loaded: true, lv: 'LV 8', hp: '37 / 37', meter: '37' },
   ]);
   assert.ok(cards[0].left < cards[1].left, 'player status belongs on the left');
@@ -798,8 +798,9 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   assert.equal(await throwButton.isEnabled(), true);
   await capsules.getByRole('button', { name: '返回' }).tap();
 
-  for (const [slot, hp, rate] of [[1, 21, 35], [2, 13, 60], [2, 5, 85]]) {
-    await tapSkill(page, slot);
+  // The guard from the recovery turn halves the first Spark.
+  for (const [hp, rate] of [[24, 35], [14, 60], [4, 85]]) {
+    await tapSkill(page, 0);
     round = await waitForPlayerOrResult(page);
     assert.equal(round.hp.beier, hp);
     if (rate === 85) {
@@ -835,6 +836,9 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   await leaveResult(page, '捕捉成功');
   await verifyReturn(page, encounter, total - 1);
   verifyCaptureSprite(await page.evaluate(() => window.__captureSprites['ultimate-capsule']));
+  const party = await page.evaluate(() => window.__seer.inventory.snapshot.pets);
+  assert.equal(party.length, initialInventory.pets.length + 1);
+  assert.equal(party.at(-1).capture.capsule, 'ultimate-capsule');
 
   const retry = await findTapPoint(page, 4);
   assert.notEqual(retry.index, first.index, 'the captured individual cannot be targeted again');
@@ -876,7 +880,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   await verifyReturn(page, victory, total - 2);
   const captures = await page.evaluate(() => window.__seer.inventory.snapshot.captures);
   assert.deepEqual(captures, [
-    { pet: 'beier', encounterId: `ocean-star:beier:${first.index}`, outcome: 'captured' },
+    { pet: 'beier', encounterId: `ocean-star:beier:${first.index}`, outcome: 'captured', individualId: party.at(-1).id },
     { pet: 'beier', encounterId: `ocean-star:beier:${winner.index}`, outcome: 'victory' },
   ]);
 
@@ -884,7 +888,9 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   await page.evaluate(() => window.__seer.oceanStar.resetToSpawn(window.__seer.cam));
   await pauseFrames(page, 12);
   const defeat = await startBattle(page, await findTapPoint(page, undefined, false), 'mouse');
-  await verifyHud(page);
+  const defeatHp = (await readRound()).hp.player;
+  assert.equal(defeatHp, await page.evaluate(() => window.__seer.inventory.lead.hp));
+  await verifyHud(page, defeatHp);
   await verifyLandscapeStaging(page);
   await setRolls(page, [0.99, 0, 0.99, 0, 0.99, 0, 0.99, 0, 0.99, 0, 0.99, 0], 0);
   await openCapture(15);
@@ -904,7 +910,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   const stock = await page.evaluate(() => Object.fromEntries(
     window.__seer.inventory.snapshot.battleItems.map(({ id, quantity }) => [id, quantity]),
   ));
-  assert.equal(stock['basic-capsule'], ordinaryCount - 6);
+  assert.equal(stock['basic-capsule'], ordinaryCount - Math.ceil(defeatHp / 12));
   assert.equal(stock['super-capsule'] ?? 0, superCount - 1);
   assert.equal(stock['ultimate-capsule'] ?? 0, ultimateCount - 1);
   assert.equal(stock['full-potion'], stockAfterUse);
@@ -923,7 +929,8 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   assert.match(await potionDetail.locator('p').innerText(), /恢复 150 点体力/);
   if (potionShotsDir) await shoot('03-inventory-items', potionShotsDir);
   await page.locator('#osInventory [data-category="codex"]').tap();
-  assert.equal(await page.locator('[data-codex-captures="beier"]').innerText(), '对战记录 · 击败 1 · 捕捉 1');
+  assert.equal(await page.locator('[data-codex-captures="beier"]').innerText(), '已捕获 1 只');
+  assert.equal(await page.locator('[data-codex-pet="beier"] [data-codex-victories]').innerText(), '对战记录 · 击败 1');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !window.__seer.controls.suspended);
 
@@ -940,7 +947,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   assert.deepEqual(await page.evaluate(() => window.__seer.inventory.snapshot), initialInventory);
   await page.locator('#osInventoryBtn').tap();
   await page.locator('#osInventory [data-category="codex"]').tap();
-  assert.ok(await page.locator('[data-codex-captures="beier"]').isHidden());
+  assert.equal(await page.locator('[data-codex-captures="beier"]').innerText(), '已捕获 0 只');
   await page.locator('#osInventory [data-category="pets"]').tap();
   await page.getByRole('tab', { name: '道具' }).tap();
   assert.deepEqual(await bag.locator('[data-item]').evaluateAll((buttons) => buttons.map((button) => button.dataset.item)),

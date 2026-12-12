@@ -2205,13 +2205,15 @@ export class OceanStarController {
       }
     }
 
-    const particles = [
-      life?.motes.points ?? this.motes,
-      life?.rays.dustPoints ?? this.godRayDustPoints,
+    const motes = life?.motes.points ?? this.motes;
+    const rayDust = life?.rays.dustPoints ?? this.godRayDustPoints;
+    const schools = life?.fish.schools ?? this.fishSchools;
+    const transparentObjects = [
+      motes, rayDust,
       ...(life?.bubbles.groups ?? this.bubbleGroups).map((group) => group.instances.mesh),
       (life?.bubbles.sandDust ?? this.bubbleSandDust).mesh,
       (life?.bubbles.ripples ?? this.bubbleRipples).mesh,
-      ...(life?.fish.schools ?? this.fishSchools).map((school) => school.instances.main.mesh),
+      ...schools.map((school) => school.instances.main.mesh),
       (life?.smallFish.buffers ?? this.smallFishBuffers).main.mesh,
       (life?.driftingLife ?? this.driftingLife).jellies.instances.mesh,
       (life?.driftingLife ?? this.driftingLife).ribbons.instances.mesh,
@@ -2224,7 +2226,10 @@ export class OceanStarController {
       instances,
       terrainAreaM2: DEEP_WATER.terrainSizeM ** 2,
       terrainInstances,
-      transparentSystems: particles.filter(({ material }) => !Array.isArray(material) && material.transparent)
+      particles: { motes: motes.geometry.drawRange.count, rayDust: rayDust.geometry.drawRange.count,
+        bubbles: life?.bubbles.totalBubbles ?? this.bubbleTotalCount },
+      fishSchools: schools.length,
+      transparentSystems: transparentObjects.filter(({ material }) => !Array.isArray(material) && material.transparent)
         .map(({ name }) => name),
       contactShadows: { radial: contacts?.radialCount ?? 0, linear: contacts?.linearCount ?? 0, drawCalls: contacts?.drawCalls ?? 0 },
       terrain: { layers: ground.terrainLayers, rippleScales: ground.sandRipples.scales, wetReflection: ground.waterTransition.hasWetReflection,

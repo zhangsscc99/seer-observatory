@@ -44,6 +44,13 @@ var PET_SPECIES = {
     abilities: { \u4F53\u529B: 37, \u653B\u51FB: 24, \u9632\u5FA1: 32, \u7279\u653B: 29, \u7279\u9632: 32, \u901F\u5EA6: 21 }
   }
 };
+var PARTY_CAPACITY = 6;
+var PET_NAME_LIMIT = 6;
+var TEMPERAMENTS = ["\u6C89\u7740", "\u52C7\u6562", "\u5F00\u6717", "\u51B7\u9759", "\u5927\u80C6", "\u6E29\u548C"];
+var nameCharacters = new Intl.Segmenter("zh", { granularity: "grapheme" });
+function petName(pet) {
+  return pet.nickname ?? PET_SPECIES[pet.species].name;
+}
 var FIELD_SUPPLIES = "\u8D5B\u5C14\u53F7 \xB7 \u63A2\u7D22\u8865\u7ED9";
 var BATTLE_POTIONS = {
   "small-potion": { name: "\u5C0F\u578B\u4F53\u529B\u836F\u5242", heal: 20, description: "\u4E3A\u51FA\u6218\u7CBE\u7075\u6062\u590D 20 \u70B9\u4F53\u529B\u3002", source: FIELD_SUPPLIES },
@@ -94,13 +101,37 @@ var STARTER_BATTLE_SUPPLIES = [
 function itemCollection(id) {
   return STARTER_BATTLE_SUPPLIES.some((stack) => stack.id === id) ? "battleItems" : "items";
 }
-function starterPet(id) {
-  return { id, ...PET_SPECIES[id].starter };
+function createPet(id, species, progress, temperament, capture) {
+  const definition = PET_SPECIES[species];
+  const growth = progress.level - definition.starter.level;
+  const abilities = { ...definition.abilities };
+  for (const stat of Object.keys(abilities)) {
+    abilities[stat] = Math.max(1, abilities[stat] + growth * (stat === "\u4F53\u529B" ? 2 : 1));
+  }
+  const skills = definition.skills.map((skill) => ({ ...skill }));
+  return {
+    id,
+    species,
+    ...progress,
+    nickname: null,
+    temperament,
+    abilities,
+    skills,
+    hp: abilities.\u4F53\u529B,
+    pp: skills.map(({ pp }) => pp),
+    capture
+  };
+}
+function starterPet(species) {
+  const { starter, temperament } = PET_SPECIES[species];
+  return createPet(`starter-${species}`, species, starter, temperament, null);
 }
 function starterInventory() {
   return {
     pets: [starterPet("yanhuohou"), starterPet("beier")],
-    equippedPet: "yanhuohou",
+    equippedPet: "starter-yanhuohou",
+    pendingCapture: null,
+    releasedCaptures: [],
     items: [
       { id: "potion", quantity: 3, pickedUpAt: null },
       { id: "chip", quantity: 2, pickedUpAt: null }
@@ -116,14 +147,14 @@ function isCount(value) {
 function isTimestamp(value) {
   return Number.isSafeInteger(value) && Number.isFinite(new Date(value).getTime());
 }
-function isCapture(capture) {
-  return Boolean(capture && Object.hasOwn(PET_SPECIES, capture.pet) && typeof capture.encounterId === "string" && capture.encounterId.trim() && (capture.outcome === void 0 || capture.outcome === "victory" || capture.outcome === "captured"));
-}
 var Inventory = class {
   listeners = /* @__PURE__ */ new Set();
   state = starterInventory();
   get snapshot() {
     return this.state;
+  }
+  get lead() {
+    return this.state.pets.find(({ id }) => id === this.state.equippedPet);
   }
   subscribe(listener) {
     this.listeners.add(listener);
@@ -158,15 +189,23 @@ var Inventory = class {
     this.update({ [collection]: updated });
     return true;
   }
-  addPet(id) {
-    if (!Object.hasOwn(PET_SPECIES, id) || this.state.pets.some((pet) => pet.id === id)) return false;
-    this.update({ pets: [...this.state.pets, starterPet(id)], equippedPet: this.state.equippedPet ?? id });
+  renamePet(id, rawName) {
+    const pet = this.state.pets.find((entry) => entry.id === id);
+    const name = rawName.trim();
+    if (!pet || !name || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(name) || [...nameCharacters.segment(name)].length > PET_NAME_LIMIT) return false;
+    const nickname = name === PET_SPECIES[pet.species].name ? null : name;
+    if (nickname !== pet.nickname) this.replacePet({ ...pet, nickname });
     return true;
   }
-  removePet(id) {
-    const pets = this.state.pets.filter((pet) => pet.id !== id);
-    if (pets.length === this.state.pets.length) return false;
-    this.update({ pets, equippedPet: this.state.equippedPet === id ? pets[0]?.id ?? null : this.state.equippedPet });
+  releasePet(id) {
+    const pet = this.state.pets.find((entry) => entry.id === id);
+    if (!pet || this.state.pendingCapture) return false;
+    const pets = this.state.pets.filter((entry) => entry !== pet);
+    this.update({
+      pets,
+      equippedPet: this.state.equippedPet === id ? pets[0]?.id ?? null : this.state.equippedPet,
+      releasedCaptures: this.releaseRecord(pet)
+    });
     return true;
   }
   equipPet(id) {
@@ -174,21 +213,61 @@ var Inventory = class {
     if (this.state.equippedPet !== id) this.update({ equippedPet: id });
     return true;
   }
+  savePetVitals(id, hp, pp) {
+    const pet = this.state.pets.find((entry) => entry.id === id);
+    if (!pet || pet.hp === hp && pet.pp.every((value, slot) => value === pp[slot])) return;
+    this.replacePet({ ...pet, hp, pp: [...pp] });
+  }
   recordScan(id) {
     if (!Object.hasOwn(SCAN_SITES, id) || this.state.scans.includes(id)) return false;
     this.update({ scans: [...this.state.scans, id] });
     return true;
   }
-  recordPetCapture(pet, encounterId, outcome) {
-    const capture = outcome === void 0 ? { pet, encounterId } : { pet, encounterId, outcome };
-    if (!isCapture(capture) || this.state.captures.some((entry) => entry.encounterId === encounterId)) return false;
-    const owned = this.state.pets.some(({ id }) => id === pet);
+  recordVictory(pet, encounterId) {
+    if (!this.isNewEncounter(pet, encounterId)) return false;
+    this.update({ captures: [...this.state.captures, { pet, encounterId, outcome: "victory" }] });
+    return true;
+  }
+  capturePet({ species, encounterId, enemyLevel, capsule }, random = Math.random, capturedAt = Date.now()) {
+    if (this.state.pendingCapture || !this.isNewEncounter(species, encounterId) || !isCount(enemyLevel) || !Object.hasOwn(CAPSULES, capsule) || !isTimestamp(capturedAt)) return null;
+    const level = Math.max(1, enemyLevel + Math.floor(random() * 3) - 1);
+    const temperament = TEMPERAMENTS[Math.floor(random() * TEMPERAMENTS.length)];
+    const id = `capture-${this.state.captures.length + 1}`;
+    const pet = createPet(
+      id,
+      species,
+      { level, xp: 0, xpNext: PET_SPECIES[species].starter.xpNext },
+      temperament,
+      { capsule, capturedAt }
+    );
+    const full = this.state.pets.length >= PARTY_CAPACITY;
     this.update({
-      captures: [...this.state.captures, capture],
-      pets: owned ? this.state.pets : [...this.state.pets, starterPet(pet)],
-      equippedPet: this.state.equippedPet ?? pet
+      captures: [...this.state.captures, { pet: species, encounterId, outcome: "captured", individualId: id }],
+      ...full ? { pendingCapture: pet } : { pets: [...this.state.pets, pet], equippedPet: this.state.equippedPet ?? id }
+    });
+    return pet;
+  }
+  resolveCapture(id, releaseId) {
+    const { pendingCapture, pets, equippedPet } = this.state;
+    if (!pendingCapture || pendingCapture.id !== id) return false;
+    const released = releaseId === id ? pendingCapture : pets.find((pet) => pet.id === releaseId);
+    if (!released) return false;
+    this.update({
+      pets: released === pendingCapture ? pets : pets.map((pet) => pet === released ? pendingCapture : pet),
+      equippedPet: released.id === equippedPet ? pendingCapture.id : equippedPet,
+      pendingCapture: null,
+      releasedCaptures: this.releaseRecord(released)
     });
     return true;
+  }
+  releaseRecord(pet) {
+    return pet.capture ? [...this.state.releasedCaptures, pet] : this.state.releasedCaptures;
+  }
+  isNewEncounter(species, encounterId) {
+    return Object.hasOwn(PET_SPECIES, species) && Boolean(encounterId.trim()) && !this.state.captures.some((entry) => entry.encounterId === encounterId);
+  }
+  replacePet(pet) {
+    this.update({ pets: this.state.pets.map((entry) => entry.id === pet.id ? pet : entry) });
   }
   update(patch) {
     this.state = { ...this.state, ...patch };
@@ -197,13 +276,19 @@ var Inventory = class {
 };
 
 // src/game/inventory.test.ts
+function catchBeier(inventory, encounterId, roll = 0.5, enemyLevel = 8) {
+  return inventory.capturePet({ species: "beier", encounterId, enemyLevel, capsule: "advanced-capsule" }, () => roll, 120);
+}
 test("each inventory starts with the same owned pets, supplies and empty records", () => {
   const { snapshot } = new Inventory();
-  assert.deepEqual(snapshot.pets, [
-    { id: "yanhuohou", level: 18, xp: 680, xpNext: 1e3 },
-    { id: "beier", level: 8, xp: 0, xpNext: 300 }
+  assert.deepEqual(snapshot.pets.map(({ id, species, level, xp, xpNext }) => ({ id, species, level, xp, xpNext })), [
+    { id: "starter-yanhuohou", species: "yanhuohou", level: 18, xp: 680, xpNext: 1e3 },
+    { id: "starter-beier", species: "beier", level: 8, xp: 0, xpNext: 300 }
   ]);
-  assert.equal(snapshot.equippedPet, "yanhuohou");
+  assert.equal(snapshot.equippedPet, "starter-yanhuohou");
+  assert.ok(snapshot.pets.every((pet) => !pet.capture && pet.hp === pet.abilities.\u4F53\u529B));
+  assert.equal(snapshot.pendingCapture, null);
+  assert.deepEqual(snapshot.releasedCaptures, []);
   assert.deepEqual(Object.fromEntries([...snapshot.items, ...snapshot.battleItems].map(({ id, quantity }) => [id, quantity])), {
     potion: 3,
     chip: 2,
@@ -239,11 +324,7 @@ test("inventory drops empty stacks and only notifies subscribers of actual chang
 test("equipment, scan progress, pickups and spent supplies belong to one inventory", () => {
   const inventory = new Inventory();
   const initial = inventory.snapshot;
-  assert.equal(inventory.addPet("beier"), false);
-  assert.equal(inventory.removePet("beier"), true);
-  assert.equal(inventory.equipPet("beier"), false);
-  assert.equal(inventory.addPet("beier"), true);
-  assert.equal(inventory.equipPet("beier"), true);
+  assert.equal(inventory.equipPet("starter-beier"), true);
   assert.equal(inventory.recordScan("crystal-cave"), true);
   assert.equal(inventory.recordScan("crystal-cave"), false);
   assert.equal(inventory.removeItem("basic-capsule", 8), true);
@@ -251,9 +332,10 @@ test("equipment, scan progress, pickups and spent supplies belong to one invento
   assert.equal(inventory.addItem("chip", 1, 120), true);
   assert.deepEqual(inventory.snapshot.items.find(({ id }) => id === "chip"), { id: "chip", quantity: 3, pickedUpAt: 120 });
   assert.equal(inventory.snapshot.battleItems.some(({ id }) => id === "basic-capsule"), false);
-  assert.equal(inventory.removePet("beier"), true);
-  assert.equal(inventory.snapshot.equippedPet, "yanhuohou");
-  assert.equal(inventory.removePet("yanhuohou"), true);
+  assert.equal(inventory.releasePet("starter-beier"), true);
+  assert.equal(inventory.equipPet("starter-beier"), false);
+  assert.equal(inventory.snapshot.equippedPet, "starter-yanhuohou");
+  assert.equal(inventory.releasePet("starter-yanhuohou"), true);
   assert.equal(inventory.snapshot.equippedPet, null);
   assert.deepEqual(new Inventory().snapshot, initial);
 });
@@ -274,19 +356,79 @@ test("A82 collecting a sample adds one item and one codex entry in the same upda
     { id: "canyon-shard", quantity: 1, pickedUpAt: 150 }
   );
 });
-test("individual encounters add one codex record each and preserve the species roster", () => {
+test("A90 each successful encounter adds a distinct individual and one linked codex record", () => {
   const inventory = new Inventory();
-  assert.equal(inventory.recordPetCapture("beier", ""), false);
-  assert.ok(inventory.recordPetCapture("beier", "ocean-star:beier:0"));
-  assert.ok(inventory.recordPetCapture("beier", "ocean-star:beier:1", "victory"));
-  assert.equal(inventory.removePet("beier"), true);
-  assert.ok(inventory.recordPetCapture("beier", "ocean-star:beier:2", "captured"));
-  assert.equal(inventory.recordPetCapture("beier", "ocean-star:beier:1", "captured"), false);
-  assert.equal(inventory.snapshot.pets.filter(({ id }) => id === "beier").length, 1);
+  assert.equal(catchBeier(inventory, ""), null);
+  assert.ok(inventory.recordVictory("beier", "wild-0"));
+  assert.equal(inventory.snapshot.pets.length, 2);
+  assert.equal(catchBeier(inventory, "wild-0"), null);
+  const first = catchBeier(inventory, "wild-1", 0);
+  assert.equal(inventory.snapshot.pets.length, 3);
+  const second = catchBeier(inventory, "wild-2", 0.99);
+  assert.equal(catchBeier(inventory, "wild-1"), null);
+  assert.deepEqual([first.level, second.level], [7, 9]);
+  assert.deepEqual([first.temperament, second.temperament], ["\u6C89\u7740", "\u6E29\u548C"]);
+  assert.ok([first, second].every((pet) => pet.species === "beier" && pet.hp === pet.abilities.\u4F53\u529B));
+  assert.deepEqual(first.capture, { capsule: "advanced-capsule", capturedAt: 120 });
+  assert.deepEqual(first.skills, PET_SPECIES.beier.skills);
+  assert.notEqual(first.skills[0], second.skills[0]);
+  assert.equal(new Set(inventory.snapshot.pets.map(({ id }) => id)).size, 4);
   assert.deepEqual(inventory.snapshot.captures, [
-    { pet: "beier", encounterId: "ocean-star:beier:0" },
-    { pet: "beier", encounterId: "ocean-star:beier:1", outcome: "victory" },
-    { pet: "beier", encounterId: "ocean-star:beier:2", outcome: "captured" }
+    { pet: "beier", encounterId: "wild-0", outcome: "victory" },
+    { pet: "beier", encounterId: "wild-1", outcome: "captured", individualId: first.id },
+    { pet: "beier", encounterId: "wild-2", outcome: "captured", individualId: second.id }
   ]);
-  assert.deepEqual(new Inventory().snapshot.captures, []);
+  assert.equal(catchBeier(inventory, "wild-3", 0, 1).level, 1);
+});
+test("A90 rename, lead and release affect one individual and preserve its capture history", () => {
+  const inventory = new Inventory();
+  const initial = inventory.snapshot;
+  const first = catchBeier(inventory, "wild-0");
+  const second = catchBeier(inventory, "wild-1");
+  const name = "\u6F6E\u58F0\u{1F41A}\u8D1D\u5C14\u661F";
+  assert.equal(inventory.renamePet(first.id, "\u4E03\u4E2A\u5B57\u540D\u5B57\u592A\u957F"), false);
+  assert.equal(inventory.renamePet(first.id, "  "), false);
+  assert.equal(inventory.renamePet(first.id, `  ${name}  `), true);
+  assert.equal(inventory.equipPet(first.id), true);
+  assert.equal(petName(inventory.lead), name);
+  inventory.savePetVitals(first.id, 11, [24, 30, 35, 30]);
+  assert.equal(inventory.lead?.hp, 11);
+  assert.deepEqual(inventory.snapshot.pets.find(({ id }) => id === second.id), second);
+  assert.ok(inventory.releasePet(first.id));
+  assert.equal(inventory.equipPet(first.id), false);
+  assert.equal(inventory.renamePet(first.id, "\u5DF2\u653E\u751F"), false);
+  assert.equal(inventory.snapshot.equippedPet, "starter-yanhuohou");
+  assert.equal(inventory.snapshot.captures.length, 2);
+  assert.equal(inventory.snapshot.releasedCaptures[0].id, first.id);
+  assert.equal(petName(inventory.snapshot.releasedCaptures[0]), name);
+  assert.deepEqual(new Inventory().snapshot, initial);
+});
+test("A90 a full party can release the new capture or replace a member atomically", () => {
+  const inventory = new Inventory();
+  for (let i = 0; i < PARTY_CAPACITY - 2; i++) assert.ok(catchBeier(inventory, `wild-${i}`));
+  const last = catchBeier(inventory, "wild-extra");
+  assert.equal(inventory.snapshot.pets.length, PARTY_CAPACITY);
+  assert.equal(inventory.snapshot.pendingCapture, last);
+  assert.ok(!inventory.snapshot.pets.includes(last));
+  assert.equal(catchBeier(inventory, "wild-extra-2"), null);
+  assert.equal(inventory.resolveCapture(last.id, "capture-999"), false);
+  assert.ok(inventory.resolveCapture(last.id, last.id));
+  assert.equal(inventory.snapshot.pendingCapture, null);
+  assert.deepEqual(inventory.snapshot.releasedCaptures, [last]);
+  const oldLead = inventory.snapshot.pets[2];
+  assert.ok(inventory.equipPet(oldLead.id));
+  const next = catchBeier(inventory, "wild-extra-2");
+  const settlements = [];
+  inventory.subscribe(({ pets: pets2, pendingCapture, releasedCaptures: releasedCaptures2 }) => settlements.push([
+    pets2.length,
+    pets2.includes(next),
+    !pendingCapture && releasedCaptures2.includes(oldLead)
+  ]));
+  assert.ok(inventory.resolveCapture(next.id, oldLead.id));
+  assert.equal(inventory.resolveCapture(next.id, oldLead.id), false);
+  assert.deepEqual(settlements, [[PARTY_CAPACITY, false, false], [PARTY_CAPACITY, true, true]]);
+  assert.equal(inventory.lead, next);
+  const { pets, releasedCaptures, captures } = inventory.snapshot;
+  const captured = [...pets, ...releasedCaptures].filter((pet) => pet.capture);
+  assert.equal(new Set(captured.map(({ id }) => id)).size, captures.length);
 });

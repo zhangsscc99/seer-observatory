@@ -207,6 +207,9 @@ function verifySharedWorld(report) {
     `${deep.terrainInstances} deep / ${shallow.terrainInstances} shallow instances across the terrain footprint`);
   assert.ok(deep.transparentSystems.length >= shallow.transparentSystems.length * 0.8,
     `${deep.transparentSystems.length} deep / ${shallow.transparentSystems.length} shallow transparent systems`);
+  for (const world of [deep, shallow]) {
+    assert.ok(world.fishSchools > 0 && Object.values(world.particles).every((count) => Number.isFinite(count) && count > 0));
+  }
   assert.equal(deep.contactShadows.drawCalls, 2);
   assert.ok(deep.contactShadows.radial >= 140 && deep.contactShadows.linear >= 10);
   assert.equal(deep.terrain.layers, 4);

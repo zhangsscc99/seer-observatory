@@ -48,8 +48,9 @@ async function readSession(page) {
     return {
       inventory: inventory.snapshot,
       codex: [...document.querySelectorAll('[data-codex-pet]')].map((entry) => entry.dataset.codexPet),
-      codexProgress: [...document.querySelectorAll('[data-codex-captures], .inventory-codex-scans')]
+      codexProgress: [...document.querySelectorAll('[data-codex-victories], .inventory-codex-scans')]
         .filter((entry) => !entry.hidden).length,
+      codexCounts: [...document.querySelectorAll('[data-codex-captures]')].map((entry) => entry.textContent),
       stored: Object.fromEntries(Object.entries(localStorage)),
       tier: quality.tier,
       muted: sfx.muted,
@@ -58,14 +59,15 @@ async function readSession(page) {
   });
 }
 
-function verifyStarter({ inventory, codex, codexProgress, stored, tier, muted, battle }, preferences) {
+function verifyStarter({ inventory, codex, codexProgress, codexCounts, stored, tier, muted, battle }, preferences) {
   assert.deepEqual(Object.fromEntries([...inventory.items, ...inventory.battleItems].map(({ id, quantity }) => [id, quantity])), starterStock);
-  assert.deepEqual(inventory.pets.map(({ id }) => id), ['yanhuohou', 'beier']);
-  assert.equal(inventory.equippedPet, 'yanhuohou');
+  assert.deepEqual(inventory.pets.map(({ id, species }) => [id, species]), [['starter-yanhuohou', 'yanhuohou'], ['starter-beier', 'beier']]);
+  assert.equal(inventory.equippedPet, 'starter-yanhuohou');
   assert.deepEqual(inventory.scans, []);
   assert.deepEqual(inventory.captures, []);
   assert.deepEqual(codex, ['yanhuohou', 'beier']);
   assert.equal(codexProgress, 0);
+  assert.deepEqual(codexCounts, ['已捕获 0 只', '已捕获 0 只']);
   assert.equal(battle, null);
   assert.deepEqual(stored, preferences);
   assert.equal(tier, 'medium');
@@ -164,7 +166,7 @@ export async function verifyDemoSession(browser, url, shotsDir) {
       const { inventory } = window.__seer;
       inventory.removeItem('potion', 3);
       inventory.removeItem('basic-capsule', 8);
-      inventory.equipPet('beier');
+      inventory.equipPet('starter-beier');
       inventory.recordScan('coral-forest');
     });
     await switchScene(page, 'deep');

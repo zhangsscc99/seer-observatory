@@ -1,5 +1,6 @@
-import { BASIC_ATTACK_POWER, BATTLE_POTIONS, CAPSULES, PET_SPECIES,
-  type BattlePotionId, type CapsuleId, type FireSkillEffect, type Inventory, type PetSkill } from './inventory.ts';
+import { BASIC_ATTACK_POWER, BATTLE_POTIONS, CAPSULES, PET_SPECIES, petName,
+  type BattlePotionId, type CapsuleId, type FireSkillEffect, type Inventory, type OwnedPet, type PetInstanceId, type PetSkill,
+} from './inventory.ts';
 
 export type BattleSide = 'player' | 'beier';
 export type BattleOutcome = 'victory' | 'captured' | 'defeat' | 'fled';
@@ -18,7 +19,6 @@ export interface BattleHit {
 
 const PLAYER = PET_SPECIES.yanhuohou;
 const ENEMY = PET_SPECIES.beier;
-const SIDES = { player: PLAYER, beier: ENEMY };
 export const BATTLE_HP = { player: PLAYER.abilities.体力, beier: ENEMY.abilities.体力 } as const;
 export const BATTLE_TURN_MS = 760;
 export const BATTLE_IMPACT_MS = 245;
@@ -76,11 +76,9 @@ export function captureRate(hpFraction: number, capsule: CapsuleId): number {
 }
 
 export class BeierBattle {
-  private readonly hp: Record<BattleSide, number> = { ...BATTLE_HP };
-  private readonly pp = {
-    player: PLAYER.skills.map(({ pp }) => Number(pp)),
-    beier: ENEMY.skills.map(({ pp }) => Number(pp)),
-  };
+  private readonly maxHp: Readonly<Record<BattleSide, number>>;
+  private readonly hp: Record<BattleSide, number>;
+  private readonly pp: Record<BattleSide, number[]>;
   private readonly log = ['野生贝尔出现了！'];
   private round = 1;
   private action: BattleAction | null = null;
@@ -89,17 +87,15 @@ export class BeierBattle {
   private burnTicks = 0;
   private pendingLog: string | null = null;
   private outcome: BattleOutcome | null = null;
-  private guarded = false;
+  private readonly guarded = { player: false, beier: false };
   private captureResult: 'success' | 'failure' | null = null;
+  private capturedId: PetInstanceId | null = null;
 
-  readonly playerLevel: number;
-  private readonly inventory: Inventory;
-  private readonly random: () => number;
-
-  constructor(inventory: Inventory, random = Math.random) {
-    this.inventory = inventory;
-    this.random = random;
-    this.playerLevel = inventory.snapshot.pets.find(({ id }) => id === 'yanhuohou')?.level ?? PLAYER.starter.level;
+  constructor(private readonly inventory: Inventory, readonly player: OwnedPet,
+    private readonly encounterId: string, private readonly random = Math.random) {
+    this.maxHp = { ...BATTLE_HP, player: player.abilities.体力 };
+    this.hp = { ...this.maxHp, player: player.hp };
+    this.pp = { player: [...player.pp], beier: ENEMY.skills.map(({ pp }) => pp) };
   }
 
   private get canChoose(): boolean {
@@ -119,12 +115,14 @@ export class BeierBattle {
     const { items, battleItems } = this.inventory.snapshot;
     return {
       hp: { ...this.hp },
+      maxHp: this.maxHp,
       round: this.round,
       pp: [...this.pp.player],
       log: [...this.log],
       items: [...items, ...battleItems],
       canChoose: this.canChoose,
       captureResult: this.captureResult,
+      capturedId: this.capturedId,
       action: this.action,
       hit: this.hit,
       outcome: this.outcome,
@@ -137,12 +135,13 @@ export class BeierBattle {
       case 'flee':
         this.log.push('已撤离战斗。');
         this.outcome = 'fled';
+        this.saveVitals();
         return true;
       case 'capture':
         if (this.hp.beier === 0 || !Object.hasOwn(CAPSULES, command.id)) return false;
         break;
       case 'item':
-        if (this.hp.player === BATTLE_HP.player || !Object.hasOwn(BATTLE_POTIONS, command.id)) return false;
+        if (this.hp.player === this.maxHp.player || !Object.hasOwn(BATTLE_POTIONS, command.id)) return false;
         break;
       case 'skill':
         if (!(this.pp.player[command.slot] > 0)) return false;
@@ -176,14 +175,23 @@ export class BeierBattle {
       if (knockoutAt !== null && now - knockoutAt < FIRE_DEPARTURE_MS) return false;
     } else if (elapsed < (capture ? BATTLE_CAPTURE_TURN_MS : BATTLE_TURN_MS)) return false;
 
-    const captured = this.captureResult === 'success';
+    if (this.captureResult === 'success' && action.command.kind === 'capture') {
+      const pet = this.inventory.capturePet({ species: 'beier', encounterId: this.encounterId,
+        enemyLevel: ENEMY.starter.level, capsule: action.command.id }, this.random);
+      this.capturedId = pet?.id ?? null;
+      if (!pet) {
+        this.inventory.addItem(action.command.id);
+        this.pendingLog = '捕捉结算失败，已返还胶囊。';
+      }
+    }
     this.flushActionLog();
     this.action = this.hit = this.impactAt = this.captureResult = null;
     this.burnTicks = 0;
-    if (captured) {
+    if (this.capturedId) {
       this.outcome = 'captured';
     } else if (this.hp.beier === 0) {
       this.outcome = 'victory';
+      this.inventory.recordVictory('beier', this.encounterId);
     } else if (this.hp.player === 0) {
       this.outcome = 'defeat';
     } else if (action.actor === 'player') {
@@ -193,7 +201,15 @@ export class BeierBattle {
     } else {
       this.round++;
     }
+    if (this.outcome) this.saveVitals();
     return true;
+  }
+
+  private saveVitals(): void {
+    // Recover after defeat so the party can keep exploring even with a single member.
+    const hp = this.outcome === 'defeat' ? this.maxHp.player : this.hp.player;
+    const pp = this.outcome === 'defeat' ? this.player.skills.map((skill) => skill.pp) : this.pp.player;
+    this.inventory.savePetVitals(this.player.id, hp, pp);
   }
 
   private start(actor: BattleSide, command: BattleAction['command'], now: number): void {
@@ -202,7 +218,7 @@ export class BeierBattle {
     switch (command.kind) {
       case 'skill': {
         this.pp[actor][command.slot]--;
-        const skill: PetSkill = SIDES[actor].skills[command.slot];
+        const skill: PetSkill = (actor === 'player' ? this.player : ENEMY).skills[command.slot];
         name = skill.name;
         effect = skill.effect;
         break;
@@ -239,9 +255,9 @@ export class BeierBattle {
   }
 
   private impact({ actor, command, name }: BattleAction, now: number): void {
-    const actorName = SIDES[actor].name;
+    const actorName = actor === 'player' ? petName(this.player) : ENEMY.name;
     if (command.kind === 'item') {
-      const missing = BATTLE_HP.player - this.hp.player;
+      const missing = this.maxHp.player - this.hp.player;
       const { heal } = BATTLE_POTIONS[command.id];
       const restored = Math.min(heal, missing);
       this.hp.player += restored;
@@ -255,16 +271,16 @@ export class BeierBattle {
       this.pendingLog = success ? '成功捕捉贝尔！' : '捕捉失败，贝尔挣脱了胶囊！';
       return;
     }
-    const power = command.kind === 'skill' ? SIDES[actor].skills[command.slot].power : BASIC_ATTACK_POWER;
+    const power = command.kind === 'skill' ? (actor === 'player' ? this.player : ENEMY).skills[command.slot].power : BASIC_ATTACK_POWER;
     if (power === null) {
-      this.guarded = true;
+      this.guarded[actor] = true;
       this.pendingLog = `${actorName}使用${name}，下次受击伤害减半。`;
       return;
     }
 
     const target = actor === 'player' ? 'beier' : 'player';
-    const guard = target === 'beier' && this.guarded;
-    if (actor === 'player') this.guarded = false;
+    const guard = this.guarded[target];
+    this.guarded[target] = false;
     const damage = Math.min(this.hp[target], Math.max(1, Math.round(
       power * (actor === 'player' ? 0.25 : 0.30) * (guard ? 0.5 : 1),
     )));
