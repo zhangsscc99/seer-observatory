@@ -263,7 +263,8 @@ export class OceanStarBattle {
         this.skillPhase = { phase: 'legacy', hitstop: false, shake: 0, travel: 0, visualImpactAt: impactAt };
       } else {
         const motion = sampleFireMotion(move, moveAge, impactAge, knockoutAt === null ? -1 : now - knockoutAt,
-          travel, player.skills[action.command.slot].power ?? 0, battleBurnMs(move, tier));
+          travel, player.skills[action.command.slot].power ?? 0, battleBurnMs(move, tier),
+          hit?.kind === 'burn' ? hitAge : Infinity);
         const { caster, target } = motion;
         this.playerPosition.addScaledVector(session.axis, -caster.travel);
         const approach = Math.max(0, caster.travel) / Math.max(0.01, gap);
@@ -275,7 +276,7 @@ export class OceanStarBattle {
         this.enemyPosition.addScaledVector(session.axis, -target.travel);
         this.enemyPosition.addScaledVector(session.sideways, target.roll * 0.16);
         this.enemyPosition.y += target.lift;
-        if (hit?.kind === 'burn') target.flash = Math.max(target.flash, flash * 0.42);
+        if (hit?.kind === 'burn' && move !== 'blazing-charge') target.flash = Math.max(target.flash, flash * 0.42);
         if (!this.reducedMotion.matches) {
           cameraShake = motion.shake;
           skillZoom = motion.zoom;

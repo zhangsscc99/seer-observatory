@@ -37,13 +37,14 @@ void main() {
 
 export function createShockMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 }, uFlight: { value: 1 }, uBurst: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 }, uFlight: { value: 1 }, uBurst: { value: 0 }, uRay: { value: 1 } },
     vertexShader: surfaceVertex,
     fragmentShader: /* glsl */ `
       ${SURFACE}
       ${BATTLE_NOISE_GLSL}
       uniform float uFlight;
       uniform float uBurst;
+      uniform float uRay;
       void main() {
         vec3 n = normalize(vNormal);
         vec3 eye = normalize(cameraPosition - vWorld);
@@ -56,12 +57,12 @@ export function createShockMaterial(): THREE.ShaderMaterial {
           float r = length(p);
           float longRay = pow(max(0.0, cos(a * 5.0 + 0.75)), 9.0);
           float shortRay = pow(max(0.0, cos(a * 11.0 - 0.5)), 6.0);
-          float reach = 0.11 + max(0.84 * longRay, (0.20 + 0.11 * uBurst) * shortRay);
+          float reach = 0.11 + uRay * max(0.84 * longRay, (0.20 + 0.11 * uBurst) * shortRay);
           float star = 1.0 - smoothstep(reach - 0.06, reach, r);
           float core = 1.0 - smoothstep(0.02, 0.19, r);
           float arc = exp(-65.0 * abs(r - 0.70)) * (0.5 + 0.5 * cos(a * 3.0));
           vec3 gold = mix(vec3(2.7, 0.26, 0.012), vec3(3.7, 2.6, 0.95), max(core, star * (0.74 - 0.45 * r)));
-          gl_FragColor = vec4(gold, (star + arc * 0.58 + exp(-10.0 * r * r) * 0.17) * uOpacity);
+          gl_FragColor = vec4(gold, (star + arc * 0.58 * uRay + exp(-10.0 * r * r) * 0.17) * uOpacity);
           return;
         }
 

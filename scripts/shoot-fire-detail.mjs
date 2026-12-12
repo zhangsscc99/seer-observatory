@@ -1,5 +1,6 @@
 // Run against a production server. The camera changes only during readback.
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { sampleRings } from './fire-rings.mjs';
 import { chromium } from 'playwright';
 import { findTapPoint, startBattle } from '../e2e/ocean-star-battle.mjs';
 import { at, withClock } from '../e2e/ocean-star-battle-vfx.mjs';
@@ -12,57 +13,6 @@ const clip = process.argv.includes('--clip');
 mkdirSync(out, { recursive: true });
 const args = process.platform === 'darwin' ? ['--use-gl=angle', '--use-angle=metal'] :
   ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
-// Unwrap the live shader's fuel/temperature field into two horizontal rings.
-// The camera and postprocessing never enter the phase measurement.
-async function sampleRings(page) {
-  return page.evaluate(() => {
-    const { camera, post } = window.__seer;
-    const { renderer } = post;
-    const fire = post.scene.getObjectByName('fire-volume');
-    const original = fire.material;
-    const probe = original.clone();
-    probe.uniforms = original.uniforms;
-    probe.vertexShader = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }';
-    probe.fragmentShader = original.fragmentShader.split('void main()')[0] + `
-      void main() {
-        float angle = gl_FragCoord.x * 6.2831853 / 360.0;
-        float h = gl_FragCoord.y < 1.0 ? 0.21 : 0.79;
-        float signal = 0.0;
-        for (int i = 0; i < 15; ++i) {
-          float r = 0.35 + 0.04 * float(i);
-          vec4 f = combustion(vec3(r * cos(angle), h, r * sin(angle)));
-          signal += f.x * clamp(f.y, 0.0, 1.0);
-        }
-        gl_FragColor = vec4(vec3(signal / 15.0), 1.0);
-      }`;
-    const mask = camera.layers.mask;
-    const gl = renderer.getContext();
-    const pixels = new Uint8Array(360 * 2 * 4);
-    try {
-      fire.material = probe;
-      camera.layers.mask = fire.layers.mask;
-      renderer.setViewport(0, 0, 360, 2);
-      renderer.render(fire, camera);
-      gl.readPixels(0, 0, 360, 2, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-    } finally {
-      camera.layers.mask = mask;
-      fire.material = original;
-      probe.dispose();
-      renderer.setViewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
-    }
-    // Second harmonic locates the two arms, modulo 180 degrees.
-    return [0, 1].map(row => {
-      let x = 0, y = 0;
-      for (let i = 0; i < 360; i++) {
-        const v = pixels[(360 * row + i) * 4];
-        x += v * Math.cos(i * Math.PI / 90);
-        y += v * Math.sin(i * Math.PI / 90);
-      }
-      if (Math.hypot(x, y) < 1) throw new Error('Missing spiral signal');
-      return Math.atan2(y, x) * 90 / Math.PI;
-    });
-  });
-}
 
 const browser = await chromium.launch({ channel: 'chrome', args });
 try {

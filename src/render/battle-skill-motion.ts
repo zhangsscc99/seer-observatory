@@ -26,11 +26,12 @@ export function rushDistance(progress: number, travel: number): number {
 }
 
 export function sampleFireMotion(effect: FireSkillEffect, elapsed: number, impactAge: number, knockoutAge: number,
-  travel: number, power: number, burnMs: number) {
+  travel: number, power: number, burnMs: number, tickAge = Infinity) {
   const timing = FIRE_SKILL_TIMING[effect];
   const caster = { ...IDLE };
   const target = { ...IDLE };
   const dash = effect !== 'spark';
+  const blaze = effect === 'blazing-charge';
   const strength = power / 125;
   const progress = (elapsed - timing.windupMs) / (timing.impactMs - timing.windupMs);
   const stopped = impactAge >= 0 && impactAge < timing.hitStopMs;
@@ -47,6 +48,11 @@ export function sampleFireMotion(effect: FireSkillEffect, elapsed: number, impac
     caster.pitch = 0.27 * strain;
     caster.bend = -0.21 * strain;
     caster.twist = -0.21 * strain;
+    if (blaze) {
+      caster.height -= 0.065 * strain;
+      caster.width += 0.09 * strain;
+      caster.roll = -0.12 * strain;
+    }
   } else if (impactAge < 0) {
     phase = dash ? 'dash' : 'cast';
     const t = Math.min(1, progress);
@@ -59,6 +65,14 @@ export function sampleFireMotion(effect: FireSkillEffect, elapsed: number, impac
     caster.pitch = 0.27 + (dash ? 0.49 : 0.18) * extend;
     caster.bend = -0.21 + 0.45 * extend;
     caster.twist = -0.21 + (dash ? 0.33 : 0.56) * extend;
+    if (blaze) {
+      const launch = smoothstep(t / 0.72);
+      caster.height -= 0.065 * (1 - extend) + 0.04 * launch;
+      caster.stretch += 0.21 * launch;
+      caster.width += 0.09 * (1 - extend) - 0.06 * launch;
+      caster.roll = -0.12 + 0.26 * extend;
+      caster.bend += 0.12 * Math.sin(t * Math.PI);
+    }
   } else {
     phase = stopped ? 'impact' : reactionAge < 290 ? 'recoil' : impactAge < burnMs ? 'burn' : 'recovery';
     const retreat = smoothstep(reactionAge / 340);
@@ -91,6 +105,28 @@ export function sampleFireMotion(effect: FireSkillEffect, elapsed: number, impac
     target.twist = 0.29 * rebound + 0.32 * twitch;
     target.flash = (0.18 + 0.12 * strength) * (1 - smoothstep(impactAge / 116));
     target.scorch = burn * (0.77 + 0.23 * strength);
+    if (blaze) {
+      // Hold the squash on contact. Uncoil only when the existing stop releases.
+      const kick = Math.sin(reactionAge * 0.026) * compression;
+      caster.stretch -= 0.35 * compression;
+      caster.width += 0.12 * compression;
+      caster.roll = 0.14 * compression - 0.23 * arc;
+      caster.bend -= 0.21 * kick;
+      caster.height += 0.19 * kick;
+      target.stretch -= 0.19 * squash;
+      target.width += 0.11 * squash;
+      target.pitch -= 0.15 * recoil + 0.22 * kick;
+      target.lift += Math.max(0, 0.09 * kick);
+      // Use the actual damage event, including a lethal tick, as the impulse origin.
+      const jolt = (1 - smoothstep(tickAge / 134)) * burn;
+      const snap = tickAge < 134 ? Math.sin(tickAge * 0.066) * jolt : 0;
+      target.roll += 0.31 * snap;
+      target.twist += 0.39 * snap;
+      target.height -= 0.16 * snap;
+      target.pitch -= 0.26 * snap;
+      target.scorch += 0.27 * jolt;
+      target.flash = Math.max(target.flash, 0.16 * jolt);
+    }
   }
 
   if (knockoutAge >= 0 && !stopped) {
@@ -105,6 +141,13 @@ export function sampleFireMotion(effect: FireSkillEffect, elapsed: number, impac
     target.height *= 1 - 0.16 * topple;
     target.bend -= 0.16 * topple;
     target.dissolve = smoothstep((t - 0.28) / 0.72);
+    if (blaze) {
+      const release = Math.sin(Math.PI * smoothstep(t / 0.56));
+      target.lift += 0.17 * release;
+      target.twist -= 0.32 * release;
+      target.roll += 0.17 * release + 0.16 * topple;
+      target.height *= 1 - 0.23 * topple;
+    }
   }
 
   const shake = impactAge < 0 ? 0 : (0.004 + 0.025 * strength ** 2) *
