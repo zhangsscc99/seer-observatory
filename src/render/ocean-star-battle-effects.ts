@@ -15,7 +15,7 @@ export const BATTLE_EFFECT_QUALITY = {
 } as const satisfies Record<QualityTier, Record<string, number>>;
 
 const FLAME_RADIUS = 0.37;
-const FLAME_HEIGHT = 1.08;
+const FLAME_HEIGHT = 1.22;
 const BLAZE_SCALE = 2.75;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
@@ -103,7 +103,8 @@ export class OceanStarBattleEffects {
       move: this.move ?? null, tier: this.tier ?? null, attached: this.group.parent !== null, particles: this.particles.count,
       bounces: this.particles.bounces, ribbonSegments: this.ribbon.segments,
       flames: this.flame.count, flameRadius: this.flareScale * FLAME_RADIUS, flameHeight: this.flareScale * FLAME_HEIGHT,
-      shockRadius: this.shell.visible ? Math.max(this.shell.scale.x, this.shell.scale.y, this.shell.scale.z) : 0,
+      burstRadius: this.shell.visible && this.move !== 'spark' ? this.shell.scale.x : 0,
+      shockRadius: this.shell.visible && this.move === 'spark' ? Math.max(this.shell.scale.x, this.shell.scale.y, this.shell.scale.z) : 0,
       ringRadius: this.ring.visible ? this.ring.scale.x : 0,
     };
   }
@@ -151,7 +152,7 @@ export class OceanStarBattleEffects {
     if (flight >= 0 && impactAge < 245 * life) {
       const p = Math.min(1, flight);
       const spread = smoothstep(impactAge / 145);
-      const radius = impactAge < 0 ? 0.20 + 0.23 * p : height * (0.94 + 0.24 * spread);
+      const radius = impactAge < 0 ? THREE.MathUtils.lerp(0.19, height * 0.94, p) : height * (0.94 + 0.24 * spread);
       this.shell.visible = true;
       this.shell.position.copy(this.source).lerp(this.center, p);
       this.shell.rotation.y = heading;
@@ -159,13 +160,14 @@ export class OceanStarBattleEffects {
       this.shell.material.uniforms.uTime.value = seconds;
       this.shell.material.uniforms.uOpacity.value = smoothstep(flight / 0.2) * (1 - smoothstep((impactAge - 94) / (151 * life)));
       this.shell.material.uniforms.uFlight.value = 1 - spread;
+      this.shell.material.uniforms.uBurst.value = 0;
     } else this.shell.visible = false;
 
     if (flight > 0.04 && impactAge < 140 * life) {
       const t = Math.min(1, flight);
       const alpha = (1 - smoothstep(impactAge / (140 * life))) * smoothstep(flight / 0.28);
-      this.ribbon.update(ribbon, 2, 0.128, alpha, seconds, true, sideways,
-        (part, point) => point.copy(this.source).lerp(this.center, Math.max(0, t - (1 - part) * history)));
+      this.ribbon.update(ribbon, 2, 0.18, alpha, seconds, true, sideways,
+        (part, point) => point.copy(this.source).lerp(this.center, t - (1 - part) * Math.min(t, history)));
     } else this.ribbon.hide();
 
     if (!this.released && impactAge >= 124) {
@@ -179,37 +181,48 @@ export class OceanStarBattleEffects {
 
   private fire(frame: BattleEffectFrame, blaze: boolean): void {
     const { elapsed, impactAge, tier, travel, axis, sideways, player, playerStart, floor } = frame;
-    const timing = FIRE_SKILL_TIMING['flame-wheel'];
+    const timing = FIRE_SKILL_TIMING[blaze ? 'blazing-charge' : 'flame-wheel'];
     const { life, history, ribbon, density } = BATTLE_EFFECT_QUALITY[tier];
     const rush = (elapsed - timing.windupMs) / (timing.impactMs - timing.windupMs);
     const seconds = elapsed / 1000;
     const scale = blaze ? BLAZE_SCALE : 1;
     const burn = battleBurnMs(blaze ? 'blazing-charge' : 'flame-wheel', tier);
-    if (rush > 0 && impactAge < 245 * life) {
-      const alpha = smoothstep(rush / 0.52) * (1 - smoothstep(impactAge / (245 * life)));
+    const trailMs = 155 * life;
+    if (rush > 0 && impactAge < trailMs) {
+      const alpha = smoothstep(rush / 0.52) * (1 - smoothstep(impactAge / trailMs));
       const end = Math.min(1, rush);
-      this.ribbon.update(ribbon, blaze ? 3 : 2, blaze ? 0.275 : 0.195, alpha, seconds, false, sideways, (t, point) => {
-        const offset = rushDistance(Math.max(0, end - (1 - t) * history), travel);
+      const tail = Math.min(end, history);
+      this.ribbon.update(ribbon, blaze ? 3 : 2, blaze ? 0.32 : 0.24, alpha, seconds, false, sideways, (t, point) => {
+        const offset = rushDistance(end - (1 - t) * tail, travel);
         point.copy(playerStart).addScaledVector(axis, -offset);
-        point.y = THREE.MathUtils.lerp(playerStart.y, player.y, t) + 0.32 + Math.sin(t * 2.7) * 0.08;
+        point.y = THREE.MathUtils.lerp(playerStart.y, player.y, t) + 0.27 + Math.sin(t * Math.PI) * 0.16;
       });
       if (elapsed >= this.emitAt && impactAge < 0) {
-        this.air.copy(axis).multiplyScalar(2.3);
+        this.air.copy(axis).multiplyScalar(0.95);
         this.air.y = 0.35;
         this.tip.copy(player).addScaledVector(axis, 0.17);
         this.tip.y += 0.30;
-        this.emit('flame', blaze ? 9 : 6, this.tip, 0.14, 0.95, frame, this.air);
-        this.emit('ember', blaze ? 9 : 5, this.tip, 0.11, 1, frame, this.air);
+        this.emit('flame', blaze ? 4 : 2, this.tip, 0.10, 0.48, frame, this.air);
+        this.emit('ember', blaze ? 6 : 4, this.tip, 0.15, 0.82, frame, this.air);
         this.emitAt = elapsed + 29;
       }
     } else this.ribbon.hide();
     if (impactAge < 0) return;
 
+    // The two dashes use the wave mesh for a short impact corona at the contact point.
+    const burst = impactAge / (timing.hitStopMs + 28);
+    this.shell.visible = burst < 1;
+    this.shell.position.copy(this.center).addScaledVector(axis, frame.height * 0.48);
+    if (this.shell.visible) {
+      this.shell.scale.setScalar((blaze ? 1.13 : 0.78) * (0.66 + 0.34 * smoothstep(burst)));
+      const uniforms = this.shell.material.uniforms;
+      uniforms.uBurst.value = blaze ? 2 : 1;
+      uniforms.uOpacity.value = 1 - smoothstep(burst);
+    }
     if (!this.released) {
-      this.tip.copy(this.center).addScaledVector(axis, frame.height * 0.34);
-      this.emitAt = elapsed;
-      this.emit('spark', blaze ? 128 : 43, this.tip, 0.13 * scale, 0.64 + 0.23 * scale, frame);
-      this.emit('smoke', blaze ? 18 : 8, this.tip, 0.28 * scale, 0.8, frame);
+      this.tip.copy(this.shell.position);
+      this.emit('spark', blaze ? 94 : 38, this.tip, 0.09 * scale, 0.64 + 0.23 * scale, frame);
+      this.emit('smoke', blaze ? 10 : 5, this.tip, 0.28 * scale, 0.8, frame);
       this.released = true;
     }
     this.updateRing(frame, 1.12 * scale, 505 * life, blaze ? 0xff5833 : 0xffa44b);
@@ -221,13 +234,14 @@ export class OceanStarBattleEffects {
       return;
     }
 
-    const opacity = smoothstep((impactAge + 27) / 124) * (1 - smoothstep((impactAge - burn * 0.64) / (burn * 0.36)));
+    const opacity = smoothstep(impactAge / timing.hitStopMs) * (1 - smoothstep((impactAge - burn * 0.64) / (burn * 0.36)));
     const outward = smoothstep(impactAge / (blaze ? 340 : 235));
     const core = frame.enemy;
     this.flame.visible = opacity > 0;
     const localColumns = Math.ceil(8 * density);
     this.flame.count = blaze ? Math.ceil(localColumns * 2.625) : localColumns;
     this.flareScale = scale;
+    this.flame.material.uniforms.uCenter.value.copy(core);
     this.flame.material.uniforms.uTime.value = seconds;
     this.flame.material.uniforms.uOpacity.value = opacity;
     for (let i = 0; i < this.flame.count; i++) {
@@ -235,24 +249,25 @@ export class OceanStarBattleEffects {
       const band = i === 0 ? 0 : 0.54 + (i % 5) * 0.19;
       const radius = FLAME_RADIUS * scale * band * (0.43 + 0.57 * outward);
       const tongue = FLAME_HEIGHT * scale * (i === 0 ? 1 : 0.46 + (i % 6) * 0.10);
-      const flicker = 0.84 + 0.16 * Math.sin(seconds * 17 + i * 3.6);
+      const rise = smoothstep((impactAge - (i % 4) * 29) / 146);
+      const flicker = 0.86 + 0.14 * Math.sin(seconds * 17 + i * 3.6);
       const lean = 0.11 + outward * band * (blaze ? 0.55 : 0.27);
       const width = (i === 0 ? 0.42 : 0.21 + (i % 3) * 0.055) * scale;
-      this.stamp.position.set(core.x + radius * Math.cos(angle), core.y + (i === 0 ? 0.02 : 0.09 * (i % 4)),
+      this.stamp.position.set(core.x + radius * Math.cos(angle), core.y - 0.05 + 0.035 * (i % 4),
         core.z + radius * Math.sin(angle));
       this.stamp.rotation.set(lean * Math.sin(angle), i * 1.73, -lean * Math.cos(angle), 'XYZ');
-      this.stamp.scale.set(width, tongue * (0.43 + 0.57 * outward) * flicker, width * 0.85);
+      this.stamp.scale.set(width, tongue * (0.12 + 0.88 * rise) * flicker, width * 0.85);
       this.stamp.updateMatrix();
       this.flame.setMatrixAt(i, this.stamp.matrix);
     }
     this.flame.instanceMatrix.needsUpdate = true;
 
-    if (impactAge < burn - 260 && elapsed >= this.emitAt) {
+    if (impactAge >= timing.hitStopMs && impactAge < burn - 260 && elapsed >= this.emitAt) {
       this.tip.copy(core);
       this.tip.y = Math.max(floor(core.x, core.z), core.y) + 0.34 * scale;
       this.emit('ember', blaze ? 13 : 6, this.tip, 0.34 * scale, 0.72 + 0.18 * scale, frame);
-      this.emit('flame', blaze ? 10 : 5, this.tip, 0.32 * scale, 0.71, frame);
-      this.emit('smoke', blaze ? 5 : 2, this.tip, 0.23 * scale, 0.80, frame);
+      this.emit('flame', blaze ? 7 : 4, this.tip, 0.32 * scale, 0.71, frame);
+      this.emit('smoke', blaze ? 3 : 2, this.tip, 0.23 * scale, 0.80, frame);
       this.emitAt = elapsed + 82;
     }
   }
@@ -279,5 +294,5 @@ export class OceanStarBattleEffects {
 
 export function battleHeat(impactAge: number): number {
   if (impactAge < 0) return 0;
-  return 0.44 * (1 - smoothstep((impactAge - 85) / 770));
+  return 0.30 * (1 - smoothstep((impactAge - 85) / 770));
 }

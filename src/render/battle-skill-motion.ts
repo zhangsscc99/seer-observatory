@@ -77,7 +77,7 @@ export function sampleFireMotion(effect: FireSkillEffect, elapsed: number, impac
     const recoil = (1 - smoothstep(reactionAge / 315)) * strength;
     const rebound = Math.sin(reactionAge * 0.030) * recoil;
     const burn = smoothstep(impactAge / 95) * (1 - smoothstep((impactAge - burnMs * 0.64) / (burnMs * 0.36 || 1)));
-    const twitch = Math.sin(reactionAge * 0.036) * Math.sin(reactionAge * 0.013) * burn;
+    const twitch = burn > 0 ? Math.sin(reactionAge * 0.036) * Math.sin(reactionAge * 0.013) * burn : 0;
     target.travel = recoil * 0.12 + rebound * 0.24;
     target.lift = Math.max(0, rebound * 0.12);
     target.pitch = -0.92 * recoil - 0.26 * rebound + 0.11 * twitch;
@@ -86,7 +86,7 @@ export function sampleFireMotion(effect: FireSkillEffect, elapsed: number, impac
     target.width += 0.18 * recoil;
     target.bend = -0.38 * recoil + 0.13 * twitch;
     target.twist = 0.29 * rebound + 0.19 * twitch;
-    target.flash = (0.58 + 0.42 * strength) * (1 - smoothstep(impactAge / 208));
+    target.flash = (0.18 + 0.12 * strength) * (1 - smoothstep(impactAge / 116));
     target.scorch = burn * (0.77 + 0.23 * strength);
   }
 
@@ -107,5 +107,10 @@ export function sampleFireMotion(effect: FireSkillEffect, elapsed: number, impac
   const shake = impactAge < 0 ? 0 : (0.004 + 0.025 * strength ** 2) *
     (1 - smoothstep(impactAge / (timing.hitStopMs + 160))) *
     Math.sin(0.064 * impactAge + 0.66);
-  return { phase, caster, target, shake, stopped };
+  // Keep the impact framing through hit stop. Ease out before the caster lands.
+  const engage = smoothstep((progress + 0.35) / 1.35);
+  const release = smoothstep(reactionAge / (dash ? 338 : 285));
+  const degrees = effect === 'spark' ? 6 : effect === 'flame-wheel' ? 16 : 19;
+  const zoom = degrees * engage * (1 - release);
+  return { phase, caster, target, shake, stopped, zoom };
 }

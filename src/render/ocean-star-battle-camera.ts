@@ -50,15 +50,18 @@ export class OceanStarBattleCamera {
     this.player = this.shot.player;
   }
 
-  apply(push: number, pair: number, shake: number): number {
+  apply(push: number, pair: number, shake: number, skillZoom = 0): number {
     const { camera, original, shot, target } = this;
+    // The eye stays on the tested path. Pan only as the gap closes, especially on phones.
+    const zoom = skillZoom * (0.35 + 0.65 * smoothstep((camera.aspect - 0.45) / 1.05));
+    const follow = smoothstep(zoom / 18) * 0.79;
+    this.aim.copy(target).lerp(shot.aim, pair * (1 - follow));
     if (push <= 0) {
       camera.position.copy(original.position);
       camera.quaternion.copy(original.rotation);
     } else {
       if (pair > 0) shot.pair.getPoint(pair, camera.position);
       else shot.push.getPoint(push, camera.position);
-      this.aim.copy(target).lerp(shot.aim, pair);
       camera.lookAt(this.aim);
       this.targetRotation.copy(camera.quaternion);
       camera.quaternion.copy(original.rotation).slerp(this.targetRotation, smoothstep(push * 1.6));
@@ -69,10 +72,10 @@ export class OceanStarBattleCamera {
     // Widen the two-shot if the phone rotates into a narrower aspect during the encounter.
     const fit = Math.max(1, original.aspect / camera.aspect);
     const pairFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(shot.fov / 2)) * fit));
-    const fov = THREE.MathUtils.lerp(THREE.MathUtils.lerp(original.fov, closeFov, push), pairFov, pair);
+    const fov = THREE.MathUtils.lerp(THREE.MathUtils.lerp(original.fov, closeFov, push), pairFov, pair) - zoom;
     if (pair > 0 && camera.aspect > 1) {
       // Raise the combatants into the space between the status cards and the command panel.
-      camera.rotateX(-Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * 0.33 * pair));
+      camera.rotateX(-Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * 0.33 * pair * (1 - smoothstep(zoom / 16) * 0.92)));
     }
     const filmOffset = original.filmOffset * (1 - push);
     if (camera.fov !== fov || camera.filmOffset !== filmOffset) {
@@ -80,7 +83,7 @@ export class OceanStarBattleCamera {
       camera.filmOffset = filmOffset;
       camera.updateProjectionMatrix();
     }
-    return camera.position.distanceTo(this.aim.copy(target).lerp(shot.aim, pair));
+    return camera.position.distanceTo(this.aim);
   }
 
   private planShot(player: THREE.Vector3, enemy: Vec3): Shot {

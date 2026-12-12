@@ -30,9 +30,9 @@ export const BATTLE_INTRO_MS = 1280;
 
 const FIRE_DASH_TIMING = { windupMs: 224, impactMs: 426 } as const;
 export const FIRE_SKILL_TIMING = {
-  spark: { windupMs: 216, impactMs: 480, afterImpactMs: 730, hitStopMs: 38 },
-  'flame-wheel': { ...FIRE_DASH_TIMING, afterImpactMs: 1320, hitStopMs: 74 },
-  'blazing-charge': { ...FIRE_DASH_TIMING, afterImpactMs: 1450, hitStopMs: 120 },
+  spark: { windupMs: 216, impactMs: 480, afterImpactMs: 730, hitStopMs: 54 },
+  'flame-wheel': { ...FIRE_DASH_TIMING, afterImpactMs: 1320, hitStopMs: 90 },
+  'blazing-charge': { ...FIRE_DASH_TIMING, afterImpactMs: 1450, hitStopMs: 138 },
 } as const;
 export const FIRE_DEPARTURE_MS = 430;
 export const BURN_TICKS_MS = [490, 990] as const;

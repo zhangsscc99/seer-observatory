@@ -6,7 +6,7 @@ import { findTapPoint, leaveResult, startBattle, waitForPlayerOrResult } from '.
 const STEP = 1000 / 60;
 const DISTANCE = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 
-async function withClock(page, slot, check) {
+export async function withClock(page, slot, check) {
   await page.evaluate(() => {
     const { battle } = window.__seer;
     const prepare = battle.prepareFrame;
@@ -34,7 +34,7 @@ async function withClock(page, slot, check) {
   }
 }
 
-function at(page, elapsed) {
+export function at(page, elapsed) {
   return page.evaluate(async ({ elapsed, step }) => {
     const { battle, oceanStar, post } = window.__seer;
     const clock = window.__vfxClock;
@@ -62,7 +62,7 @@ function at(page, elapsed) {
     const allHud = [...document.querySelectorAll('#osBattle > :is(.os-battle-header, .os-battle-panels, .os-battle-result)')];
     const { rounds } = battle.inspect();
     return {
-      fx: battle.inspectEffects(),
+      fx: battle.inspectEffects(), fov: window.__seer.camera.fov,
       hit: rounds.hit, hp: rounds.hp.beier,
       player: pose(player, oceanStar.pets.companionForm.battleMaterial),
       enemy: pose(enemy, oceanStar.pets.opponentBattleMaterial),
@@ -120,6 +120,8 @@ export async function verifyBattleEffects(page, shotsDir) {
       assert.ok(DISTANCE(contact.player.position, rest.player.position) > 0.6);
       assert.ok(DISTANCE(contact.player.position, contact.enemy.position) < 0.76);
       assert.ok(contact.fx.ringRadius > 0 && contact.fx.particles > 0);
+      assert.ok(contact.fx.burstRadius > 0 && contact.fx.shockRadius === 0 && contact.depthTested);
+      assert.ok(contact.fov < rest.fov && contact.fov > rest.fov - 8, 'bounded portrait zoom');
       assert.ok(Math.abs(contact.fx.motion.visualImpactAt - contact.hit.at) <= 50);
       const frozen = await at(page, 455);
       if (slot === 3) {
@@ -129,10 +131,14 @@ export async function verifyBattleEffects(page, shotsDir) {
         assert.deepEqual(frozen.player, contact.player);
       }
       assert.equal(frozen.fx.motion.hitstop, true);
+      assert.equal(frozen.fov, contact.fov);
+      assert.ok(frozen.fx.burstRadius > contact.fx.burstRadius);
       const release = await at(page, 523);
       assert.equal(release.fx.motion.hitstop, slot === 1);
       const burn = await at(page, slot === 3 ? 770 : 688);
       assert.ok(burn.fx.flames > 0 && burn.fx.particles > 0 && burn.meshes <= 4);
+      assert.equal(burn.fx.burstRadius, 0);
+      assert.equal(burn.fx.ribbonSegments, 0);
       assert.ok(burn.enemy.scorch > 0.48 && burn.depthTested);
       assert.equal(burn.fx.heat > 0.1, slot === 1);
       await shoot(slot === 3 ? '02-flame-wheel-burn' : '03-blazing-charge');
@@ -143,6 +149,7 @@ export async function verifyBattleEffects(page, shotsDir) {
         assert.notEqual(before.enemy.twist, burn.enemy.twist, 'burn animates the target mesh continuously');
         await at(page, 1420);
         const idle = await at(page, 1720);
+        assert.equal(idle.fov, rest.fov);
         assert.deepEqual(idle.player.position, rest.player.position);
         assert.deepEqual(idle.player.rotation, rest.player.rotation);
         assert.deepEqual(idle.player.scale, rest.player.scale);
@@ -195,6 +202,7 @@ export async function verifyBattleEffects(page, shotsDir) {
     assert.ok(Math.abs(DISTANCE(rest.player.position, peak.player.position) - 0.23) < 0.00001);
     assert.deepEqual(peak.player.scale, rest.player.scale);
     assert.deepEqual(peak.player.rotation, rest.player.rotation);
+    assert.equal(peak.fov, rest.fov);
     assert.equal(peak.meshes, 0);
     assert.equal(peak.fx.heat, 0);
     assert.ok(contact.fx.particles > 0, 'the contact shader samples the simulated dust inside the old flash');
@@ -239,7 +247,8 @@ export async function verifyBattleEffects(page, shotsDir) {
     const approach = await at(page, 411);
     assert.equal(launch.fx.motion.phase, 'cast');
     assert.ok(approach.fx.shockRadius > launch.fx.shockRadius && approach.fx.ribbonSegments > 0);
-    await at(page, 480);
+    const impact = await at(page, 480);
+    assert.ok(impact.fov < launch.fov && impact.fx.burstRadius === 0);
     const envelope = await at(page, 587);
     assert.ok(envelope.fx.shockRadius >= 0.50 && envelope.depthTested && envelope.fx.particles === 0);
     await shoot('04-spark-shockwave');
@@ -254,11 +263,16 @@ export async function verifyBattleEffects(page, shotsDir) {
   await waitForPlayerOrResult(page);
   await clearState(page);
   for (const tier of ['medium', 'low']) {
+    if (tier === 'low') await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.evaluate((tier) => window.__seer.setQuality(tier), tier);
     await withClock(page, 0, async () => {
       const cast = await at(page, 378);
       assert.equal(cast.fx.ribbonSegments, tier === 'medium' ? 32 : 18);
-      await at(page, 480);
+      const impact = await at(page, 480);
+      if (tier === 'low') {
+        assert.equal(impact.fx.motion.shake, 0);
+        assert.equal(impact.fov, cast.fov);
+      }
       const sparks = await at(page, 710);
       assert.ok(sparks.fx.particles >= 38 && sparks.fx.particles < highParticles);
       highParticles = sparks.fx.particles;
@@ -272,6 +286,7 @@ export async function verifyBattleEffects(page, shotsDir) {
       await clearState(page);
     }
   }
+  await page.emulateMedia({ reducedMotion: null });
   await page.waitForFunction(() => !window.__seer.battle.active, undefined, { timeout: 12000 });
   await clearState(page);
   await page.evaluate(() => window.__seer.setQuality('medium'));
