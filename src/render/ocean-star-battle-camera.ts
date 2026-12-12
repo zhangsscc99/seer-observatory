@@ -25,6 +25,7 @@ export class OceanStarBattleCamera {
   readonly original;
   readonly target: THREE.Vector3;
   readonly player: THREE.Vector3;
+  private readonly foot: THREE.Vector3;
   private readonly shot: Shot;
   private readonly targetRotation = new THREE.Quaternion();
   private readonly aim = new THREE.Vector3();
@@ -44,13 +45,14 @@ export class OceanStarBattleCamera {
       position: camera.position.clone(), rotation: camera.quaternion.clone(),
       fov: camera.fov, filmOffset: camera.filmOffset, aspect: camera.aspect,
     };
-    this.target = new THREE.Vector3().copy(enemy);
+    this.foot = new THREE.Vector3().copy(enemy);
+    this.target = this.foot.clone();
     this.target.y += enemyHeight * 0.51;
     this.shot = this.planShot(player, enemy);
     this.player = this.shot.player;
   }
 
-  apply(push: number, pair: number, shake: number, skillZoom = 0): number {
+  apply(push: number, pair: number, shake: number, skillZoom = 0, lift = 0): number {
     const { camera, original, shot, target } = this;
     // The eye stays on the tested path. Pan only as the gap closes, especially on phones.
     const zoom = skillZoom * (0.35 + 0.65 * smoothstep((camera.aspect - 0.45) / 1.05));
@@ -76,6 +78,13 @@ export class OceanStarBattleCamera {
     if (pair > 0 && camera.aspect > 1) {
       // Raise the combatants into the space between the status cards and the command panel.
       camera.rotateX(-Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * 0.33 * pair * (1 - smoothstep(zoom / 16) * 0.92)));
+    }
+    if (lift > 0) {
+      // Keep the tested eye position. Frame the foot just inside the lower edge as the plume rises.
+      this.targetRotation.copy(camera.quaternion);
+      camera.lookAt(this.foot);
+      camera.rotateX(Math.atan((camera.aspect < 1 ? 0.986 : 0.95) * Math.tan(THREE.MathUtils.degToRad(fov / 2))));
+      camera.quaternion.slerp(this.targetRotation, 1 - lift);
     }
     const filmOffset = original.filmOffset * (1 - push);
     if (camera.fov !== fov || camera.filmOffset !== filmOffset) {

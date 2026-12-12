@@ -17,12 +17,9 @@ float battleNoise(vec3 p) {
 `;
 
 const SURFACE = /* glsl */ `
-varying vec2 vUv;
 varying vec3 vLocal;
 varying vec3 vWorld;
 varying vec3 vNormal;
-uniform vec3 uCenter;
-varying float vFront;
 uniform float uTime;
 uniform float uOpacity;
 `;
@@ -30,58 +27,86 @@ uniform float uOpacity;
 const surfaceVertex = /* glsl */ `
 ${SURFACE}
 void main() {
-  vUv = uv;
   vLocal = position;
   vec4 p = vec4(position, 1.0);
-  vec3 n = normal;
-  #ifdef USE_INSTANCING
-    vec2 fromCore = instanceMatrix[3].xz - uCenter.xz;
-    vec2 towardEye = normalize(cameraPosition.xz - uCenter.xz);
-    vFront = smoothstep(-0.13, 0.24, dot(fromCore, towardEye));
-    float offset = dot(instanceMatrix[3].xz, vec2(2.8, 1.63));
-    float top = uv.y * uv.y;
-    p.xz *= 0.54 + 0.38 * sin(uv.y * 7.5 - uTime * 8.0 + offset) * uv.y
-          + 0.47 * sin(uv.y * 3.14);
-    p.x += sin(uTime * 9.7 - uv.y * 7.7 + offset) * top * 0.54;
-    p.z += cos(uTime * 7.5 - uv.y * 6.1 + offset) * top * 0.46;
-    p = instanceMatrix * p;
-    n = mat3(instanceMatrix) * n;
-  #endif
   vWorld = (modelMatrix * p).xyz;
-  vNormal = normalize(mat3(modelMatrix) * n);
+  vNormal = normalize(mat3(modelMatrix) * normal);
   gl_Position = projectionMatrix * modelViewMatrix * p;
 }
 `;
 
 export function createFlameMaterial(): THREE.ShaderMaterial {
+  const plume = /* glsl */ `
+    uniform float uColumn;
+    uniform float uCool;
+    uniform float uTime;
+    uniform vec3 uCenter;
+    varying vec3 vSheet;
+    varying vec2 vDepth;
+  `;
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 }, uCenter: { value: new THREE.Vector3() } },
-    vertexShader: surfaceVertex,
-    fragmentShader: /* glsl */ `
-      ${SURFACE}
-      ${BATTLE_NOISE_GLSL}
+    uniforms: {
+      uTime: { value: 0 }, uOpacity: { value: 0 }, uCenter: { value: new THREE.Vector3() },
+      uCool: { value: 0 }, uColumn: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      ${plume}
       void main() {
-        float h = vUv.y;
-        vec3 q = vec3(vWorld.xz * 5.2, h * 3.4 - uTime * 5.7);
-        float warp = battleNoise(q * 0.82);
-        float folds = battleNoise(q * 1.44 + vec3(warp * 1.6, 0.0, warp * 0.4));
-        float detail = battleNoise(q * 3.1 + folds);
-        float heat = folds * 0.73 + detail * 0.28 + 0.33 - h * 0.65;
-        float fork = battleNoise(vec3(vWorld.xz * 9.0, h * 2.2 - uTime * 4.8));
-        float visible = smoothstep(0.42, 0.58, heat + fork * h * 0.32) * smoothstep(0.0, 0.19, h * (0.46 + fork)) *
-                        (1.0 - smoothstep(0.67, 1.0, h + (0.5 - warp) * 0.46));
-        float ndv = abs(dot(normalize(vNormal), normalize(cameraPosition - vWorld)));
-        float rim = pow(1.0 - ndv, 2.6);
-        vec3 red = vec3(1.07, 0.012, 0.005);
-        vec3 gold = vec3(2.16, 0.32, 0.008);
-        vec3 white = vec3(3.10, 1.56, 0.22);
-        vec3 col = mix(red, gold, smoothstep(0.55, 0.76, heat));
-        col = mix(col, white, smoothstep(0.78, 0.94, heat) * (1.0 - h * 0.62));
-        col = mix(col, vec3(1.66, 0.17, 0.013), rim * 0.42);
-        // Leave a window through the front rank for the animated scorch mask.
-        float aperture = 1.0 - smoothstep(0.47, 0.94, vWorld.y - uCenter.y);
-        float coverage = 1.0 - 0.96 * vFront * aperture;
-        gl_FragColor = vec4(col, visible * (0.65 + 0.31 * rim) * coverage * uOpacity);
+        vec3 root = instanceMatrix[3].xyz;
+        vec3 eye = normalize(cameraPosition - uCenter);
+        vec3 right = normalize(cross(vec3(0, 1, 0), eye));
+        vec3 radial = root - uCenter;
+        radial.y = 0.0;
+        float seed = float(gl_InstanceID) * 2.39996;
+        float h = uv.y;
+        float side = mod(float(gl_InstanceID), 2.0) * 2.0 - 1.0;
+        float wave = h * 10.0 - uTime * 8.2 + seed;
+        float span = instanceMatrix[0].x;
+        float height = instanceMatrix[1].y;
+        float drift = (sin(wave) + 0.44 * sin(wave * 2.17 + seed)) * (0.04 + 0.13 * h);
+        float width = (0.81 + 0.23 * sin(wave + 1.8) + 0.09 * sin(wave * 2.6)) * (1.0 - smoothstep(0.58, 1.04, h) * 0.80);
+        // Bend the sheet around a horizontal axis at the crown. The tangent turns back down.
+        float curl = 0.16 + 0.096 * cos(seed * 3.8);
+        float arc = max(0.0, h - (1.0 - curl));
+        float turn = 4.5 + 1.35 * sin(seed + uTime * 4.0);
+        float angle = arc * turn / curl;
+        float radius = height * curl / turn;
+        vec3 p = root + radial * h * mix(1.62, -0.54, uColumn);
+        p.y += height * (h - arc) + radius * sin(angle);
+        float x = position.x * width * span;
+        float gust = sin(h * 12.0 - uTime * 6.3 + sin(h * 8.0 + seed)) * h * 0.21;
+        p += right * (gust + drift * span + side * radius * (1.0 - cos(angle)) + x * cos(angle));
+        p.y -= side * x * sin(angle);
+        p.xz += eye.xz * span * (0.18 * sin(wave + 1.0) - position.x * position.x * 0.76);
+        vSheet = vec3(position.x * 2.0, h, seed);
+        vDepth = vec2(dot(p - uCenter, eye), p.y - uCenter.y);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      ${plume}
+      ${BATTLE_NOISE_GLSL}
+      uniform float uOpacity;
+      void main() {
+        float h = vSheet.y;
+        vec3 flow = vec3(vSheet.x * 1.43, h * (5.4 + uColumn * 3.6) - uTime * 4.3, vSheet.z);
+        float billow = battleNoise(flow);
+        float fold = battleNoise(flow * 2.01 + billow * 1.8);
+        float wisps = battleNoise(flow * 4.17 + fold * 1.4);
+        float eddy = 0.55 * billow + 0.30 * fold + 0.15 * wisps;
+        float edge = abs(vSheet.x + (billow - 0.5) * 0.54);
+        float fuel = 1.05 - edge * 0.72 + (eddy - 0.5) * 1.64 - h * 0.35;
+        float heat = fuel - h * 0.64 - uCool * 0.21;
+        heat += uColumn * (0.10 * sin(h * 3.14159) - 0.12 * smoothstep(0.62, 0.89, h));
+        heat -= 0.21 * smoothstep(0.28, 0.53, vDepth.x);
+        vec3 fire = mix(vec3(0.43, 0.004, 0.002), vec3(1.51, 0.033, 0.003), smoothstep(0.03, 0.44, heat));
+        fire = mix(fire, vec3(2.55, 0.45, 0.008), smoothstep(0.42, 0.77, heat));
+        fire = mix(fire, vec3(3.2, 1.83, 0.21), smoothstep(0.77, 1.15, heat));
+        float density = smoothstep(0.39, 0.72, fuel + (wisps - 0.5) * 0.37) * (1.0 - smoothstep(0.69, 1.0, abs(vSheet.x)));
+        density *= smoothstep(0.0, 0.096, vDepth.y) * (1.0 - smoothstep(0.79, 1.0, h));
+        float front = smoothstep(-0.09, 0.18, vDepth.x) * (1.0 - smoothstep(0.41, 0.95, vDepth.y));
+        front *= smoothstep(0.02, 0.17, vDepth.y);
+        gl_FragColor = vec4(fire, density * (0.45 + eddy * 0.39) * (1.0 - front * 0.98) * uOpacity);
       }
     `,
     transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,

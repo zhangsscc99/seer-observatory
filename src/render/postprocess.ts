@@ -581,6 +581,8 @@ const OceanStarColorGradeShader = {
     uResolution: { value: new THREE.Vector2(1280, 720) },
     uCameraNear: { value: 0.12 },
     uCameraFar: { value: 480.0 },
+    uFireView: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uFireProjection: { value: new THREE.Vector3() },
     uFocusDist: { value: 9.5 },
     uDofStrength: { value: 1.0 },
     // 0 = off, 1 = lite 4-tap (medium tier), 2 = full 8-tap Poisson disk (high tier)
@@ -607,6 +609,8 @@ const OceanStarColorGradeShader = {
     uniform vec2 uResolution;
     uniform float uCameraNear;
     uniform float uCameraFar;
+    uniform vec4 uFireView;
+    uniform vec3 uFireProjection;
     uniform float uFocusDist;
     uniform float uDofStrength;
     uniform float uDofQuality;
@@ -632,7 +636,18 @@ const OceanStarColorGradeShader = {
     }
 
     void main() {
-      vec4 base = texture2D(tDiffuse, vUv);
+      vec2 uv = vUv;
+      if (uFireView.w > 0.0) {
+        // Intersect the view ray with a shallow volume around the foot of the plume.
+        vec3 ray = vec3((vUv * 2.0 - 1.0) * uFireProjection.xy, -1.0);
+        float z = min(getViewZ(vUv), dot(ray, uFireView.xyz) / dot(ray, ray));
+        vec3 delta = (ray * z - uFireView.xyz) * vec3(0.63, 1.85, 0.63);
+        float weight = 1.0 - smoothstep(0.08, 1.0, dot(delta, delta));
+        float phase = delta.y * 12.0 - uFireProjection.z * 18.0;
+        vec2 ripple = sin(vec2(delta.x * 23.0, delta.x * 15.0) + phase + sin(delta.x * 37.0 - phase * 0.62));
+        uv += ripple * vec2(0.009, 0.004) * weight * uFireView.w / (uFireProjection.xy * max(1.0, z));
+      }
+      vec4 base = texture2D(tDiffuse, uv);
       vec3 col = max(base.rgb, vec3(0.0));
 
       // 1) Depth-Aware Bokeh DOF (#11 + A38 ⑦: 8-tap Poisson disk on high, 4-tap lite diamond on medium)
@@ -981,6 +996,19 @@ export class OceanStarPostPipeline {
     const uniforms = this.outputPass.uniforms;
     uniforms.uBattleLens.value.set(lens?.distortion ?? 1, lens?.vignette ?? 0, lens?.flash ?? 0, lens?.shockRadius ?? 0);
     if (center) uniforms.uBattleCenter.value.copy(center);
+  }
+
+  setFireRefraction(light?: THREE.Vector4, time = 0): void {
+    const uniforms = this.colorGradePass.uniforms;
+    const center: THREE.Vector4 = uniforms.uFireView.value;
+    if (!light?.w) {
+      center.w = 0;
+      return;
+    }
+    center.set(light.x, light.y - 0.54, light.z, 1).applyMatrix4(this.camera.matrixWorldInverse);
+    center.w = Math.min(1, light.w * 0.25);
+    const projection = this.camera.projectionMatrix.elements;
+    uniforms.uFireProjection.value.set(1 / projection[0], 1 / projection[5], time);
   }
 
   setBattleHeat(strength: number): void {
