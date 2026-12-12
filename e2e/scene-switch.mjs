@@ -1,4 +1,4 @@
-// Run after npm run build. Set SEER_SCENE_SHOTS=1 to capture the three A98 routes.
+// Run after npm run build. Set SEER_SCENE_SHOTS=1 to capture the A108 portrait round trip.
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -6,20 +6,29 @@ import { fileURLToPath } from 'node:url';
 
 const readyTimeout = { timeout: 120000 };
 const shallowScene = 'ocean-star';
-const shallowTitle = '海洋星浅水区';
-const deepTitle = '海洋星深水区';
-const debugKey = 'seer.debug.deep';
+const scenes = {
+  [shallowScene]: { title: '海洋星浅水区', zone: '中央沙路', destination: '前往深水区' },
+  deep: { title: '海洋星深水区', zone: '海底峡谷', destination: '返回浅水区' },
+};
+export const sceneShotsDir = process.env.SEER_SCENE_SHOTS
+  ? fileURLToPath(new URL('../docs/reference/oceanstar/shots/a108/', import.meta.url)) : undefined;
 
-async function verifyLocationCopy(page, title) {
+async function verifySceneReady(page, expectedScene) {
+  await page.waitForFunction(() => window.__seer?.isReady || window.__seer?.lastLoadError, undefined, readyTimeout);
+  assert.deepEqual(await page.evaluate(() => {
+    const { scene, oceanStar, controls, lastLoadError } = window.__seer;
+    return {
+      scene, world: oceanStar.world.id, deepVisible: oceanStar.group.getObjectByName('deep-water')?.visible ?? false,
+      suspended: controls.suspended, lastLoadError,
+    };
+  }), { scene: expectedScene, world: expectedScene, deepVisible: expectedScene === 'deep', suspended: false, lastLoadError: null });
+  const { title, zone, destination } = scenes[expectedScene];
   assert.equal(await page.title(), title);
   assert.equal(await page.locator('.os-zone-heading').textContent(), title);
-  assert.equal(await page.locator('#osSceneSwitch, .os-scene-switch').count(), 0);
-  assert.doesNotMatch(await page.locator('body').innerText(), /浅滩|前往(海洋星)?深水区|返回海洋星/);
-}
-
-async function switchScene(page, scene) {
-  await page.evaluate(() => window.__seer.switchScene());
-  await page.waitForFunction((id) => window.__seer.isReady && window.__seer.scene === id, scene, readyTimeout);
+  assert.equal(await page.locator('#osZoneText').textContent(), zone);
+  assert.equal(await page.getByRole('button', { name: destination, exact: true }).isVisible(), true);
+  assert.equal(await page.locator('#osLoadingScreen').isVisible(), false);
+  assert.doesNotMatch(await page.locator('body').innerText(), /浅滩/);
 }
 
 export async function verifySceneAccess(browser, base, shotsDir) {
@@ -30,42 +39,23 @@ export async function verifySceneAccess(browser, base, shotsDir) {
     if (message.type() === 'error') errors.push(message.text());
   });
 
-  async function visit(search, expectedScene, shot) {
+  async function visit(search, expectedScene) {
     const url = new URL(base);
     url.search = search;
     await page.goto(url.href, { waitUntil: 'commit' });
-    await page.waitForFunction(() => window.__seer?.isReady || window.__seer?.lastLoadError, undefined, readyTimeout);
-    const deep = expectedScene === 'deep';
-    assert.deepEqual(await page.evaluate(() => {
-      const { scene, oceanStar, lastLoadError } = window.__seer;
-      return {
-        scene, world: oceanStar.world.id, deepBuilt: Boolean(oceanStar.group.getObjectByName('deep-water')), lastLoadError,
-      };
-    }), { scene: expectedScene, world: expectedScene, deepBuilt: deep, lastLoadError: null });
-    await verifyLocationCopy(page, deep ? deepTitle : shallowTitle);
-    assert.equal(await page.locator('#osLoadingScreen').isVisible(), false);
-    if (shotsDir && shot) {
-      await page.waitForFunction(() => /^\d+ FPS$/.test(document.getElementById('osFps').textContent), undefined, readyTimeout);
-      await page.screenshot({ path: path.join(shotsDir, `${shot}-390x844.png`), scale: 'css' });
-    }
+    await verifySceneReady(page, expectedScene);
   }
 
   try {
-    if (shotsDir) mkdirSync(shotsDir, { recursive: true });
-    await visit('', shallowScene, '01-shallow');
-    await visit('?scene=deep', shallowScene, '02-deep-fallback');
-    assert.deepEqual(await page.evaluate(async () => {
-      const { oceanStar, switchScene } = window.__seer;
-      const scene = await oceanStar.switchScene('deep');
-      return { scene, deepBuilt: Boolean(oceanStar.group.getObjectByName('deep-water')), switchHook: typeof switchScene };
-    }), { scene: shallowScene, deepBuilt: false, switchHook: 'undefined' });
-    await visit('?scene=deep&dev=1', 'deep', '03-dev-deep');
-    assert.equal(await page.evaluate((key) => localStorage.getItem(key), debugKey), null);
-    await page.evaluate((key) => localStorage.setItem(key, '1'), debugKey);
     await visit('?scene=deep', 'deep');
-    assert.equal(await page.evaluate((key) => localStorage.getItem(key), debugKey), '1');
-    await switchScene(page, shallowScene);
-    await verifySceneSwitch(page);
+    await visit('?scene=deep&dev=1', 'deep');
+    await page.getByRole('button', { name: scenes.deep.destination, exact: true }).tap();
+    await verifySceneReady(page, shallowScene);
+    assert.equal(new URL(page.url()).searchParams.get('dev'), '1');
+
+    await visit('', shallowScene);
+    assert.equal(await page.evaluate(() => Boolean(window.__seer.oceanStar.group.getObjectByName('deep-water'))), false);
+    await verifySceneSwitch(page, shotsDir);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
@@ -84,86 +74,116 @@ async function walkFrom(page, { x, z }) {
   }
 }
 
-async function verifySceneSwitch(page) {
-  const loading = page.locator('#osLoadingScreen');
-  const position = () => page.evaluate(() => {
-    const { x, y, z } = window.__seer.walker;
-    return { x, y, z };
+async function verifySpawn(page) {
+  const { position, spawn } = await page.evaluate(() => {
+    const { walker: { x, y, z }, oceanStar: { world } } = window.__seer;
+    const { x: sx, y: sy, z: sz } = world.spawn;
+    return { position: { x, y, z }, spawn: { x: sx, y: sy, z: sz } };
   });
-  await verifyLocationCopy(page, shallowTitle);
-  const spawn = await page.evaluate(() => {
-    const { oceanStar, cam } = window.__seer;
-    oceanStar.resetToSpawn(cam);
-    const { x, y, z } = oceanStar.world.spawn;
-    return { x, y, z };
+  assert.ok(Math.hypot(position.x - spawn.x, position.y - spawn.y, position.z - spawn.z) < 0.05,
+    'each scene should start at its own spawn');
+  return position;
+}
+
+async function verifySceneSwitch(page, shotsDir) {
+  await page.locator('#osMuteBtn').tap();
+  await page.locator('#osQualityBtn').tap();
+  await page.getByRole('button', { name: '高', exact: true }).tap();
+  await page.getByRole('button', { name: '关闭画质设置', exact: true }).tap();
+  await page.waitForFunction(() => window.__seer.quality.tier === 'high');
+  const lead = await page.evaluate(() => {
+    const { inventory } = window.__seer;
+    const recruit = inventory.capturePet({
+      species: 'beier', encounterId: 'ocean-star:beier:0', enemyLevel: 8, capsule: 'basic-capsule',
+    }, () => 0.5, 1);
+    if (!recruit || !inventory.equipPet(recruit.id) || !inventory.addItem('chip', 2, 1)) {
+      throw new Error('Could not prepare the party and backpack for scene switching');
+    }
+    return recruit.id;
   });
-  const snapshot = await page.evaluate(() => {
-    const { robotView, inventory, loadingScreen, sfx, quality } = window.__seer;
-    const probe = window.__osSceneSwitchProbe = { shows: [], enters: [], ready: [] };
+
+  const readState = () => page.evaluate(() => {
+    const { inventory, sfx, quality } = window.__seer;
+    return {
+      inventory: inventory.snapshot, muted: sfx.muted, tier: quality.tier,
+      selectedTier: document.querySelector('#osQualityPanel [aria-pressed="true"]').dataset.quality,
+    };
+  });
+  const snapshot = await readState();
+  assert.equal(snapshot.selectedTier, 'high');
+  assert.equal(snapshot.muted, true);
+  const finishProbe = await page.evaluateHandle(() => {
+    const { loadingScreen } = window.__seer;
+    const keys = ['walker', 'robotView', 'controls', 'inventory', 'inventoryPanel', 'loadingScreen'];
+    const runtime = keys.map((key) => window.__seer[key]);
+    const shows = [];
+    const enters = [];
+    const ready = [];
     const observer = new MutationObserver((records) => {
       for (const record of records) {
         if (record.oldValue === null) continue;
-        probe.shows.push({
+        shows.push({
           title: document.querySelector('#osLoadingTitle').textContent,
-          text: document.body.innerText,
+          suspended: window.__seer.controls.suspended,
         });
       }
     });
     observer.observe(loadingScreen.el, { attributes: true, attributeFilter: ['hidden'], attributeOldValue: true });
-    const onReady = (event) => probe.ready.push(event.detail.scene);
+    const onReady = (event) => ready.push(event.detail.scene);
     const onAnimation = (event) => {
       if (event.animationName !== 'os-loading-reveal') return;
-      probe.enters.push(document.querySelector('#osLoadDetail').textContent);
+      enters.push(document.querySelector('#osLoadDetail').textContent);
     };
     window.addEventListener('ocean-star:ready', onReady);
     loadingScreen.el.addEventListener('animationstart', onAnimation);
-    probe.finish = () => {
+    return () => {
       observer.disconnect();
       window.removeEventListener('ocean-star:ready', onReady);
       loadingScreen.el.removeEventListener('animationstart', onAnimation);
-      return robotView === window.__seer.robotView && inventory === window.__seer.inventory &&
-        loadingScreen === window.__seer.loadingScreen;
+      return { shows, enters, ready, sameRuntime: keys.every((key, i) => runtime[i] === window.__seer[key]) };
     };
-    return { inventory: inventory.snapshot, muted: sfx.muted, tier: quality.tier };
   });
 
-  await walkFrom(page, spawn);
-  await switchScene(page, 'deep');
-  await verifyLocationCopy(page, deepTitle);
-  assert.equal(await page.locator('#osZoneText').textContent(), '海底峡谷');
-  assert.equal(await loading.isVisible(), false);
-  assert.equal(await page.evaluate(() => window.__osSceneSwitchProbe.shows.length), 1);
-  const deepSpawn = await position();
-  const deepWorld = await page.evaluate(() => {
-    const { id, spawn: { x, y, z } } = window.__seer.oceanStar.world;
-    return { id, spawn: { x, y, z } };
-  });
-  assert.equal(deepWorld.id, 'deep');
-  assert.ok(Math.hypot(deepSpawn.x - deepWorld.spawn.x, deepSpawn.y - deepWorld.spawn.y,
-    deepSpawn.z - deepWorld.spawn.z) < 0.05, 'deep water must start at its own spawn');
-  assert.ok(Math.hypot(deepSpawn.x - spawn.x, deepSpawn.z - spawn.z) > 0.5);
-  await walkFrom(page, deepSpawn);
+  if (shotsDir) mkdirSync(shotsDir, { recursive: true });
+  async function shoot(name) {
+    if (!shotsDir || !name) return;
+    // Let the FPS display sample gameplay after the loading screen has closed.
+    const warmedUpAt = await page.evaluate(() => performance.now() + 2000);
+    await page.waitForFunction((time) => performance.now() >= time &&
+      /^\d+ FPS$/.test(document.getElementById('osFps').textContent), warmedUpAt, readyTimeout);
+    await page.screenshot({ path: path.join(shotsDir, `${name}-390x844.png`), scale: 'css', timeout: 60000 });
+  }
 
-  await switchScene(page, shallowScene);
-  const returned = await position();
-  assert.ok(Math.hypot(returned.x - spawn.x, returned.y - spawn.y, returned.z - spawn.z) < 0.05, 'return must reset to the scene spawn');
-  assert.equal(await loading.isVisible(), false);
-  await verifyLocationCopy(page, shallowTitle);
-  assert.equal(await page.locator('#osZoneText').textContent(), '中央沙路');
+  await shoot('01-shallow');
+  await walkFrom(page, await verifySpawn(page));
+  const trips = ['deep', shallowScene, 'deep', shallowScene, 'deep', shallowScene];
+  const shots = ['02-deep', '03-return-shallow'];
+  let current = shallowScene;
+  for (const [i, scene] of trips.entries()) {
+    await page.getByRole('button', { name: scenes[current].destination, exact: true }).tap();
+    await verifySceneReady(page, scene);
+    assert.equal(new URL(page.url()).searchParams.get('scene'), scene);
+    assert.deepEqual(await readState(), snapshot, `player state after switch ${i + 1} to ${scene}`);
+    await shoot(shots[i]);
+    await walkFrom(page, await verifySpawn(page));
+    current = scene;
+  }
 
-  const result = await page.evaluate(() => {
-    const probe = window.__osSceneSwitchProbe;
-    const { inventory, sfx, quality } = window.__seer;
-    return { shows: probe.shows, enters: probe.enters, ready: probe.ready, sameRuntime: probe.finish(),
-      state: { inventory: inventory.snapshot, muted: sfx.muted, tier: quality.tier } };
-  });
+  const result = await finishProbe.evaluate((finish) => finish());
+  await finishProbe.dispose();
   assert.equal(result.sameRuntime, true, 'switches must retain the same document and player session');
-  assert.deepEqual(result.ready, ['deep', shallowScene]);
-  assert.deepEqual(result.shows.map(({ title }) => title), [deepTitle, shallowTitle]);
-  assert.deepEqual(result.enters, [`正在进入${deepTitle}…`, `正在进入${shallowTitle}…`]);
-  for (const { text } of result.shows) assert.doesNotMatch(text, /浅滩/);
-  assert.deepEqual(result.state, snapshot);
-  await walkFrom(page, returned);
+  assert.deepEqual(result.ready, trips);
+  assert.deepEqual(result.shows, trips.map((scene) => ({ title: scenes[scene].title, suspended: true })));
+  assert.deepEqual(result.enters, trips.map((scene) => `正在进入${scenes[scene].title}…`));
+
+  await page.locator('#osInventoryBtn').tap();
+  const backpack = page.getByRole('dialog', { name: '精灵背包' });
+  await backpack.waitFor();
+  assert.equal(await backpack.locator(`[data-pet-instance="${lead}"][data-lead]`).isVisible(), true);
+  await backpack.getByRole('tab', { name: '道具' }).tap();
+  assert.equal(await backpack.locator('[data-item="chip"] .inventory-quantity:visible').textContent(), '×4');
+  await backpack.getByRole('button', { name: '关闭背包' }).tap();
+  await backpack.waitFor({ state: 'hidden' });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -180,9 +200,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (!String(error).includes("Executable doesn't exist")) throw error;
       return chromium.launch({ headless: true, channel: 'chrome', args });
     });
-    const shotsDir = process.env.SEER_SCENE_SHOTS ? path.join(root, 'docs/reference/oceanstar/shots/a98') : undefined;
-    await verifySceneAccess(browser, process.env.SEER_URL ?? server.resolvedUrls.local[0], shotsDir);
-    console.log('ok  A98 shallow entry, deep fallback, developer access and internal scene round trip');
+    await verifySceneAccess(browser, process.env.SEER_URL ?? server.resolvedUrls.local[0], sceneShotsDir);
+    console.log('ok  A108 public deep links and three HUD round trips with loading, walking and retained player state');
   } finally {
     await browser?.close();
     await server?.close();

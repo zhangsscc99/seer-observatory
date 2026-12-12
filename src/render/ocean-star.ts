@@ -1742,7 +1742,7 @@ export class OceanStarController {
     minClearanceSource: 'none',
   };
 
-  constructor(private readonly streamConfig?: OceanStarStreamConfig, private readonly allowDeepWater = false) {
+  constructor(private readonly streamConfig?: OceanStarStreamConfig) {
     this.shallowCamObstacles = buildCameraObstacles(this.shallowWorld);
     this.walker = new OceanStarWalker(this.world.spawn);
     this.mats = getOceanStarMaterials();
@@ -2123,7 +2123,6 @@ export class OceanStarController {
   /** Switch in place after the target's spawn terrain is ready. Safe to retry after a load error. */
   switchScene(id: OceanStarSceneId): Promise<OceanStarSceneId> {
     if (!Object.hasOwn(this.scenes, id)) return Promise.reject(new RangeError(`Unknown Ocean Star scene ${id}`));
-    if (id === DEEP_WATER.id && !this.allowDeepWater) return Promise.resolve(this.sceneId);
     const result = this.switchQueue.then(async () => {
       const renderer = this.rendererRef;
       const camera = this.lastCameraRef;
