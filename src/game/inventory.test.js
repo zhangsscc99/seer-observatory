@@ -51,10 +51,18 @@ var BATTLE_POTIONS = {
   "full-potion": { name: "\u8D85\u7EA7\u4F53\u529B\u836F\u5242", heal: 150, description: "\u4E3A\u51FA\u6218\u7CBE\u7075\u6062\u590D 150 \u70B9\u4F53\u529B\u3002", source: FIELD_SUPPLIES }
 };
 var CAPSULES = {
-  "basic-capsule": { name: "\u666E\u901A\u80F6\u56CA", bonus: 0, description: "\u7528\u4E8E\u6355\u6349\u91CE\u5916\u7CBE\u7075\u3002\u76EE\u6807\u4F53\u529B\u8D8A\u4F4E\uFF0C\u6210\u529F\u7387\u8D8A\u9AD8\u3002", source: FIELD_SUPPLIES },
-  "advanced-capsule": { name: "\u4E2D\u7EA7\u80F6\u56CA", bonus: 10, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 10 \u4E2A\u767E\u5206\u70B9\u3002", source: FIELD_SUPPLIES },
-  "super-capsule": { name: "\u9AD8\u7EA7\u80F6\u56CA", bonus: 15, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 15 \u4E2A\u767E\u5206\u70B9\uFF0C\u6700\u9AD8\u53EF\u8FBE 100%\u3002", source: FIELD_SUPPLIES },
-  "ultimate-capsule": { name: "\u65E0\u654C\u80F6\u56CA", bonus: 100, description: "\u6355\u6349\u91CE\u5916\u7CBE\u7075\u7684\u6210\u529F\u7387\u4E3A 100%\u3002", source: FIELD_SUPPLIES }
+  "basic-capsule": { name: "\u666E\u901A\u80F6\u56CA", bonus: 0, maxRate: 100, description: "\u7528\u4E8E\u6355\u6349\u91CE\u5916\u7CBE\u7075\u3002\u76EE\u6807\u4F53\u529B\u8D8A\u4F4E\uFF0C\u6210\u529F\u7387\u8D8A\u9AD8\u3002", source: FIELD_SUPPLIES },
+  "advanced-capsule": { name: "\u4E2D\u7EA7\u80F6\u56CA", bonus: 10, maxRate: 100, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 10 \u4E2A\u767E\u5206\u70B9\u3002", source: FIELD_SUPPLIES },
+  "high-capsule": { name: "\u9AD8\u7EA7\u80F6\u56CA", bonus: 15, maxRate: 97, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 15 \u4E2A\u767E\u5206\u70B9\uFF0C\u6700\u9AD8\u53EF\u8FBE 97%\u3002", source: FIELD_SUPPLIES },
+  "super-capsule": {
+    name: "\u8D85\u7EA7\u7CBE\u7075\u80F6\u56CA",
+    shortName: "\u8D85\u7EA7\u80F6\u56CA",
+    bonus: 30,
+    maxRate: 99,
+    description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 30 \u4E2A\u767E\u5206\u70B9\uFF0C\u6700\u9AD8\u53EF\u8FBE 99%\u3002",
+    source: FIELD_SUPPLIES
+  },
+  "ultimate-capsule": { name: "\u65E0\u654C\u80F6\u56CA", bonus: 100, maxRate: 100, description: "\u6355\u6349\u91CE\u5916\u7CBE\u7075\u7684\u6210\u529F\u7387\u4E3A 100%\u3002", source: FIELD_SUPPLIES }
 };
 var DEEP_SAMPLES = {
   "canyon-shard": { name: "\u6F6E\u5149\u6676\u7247", description: "\u5CE1\u8C37\u5165\u53E3\u7684\u84DD\u6676\u788E\u7247\uFF0C\u65AD\u9762\u4ECD\u900F\u51FA\u9752\u5149\u3002", source: DEEP_WATER_TITLE },
@@ -79,7 +87,8 @@ var STARTER_BATTLE_SUPPLIES = [
   { id: "full-potion", quantity: 2 },
   { id: "basic-capsule", quantity: 8 },
   { id: "advanced-capsule", quantity: 4 },
-  { id: "super-capsule", quantity: 2 },
+  { id: "high-capsule", quantity: 2 },
+  { id: "super-capsule", quantity: 1 },
   { id: "ultimate-capsule", quantity: 1 }
 ];
 function itemCollection(id) {
@@ -202,7 +211,8 @@ test("each inventory starts with the same owned pets, supplies and empty records
     "full-potion": 2,
     "basic-capsule": 8,
     "advanced-capsule": 4,
-    "super-capsule": 2,
+    "high-capsule": 2,
+    "super-capsule": 1,
     "ultimate-capsule": 1
   });
   assert.ok([...snapshot.items, ...snapshot.battleItems].every(({ pickedUpAt }) => pickedUpAt === null));

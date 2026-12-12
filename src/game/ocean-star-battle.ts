@@ -71,7 +71,8 @@ export type BattleIntro = ReturnType<typeof battleIntro>;
 
 export function captureRate(hpFraction: number, capsule: CapsuleId): number {
   const base = hpFraction > 0.70 ? 15 : hpFraction >= 0.40 ? 35 : hpFraction >= 0.15 ? 60 : 85;
-  return Math.min(100, base + CAPSULES[capsule].bonus);
+  const { bonus, maxRate } = CAPSULES[capsule];
+  return Math.min(maxRate, base + bonus);
 }
 
 export class BeierBattle {

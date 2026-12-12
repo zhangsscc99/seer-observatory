@@ -46,11 +46,12 @@ const inventoryGlyphs = {
 const capsuleGlyphs = {
   'basic-capsule': 'M15.5 12h2.25',
   'advanced-capsule': 'M15 10.5h3m-3 3h3',
-  'super-capsule': 'M16.5 9.5v5m-2.5-2.5h5',
+  'high-capsule': 'M16.5 9.5v5m-2.5-2.5h5',
 } as const;
 
 export function inventoryIcon(name: keyof typeof inventoryGlyphs | CapsuleId, size = 20): SVGSVGElement | HTMLImageElement {
   switch (name) {
+    case 'super-capsule':
     case 'ultimate-capsule': {
       const icon = new Image(size, size);
       icon.src = CAPSULE_IMAGES[name];
@@ -62,7 +63,7 @@ export function inventoryIcon(name: keyof typeof inventoryGlyphs | CapsuleId, si
     }
     case 'basic-capsule':
     case 'advanced-capsule':
-    case 'super-capsule': {
+    case 'high-capsule': {
       const transform = 'rotate(-32 12 12)';
       return createIcon(size, [
         { tag: 'rect', attrs: { x: '2', y: '6', width: '20', height: '12', rx: '6',

@@ -2224,14 +2224,16 @@ try {
     process.env.SEER_BATTLE_SHOTS ? path.join(ROOT, 'e2e/shots/battle') : undefined,
     process.env.SEER_CAPSULE_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a80') : undefined,
     process.env.SEER_A83_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a83') : undefined,
-    process.env.SEER_A89_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a89') : undefined);
+    process.env.SEER_A89_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a89') : undefined,
+    process.env.SEER_A93_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a93') : undefined);
   step(`A66/A67 touch and mouse pick, ${battle.introMs.toFixed(0)}ms intro, portrait and landscape combat HUD, PP/damage/log, in-session capture and victory, defeat return, camera return ${battle.cameraError.toFixed(3)}m, ${battle.battleFps.toFixed(1)} battle / ${battle.explorationFps.toFixed(1)} exploration FPS`);
   step('A69/A70 four commands, Tackle and PP, potion stock and healing, flee confirmation, swipeable capsules, all four HP rates, throw effects and shared inventory');
   step('A78 direct moves, focus-only fight button, and disabled moves during animation, enemy turns and at zero PP');
   step(`A79 unchanged battle frame and feed width, no move text overflow. Portrait columns ${battle.columnWidths.map((width) => width.toFixed(2)).join(' / ')} px`);
-  step(`A80 four byte-identical PNGs, shared sRGB texture with mipmaps, 2-triangle capture billboard, ${battle.capsuleFps.toFixed(1)} flight FPS`);
+  step(`A80 shared sRGB texture with mipmaps, 2-triangle capture billboard, ${battle.capsuleFps.toFixed(1)} flight FPS`);
   step('A83 skill, capture and item HUD fades, visible damage and capsule flight, input lock and restoration in portrait and landscape');
   step('A89 Super HP Potion restores up to 150 HP, spends one item, and matches the backpack name, icon and quantity');
+  step('A92/A93 five byte-identical capsule PNGs in order, super-tier rate and stock verified, 使用 copy');
 } finally {
   await s2.browser.close().catch(() => {});
 }

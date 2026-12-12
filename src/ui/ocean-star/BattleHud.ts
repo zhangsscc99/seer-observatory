@@ -130,10 +130,14 @@ export class BattleHud {
               <div class="os-battle-chance"><span>成功率</span><strong data-capture-rate></strong></div>
             </div>
             <div class="os-battle-capsules" role="group" aria-label="选择胶囊">
-              ${CAPSULE_IDS.map((id) => `<button type="button" class="${BUTTON}" data-capsule="${id}" aria-pressed="false">
-                <img class="os-battle-capsule-icon" src="${CAPSULE_IMAGES[id]}" width="58" height="58" alt="" draggable="false" loading="lazy" decoding="async">
-                <span class="os-battle-capsule-quantity" data-quantity></span><strong>${CAPSULES[id].name}</strong>
-              </button>`).join('')}
+              ${CAPSULE_IDS.map((id) => {
+                const capsule = CAPSULES[id];
+                const label = 'shortName' in capsule ? capsule.shortName : capsule.name;
+                return `<button type="button" class="${BUTTON}" data-capsule="${id}" aria-pressed="false" title="${capsule.name} · ${capsule.description}">
+                  <img class="os-battle-capsule-icon" src="${CAPSULE_IMAGES[id]}" width="52" height="52" alt="" draggable="false" loading="lazy" decoding="async">
+                  <span class="os-battle-capsule-quantity" data-quantity></span><strong>${label}</strong>
+                </button>`;
+              }).join('')}
             </div>
             <div class="os-battle-capture-actions">
               ${BACK}
