@@ -164,7 +164,7 @@ export class BattleSkillParticles {
 
   emit(kind: ParticleKind, count: number, origin: THREE.Vector3, spread: number, energy: number,
     lifeScale: number, floor: (x: number, z: number) => number, bias?: THREE.Vector3, vortex?: THREE.Vector3,
-    remaining = Infinity, waterY = Infinity): void {
+    remaining = Infinity, waterY = Infinity, verticalSpan = spread * 0.38): void {
     if (vortex) this.axis.copy(vortex);
     this.waterY = waterY;
     const motion = BATTLE_PARTICLE_PHYSICS[kind];
@@ -178,7 +178,7 @@ export class BattleSkillParticles {
       const x = Math.cos(angle);
       const z = Math.sin(angle);
       particle.kind = kind;
-      particle.position.set(origin.x + x * distance, origin.y + spread * random() * 0.38, origin.z + z * distance);
+      particle.position.set(origin.x + x * distance, origin.y + verticalSpan * random(), origin.z + z * distance);
       if (mist) {
         const ground = floor(particle.position.x, particle.position.z);
         particle.position.y = Math.max(ground, origin.y) + 0.055;

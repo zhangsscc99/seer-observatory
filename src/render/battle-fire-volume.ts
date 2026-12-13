@@ -28,6 +28,7 @@ export function createFireVolume(vortexSpeed: number) {
   const flow = flowTexture();
   const spine = createFireSpine(vortexSpeed);
   const material = new THREE.ShaderMaterial({
+    defines: { DETAILED_BLAZE: 0 },
     uniforms: {
       uSpine: { value: spine }, uSpineTime: { value: 0 }, uSpineMix: { value: 0 },
       uFlow: { value: flow }, uSceneDepth: { value: null }, uClip: { value: new THREE.Vector2() },
@@ -136,6 +137,13 @@ export function createFireVolume(vortexSpeed: number) {
                - wake * (0.33 * (1.0 - split) + 0.14 * crown);
           heat = jet * 0.44 + lip * (0.11 + crest * 0.79 + tail * 0.13) + fray * 0.54 + tear * 0.77 + roll.z * 0.36
                - 0.11 - h * h * 0.14 - wake * (0.20 - 0.14 * split);
+          #if DETAILED_BLAZE
+          // Hollow out the lee of each arm. Keep the leading gold lip and
+          // let fine threads stay incandescent across the cooling wake.
+          float lee = (1.0 - crest) * (1.0 - crown) * (1.0 - thread);
+          fuel -= lee * (0.23 * jet + 0.18 * wake * (1.0 - split));
+          heat += 0.18 * thread * (lip + fray) - 0.19 * lee;
+          #endif
           // A narrow, hot filament and its cooler sheath share the advected
           // turbulence. Vanishing width really opens a gap in the volume.
           float width = tongue.y * (1.0 + 0.61 * gust.z + 0.46 * roll.w);
@@ -167,6 +175,10 @@ export function createFireVolume(vortexSpeed: number) {
         float root = 1.0 - smoothstep(0.13, 0.52, h * 2.0 * uSize.y + 0.39 * roll.x + 0.18 * lace.z);
         root *= smoothstep(-0.16, 0.07, gust.y + 0.38 * roll.z - 0.23 * uColumn);
         root = smoothstep(0.17, 0.77, root);
+        #if DETAILED_BLAZE
+        // Confine the blue reaction zone to the bed even at full height.
+        root *= 1.0 - smoothstep(0.12, 0.28, h * 2.0 * uSize.y + roll.x * 0.09);
+        #endif
         // Towards the hot axis, use only the coarse advected fuel for shadowing.
         float shadow = 0.0;
         if (density > 0.001) {
@@ -224,6 +236,9 @@ export function createFireVolume(vortexSpeed: number) {
           float optical = density * opticalScale;
           // Thin the envelope close to receivers but keep a low skirt at the source.
           float base = 1.0 - smoothstep(0.0, 0.42, p.y * 2.0 * uSize.y);
+          #if DETAILED_BLAZE
+          base *= 1.0 - smoothstep(0.13, 0.31, p.y * 2.0 * uSize.y);
+          #endif
           optical *= mix(0.025 + 0.52 * base, 1.0, smoothstep(0.32, 1.35, surface - t));
           float alpha = 1.0 - exp(-optical * (1.0 + 0.86 * fire.z));
           float incoming = exp(-fire.w * length(p.xz) * 2.5);

@@ -130,7 +130,16 @@ export class OceanStarBattleEffects {
       this.move = effect;
       this.particles.reset(Math.round(frame.enemyStart.x * 701 + frame.enemyStart.z * 283));
     }
-    this.tier = tier;
+    if (this.tier !== tier) {
+      // Compile out the extra per-step work on the 14/20-step paths.
+      const detail = Number(effect === 'blazing-charge' && tier === 'high');
+      const material = this.flame.material;
+      if (material.defines.DETAILED_BLAZE !== detail) {
+        material.defines.DETAILED_BLAZE = detail;
+        material.needsUpdate = true;
+      }
+      this.tier = tier;
+    }
     this.particles.advance((elapsed - this.elapsed) / 1000, floor, effect === 'blazing-charge');
     this.elapsed = elapsed;
     if (effect === 'tackle') {
@@ -304,6 +313,7 @@ export class OceanStarBattleEffects {
     uniforms.uCool.value = cool;
     if (impactAge >= timing.hitStopMs && impactAge < burn - 260 && elapsed >= this.emitAt) {
       const vortex = blaze ? core : undefined;
+      const detailed = blaze && tier === 'high';
       this.tip.copy(core);
       this.tip.y = Math.max(floor(core.x, core.z), core.y);
       const ground = this.tip.y;
@@ -319,14 +329,19 @@ export class OceanStarBattleEffects {
       this.tip.y = ground + 0.28;
       this.emit('ember', blaze ? 12 : 13, this.tip, blaze ? 1.09 : 0.78, 1.23, frame, undefined, vortex);
       if (blaze) this.tip.y = ground + 0.09;
-      this.emit('flame', blaze ? 5 : 7, this.tip, 0.76, blaze ? 0.88 - 0.72 * cool : 0.88, frame, undefined, vortex);
+      // Late embers burn closer to the foot, with smaller, shorter tongues.
+      const skirt = detailed ? 0.76 - 0.34 * cool : 0.76;
+      this.emit('flame', blaze ? 5 : 7, this.tip, skirt, blaze ? 0.88 - 0.72 * cool : 0.88, frame, undefined, vortex);
       this.tip.y = ground + 0.28;
       this.emit('ash', 5, this.tip, 1.08, 1.08, frame, undefined, vortex);
-      this.tip.y = ground + height * 0.55;
+      // Shed smoke and hot fragments along the column, moving the source
+      // upward with the last burning knots instead of leaving a fixed puff.
+      this.tip.y = ground + height * (detailed ? 0.33 + 0.17 * cool : 0.55);
+      const span = detailed ? height * 0.34 : undefined;
       this.air.set(0, 1.46, 0);
-      this.emit('smoke', 4, this.tip, blaze ? 0.63 : 0.88, 1.12, frame, this.air, vortex);
+      this.emit('smoke', 4, this.tip, blaze ? 0.63 : 0.88, 1.12, frame, this.air, vortex, span);
       if (blaze) {
-        this.emit('cinder', 9, this.tip, 1.05, 1.26, frame, undefined, vortex);
+        this.emit('cinder', 9, this.tip, 1.05, 1.26, frame, undefined, vortex, span);
         this.tip.y = ground + height * 0.82;
         this.emit('ash', 3, this.tip, 1.18, 0.91, frame, undefined, vortex);
       }
@@ -348,7 +363,7 @@ export class OceanStarBattleEffects {
   }
 
   private emit(kind: Parameters<BattleSkillParticles['emit']>[0], count: number, point: THREE.Vector3, spread: number,
-    energy: number, frame: BattleEffectFrame, bias?: THREE.Vector3, vortex?: THREE.Vector3): void {
+    energy: number, frame: BattleEffectFrame, bias?: THREE.Vector3, vortex?: THREE.Vector3, verticalSpan?: number): void {
     const budget = BATTLE_EFFECT_QUALITY[frame.tier];
     const remaining = frame.effect === 'blazing-charge' && frame.impactAge >= 0
       ? (budget.blazeMs - frame.impactAge) / 1000 : Infinity;
@@ -356,7 +371,7 @@ export class OceanStarBattleEffects {
     // precedes the end of the volume. The per-particle reserve still applies.
     const life = vortex && kind === 'flame' ? 1 : budget.life;
     this.particles.emit(kind, Math.max(1, Math.round(count * budget.density)), point, spread, energy, life,
-      frame.floor, bias, vortex, remaining, frame.waterY);
+      frame.floor, bias, vortex, remaining, frame.waterY, verticalSpan);
   }
 }
 

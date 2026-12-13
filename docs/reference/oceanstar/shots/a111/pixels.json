@@ -1,0 +1,54 @@
+{
+  "before": {
+    "blue": {
+      "pixels": 29036,
+      "fraction": 0.2602,
+      "span90": 140,
+      "greenContrast": 1.624
+    },
+    "column": {
+      "pixels": 66388,
+      "fraction": 0.8053,
+      "span90": 401,
+      "greenContrast": 12.56
+    },
+    "sparks": {
+      "pixels": 580,
+      "fraction": 0.0069,
+      "span90": 89,
+      "greenContrast": 23.654
+    },
+    "glow": {
+      "pixels": 26014,
+      "fraction": 0.4065,
+      "span90": 182,
+      "greenContrast": 3.622
+    }
+  },
+  "after": {
+    "blue": {
+      "pixels": 1860,
+      "fraction": 0.0167,
+      "span90": 56,
+      "greenContrast": 1.884
+    },
+    "column": {
+      "pixels": 63006,
+      "fraction": 0.7643,
+      "span90": 403,
+      "greenContrast": 18.069
+    },
+    "sparks": {
+      "pixels": 353,
+      "fraction": 0.0042,
+      "span90": 170,
+      "greenContrast": 17.281
+    },
+    "glow": {
+      "pixels": 4179,
+      "fraction": 0.0653,
+      "span90": 149,
+      "greenContrast": 6.11
+    }
+  }
+}
