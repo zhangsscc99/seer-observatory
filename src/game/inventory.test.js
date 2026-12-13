@@ -302,6 +302,23 @@ var Inventory = class {
 function catchBeier(inventory, encounterId, roll = 0.5, enemyLevel = 8) {
   return inventory.capturePet({ species: "beier", encounterId, enemyLevel, capsule: "advanced-capsule" }, () => roll, 120);
 }
+test("A115 Liyayu has its own water skills and level-scaled health and speed", () => {
+  const { name, element, starter, wildLevels, skills, abilities } = PET_SPECIES.liyayu;
+  assert.equal(name, "\u5229\u7259\u9C7C");
+  assert.equal(element, "\u6C34\u7CFB");
+  assert.deepEqual(wildLevels, [11, 14]);
+  assert.deepEqual(skills.map(({ name: name2, power, pp }) => [name2, power, pp]), [
+    ["\u5229\u9F7F", 34, 30],
+    ["\u6C34\u6D41\u7A81\u88AD", 42, 25],
+    ["\u6025\u6D41\u6446\u5C3E", 50, 20],
+    ["\u6DF1\u6F5C\u6495\u54AC", 58, 15]
+  ]);
+  assert.deepEqual(petAbilitiesAtLevel("liyayu", starter.level), abilities);
+  assert.deepEqual(wildLevels.map((level) => {
+    const { \u4F53\u529B, \u901F\u5EA6 } = petAbilitiesAtLevel("liyayu", level);
+    return [\u4F53\u529B, \u901F\u5EA6];
+  }), [[46, 43], [52, 46]]);
+});
 test("each inventory starts with the same owned pets, supplies and empty records", () => {
   const { snapshot } = new Inventory();
   assert.deepEqual(snapshot.pets.map(({ id, species, level, xp, xpNext }) => ({ id, species, level, xp, xpNext })), [

@@ -15,6 +15,9 @@ interface PetProgress {
   readonly xpNext: number;
 }
 
+type PetStat = '体力' | '攻击' | '防御' | '特攻' | '特防' | '速度';
+type PetAbilities = Readonly<Record<PetStat, number>>;
+
 interface PetSpecies {
   readonly name: string;
   readonly number: string;
@@ -26,7 +29,7 @@ interface PetSpecies {
   readonly starter: PetProgress;
   readonly wildLevels?: readonly [min: number, max: number];
   readonly skills: readonly [PetSkill, PetSkill, PetSkill, PetSkill];
-  readonly abilities: Readonly<Record<string, number>>;
+  readonly abilities: PetAbilities;
 }
 
 export const BASIC_ATTACK_POWER = 32;
@@ -92,7 +95,7 @@ export interface OwnedPet extends PetProgress {
   readonly species: PetId;
   readonly nickname: string | null;
   readonly temperament: string;
-  readonly abilities: Readonly<Record<keyof typeof PET_SPECIES.yanhuohou.abilities, number>>;
+  readonly abilities: PetAbilities;
   readonly skills: readonly PetSkill[];
   readonly hp: number;
   readonly pp: readonly number[];
@@ -207,11 +210,11 @@ function itemCollection(id: InventoryItemId): 'items' | 'battleItems' {
   return STARTER_BATTLE_SUPPLIES.some((stack) => stack.id === id) ? 'battleItems' : 'items';
 }
 
-export function petAbilitiesAtLevel(species: PetId, level: number): OwnedPet['abilities'] {
+export function petAbilitiesAtLevel(species: PetId, level: number): PetAbilities {
   const definition = PET_SPECIES[species];
   const growth = level - definition.starter.level;
-  const abilities: Record<keyof OwnedPet['abilities'], number> = { ...definition.abilities };
-  for (const stat of Object.keys(abilities) as (keyof OwnedPet['abilities'])[]) {
+  const abilities: Record<PetStat, number> = { ...definition.abilities };
+  for (const stat of Object.keys(abilities) as PetStat[]) {
     abilities[stat] = Math.max(1, abilities[stat] + growth * (stat === '体力' ? 2 : 1));
   }
   return abilities;

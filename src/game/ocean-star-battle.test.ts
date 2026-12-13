@@ -60,9 +60,6 @@ test('A115 Liyayu uses species HP, skills and PP and joins the roster with each 
   const level = definition.wildLevels[1];
   const abilities = petAbilitiesAtLevel(species, level);
   const skills = definition.skills;
-  assert.equal(definition.element, '水系');
-  assert.ok(skills.length === 4 && skills.every(({ power, pp }) => power >= 30 && power <= 60 && pp > 0));
-
   for (const capsule of Object.keys(CAPSULES) as CapsuleId[]) {
     const inventory = new Inventory();
     const teamSize = inventory.snapshot.pets.length;
