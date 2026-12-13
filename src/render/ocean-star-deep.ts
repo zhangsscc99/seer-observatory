@@ -12,7 +12,7 @@ import { DeepWaterPickups } from './deep-pickups.ts';
 import { OceanStarPets } from './ocean-star-pets.ts';
 import { buildDeepSpill } from './assets/ocean-star/deep-spill.ts';
 import { createOceanStarContactShadows, type RadialContactSpec } from './assets/ocean-star/contactShadow.ts';
-import { createOceanStarGlbVariant, type LoadedGlbAsset, type OceanStarGlbId } from './assets/ocean-star/glb-loader.ts';
+import { createOceanStarGlbVariant, type GlbCalibration, type LoadedGlbAsset, type OceanStarGlbId } from './assets/ocean-star/glb-loader.ts';
 import { FAR_SHADOW_MIN_HEIGHT_M, INSTANCE_PASS_LAYER, type StaticInstanceBatch } from './assets/ocean-star/instanceVisibility.ts';
 import { buildExpanded360Horizon, buildRidgeBackdrop, type DistantBackdropMeta } from './assets/ocean-star/landmarks.ts';
 import { bakeRockCurvatureAttributes } from './assets/ocean-star/props.ts';
@@ -86,8 +86,36 @@ function makeRune(spec: DeepWaterRune): THREE.Mesh {
   return mesh;
 }
 
+const DEEP_STONE_CALIBRATION: Partial<GlbCalibration> = {
+  tint: 0xa9bdcf, satBoost: 0.64, brightness: 1.25, albedoFloor: 0.12,
+  colorMode: 'none', glowKind: 'none', glowStrength: 0, recolorCoolStrength: 0,
+};
+
+// These variants retain the catalog geometry and maps. The height-fog uniforms
+// come from the active deep scene, including when an asset also has a near batch.
+const DEEP_REEF_CALIBRATION: Partial<Record<OceanStarGlbId, Partial<GlbCalibration>>> = {
+  'coral-blue': { tint: 0x86acd2, satBoost: 0.79, brightness: 1.02, albedoFloor: 0.072 },
+  'coral-orange': { tint: 0xd6bc93, satBoost: 0.79, brightness: 1.08, albedoFloor: 0.073 },
+  'coral-pink': { tint: 0xb1a1cc, satBoost: 0.69, brightness: 1.07, albedoFloor: 0.070, sssStrength: 0.10 },
+  'coral-purple': { tint: 0x9ba5d1, satBoost: 0.74, brightness: 1.08, albedoFloor: 0.073, sssStrength: 0.11 },
+  'seaweed-green': { tint: 0x69bda5, satBoost: 0.79, brightness: 1.02, albedoFloor: 0.072 },
+  'blob-green': { tint: 0x8ebba6, satBoost: 0.75, brightness: 1.10, albedoFloor: 0.072 },
+  'mushroom-pink': { tint: 0xb4a4c9, satBoost: 0.67, brightness: 1.10, albedoFloor: 0.076, sssStrength: 0.09 },
+  starfish: { tint: 0xd7bb9c, satBoost: 0.69, brightness: 1.15, albedoFloor: 0.078 },
+  'stone-emblem': { colorMode: 'emblem-lilac', glowKind: 'cyan', glowStrength: 0.11 },
+  crystal: { tint: 0x94bccd, satBoost: 0.74, brightness: 1.07, glowKind: 'cyan', glowStrength: 0.22 },
+  'cave-crystal': { tint: 0x9bb9d7, satBoost: 0.70, brightness: 1.08, glowKind: 'cyan', glowStrength: 0.18 },
+  'cave-glow': { tint: 0x93b8ce, satBoost: 0.58, glowKind: 'cyan', glowStrength: 0.14 },
+};
+
+const REEF_DETAIL_RANGE: Partial<Record<OceanStarGlbId, number>> = {
+  'blob-green': 22, starfish: 14, 'stone-emblem': 26, 'rock-pitted-a': 45,
+  'cave-crystal': 31, 'cave-glow': 40, 'plateau-a': 49,
+  'arch-large': 50, 'arch-small': 37, 'gate-ruin': 48,
+};
+
 function buildReef(
-  root: THREE.Group, mats: OceanStarMaterials, must: (id: OceanStarGlbId) => LoadedGlbAsset,
+  root: THREE.Group, must: (id: OceanStarGlbId) => LoadedGlbAsset,
   batches: Map<THREE.InstancedMesh, StaticInstanceBatch>,
 ) {
   const groups = new Map<OceanStarGlbId, DeepReefAsset[]>();
@@ -98,18 +126,14 @@ function buildReef(
   }
   for (const [id, placements] of groups) {
     const asset = must(id);
-    const plant = id === 'seaweed-green' || id === 'coral-blue';
-    const material = createOceanStarGlbVariant(asset, mats, {
-      tint: id === 'seaweed-green' ? 0x69bda5 : plant ? 0x86acd2 : 0xa9bdcf,
-      satBoost: plant ? 0.79 : 0.64,
-      brightness: plant ? 1.02 : 1.25,
-      albedoFloor: plant ? 0.072 : 0.12,
-      colorMode: 'none', glowKind: 'none', glowStrength: 0, recolorCoolStrength: 0,
-    }, `deep-water:${id}`);
+    const lodDist = REEF_DETAIL_RANGE[id];
     const name = placements.length === 1 ? placements[0].id : `deep-${id}-instances`;
-    const batch = createSeabedBatch(root, name, asset.geometry, material, placements.map(({ pos, size, turn }) => ({
+    const batch = createSeabedBatch(root, name, asset.geometry, asset.material, placements.map(({ pos, size, turn }) => ({
       ...pos, rotY: turn, sx: size.x / asset.aspect.x, sy: size.y, sz: size.z / asset.aspect.z,
-    })), { castShadow: true, receiveShadow: true, geometryLod: true });
+    })), {
+      castShadow: lodDist === undefined, receiveShadow: true, geometryLod: lodDist === undefined ? true : undefined,
+      mainOnly: lodDist !== undefined, lodDist,
+    });
     if (batch) batches.set(batch.mesh, batch);
   }
 }
@@ -222,10 +246,18 @@ export async function buildDeepWaterScene(
   }
   addRuinArch(landmarks, rock, solidMeshes);
   for (const rune of DEEP_WATER_LANDMARKS.runes) landmarks.add(makeRune(rune));
+  const variants = new Map<OceanStarGlbId, LoadedGlbAsset>();
   const must = (id: OceanStarGlbId) => {
+    const variant = variants.get(id);
+    if (variant) return variant;
     const asset = assets.get(id);
     if (!asset) throw new Error(`Missing Ocean Star asset ${id}`);
-    return asset;
+    const material = createOceanStarGlbVariant(asset, mats, {
+      ...DEEP_STONE_CALIBRATION, ...DEEP_REEF_CALIBRATION[id],
+    }, `deep-water:${id}`);
+    const deepAsset = { ...asset, material };
+    variants.set(id, deepAsset);
+    return deepAsset;
   };
   const batches = new Map<THREE.InstancedMesh, StaticInstanceBatch>();
   const props = new THREE.Group();
@@ -235,7 +267,7 @@ export async function buildDeepWaterScene(
     const batch = createSeabedBatch(props, name, geometry, material, items, { geometryLod: true, ...options });
     if (batch) batches.set(batch.mesh, batch);
   }, (x, z, sx, sz = sx, yOffset, rotY) => contacts.push({ x, z, sx, sz, yOffset, rotY }));
-  buildReef(landmarks, mats, must, batches);
+  buildReef(landmarks, must, batches);
   buildDeepAccents(landmarks, mats, batches, contacts);
   for (const { pos, size, turn } of DEEP_WATER_LANDMARKS.reefAssets) {
     contacts.push({ x: pos.x, z: pos.z, sx: size.x * 1.22, sz: size.z * 1.22, rotY: turn });
