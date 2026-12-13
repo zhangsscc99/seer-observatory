@@ -89,7 +89,8 @@ class DeepSwimMotion implements WildPetMotion {
     const y = Math.max(maxSupportHeightAround(x, z, radius, world) + 0.24,
       pet.y + clamp(desiredY - pet.y, -speed * dt, speed * dt));
     if (Math.abs(y - pet.y) <= speed * dt + 1e-6 && petVolumeIsClear(x, y, z, radius, home.height, obstacles) &&
-      neighbors.every((other) => other === this || Math.abs(other.position.y - y) >= home.height ||
+      neighbors.every((other) => other === this || y + home.height <= other.position.y ||
+        other.position.y + other.home.height <= y ||
         Math.hypot(other.position.x - x, other.position.z - z) >= radius + other.radius)) {
       pet.x = x;
       pet.y = y;

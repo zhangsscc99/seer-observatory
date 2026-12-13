@@ -5,7 +5,7 @@ import { PET_SPECIES } from './inventory.ts';
 import { petVolumeIsClear } from './ocean-star-pets.ts';
 import {
   OCEAN_STAR, OceanStarWalker, buildCameraObstacles, buildVolumetricGodRayLayout, isSlopeWalkable, overlapsCollider, resolveCollisions,
-  supportHeightAt, worldTerrainSlopeAt,
+  supportHeightAt, worldTerrainSlopeAt, type Vec3,
 } from './ocean-star.ts';
 import { OCEAN_STAR_SCENES } from './ocean-star-scenes.ts';
 import {
@@ -174,22 +174,34 @@ test('A115 Liyayu swims above the floor, tucks and moves away on approach', () =
   const fish = school[0];
   const obstacles = buildCameraObstacles(world);
   const distantHero = { ...world.spawn, z: world.spawn.z + 4 };
-  const start = { ...fish.position };
-  for (let frame = 0; frame < 60; frame++) fish.update(distantHero, dt, world, obstacles, school);
-  assert.ok(Math.hypot(fish.position.x - start.x, fish.position.z - start.z) > 0.1);
-  assert.ok(Math.abs(fish.position.y - start.y) > 0.02);
-  assert.equal(fish.tuck, 0);
+  const starts = school.map(({ position }) => ({ ...position }));
+  const advance = (hero: Vec3, frames: number) => {
+    for (let frame = 0; frame < frames; frame++) {
+      for (const pet of school) pet.update(hero, dt, world, obstacles, school);
+      school.forEach(({ position: { x, y, z }, radius, home: { height } }, index) => {
+        assert.ok(y > supportHeightAt(x, z, world) && petVolumeIsClear(x, y, z, radius, height, obstacles));
+        for (const other of school.slice(index + 1)) {
+          const { x: ox, y: oy, z: oz } = other.position;
+          if (y + height <= oy || oy + other.home.height <= y) continue;
+          assert.ok(Math.hypot(x - ox, z - oz) >= radius + other.radius);
+        }
+      });
+    }
+  };
+  advance(distantHero, 60);
+  school.forEach(({ position, tuck }, index) => {
+    const start = starts[index];
+    assert.ok(Math.hypot(position.x - start.x, position.z - start.z, position.y - start.y) > 0.1);
+    assert.equal(tuck, 0);
+  });
+  assert.ok(Math.abs(fish.position.y - starts[0].y) > 0.02);
 
   const hero = { ...fish.position, z: fish.position.z + 0.75 };
-  for (let frame = 0; frame < 45; frame++) {
-    fish.update(hero, dt, world, obstacles, school);
-    const { x, y, z } = fish.position;
-    assert.ok(y > supportHeightAt(x, z, world) && petVolumeIsClear(x, y, z, fish.radius, fish.home.height, obstacles));
-  }
+  advance(hero, 45);
   assert.ok(fish.tuck > 0.65);
   assert.ok(Math.hypot(fish.position.x - hero.x, fish.position.z - hero.z) > 1.12);
-  for (let frame = 0; frame < 120; frame++) fish.update(distantHero, dt, world, obstacles, school);
-  assert.ok(fish.tuck < 0.02);
+  advance(distantHero, 120);
+  assert.ok(school.every(({ tuck }) => tuck < 0.02));
 });
 
 test('A82 landmark routes and sample sites are walkable', () => {
