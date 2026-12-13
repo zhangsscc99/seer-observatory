@@ -17,6 +17,7 @@ export const BATTLE_PARTICLE_PHYSICS = {
   steam: { speed: 0.81, acceleration: 1.6, drag: 2.1, turbulence: 1.3, restitution: 0, lifetime: 0.61 },
   dust: { speed: 0.52, acceleration: -0.5, drag: 0.92, turbulence: 0.8, restitution: 0, lifetime: 0.56 },
   bubble: { speed: 0.39, acceleration: 5.1, drag: 2.7, turbulence: 1.1, restitution: 0, lifetime: 0.92 },
+  stone: { speed: 3.8, acceleration: -10.8, drag: 0.91, turbulence: 0.92, restitution: 0, lifetime: 1.08 },
 } as const;
 
 const KINDS = Object.keys(BATTLE_PARTICLE_PHYSICS) as ParticleKind[];
@@ -90,7 +91,20 @@ export class BattleSkillParticles {
         float fade = 1.0 - smoothstep(0.20, 1.0, vLife.y);
         if (uClip.x > 0.0) fade *= smoothstep(0.0, 0.14, sceneZ() - 1.0 / gl_FragCoord.w);
         float halo = exp(-3.8 * r) * (1.0 - smoothstep(0.55, 1.0, r));
-        if (vLife.z > 7.5) {
+        if (vLife.z > 8.5) {
+          // Tumbling chipped basalt. Several flat faces catch the fire,
+          // with a narrow incandescent rim against the unlit silhouette.
+          float a = vLife.w + uTime * (6.0 + vLife.w);
+          vec2 p = mat2(cos(a), sin(a), -sin(a), cos(a)) * vParticle;
+          p.x *= 1.36 + 0.38 * sin(a * 1.7);
+          float cut = max(max(abs(p.y + 0.21 * p.x), abs(p.x - 0.26 * p.y)),
+                          max(0.96 * p.x + 0.74 * p.y, -0.92 * p.x - 0.61 * p.y));
+          float face = step(0.07, p.y + 0.6 * p.x) + 0.45 * step(0.3, p.x);
+          float edge = smoothstep(0.51, 0.69, cut) * max(0.0, -vParticle.x + vParticle.y);
+          vec3 stone = vec3(0.016, 0.007, 0.005) + vec3(0.17, 0.035, 0.009) * face
+                     + vec3(1.9, 0.31, 0.02) * edge;
+          gl_FragColor = vec4(stone, (1.0 - smoothstep(0.69, 0.76, cut)) * fade);
+        } else if (vLife.z > 7.5) {
           float rim = smoothstep(0.32, 0.76, r) * (1.0 - smoothstep(0.76, 1.0, r));
           vec2 offset = vParticle - vec2(-0.34, 0.49);
           float glint = exp(-17.0 * dot(offset, offset));
@@ -179,12 +193,13 @@ export class BattleSkillParticles {
       const z = Math.sin(angle);
       particle.kind = kind;
       particle.position.set(origin.x + x * distance, origin.y + spread * random() * 0.38, origin.z + z * distance);
-      if (mist) {
+      if (mist || kind === 'stone') {
         const ground = floor(particle.position.x, particle.position.z);
         particle.position.y = Math.max(ground, origin.y) + 0.055;
-        if (kind === 'dust') particle.floor = ground;
+        particle.floor = ground;
       }
       particle.velocity.set(x * outward, outward * (0.22 + random() * 0.94), z * outward);
+      if (energy < 0) particle.velocity.y = 0.12;
       if (bias) particle.velocity.add(bias);
       particle.life = lifeScale * (kind === 'ember' ? 0.26 + (motion.lifetime - 0.26) * random() ** 1.45
         : motion.lifetime * (0.52 + random() * 0.48));
@@ -194,8 +209,8 @@ export class BattleSkillParticles {
       if (vortex) {
         // A short pressure impulse precedes entrainment. Sand barely leaves the bed.
         const sand = kind === 'dust';
-        particle.radialSpeed = outward * (sand ? 3.4 : 0.47);
-        particle.orbit *= sand ? 0.55 : kind === 'smoke' ? 0.68 : 1;
+        particle.radialSpeed = outward * (sand ? 3.4 : kind === 'stone' ? 1.25 : 0.47);
+        particle.orbit *= sand ? 0.55 : kind === 'smoke' || kind === 'stone' ? 0.68 : 1;
         particle.velocity.y += energy * (sand ? 0.24 : mist ? 0.86 : kind === 'ash' ? 1.28 : 2.12) * (0.75 + random());
         particle.velocity.x = x * particle.radialSpeed - z * distance * particle.orbit;
         particle.velocity.z = z * particle.radialSpeed + x * distance * particle.orbit;
@@ -210,10 +225,11 @@ export class BattleSkillParticles {
       particle.landedAt = 0;
       if (kind === 'spark') particle.floor = floor(particle.position.x, particle.position.z);
       const size = 0.37 + random() * 0.63;
-      particle.size = kind === 'bubble' ? 0.014 + 0.037 * size ** 2 : mist ? (0.18 + 0.15 * size) * (vortex ? 0.68 : 1)
+      particle.size = kind === 'stone' ? 0.037 + 0.10 * size ** 2
+        : kind === 'bubble' ? 0.014 + 0.037 * size ** 2 : mist ? (0.18 + 0.15 * size) * (vortex ? 0.68 : 1)
         : kind === 'ash' ? 0.008 + 0.014 * size
         : kind === 'ember' ? 0.009 + 0.036 * size ** 2 : kind === 'smoke' ? (0.13 + spread * 0.58) * size
-        : kind === 'flame' ? (0.046 + spread * 0.23) * size : (0.011 + 0.020 * size) * Math.min(1.8, Math.sqrt(energy));
+        : kind === 'flame' ? (0.046 + spread * 0.23) * size * (vortex ? 0.67 : 1) : (0.011 + 0.020 * size) * Math.min(1.8, Math.sqrt(Math.abs(energy)));
     }
   }
 
@@ -245,14 +261,19 @@ export class BattleSkillParticles {
           p.radialSpeed += (slip - suction * p.radius + 0.24 * turbulence * swirl - p.radialSpeed) * (7 * STEP);
           p.radius = Math.max(0.18, p.radius + p.radialSpeed * STEP);
           const spin = Math.min(1.48, p.launchRadius / p.radius) * (1 + 0.08 * swirl);
-          p.angle += p.orbit * spin * STEP;
+          // Large chips fall back ballistically. The updraft catches light
+          // chips just after the shock front passes.
+          const stone = p.kind === 'stone';
+          const entrained = stone ? Math.min(1, Math.max(0, (p.age - 0.055) * 8)) : 1;
+          p.angle += p.orbit * spin * STEP * entrained;
           const x = this.axis.x + Math.cos(p.angle) * p.radius;
           const z = this.axis.z + Math.sin(p.angle) * p.radius;
           velocity.x = (x - position.x) / STEP;
           velocity.z = (z - position.z) / STEP;
           // In the column the updraft still carries flakes after their glow
           // dies. Free sparks outside the vortex retain their ballistic path.
-          const lift = sand ? -3.7 : ash ? 2.5 + 2.1 * temperature : p.kind === 'ember' ? 4.3 * temperature
+          const lift = stone ? Math.max(0, 20 - 160 * p.size) * entrained * temperature
+            : sand ? -3.7 : ash ? 2.5 + 2.1 * temperature : p.kind === 'ember' ? 4.3 * temperature
             : p.kind === 'cinder' ? 8.2 + 1.8 * temperature : 0;
           velocity.y += (lift + acceleration * buoyancy + Math.sin(flow * 1.23) * turbulence * 0.58
             - velocity.y * (drag + (ash ? 1.2 : 0))) * STEP;
@@ -263,12 +284,13 @@ export class BattleSkillParticles {
           velocity.multiplyScalar(1 - STEP * drag);
         }
         position.addScaledVector(velocity, STEP);
-        if (p.kind === 'dust') {
+        if (p.kind === 'dust' || p.kind === 'stone') {
           if (p.age >= p.floorCheck) {
             p.floor = floor(position.x, position.z);
             p.floorCheck = p.age + 0.075;
           }
           if (position.y < p.floor + 0.016) {
+            if (p.kind === 'stone') p.life = p.age;
             position.y = p.floor + 0.016;
             velocity.y = 0;
             p.orbit *= 0.94;

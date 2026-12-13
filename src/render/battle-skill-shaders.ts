@@ -84,14 +84,33 @@ export function createShockMaterial(): THREE.ShaderMaterial {
 
 export function createImpactMaterial(color: THREE.ColorRepresentation): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 }, uColor: { value: new THREE.Color(color) } },
+    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 }, uColor: { value: new THREE.Color(color) },
+      uVortex: { value: 0 } },
     vertexShader: surfaceVertex,
     fragmentShader: /* glsl */ `
       ${SURFACE}
       ${BATTLE_NOISE_GLSL}
       uniform vec3 uColor;
+      uniform float uVortex;
       void main() {
         float r = length(vLocal.xz);
+        if (uVortex > 0.0) {
+          // Fold two advancing tongues into the wet sand. Skew the angular
+          // coordinate across the annulus to leave curved, torn wakes.
+          float angle = atan(vLocal.z, vLocal.x) - uVortex + 3.9 * (r - 0.8);
+          vec2 flow = vec2(cos(angle), sin(angle));
+          float surge = battleNoise(vec3(flow * 5.4, r * 11.0 - uTime * 5.0));
+          float fray = battleNoise(vec3(flow * 13.0, r * 28.0 - uTime * 9.0) + 1.9 * surge);
+          float ridge = r - 0.80 + flow.x * flow.y * 0.12 + (surge - 0.5) * 0.20;
+          float burn = 1.0 - smoothstep(0.008, 0.125, abs(ridge + (fray - 0.5) * 0.098));
+          float peel = 1.0 - smoothstep(0.002, 0.06, abs(ridge + 0.14 - 0.08 * fray));
+          float heat = max(burn, peel * surge) * (0.52 + 0.86 * fray);
+          vec3 flame = mix(vec3(0.17, 0.004, 0.001), vec3(2.8, 0.12, 0.004), smoothstep(0.0, 0.56, heat));
+          flame += vec3(1.9, 2.31, 0.34) * smoothstep(0.52, 1.06, heat);
+          float edge = smoothstep(0.52, 0.62, r) * (1.0 - smoothstep(0.91, 1.0, r));
+          gl_FragColor = vec4(flame, uOpacity * edge * min(1.0, 0.24 + 1.8 * heat + 0.28 * surge));
+          return;
+        }
         float n = battleNoise(vec3(normalize(vLocal.xz) * 10.0, uTime * 5.0));
         float head = exp(-42.0 * abs(r - 0.91 + (n - 0.5) * 0.034));
         float after = exp(-25.0 * abs(r - 0.78 + (n - 0.5) * 0.08));

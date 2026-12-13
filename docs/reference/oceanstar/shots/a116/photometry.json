@@ -1,0 +1,82 @@
+{
+  "612": {
+    "p99": 238.94,
+    "highPct": 15.67,
+    "darkPct": 13.08,
+    "confirmedPct": 13.08,
+    "lower": {
+      "greenRed": 0.6941,
+      "warmWidthPct": 15.81
+    },
+    "middle": {
+      "greenRed": 0.66,
+      "warmWidthPct": 17.47
+    },
+    "crown": {
+      "greenRed": 0.5506,
+      "warmWidthPct": 9.18
+    }
+  },
+  "676": {
+    "p99": 238.22,
+    "highPct": 16.18,
+    "darkPct": 9.68,
+    "confirmedPct": 9.68,
+    "lower": {
+      "greenRed": 0.7059,
+      "warmWidthPct": 17.94
+    },
+    "middle": {
+      "greenRed": 0.6653,
+      "warmWidthPct": 21.51
+    },
+    "crown": {
+      "greenRed": 0.6235,
+      "warmWidthPct": 15.8
+    }
+  },
+  "743": {
+    "p99": 238.01,
+    "highPct": 15.84,
+    "darkPct": 12.97,
+    "confirmedPct": 12.97,
+    "lower": {
+      "greenRed": 0.6824,
+      "warmWidthPct": 17.39
+    },
+    "middle": {
+      "greenRed": 0.6588,
+      "warmWidthPct": 21.57
+    },
+    "crown": {
+      "greenRed": 0.5613,
+      "warmWidthPct": 14.41
+    }
+  },
+  "912": {
+    "p99": 230.34,
+    "highPct": 7.28,
+    "darkPct": 37.42,
+    "confirmedPct": 35.42,
+    "lower": {
+      "greenRed": 0.6364,
+      "warmWidthPct": 11.46
+    },
+    "middle": {
+      "greenRed": 0.6235,
+      "warmWidthPct": 16.3
+    },
+    "crown": {
+      "greenRed": 0.451,
+      "warmWidthPct": 6.44
+    }
+  },
+  "lossless": {
+    "p99": 238.08,
+    "highPct": 16.02
+  },
+  "brightDetail": {
+    "4": 2.362,
+    "24": 6.234
+  }
+}

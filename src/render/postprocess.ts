@@ -8,7 +8,7 @@
 // -> SMAAPass (high) -> OutputPass (CAS, ACES + sRGB) -> FXAAShader (medium)
 // with three selectable quality presets.
 import * as THREE from 'three';
-import type { BattleIntro } from '../game/ocean-star-battle.ts';
+import { FIRE_SKILL_TIMING, type BattleIntro } from '../game/ocean-star-battle.ts';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -208,6 +208,7 @@ const SsaoCompositeFragment = /* glsl */ `
     #endif
     uniform sampler2D tSceneColor;
     uniform float uAoEnabled;
+    uniform vec2 uBlazeExposure;
     varying vec2 vUv;
 
     void main() {
@@ -220,6 +221,15 @@ const SsaoCompositeFragment = /* glsl */ `
         vec3 indigo = base.rgb * vec3(0.46, 0.49, 0.56) + vec3(0.010, 0.016, 0.028);
         base.rgb = mix(base.rgb, indigo, evaluateAO(vUv, depth));
         #endif
+      }
+      // Expose for the burning column before compositing it. Distant scenery
+      // falls into shadow. Preserve the foreground, hit rays and lit wet bed.
+      if (uBlazeExposure.y > 0.0) {
+        float behind = sampleViewZ(vUv) - uBlazeExposure.x;
+        float far = smoothstep(-0.35, 2.6, behind);
+        float light = smoothstep(0.8, 2.1, base.r - base.b) * (1.0 - smoothstep(0.9, 2.5, behind));
+        float exposure = mix(0.41, 0.997, far) * (1.0 - light);
+        base.rgb *= 1.0 - exposure * uBlazeExposure.y;
       }
       gl_FragColor = base;
     }
@@ -240,6 +250,7 @@ class SceneAndSSAOPass extends Pass {
   readonly lastSceneInfo = { calls: 0, triangles: 0 };
   renderFire?: (renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, depth: THREE.DepthTexture) => boolean;
   aoScale = 1;
+  readonly blazeExposure = new THREE.Vector2();
 
   constructor(
     public scene: THREE.Scene,
@@ -260,6 +271,7 @@ class SceneAndSSAOPass extends Pass {
         uProjScale: { value: new THREE.Vector2() },
         uInvProjScale: { value: new THREE.Vector2() },
         uAoEnabled: { value: 1 },
+        uBlazeExposure: { value: this.blazeExposure },
         uAoStrength: { value: 0.56 },
         uAoRadius: { value: 0.82 },
       },
@@ -890,7 +902,7 @@ class OceanStarOutputPass extends OutputPass {
         if (uBattleHeat > 0.0) {
           float edge = max(abs(centered.x) * 1.92, abs(centered.y) * 1.85);
           float warmth = uBattleHeat * smoothstep(0.51, 1.0, edge);
-          vec3 red = min(vec3(1.0), gl_FragColor.rgb * vec3(1.05, 0.57, 0.37) + vec3(0.55, 0.09, 0.02));
+          vec3 red = min(vec3(1.0), gl_FragColor.rgb * vec3(1.05, 0.57, 0.37) + vec3(0.085, 0.013, 0.002));
           gl_FragColor.rgb = mix(gl_FragColor.rgb, red, warmth);
         }
         if (uDeepWaterGrade) {
@@ -1050,12 +1062,18 @@ export class OceanStarPostPipeline {
   setFireRefraction(light?: THREE.Vector4, time = 0): void {
     const uniforms = this.colorGradePass.uniforms;
     const center: THREE.Vector4 = uniforms.uFireView.value;
+    this.sceneSsaoPass.blazeExposure.set(0, 0);
     if (!light?.w) {
       center.w = 0;
       return;
     }
     center.set(light.x, light.y - 0.16, light.z, 1).applyMatrix4(this.camera.matrixWorldInverse);
     center.w = Math.min(1, light.w * 0.25);
+    if (this.getBattleHeat() > 0) {
+      const { impactMs, hitStopMs } = FIRE_SKILL_TIMING['blazing-charge'];
+      const rise = THREE.MathUtils.smoothstep(time * 1000 - impactMs, 0, hitStopMs);
+      this.sceneSsaoPass.blazeExposure.set(-center.z, rise * THREE.MathUtils.smoothstep(light.w, 0.15, 4.3));
+    }
     const projection = this.camera.projectionMatrix.elements;
     uniforms.uFireProjection.value.set(1 / projection[0], 1 / projection[5], time);
   }
