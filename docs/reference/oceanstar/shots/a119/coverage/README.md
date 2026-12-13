@@ -44,6 +44,6 @@ SEER_DEEP_OUT=data/a119-light node scripts/measure-deep-content.mjs
 
 ## 区域像素参考
 
-[与 A119 之前两区画面的差异](previous-regions.json) 保留 51 个预设及 85 个中档缩放比较。旧参考为浅水 `84ad513` 与深水 `5682e49`。旧版遮挡和岩石明暗发生变化，15 个固定预设及 29 个中档缩放比较超过旧参考的逐像素门槛。变化最大的是深水台阶，固定预设中最多 16.65% 的像素差超过 8/255。可用 `SEER_REGIONS_PRE_A119=1 node scripts/measure-regions.mjs` 复查。
+[与 A119 之前两区画面的差异](../pixels/pre-a119-regions.json) 保留 51 个预设及 85 个中档缩放比较。旧参考为浅水 `84ad513` 与深水 `5682e49`。旧版遮挡和岩石明暗发生变化，15 个固定预设及 29 个中档缩放比较超过旧参考的逐像素门槛。变化最大的是深水台阶，固定预设中最多 16.65% 的像素差超过 8/255。可用 `SEER_REGIONS_PRE_A119=1 node scripts/measure-regions.mjs` 复查。
 
 两区区域回归参考现在固定在渲染提交 `aeb8b98`。像素阈值、相机、缩放和帧率要求保持原值。区域回归检查后续变化，A119 本身的交付判据由上面的原版对照与 A81 亮度检查验证。
