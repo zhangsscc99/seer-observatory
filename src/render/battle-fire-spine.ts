@@ -25,7 +25,7 @@ const tongues = [
 // Additional pitch above the original 11.6 rad spiral. Tighten the last turn
 // into a low, nearly horizontal lip instead of ending in two upright prongs.
 function twist(h: number) {
-  return -8.9 * h - 2.65 * smoothstep((h - 0.77) / 0.23);
+  return -8.9 * h - 1.84 * smoothstep((h - 0.72) / 0.28);
 }
 
 export function createFireSpine(speed: number) {
@@ -50,13 +50,13 @@ export function createFireSpine(speed: number) {
     for (let i = 0; i < SLICES; ++i) {
       const h = i / (SLICES - 1);
       const waist = smoothstep((h - 0.32) / 0.20) * (1 - smoothstep((h - 0.52) / 0.31));
-      const crown = smoothstep((h - 0.646) / 0.30);
+      const crown = smoothstep((h - 0.624) / 0.29);
       const lip = smoothstep((h - 0.82) / 0.17);
       const bend = smoothstep(h / 0.38) * (1 - crown * 0.77);
       const pulse = Math.sin(t * 12.2 - 18 * h);
-      const throat = 0.355 + 0.17 * Math.exp(-16 * h) + 0.021 * pulse;
-      const fan = throat + waist * (0.025 + 0.08 * shoulder)
-        + crown * (0.31 + 0.195 * bloom) + 0.134 * lip;
+      const throat = 0.322 + 0.203 * Math.exp(-16 * h) + 0.021 * pulse;
+      const fan = throat + waist * (0.042 + 0.085 * shoulder)
+        + crown * (0.34 + 0.209 * bloom) + 0.044 * lip;
       const j = row + i * 4;
       data[j] = half(bend * (0.077 * Math.cos(sway - 6.4 * h) + 0.025 * pulse));
       data[j + 1] = half(bend * (0.084 * Math.sin(sway - 5.9 * h + 1.8) + 0.027 * Math.sin(t * 15.1 - h)));
