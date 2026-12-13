@@ -205,12 +205,21 @@ export class OceanStarBattleEffects {
     const seconds = elapsed / 1000;
     const burn = battleBurnMs(blaze ? 'blazing-charge' : 'flame-wheel', tier);
     const trailMs = (blaze ? 218 : 192) * life;
+    if (blaze && rush < 0 && elapsed >= this.emitAt) {
+      // Negative radial impulse draws the first sparks and sand into the
+      // caster's feet. These particles never bind to the target's vortex.
+      this.tip.copy(playerStart);
+      this.tip.y = floor(playerStart.x, playerStart.z) + 0.035;
+      this.emit('dust', 2, this.tip, 0.53, -3.8, frame);
+      this.emit('ember', 3, this.tip, 0.48, -1.4, frame);
+      this.emitAt = Math.min(elapsed + 62, timing.windupMs);
+    }
     if (rush > 0 && impactAge < trailMs) {
       const alpha = smoothstep(rush / 0.52) * (1 - smoothstep(impactAge / trailMs));
       const end = Math.min(1, rush);
       const tail = Math.min(end, history);
       const turn = blaze ? smoothstep((elapsed - timing.impactMs + 30) / 108) : 0;
-      this.ribbon.update(ribbon, 3, blaze ? 0.38 : 0.31, alpha, seconds, false, sideways, (t, point) => {
+      this.ribbon.update(ribbon, blaze ? 2 : 3, blaze ? 0.38 : 0.31, alpha, seconds, false, sideways, (t, point) => {
         const offset = rushDistance(end - (1 - t) * tail, travel);
         point.copy(playerStart).addScaledVector(axis, -offset);
         point.y = THREE.MathUtils.lerp(playerStart.y, player.y, t) + 0.27 + Math.sin(t * Math.PI) * 0.16;
@@ -249,8 +258,14 @@ export class OceanStarBattleEffects {
     }
     if (!this.released) {
       this.tip.copy(this.shell.position);
-      this.emit('spark', blaze ? 116 : 94, this.tip, 0.23, blaze ? 1.44 : 1.27, frame);
+      this.emit('spark', blaze ? 84 : 94, this.tip, 0.23, blaze ? 1.44 : 1.27, frame);
       this.emit('smoke', blaze ? 12 : 10, this.tip, 0.71, 0.8, frame);
+      if (blaze) {
+        this.tip.copy(frame.enemyStart);
+        this.tip.y = floor(this.tip.x, this.tip.z);
+        this.emit('dust', 18, this.tip, 0.64, 2.35, frame, undefined, frame.enemyStart);
+        this.emit('stone', 14, this.tip, 0.83, 1.05, frame, undefined, frame.enemyStart);
+      }
       this.released = true;
     }
     this.updateRing(frame, blaze ? 2.55 : 2.87, (blaze ? 710 : 548) * life, blaze ? 0xff5833 : 0xffa44b);
@@ -278,13 +293,23 @@ export class OceanStarBattleEffects {
     const flicker = 0.91 + (0.06 * Math.sin(seconds * 26) + 0.03 * Math.sin(seconds * 49))
       * (blaze ? 1 - smoothstep(release / 180) : 1);
     this.light.set(core.x, core.y + 0.92, core.z, (blaze ? 7.8 : 5.2) * flicker * strength);
+    if (blaze) {
+      // Move the existing source with the brighter arm. The wet bed, shells
+      // and coral already use receiver normals and inverse-square falloff.
+      const phase = seconds * VORTEX_SPEED - 1.65;
+      const orbit = 0.36 * outward * (1 - cool);
+      this.light.x += orbit * Math.cos(phase);
+      this.light.z += orbit * Math.sin(phase);
+      this.light.y += 0.12 * Math.sin(2 * phase);
+    }
     this.flame.visible = opacity > 0;
     if (!this.flameHeight) this.flameHeight = blaze ? Math.max(4.5, frame.camera.position.distanceTo(core) * 1.36) : 3.46;
     this.flameRadius = blaze ? 0.54 : 1.02;
     const uniforms = this.flame.material.uniforms;
     const rise = smoothstep((impactAge + 36) / (blaze ? CREST_MS + 36 : 159));
     const height = this.flameHeight * (0.2 + 0.8 * rise) * (blaze ? 1 + release * 0.00009 : 1 - 0.78 * cool);
-    const radius = this.flameRadius * (0.42 + 0.58 * outward) * (blaze ? 2.06 : 2.18 * (1 - 0.5 * cool));
+    const expansion = blaze && tier === 'high' ? 1 + 0.105 * outward : 1;
+    const radius = this.flameRadius * (0.42 + 0.58 * outward) * (blaze ? 2.06 * expansion : 2.18 * (1 - 0.5 * cool));
     this.flame.position.copy(core);
     this.flame.position.y += height * 0.5 - 0.08;
     this.flame.scale.set(radius, height * 0.5, radius);
@@ -296,9 +321,9 @@ export class OceanStarBattleEffects {
     uniforms.uColumn.value = Number(blaze);
     uniforms.uSpin.value = blaze ? seconds * VORTEX_SPEED : 0;
     if (blaze) {
-      // Blend the moving filaments into the rising release ribbons after the crest.
+      // Keep the shoulder and crown. Detach the last filaments as the fuel runs out.
       uniforms.uSpineTime.value = spineTime(impactAge);
-      uniforms.uSpineMix.value = 1 - smoothstep(release / 200);
+      uniforms.uSpineMix.value = tier === 'high' ? 1 - smoothstep((release - 285) / 320) : 0;
     }
     uniforms.uShear.value = Math.min(0.52, impactAge * 0.001 * VORTEX_SPEED * 0.092);
     uniforms.uCool.value = cool;
@@ -317,7 +342,11 @@ export class OceanStarBattleEffects {
         this.emit('steam', 6, this.tip, radius, 0.78, frame, undefined, vortex);
       }
       this.tip.y = ground + 0.28;
-      this.emit('ember', blaze ? 12 : 13, this.tip, blaze ? 1.09 : 0.78, 1.23, frame, undefined, vortex);
+      this.emit('ember', blaze ? 10 : 13, this.tip, blaze ? 1.09 : 0.78, 1.23, frame, undefined, vortex);
+      if (blaze && impactAge < 515) {
+        this.tip.y = ground;
+        this.emit('stone', 2, this.tip, 1.18, 0.94, frame, undefined, vortex);
+      }
       if (blaze) this.tip.y = ground + 0.09;
       this.emit('flame', blaze ? 5 : 7, this.tip, 0.76, blaze ? 0.88 - 0.72 * cool : 0.88, frame, undefined, vortex);
       this.tip.y = ground + 0.28;
@@ -326,8 +355,9 @@ export class OceanStarBattleEffects {
       this.air.set(0, 1.46, 0);
       this.emit('smoke', 4, this.tip, blaze ? 0.63 : 0.88, 1.12, frame, this.air, vortex);
       if (blaze) {
-        this.emit('cinder', 9, this.tip, 1.05, 1.26, frame, undefined, vortex);
-        this.tip.y = ground + height * 0.82;
+        this.emit('cinder', 5, this.tip, 1.05, 1.26, frame, undefined, vortex);
+        this.tip.y = ground + height * 0.79;
+        this.emit('cinder', 4, this.tip, 1.42, 0.97, frame, undefined, vortex);
         this.emit('ash', 3, this.tip, 1.18, 0.91, frame, undefined, vortex);
       }
       this.emitAt = elapsed + 82;
@@ -342,9 +372,12 @@ export class OceanStarBattleEffects {
     const meters = radius * (0.16 + 0.84 * (1 - (1 - t) ** 2.2));
     this.ring.position.set(enemyStart.x, floor(enemyStart.x, enemyStart.z) + 0.075, enemyStart.z);
     this.ring.scale.setScalar(meters);
+    const blaze = frame.effect === 'blazing-charge';
+    this.ring.material.blending = blaze ? THREE.NormalBlending : THREE.AdditiveBlending;
+    this.ring.material.uniforms.uVortex.value = blaze ? elapsed * VORTEX_SPEED / 1000 : 0;
     this.ring.material.uniforms.uColor.value.setHex(color);
     this.ring.material.uniforms.uTime.value = elapsed / 1000;
-    this.ring.material.uniforms.uOpacity.value = 0.92 * (1 - smoothstep(t));
+    this.ring.material.uniforms.uOpacity.value = blaze ? 1 - smoothstep((t - 0.46) / 0.54) : 0.92 * (1 - smoothstep(t));
   }
 
   private emit(kind: Parameters<BattleSkillParticles['emit']>[0], count: number, point: THREE.Vector3, spread: number,

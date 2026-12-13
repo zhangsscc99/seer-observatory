@@ -61,120 +61,130 @@ export function createFireVolume(vortexSpeed: number) {
         return textureLod(uFlow, (p + 0.5) / 32.0, 0.0) - 0.5;
       }
 
-      // As in fire-spell, separate fuel coverage from heat. Pull the thin
-      // reaction fronts from the same trilinear taps as the large curls.
-      vec4 combustion(vec3 p) {
+      // Density and temperature are separate. In the vortex, W is the fraction
+      // of extinction due to soot. The wheel retains its original shadow term.
+      vec4 vortex(vec3 p) {
         float h = p.y;
-        float r = length(p.xz);
-        float crown = smoothstep(0.62, 0.98, h);
+        if (h < 0.0 || h > 1.0) return vec4(0.0);
+        vec4 spine = spineAt(h, 0.0);
+        vec2 xz = (p.xz - spine.xy) / spine.z;
+        float wall = length(xz);
+        float crown = smoothstep(0.64, 0.92, h);
+        float edge = smoothstep(0.68, 1.31, wall);
+        float filament = 0.0, ignition = 0.0;
+        if (uSpineMix > 0.0 && wall > 0.83 && h < 0.91) {
+          vec4 joint = spineAt(h, 0.5);
+          ignition = joint.w;
+          float width = joint.z * uSpineMix * 0.83;
+          float gap = length(p.xz - spine.xy - joint.xy);
+          filament = (1.0 - smoothstep(0.0, max(0.001, width), gap)) * smoothstep(0.0, 0.05, width);
+        }
+        if (wall > 1.62 && filament <= 0.0) return vec4(0.0);
+
+        // Backtrace the updraft in the rotating frame. The slow outer skin
+        // peels off the hot lip. Noise is elongated along the rising spiral.
+        // Fan out individual tongues across the rim, away from the spiral
+        // tangent. The two arms reach the lip at different heights.
+        float angle = uSpin - h * 11.6 + spine.w - uShear * edge;
+        angle += crown * (edge - 0.5) * 1.73;
+        vec2 axis = vec2(cos(angle), sin(angle));
+        vec2 d = vec2(dot(xz, axis), dot(xz, vec2(-axis.y, axis.x))) / max(wall, 0.01);
+        float lead = 2.0 * d.x * d.y;
+        // Stretch high frequencies through the thin reaction sheet. A radial
+        // slice must not advance one whole noise cell between march samples.
+        vec3 q = vec3(d.x, h * 7.3 - uTime * 3.4, d.y);
+        q.xz += 0.44 * xz / max(wall, 0.62);
+        q.y += 0.14 * edge + 0.19 * q.x;
+        vec4 gust = noise3d(q * vec3(1.72, 1.82, 1.72));
+        q.xz += gust.xz * 0.36 + vec2(-q.z, q.x) * (0.27 * gust.y + 0.095 * lead);
+        vec4 roll = noise3d(q * vec3(3.6, 4.6, 3.6) + 1.59 * gust.xyz);
+        vec4 lace = noise3d(q * vec3(8.8, 10.6, 8.8) + 1.82 * roll.xyz);
+        // Fade unresolved ripples on the fast, grazing outer rim.
+        float eddy = gust.z * 0.83 + (roll.x * 0.51 + lace.z * 0.26) * (1.0 - 0.52 * edge);
+        float tear = gust.w * 0.59 + roll.y * 0.69 + lace.w * 0.32;
+        float thread = 1.0 - smoothstep(0.01, 0.13, abs(roll.x + lace.y * 0.54 + gust.z * 0.42));
+
+        // The two crest heights differ. Curl their outer edges back in opposite
+        // directions, splitting the downwind skirt without losing the hot front.
+        float rim = smoothstep(0.77, 1.0, h + 0.037 * d.x);
+        float radial = wall + eddy * (0.40 + 0.51 * crown) - crown * (0.06 * lead + 0.085 * d.x)
+                     + rim * (0.08 + 0.15 * lead);
+        float phase = d.x * d.x - d.y * d.y + 0.21 * d.x + eddy * (1.25 + 2.1 * crown);
+        float front = smoothstep(-0.02, 1.12, phase + 0.24 * lead);
+        float wake = smoothstep(-0.98, 0.46, phase - 0.83 * lead);
+        float split = smoothstep(-0.17, 0.16, tear + 0.18 * gust.x - 0.3 * uCool);
+        float lip = 1.0 - smoothstep(0.045, 0.27, abs(radial - 0.87 - 0.075 * lead));
+        float spur = 1.0 - smoothstep(0.018, 0.19, abs(radial - 1.18 - 0.18 * gust.x));
+        // A neck opens behind the front before the detached tip loses heat.
+        float sheet = lip * (0.555 - 0.385 * crown + front + wake * (0.12 + 0.46 * split));
+        float fringe = spur * wake * (0.15 + 0.76 * split);
+        float flame = max(max(sheet, fringe), filament * (0.37 + 0.31 * split));
+        float groove = smoothstep(0.06, 0.36, abs(fract(q.y * 0.72 + 0.28 * q.x + gust.y * 0.23) - 0.5));
+        float fuel = flame + (0.52 * tear + 0.12 * thread) * smoothstep(0.0, 0.23, flame)
+                   - uCool * (0.46 + 0.40 * (1.0 - split) + 1.32 * uCool * (1.0 - groove));
+        float reaction = smoothstep(0.16, 0.55, fuel);
+        float heat = lip * (0.284 + 0.419 * front + 0.154 * wake - 0.16 * crown * (1.0 - front)) + fringe * 0.78 + filament * (0.30 + 0.34 * ignition)
+                   + 0.76 * tear + 0.285 * thread + 0.26 * roll.z
+                   - 0.13 * h - 0.14 * crown - 0.32 * uCool - 0.057 * (1.0 - smoothstep(0.59, 0.765, uTime));
+
+        // A billowing, optically thick core intercepts the far arm. Let the
+        // forward reaction sheet replace soot, never add light through it.
+        float soot = (1.0 - smoothstep(0.51, 1.14, radial + gust.y * 0.30))
+                   * (0.89 + 0.52 * gust.w) * (1.0 - 0.76 * uCool);
+        soot *= 1.0 - reaction;
+        float density = reaction + soot;
+        float tip = smoothstep(0.85, 1.0, h - min(0.0, tear * 0.46 - 0.094 * d.x - 0.08 * lead));
+        // A hot windward rim feeds cooler red folds below the cap.
+        heat += 0.256 * (1.0 - front) * lip * smoothstep(0.23, 0.43, h) * (1.0 - crown);
+        // The plume keeps shedding thin smoke at its high-water mark.
+        // Its envelope rises with the box while the irregular flame tips erode.
+        density = max(density * (1.0 - tip), 0.17 * soot * (1.0 - smoothstep(0.96, 1.0, h)));
+        density *= smoothstep(0.0, 0.014, h) * (1.0 - 0.42 * uCool * h);
+        density *= 1.0 - smoothstep(0.88, 1.0, length(p.xz));
+        float contact = (1.0 - smoothstep(0.04, 0.15, h * 2.0 * uSize.y)) * reaction * 0.27;
+        return vec4(density, heat, contact, soot / max(0.001, reaction + soot));
+      }
+
+      vec4 combustion(vec3 p) {
+        if (uColumn > 0.5) return vortex(p);
+        float h = p.y, r = length(p.xz);
         float fan = 0.50 + h * 0.71;
         vec3 q = p;
-        vec3 tongue = vec3(1.0, 0.0, 0.0);
-        float crest = 0.0, tail = 0.0, wall = 0.0, wake = 0.0, edge = 0.0, strand = 0.0;
-        q.y = h * mix(2.35, 7.3, uColumn) - uTime * 3.1;
-        if (uColumn > 0.5) {
-          // Fire Pro's vortex separates lift from spin. Backtrace in a
-          // co-rotating frame, +X towards +Z. Negative pitch reads as rising.
-          if (h < 0.0 || h > 1.0) return vec4(0.0);
-          vec4 spine = vec4(0.0, 0.0, 0.445 + 0.135 * exp(-10.0 * h) + 0.49 * crown * crown, 0.0);
-          if (uSpineMix > 0.0) {
-            spine = mix(spine, spineAt(h, 0.0), uSpineMix);
-            vec4 joint = spineAt(h, 0.5);
-            tongue = vec3(length(joint.xy - (p.xz - spine.xy)), joint.z * uSpineMix, joint.w);
-          }
-          p.xz -= spine.xy;
-          fan = spine.z;
-          wall = length(p.xz) / fan;
-          if (wall > 1.62 && tongue.x > tongue.y * 1.55) return vec4(0.0);
-          edge = smoothstep(0.51, 1.12, wall);
-          float angle = uSpin - h * 11.6 + 1.06 * crown - uShear * edge + spine.w;
-          vec2 axis = vec2(cos(angle), sin(angle));
-          q.xz = vec2(dot(p.xz, axis), dot(p.xz, vec2(-axis.y, axis.x)));
-          // Hot gas accelerates out of the throat. Ambient water slows the skin.
-          q.y -= (1.0 - edge) * (0.31 * uTime + 0.42 * h * h);
-        }
+        q.y = h * 2.35 - uTime * 3.1;
         q.xz /= fan;
-        float freq = mix(1.65, 1.0, uColumn);
-        vec3 coarse = q * vec3(freq, 1.0, freq) * 1.62;
+        vec3 coarse = q * vec3(1.65, 1.0, 1.65) * 1.62;
         vec4 gust = noise3d(coarse);
-        if (uColumn > 0.5) {
-          // Fold two unequal streamers around the updraft. Broad wake,
-          // sharp leading lip. Unit-vector products avoid the atan seam.
-          vec2 d = q.xz / max(0.01, wall);
-          float wave = d.x * d.x - d.y * d.y + 0.23 * d.x;
-          float lead = 2.0 * d.x * d.y;
-          float band = wave + 0.58 * gust.x;
-          crest = smoothstep(0.34 + 0.25 * crown, 1.08, band + lead * 0.38);
-          tail = smoothstep(-0.56, 0.81, band - lead * 0.94);
-          wake = edge * (1.0 - crest);
-          strand = smoothstep(0.29, 0.92, -lead + gust.x * 0.48) * (1.0 - crown);
-          // Stagger the two tips. Unwind the backs into thin, outward curling spurs.
-          wall -= crown * (0.09 * d.x + 0.12 * lead);
-          q.xz += gust.xz * 0.29 + vec2(-q.z, q.x) * (0.31 * gust.y + 0.24 * lead);
-        } else {
-          q.xz += (0.34 + h * 0.67) * gust.xz;
-          q.xz += vec2(-q.z, q.x) * (0.68 * gust.y + 0.45 * sin(q.y * 2.7 + uTime));
-        }
-        vec3 detail = q * vec3(freq, 1.0, freq);
+        q.xz += (0.34 + h * 0.67) * gust.xz;
+        q.xz += vec2(-q.z, q.x) * (0.68 * gust.y + 0.45 * sin(q.y * 2.7 + uTime));
+        vec3 detail = q * vec3(1.65, 1.0, 1.65);
         vec4 roll = noise3d(detail * vec3(4.4, 2.8, 4.4) + gust.xyz * 1.28);
         vec4 lace = noise3d(detail * vec3(12.8, 6.6, 12.8) + roll.xyz * 1.92);
         float thread = 1.0 - smoothstep(0.014, 0.115, abs(roll.x + lace.y * 0.52 + gust.z * 0.26));
         float tear = roll.y * 0.86 + lace.w * 0.51;
-        float fuel;
-        float heat;
-        if (uColumn > 0.5) {
-          float radial = wall + gust.z * 0.23 + roll.w * 0.15;
-          float lip = 1.0 - smoothstep(0.045, 0.36 - 0.13 * crown, abs(radial - 0.93 + 0.09 * crest));
-          float jet = (1.0 - smoothstep(0.09, 0.68, radial)) * (1.0 - crown);
-          // Advected cuts are confined to the trailing sheet. Keep the gold lip continuous.
-          float split = smoothstep(-0.18, 0.20, gust.w + roll.y + lace.w * 0.38);
-          float sheet = lip * (0.07 + crest * 0.91 + tail * (0.56 - crown * 0.22));
-          // The peeling sheet can outlive the neck joining it to the hot front.
-          float fray = strand * (1.0 - smoothstep(0.02, 0.21, abs(radial - 1.24 - gust.x * 0.35)));
-          sheet += fray * (0.36 + 0.48 * split);
-          fuel = max(jet * 0.78, sheet) + 0.37 * gust.w + 0.57 * tear + 0.12 * thread
-               - wake * (0.33 * (1.0 - split) + 0.14 * crown);
-          heat = jet * 0.44 + lip * (0.11 + crest * 0.79 + tail * 0.13) + fray * 0.54 + tear * 0.77 + roll.z * 0.36
-               - 0.11 - h * h * 0.14 - wake * (0.20 - 0.14 * split);
-          // A narrow, hot filament and its cooler sheath share the advected
-          // turbulence. Vanishing width really opens a gap in the volume.
-          float width = tongue.y * (1.0 + 0.61 * gust.z + 0.46 * roll.w);
-          if (tongue.x < width) {
-            float filament = (1.0 - smoothstep(0.0, width, tongue.x)) * smoothstep(0.0, 0.044, width);
-            float jetFuel = filament * (1.48 + tear + 0.42 * thread);
-            heat = mix(heat, tongue.z + filament * 0.47 + tear * 0.95, smoothstep(0.04, 0.47, filament));
-            fuel = max(fuel, jetFuel);
-          }
-          // The gaps ride the same rising flow as the gold ribbons. Break
-          // their necks before the tips cool, leaving the hottest knots aloft.
-          float seam = fract(q.y * 0.78 + 0.24 * q.x + gust.y * 0.21);
-          float gap = (1.0 - crown * crown) * (1.0 - smoothstep(0.04, 0.24, abs(seam - 0.5)));
-          fuel -= uCool * (0.20 + 0.20 * h + 0.63 * (1.0 - split) + 1.55 * uCool * gap);
-          heat -= uCool * h * 0.18;
-        } else {
-          vec2 cell = fract(detail.xz * 2.25 + 0.5 + roll.xz * 0.40 + lace.xy * 0.12) - 0.5;
-          float ridge = 1.0 - length(cell) * 2.5;
-          fuel = 0.52 - length(q.xz) * 0.86 - h * 0.53 + gust.w * 1.26 + tear + ridge * 0.56;
-          heat = fuel * 1.27 - 0.31 - h * 0.29 + 0.4 * roll.z;
-          fuel += 0.11 * thread;
-        }
-        float density = smoothstep(0.09 + 0.17 * uColumn, 0.39 + 0.20 * uColumn, fuel);
-        density *= 1.0 - uColumn * uCool * h * 0.55;
-        // Stretch the last torn tips into the space above the old crest.
-        float tip = mix(0.88 + gust.y * 0.14, 0.965, uColumn * uCool);
-        density *= smoothstep(0.0, 0.016, h) * (1.0 - smoothstep(tip, 1.0, h));
-        density *= 1.0 - smoothstep(0.78 + 0.10 * uColumn, 1.0, r);
+        vec2 cell = fract(detail.xz * 2.25 + 0.5 + roll.xz * 0.40 + lace.xy * 0.12) - 0.5;
+        float ridge = 1.0 - length(cell) * 2.5;
+        float fuel = 0.52 - length(q.xz) * 0.86 - h * 0.53 + gust.w * 1.26 + tear + ridge * 0.56;
+        float heat = fuel * 1.27 - 0.31 - h * 0.29 + 0.4 * roll.z;
+        float density = smoothstep(0.09, 0.39, fuel + 0.11 * thread);
+        density *= smoothstep(0.0, 0.016, h) * (1.0 - smoothstep(0.88 + gust.y * 0.14, 1.0, h));
+        density *= 1.0 - smoothstep(0.78, 1.0, r);
         float root = 1.0 - smoothstep(0.13, 0.52, h * 2.0 * uSize.y + 0.39 * roll.x + 0.18 * lace.z);
-        root *= smoothstep(-0.16, 0.07, gust.y + 0.38 * roll.z - 0.23 * uColumn);
-        root = smoothstep(0.17, 0.77, root);
-        // Towards the hot axis, use only the coarse advected fuel for shadowing.
+        root *= smoothstep(-0.16, 0.07, gust.y + 0.38 * roll.z);
         float shadow = 0.0;
         if (density > 0.001) {
-          // Reuse the local advected field on the 14/20-step paths.
-          float inner = uColumn > 0.5 && uSteps <= 20 ? gust.w : noise3d(coarse * vec3(0.68, 1.0, 0.68)).w;
+          float inner = noise3d(coarse * vec3(0.68, 1.0, 0.68)).w;
           shadow = smoothstep(-0.18, 0.32, inner + 0.48 - 0.52 * r / fan - h * 0.16);
         }
-        return vec4(density, heat + 0.32 * thread - 0.21 * uCool, root, shadow);
+        return vec4(density, heat + 0.32 * thread - 0.21 * uCool, smoothstep(0.17, 0.77, root), shadow);
+      }
+
+      vec3 blackbody(float heat, float soot, float contact) {
+        vec3 red = mix(vec3(0.21, 0.008, 0.0001), vec3(2.02, 0.034, 0.0006), smoothstep(0.025, 0.49, heat));
+        vec3 fire = red + vec3(1.38, 1.75, 0.009) * smoothstep(0.536, 0.94, heat)
+                        + vec3(0.31, 0.65, 0.055) * smoothstep(0.86, 1.0, heat);
+        fire = mix(fire, vec3(0.012, 0.82, 1.63), contact);
+        vec3 scatter = vec3(0.028, 0.003, 0.002) * (0.32 + 0.68 * heat);
+        return mix(fire, scatter, soot);
       }
 
       void main() {
@@ -206,11 +216,11 @@ export function createFireVolume(vortexSpeed: number) {
         end = min(end, surface);
         float jitter = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584))));
         // Oblique views through the crown have the longest strides.
-        float spread = 0.10 + 0.66 * uColumn * smoothstep(0.28, 0.88, abs(ray.y));
+        float spread = 0.10 + uColumn * (0.045 + 0.48 * smoothstep(0.28, 0.88, abs(ray.y)));
         float t = start + ds * (0.5 + spread * (jitter - 0.5));
         float nearDistance = uClip.x / viewCos;
         vec3 invSize = 1.0 / uSize;
-        float opticalScale = ds * 7.6 / uSize.x;
+        float opticalScale = ds * mix(7.6, 11.2, uColumn) / uSize.x;
         vec3 radiance = vec3(0.0);
         float trans = 1.0;
         for (int i = 0; i < uSteps; ++i, t += ds) {
@@ -225,16 +235,21 @@ export function createFireVolume(vortexSpeed: number) {
           // Thin the envelope close to receivers but keep a low skirt at the source.
           float base = 1.0 - smoothstep(0.0, 0.42, p.y * 2.0 * uSize.y);
           optical *= mix(0.025 + 0.52 * base, 1.0, smoothstep(0.32, 1.35, surface - t));
+          if (uColumn > 0.5) optical *= mix(0.10, 1.0, smoothstep(0.73, 1.43, surface - t));
           float alpha = 1.0 - exp(-optical * (1.0 + 0.86 * fire.z));
-          float incoming = exp(-fire.w * length(p.xz) * 2.5);
-          float heat = clamp(fire.y, 0.0, 1.0);
-          // Blackbody-style ramp (three.js volume fire), plus a separate blue reaction zone.
-          vec3 emission = mix(vec3(0.24,0.002,0.001), vec3(2.38,0.105,0.002), smoothstep(0.0,0.53,heat));
-          emission += vec3(1.66,1.93,0.31) * smoothstep(0.46,0.98,heat);
-          emission += vec3(0.55,0.6,0.41) * smoothstep(0.87,1.0,heat);
-          emission = mix(emission, vec3(0.002,0.84,2.92) + heat * vec3(0.08,1.31,1.55), fire.z);
-          vec3 scatter = vec3(0.48,0.078,0.005) * incoming * (1.0 - heat) * (1.0 - fire.z);
-          radiance += trans * alpha * (emission + scatter);
+          if (uColumn > 0.5) {
+            radiance += trans * alpha * blackbody(clamp(fire.y, 0.0, 1.0), fire.w, fire.z);
+          } else {
+            float incoming = exp(-fire.w * length(p.xz) * 2.5);
+            float heat = clamp(fire.y, 0.0, 1.0);
+            // Blackbody-style ramp (three.js volume fire), plus a separate blue reaction zone.
+            vec3 emission = mix(vec3(0.24,0.002,0.001), vec3(2.38,0.105,0.002), smoothstep(0.0,0.53,heat));
+            emission += vec3(1.66,1.93,0.31) * smoothstep(0.46,0.98,heat);
+            emission += vec3(0.55,0.6,0.41) * smoothstep(0.87,1.0,heat);
+            emission = mix(emission, vec3(0.002,0.84,2.92) + heat * vec3(0.08,1.31,1.55), fire.z);
+            vec3 scatter = vec3(0.48,0.078,0.005) * incoming * (1.0 - heat) * (1.0 - fire.z);
+            radiance += trans * alpha * (emission + scatter);
+          }
           trans *= 1.0 - alpha;
           if (trans < 0.015) break;
         }

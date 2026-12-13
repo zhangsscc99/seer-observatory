@@ -22,6 +22,12 @@ const tongues = [
   { root: 0.635, reach: 0.274, period: 0.729, peak: 0.179, phase: 4.6, arm: 0 },
 ];
 
+// Additional pitch above the original 11.6 rad spiral. Tighten the last turn
+// into a low, nearly horizontal lip instead of ending in two upright prongs.
+function twist(h: number) {
+  return -8.9 * h - 1.84 * smoothstep((h - 0.72) / 0.28);
+}
+
 export function createFireSpine(speed: number) {
   const fieldSize = FRAMES * SLICES * 4;
   const data = new Uint16Array(2 * fieldSize);
@@ -36,21 +42,27 @@ export function createFireSpine(speed: number) {
     const row = frame * SLICES * 4;
     const t = frame / HZ;
     const spin = (t + timing.impactMs / 1000) * speed;
-    const inhale = Math.sin(TAU * (t - 0.213) / 0.557);
-    const sway = t * 8.8;
-    // First field: lateral position X/Z, wall radius, twist offset.
+    // The lower shoulder opens in the player framing before the full crown rolls
+    // over. Both remain expanded during release. Only the small eddies advect.
+    const shoulder = smoothstep((t - 0.085) / 0.14);
+    const bloom = smoothstep((t - 0.135) / 0.15);
+    const sway = t * 7.3;
     for (let i = 0; i < SLICES; ++i) {
       const h = i / (SLICES - 1);
-      const crown = smoothstep((h - 0.62) / 0.36);
-      const bend = smoothstep(h / 0.55) * (1 - crown * 0.64);
-      const pulse = Math.sin(t * 13.8 - 5.4 * h);
-      const throat = 0.431 + 0.149 * Math.exp(-10 * h) + (0.067 * pulse + 0.035 * inhale) * smoothstep(h * 7);
-      const fan = throat + crown * crown * (0.405 + 0.209 * inhale);
+      const waist = smoothstep((h - 0.32) / 0.20) * (1 - smoothstep((h - 0.52) / 0.31));
+      const crown = smoothstep((h - 0.624) / 0.29);
+      const lip = smoothstep((h - 0.82) / 0.17);
+      const bend = smoothstep(h / 0.38) * (1 - crown * 0.77);
+      const pulse = Math.sin(t * 12.2 - 18 * h);
+      const throat = 0.355 + 0.17 * Math.exp(-16 * h) + 0.021 * pulse
+        - 0.033 * smoothstep((h - 0.22) / 0.12);
+      const fan = throat + waist * (0.042 + 0.085 * shoulder)
+        + crown * (0.34 + 0.209 * bloom) + 0.044 * lip;
       const j = row + i * 4;
-      data[j] = half(bend * (0.120 * Math.cos(sway - 2.6 * h) + 0.035 * pulse));
-      data[j + 1] = half(bend * (0.145 * Math.sin(sway - 2.9 * h + 1.8) + 0.035 * Math.sin(t * 15.1 - h)));
+      data[j] = half(bend * (0.077 * Math.cos(sway - 6.4 * h) + 0.025 * pulse));
+      data[j + 1] = half(bend * (0.084 * Math.sin(sway - 5.9 * h + 1.8) + 0.027 * Math.sin(t * 15.1 - h)));
       data[j + 2] = half(fan);
-      data[j + 3] = half(0.28 * pulse + crown * (0.27 * inhale - 0.12));
+      data[j + 3] = half(twist(h) + 0.22 * pulse - 0.13 * waist);
     }
 
     // Second field: local X/Z, filament radius, heat. Shortening the
@@ -68,7 +80,7 @@ export function createFireSpine(speed: number) {
       }
       const length = reach * (0.30 + 0.57 * growth + 0.13 * split);
       // The rolling core overtakes the denser outer lobe as it breaks free.
-      const angle = spin - root * 11.6 + arm - 0.48 - 0.58 * Math.sin(TAU * (age - 0.06));
+      const angle = spin - root * 11.6 + twist(root) + arm - 0.48 - 0.58 * Math.sin(TAU * (age - 0.06));
       const dx = Math.cos(angle), dz = Math.sin(angle);
       for (let i = Math.ceil(root * (SLICES - 1)); i < (root + reach) * (SLICES - 1); i++) {
         const s = (i / (SLICES - 1) - root) / length;

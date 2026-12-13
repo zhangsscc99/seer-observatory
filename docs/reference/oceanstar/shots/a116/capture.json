@@ -1,0 +1,623 @@
+{
+  "chrome": "158.0.8127.108",
+  "frames": {
+    "180": {
+      "height": 0,
+      "diameter": 0,
+      "ringRadius": 0,
+      "stones": 0,
+      "airborne": 0,
+      "particles": 15
+    },
+    "376": {
+      "height": 0,
+      "diameter": 0,
+      "ringRadius": 0,
+      "stones": 0,
+      "airborne": 0,
+      "particles": 80
+    },
+    "426": {
+      "height": 2.247106719871854,
+      "diameter": 0.934416,
+      "ringRadius": 0.408,
+      "stones": 14,
+      "airborne": 0,
+      "particles": 219
+    },
+    "493": {
+      "height": 4.882225716780005,
+      "diameter": 1.1843880003429155,
+      "ringRadius": 0.8276744677277509,
+      "stones": 14,
+      "airborne": 14,
+      "particles": 216
+    },
+    "576": {
+      "height": 8.274333759722873,
+      "diameter": 1.8910554239692805,
+      "ringRadius": 1.2792364222088186,
+      "stones": 16,
+      "airborne": 14,
+      "particles": 258
+    },
+    "593": {
+      "height": 8.622524820732481,
+      "diameter": 2.0400987929011265,
+      "ringRadius": 1.3625625975601,
+      "stones": 16,
+      "airborne": 15,
+      "particles": 255
+    },
+    "609": {
+      "height": 8.764058938963153,
+      "diameter": 2.168962471598979,
+      "ringRadius": 1.4381800750296023,
+      "stones": 16,
+      "airborne": 16,
+      "particles": 251
+    },
+    "612": {
+      "height": 8.76786706632894,
+      "diameter": 2.1914223476964487,
+      "ringRadius": 1.4520566549356457,
+      "stones": 16,
+      "airborne": 16,
+      "particles": 251
+    },
+    "626": {
+      "height": 8.778914578832515,
+      "diameter": 2.28728371802112,
+      "ringRadius": 1.5155595685969723,
+      "stones": 16,
+      "airborne": 16,
+      "particles": 249
+    },
+    "643": {
+      "height": 8.792329415443998,
+      "diameter": 2.379601162103787,
+      "ringRadius": 1.589904748527415,
+      "stones": 16,
+      "airborne": 16,
+      "particles": 244
+    },
+    "659": {
+      "height": 8.80495514401951,
+      "diameter": 2.436451065299729,
+      "ringRadius": 1.6571232112042957,
+      "stones": 18,
+      "airborne": 16,
+      "particles": 288
+    },
+    "676": {
+      "height": 8.818369980630994,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 1.7256373075620617,
+      "stones": 18,
+      "airborne": 18,
+      "particles": 284
+    },
+    "693": {
+      "height": 8.831784817242477,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 1.7911790773431757,
+      "stones": 18,
+      "airborne": 18,
+      "particles": 283
+    },
+    "709": {
+      "height": 8.84441054581799,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 1.8501702116097363,
+      "stones": 18,
+      "airborne": 18,
+      "particles": 278
+    },
+    "726": {
+      "height": 8.857825382429473,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 1.9100064691432663,
+      "stones": 18,
+      "airborne": 18,
+      "particles": 273
+    },
+    "743": {
+      "height": 8.871240219040958,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 1.9669380373961594,
+      "stones": 20,
+      "airborne": 18,
+      "particles": 320,
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)"
+    },
+    "759": {
+      "height": 8.883865947616473,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.0178892047983017,
+      "stones": 20,
+      "airborne": 20,
+      "particles": 313
+    },
+    "776": {
+      "height": 8.897280784227956,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.069252979846877,
+      "stones": 20,
+      "airborne": 20,
+      "particles": 308
+    },
+    "793": {
+      "height": 8.910695620839437,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.117786663562135,
+      "stones": 20,
+      "airborne": 20,
+      "particles": 306
+    },
+    "809": {
+      "height": 8.923321349414952,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.1609045474188426,
+      "stones": 20,
+      "airborne": 20,
+      "particles": 303
+    },
+    "810": {
+      "height": 8.92411045745092,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.16351751272633,
+      "stones": 20,
+      "airborne": 20,
+      "particles": 303
+    },
+    "826": {
+      "height": 8.936736186026435,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.204023320885101,
+      "stones": 22,
+      "airborne": 20,
+      "particles": 348
+    },
+    "843": {
+      "height": 8.950151022637918,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.244395416126037,
+      "stones": 22,
+      "airborne": 22,
+      "particles": 347
+    },
+    "859": {
+      "height": 8.96277675121343,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.279911190080482,
+      "stones": 22,
+      "airborne": 22,
+      "particles": 345
+    },
+    "876": {
+      "height": 8.976191587824916,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.315040794569069,
+      "stones": 22,
+      "airborne": 22,
+      "particles": 339
+    },
+    "893": {
+      "height": 8.9896064244364,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.347518708974852,
+      "stones": 22,
+      "airborne": 22,
+      "particles": 333
+    },
+    "909": {
+      "height": 9.002232153011912,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.375695746529079,
+      "stones": 24,
+      "airborne": 22,
+      "particles": 374
+    },
+    "912": {
+      "height": 9.00459947711982,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.3807234731936755,
+      "stones": 24,
+      "airborne": 22,
+      "particles": 374
+    },
+    "926": {
+      "height": 9.015646989623395,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.40312984685232,
+      "stones": 24,
+      "airborne": 23,
+      "particles": 368
+    },
+    "943": {
+      "height": 9.029061826234878,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.428023215880735,
+      "stones": 24,
+      "airborne": 23,
+      "particles": 355
+    },
+    "959": {
+      "height": 9.041687554810393,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.4491694153670895,
+      "stones": 23,
+      "airborne": 23,
+      "particles": 347
+    },
+    "976": {
+      "height": 9.055102391421874,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.4692551074098916,
+      "stones": 23,
+      "airborne": 23,
+      "particles": 341
+    },
+    "993": {
+      "height": 9.068517228033357,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.4869347122361107,
+      "stones": 23,
+      "airborne": 23,
+      "particles": 380
+    },
+    "1009": {
+      "height": 9.081142956608874,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.5014242756502565,
+      "stones": 22,
+      "airborne": 21,
+      "particles": 374
+    },
+    "1026": {
+      "height": 9.094557793220357,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.514590890353802,
+      "stones": 22,
+      "airborne": 21,
+      "particles": 364
+    },
+    "1043": {
+      "height": 9.10797262983184,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.5255255136404093,
+      "stones": 20,
+      "airborne": 20,
+      "particles": 357
+    },
+    "1059": {
+      "height": 9.120598358407353,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.5338441171740858,
+      "stones": 20,
+      "airborne": 20,
+      "particles": 345
+    },
+    "1062": {
+      "height": 9.122965682515261,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.5351966201642435,
+      "stones": 20,
+      "airborne": 20,
+      "particles": 345
+    },
+    "1076": {
+      "height": 9.134013195018836,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.540667804029121,
+      "stones": 20,
+      "airborne": 20,
+      "particles": 386
+    },
+    "1093": {
+      "height": 9.14742803163032,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.5455158337918733,
+      "stones": 19,
+      "airborne": 19,
+      "particles": 375
+    },
+    "1109": {
+      "height": 9.160053760205832,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.5483891638014633,
+      "stones": 19,
+      "airborne": 19,
+      "particles": 366
+    },
+    "1126": {
+      "height": 9.173468596817315,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.5498188446771626,
+      "stones": 19,
+      "airborne": 19,
+      "particles": 356
+    },
+    "1143": {
+      "height": 9.1868834334288,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 18,
+      "airborne": 18,
+      "particles": 346
+    },
+    "1159": {
+      "height": 9.199509162004315,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 18,
+      "airborne": 18,
+      "particles": 388
+    },
+    "1176": {
+      "height": 9.212923998615796,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 17,
+      "airborne": 17,
+      "particles": 373
+    },
+    "1193": {
+      "height": 9.22633883522728,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 17,
+      "airborne": 17,
+      "particles": 367
+    },
+    "1209": {
+      "height": 9.238964563802794,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 17,
+      "airborne": 16,
+      "particles": 360
+    },
+    "1212": {
+      "height": 9.241331887910702,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 17,
+      "airborne": 16,
+      "particles": 360
+    },
+    "1226": {
+      "height": 9.252379400414277,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 17,
+      "airborne": 16,
+      "particles": 344
+    },
+    "1243": {
+      "height": 9.265794237025759,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 17,
+      "airborne": 15,
+      "particles": 379
+    },
+    "1259": {
+      "height": 9.278419965601273,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 15,
+      "airborne": 14,
+      "particles": 367
+    },
+    "1276": {
+      "height": 9.291834802212758,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 15,
+      "airborne": 13,
+      "particles": 352
+    },
+    "1293": {
+      "height": 9.305249638824241,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 14,
+      "airborne": 12,
+      "particles": 345
+    },
+    "1309": {
+      "height": 9.317875367399754,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 12,
+      "airborne": 11,
+      "particles": 338
+    },
+    "1312": {
+      "height": 9.320242691507662,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 12,
+      "airborne": 11,
+      "particles": 338
+    },
+    "1326": {
+      "height": 9.331290204011237,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 11,
+      "airborne": 10,
+      "particles": 378
+    },
+    "1343": {
+      "height": 9.34470504062272,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 11,
+      "airborne": 9,
+      "particles": 372
+    },
+    "1359": {
+      "height": 9.357330769198233,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 10,
+      "airborne": 9,
+      "particles": 363
+    },
+    "1376": {
+      "height": 9.370745605809716,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 9,
+      "airborne": 9,
+      "particles": 353
+    },
+    "1393": {
+      "height": 9.3841604424212,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 9,
+      "airborne": 9,
+      "particles": 345
+    },
+    "1409": {
+      "height": 9.396786170996714,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 9,
+      "airborne": 9,
+      "particles": 389
+    },
+    "1412": {
+      "height": 9.399153495104624,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 9,
+      "airborne": 9,
+      "particles": 389
+    },
+    "1426": {
+      "height": 9.4102010076082,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 8,
+      "airborne": 8,
+      "particles": 375
+    },
+    "1443": {
+      "height": 9.42361584421968,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 8,
+      "airborne": 7,
+      "particles": 370
+    },
+    "1459": {
+      "height": 9.436241572795195,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 7,
+      "airborne": 7,
+      "particles": 361
+    },
+    "1476": {
+      "height": 9.449656409406678,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 6,
+      "airborne": 5,
+      "particles": 351
+    },
+    "1493": {
+      "height": 9.463071246018162,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 0,
+      "stones": 5,
+      "airborne": 5,
+      "particles": 387
+    },
+    "1509": {
+      "height": 0,
+      "diameter": 0,
+      "ringRadius": 0,
+      "stones": 5,
+      "airborne": 5,
+      "particles": 374
+    },
+    "1512": {
+      "height": 0,
+      "diameter": 0,
+      "ringRadius": 0,
+      "stones": 5,
+      "airborne": 5,
+      "particles": 374
+    },
+    "1526": {
+      "height": 0,
+      "diameter": 0,
+      "ringRadius": 0,
+      "stones": 5,
+      "airborne": 5,
+      "particles": 366
+    },
+    "1543": {
+      "height": 0,
+      "diameter": 0,
+      "ringRadius": 0,
+      "stones": 5,
+      "airborne": 4,
+      "particles": 356
+    },
+    "1559": {
+      "height": 0,
+      "diameter": 0,
+      "ringRadius": 0,
+      "stones": 5,
+      "airborne": 4,
+      "particles": 351
+    },
+    "1662": {
+      "height": 0,
+      "diameter": 0,
+      "ringRadius": 0,
+      "stones": 2,
+      "airborne": 2,
+      "particles": 288
+    },
+    "1836": {
+      "height": 0,
+      "diameter": 0,
+      "ringRadius": 0,
+      "stones": 0,
+      "airborne": 0,
+      "particles": 0
+    },
+    "land-612": {
+      "height": 5.918085614734524,
+      "diameter": 2.1914223476964487,
+      "ringRadius": 1.4520566549356457,
+      "stones": 16,
+      "airborne": 16,
+      "particles": 251
+    },
+    "land-743": {
+      "height": 5.987859844132244,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 1.9669380373961594,
+      "stones": 20,
+      "airborne": 18,
+      "particles": 320,
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)"
+    },
+    "land-912": {
+      "height": 6.077873926332356,
+      "diameter": 2.4584040000000003,
+      "ringRadius": 2.3807234731936755,
+      "stones": 24,
+      "airborne": 22,
+      "particles": 374
+    }
+  }
+}
