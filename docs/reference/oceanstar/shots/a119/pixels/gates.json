@@ -1,0 +1,1269 @@
+{
+  "renderer": "aeb8b98",
+  "baseline": "5edb680",
+  "gates": {
+    "types": "pass",
+    "bundles": "pass",
+    "unit": "pass",
+    "build": "pass",
+    "smoke": "pass",
+    "switch": "pass",
+    "quick": "pass",
+    "look": "pass",
+    "brightness": "pass",
+    "fps": "pass",
+    "regions": "pass"
+  },
+  "fps": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "browser": "158.0.8127.108",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "clock": "unpaced RAF with GPU readback",
+    "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)",
+    "thresholds": {
+      "low": {
+        "fps": 120
+      },
+      "medium": {
+        "fps": 90
+      },
+      "high": {
+        "fps": 60,
+        "p95Ms": 16.7
+      }
+    },
+    "tiers": {
+      "low": {
+        "minFps": 183.75617609990684,
+        "maxP95Ms": 7.299999952316284
+      },
+      "medium": {
+        "minFps": 155.903240126341,
+        "maxP95Ms": 7.899999976158142
+      },
+      "high": {
+        "minFps": 127.99911342267221,
+        "maxP95Ms": 9
+      }
+    },
+    "measurements": [
+      {
+        "tier": "low",
+        "region": "spawn",
+        "fps": 184.63073852051346,
+        "p95Ms": 7.199999928474426,
+        "calls": 143,
+        "tris": 1068737
+      },
+      {
+        "tier": "low",
+        "region": "coral-forest",
+        "fps": 186.32507069631953,
+        "p95Ms": 7.100000023841858,
+        "calls": 135,
+        "tris": 888589
+      },
+      {
+        "tier": "low",
+        "region": "sand-plain",
+        "fps": 188.67924528301887,
+        "p95Ms": 7.100000023841858,
+        "calls": 129,
+        "tris": 599585
+      },
+      {
+        "tier": "low",
+        "region": "cliff",
+        "fps": 183.75617609990684,
+        "p95Ms": 7.299999952316284,
+        "calls": 141,
+        "tris": 692705
+      },
+      {
+        "tier": "low",
+        "region": "cave",
+        "fps": 192.04085030295985,
+        "p95Ms": 6.899999976158142,
+        "calls": 134,
+        "tris": 680393
+      },
+      {
+        "tier": "low",
+        "region": "terrace",
+        "fps": 209.2003773347829,
+        "p95Ms": 6.5,
+        "calls": 97,
+        "tris": 581425
+      },
+      {
+        "tier": "low",
+        "region": "terrace-cave",
+        "fps": 220.98833981121598,
+        "p95Ms": 6,
+        "calls": 138,
+        "tris": 723001
+      },
+      {
+        "tier": "low",
+        "region": "terrace-approach",
+        "fps": 214.28967968146236,
+        "p95Ms": 6,
+        "calls": 153,
+        "tris": 783809
+      },
+      {
+        "tier": "low",
+        "region": "terrace-summit",
+        "fps": 243.1847204453956,
+        "p95Ms": 5.5,
+        "calls": 66,
+        "tris": 340961
+      },
+      {
+        "tier": "low",
+        "region": "outer-reef",
+        "fps": 229.43169823594795,
+        "p95Ms": 6,
+        "calls": 110,
+        "tris": 597045
+      },
+      {
+        "tier": "low",
+        "region": "deep-entry",
+        "fps": 231.39670385775912,
+        "p95Ms": 5.700000047683716,
+        "calls": 144,
+        "tris": 383060
+      },
+      {
+        "tier": "low",
+        "region": "deep-canyon",
+        "fps": 229.17707120684537,
+        "p95Ms": 5.799999952316284,
+        "calls": 168,
+        "tris": 403652
+      },
+      {
+        "tier": "low",
+        "region": "deep-stairs",
+        "fps": 210.75984470327234,
+        "p95Ms": 5.800000071525574,
+        "calls": 191,
+        "tris": 440630
+      },
+      {
+        "tier": "low",
+        "region": "deep-arch",
+        "fps": 230.45313193220608,
+        "p95Ms": 5.699999928474426,
+        "calls": 191,
+        "tris": 470746
+      },
+      {
+        "tier": "low",
+        "region": "deep-columns",
+        "fps": 260.93715301946685,
+        "p95Ms": 5,
+        "calls": 125,
+        "tris": 301006
+      },
+      {
+        "tier": "low",
+        "region": "deep-fissure",
+        "fps": 260.73449461543527,
+        "p95Ms": 5.100000023841858,
+        "calls": 126,
+        "tris": 288518
+      },
+      {
+        "tier": "low",
+        "region": "deep-fungi",
+        "fps": 260.2374875083736,
+        "p95Ms": 5.100000023841858,
+        "calls": 119,
+        "tris": 304258
+      },
+      {
+        "tier": "medium",
+        "region": "spawn",
+        "fps": 179.36226749572427,
+        "p95Ms": 6.899999976158142,
+        "calls": 159,
+        "tris": 1121453
+      },
+      {
+        "tier": "medium",
+        "region": "coral-forest",
+        "fps": 179.87009381398695,
+        "p95Ms": 6.800000071525574,
+        "calls": 151,
+        "tris": 951321
+      },
+      {
+        "tier": "medium",
+        "region": "sand-plain",
+        "fps": 194.88090611035128,
+        "p95Ms": 6.600000023841858,
+        "calls": 130,
+        "tris": 391179
+      },
+      {
+        "tier": "medium",
+        "region": "cliff",
+        "fps": 174.5539177634037,
+        "p95Ms": 7.100000023841858,
+        "calls": 150,
+        "tris": 623639
+      },
+      {
+        "tier": "medium",
+        "region": "cave",
+        "fps": 179.5511221945137,
+        "p95Ms": 6.899999976158142,
+        "calls": 150,
+        "tris": 722033
+      },
+      {
+        "tier": "medium",
+        "region": "terrace",
+        "fps": 206.2198569792764,
+        "p95Ms": 6.200000047683716,
+        "calls": 97,
+        "tris": 489745
+      },
+      {
+        "tier": "medium",
+        "region": "terrace-cave",
+        "fps": 166.78672356177177,
+        "p95Ms": 7.899999976158142,
+        "calls": 159,
+        "tris": 751175
+      },
+      {
+        "tier": "medium",
+        "region": "terrace-approach",
+        "fps": 155.903240126341,
+        "p95Ms": 7.700000047683716,
+        "calls": 168,
+        "tris": 773261
+      },
+      {
+        "tier": "medium",
+        "region": "terrace-summit",
+        "fps": 192.39299179164615,
+        "p95Ms": 6.5,
+        "calls": 88,
+        "tris": 406615
+      },
+      {
+        "tier": "medium",
+        "region": "outer-reef",
+        "fps": 195.74137740083555,
+        "p95Ms": 6.399999976158142,
+        "calls": 117,
+        "tris": 520985
+      },
+      {
+        "tier": "medium",
+        "region": "deep-entry",
+        "fps": 207.28260267687415,
+        "p95Ms": 6.300000071525574,
+        "calls": 153,
+        "tris": 385963
+      },
+      {
+        "tier": "medium",
+        "region": "deep-canyon",
+        "fps": 197.54730593132433,
+        "p95Ms": 6.399999976158142,
+        "calls": 189,
+        "tris": 453111
+      },
+      {
+        "tier": "medium",
+        "region": "deep-stairs",
+        "fps": 176.94697137083634,
+        "p95Ms": 6.899999976158142,
+        "calls": 226,
+        "tris": 634215
+      },
+      {
+        "tier": "medium",
+        "region": "deep-arch",
+        "fps": 202.3393757995588,
+        "p95Ms": 6.199999928474426,
+        "calls": 208,
+        "tris": 530865
+      },
+      {
+        "tier": "medium",
+        "region": "deep-columns",
+        "fps": 223.4791770701804,
+        "p95Ms": 6,
+        "calls": 135,
+        "tris": 271683
+      },
+      {
+        "tier": "medium",
+        "region": "deep-fissure",
+        "fps": 225.935383593531,
+        "p95Ms": 5.700000047683716,
+        "calls": 130,
+        "tris": 266223
+      },
+      {
+        "tier": "medium",
+        "region": "deep-fungi",
+        "fps": 221.9016975450513,
+        "p95Ms": 5.899999976158142,
+        "calls": 120,
+        "tris": 266765
+      },
+      {
+        "tier": "high",
+        "region": "spawn",
+        "fps": 139.93780542351885,
+        "p95Ms": 8.700000047683716,
+        "calls": 177,
+        "tris": 1287392
+      },
+      {
+        "tier": "high",
+        "region": "coral-forest",
+        "fps": 148.64939819376787,
+        "p95Ms": 8.100000023841858,
+        "calls": 178,
+        "tris": 1136890
+      },
+      {
+        "tier": "high",
+        "region": "sand-plain",
+        "fps": 150.61742067865939,
+        "p95Ms": 8.100000023841858,
+        "calls": 168,
+        "tris": 833816
+      },
+      {
+        "tier": "high",
+        "region": "cliff",
+        "fps": 140.67346035302154,
+        "p95Ms": 8.5,
+        "calls": 185,
+        "tris": 954616
+      },
+      {
+        "tier": "high",
+        "region": "cave",
+        "fps": 142.0959147405707,
+        "p95Ms": 8.300000071525574,
+        "calls": 178,
+        "tris": 1018752
+      },
+      {
+        "tier": "high",
+        "region": "terrace",
+        "fps": 175.14687949875199,
+        "p95Ms": 6.899999976158142,
+        "calls": 139,
+        "tris": 754506
+      },
+      {
+        "tier": "high",
+        "region": "terrace-cave",
+        "fps": 145.60956704299457,
+        "p95Ms": 8.100000023841858,
+        "calls": 185,
+        "tris": 989004
+      },
+      {
+        "tier": "high",
+        "region": "terrace-approach",
+        "fps": 127.99911342267221,
+        "p95Ms": 9,
+        "calls": 192,
+        "tris": 996192
+      },
+      {
+        "tier": "high",
+        "region": "terrace-summit",
+        "fps": 166.92546583409515,
+        "p95Ms": 7.299999952316284,
+        "calls": 147,
+        "tris": 721168
+      },
+      {
+        "tier": "high",
+        "region": "outer-reef",
+        "fps": 164.01617997017738,
+        "p95Ms": 7.399999976158142,
+        "calls": 154,
+        "tris": 860060
+      },
+      {
+        "tier": "high",
+        "region": "deep-entry",
+        "fps": 168.18383659860083,
+        "p95Ms": 7.199999928474426,
+        "calls": 173,
+        "tris": 513748
+      },
+      {
+        "tier": "high",
+        "region": "deep-canyon",
+        "fps": 161.64870570578935,
+        "p95Ms": 7.5,
+        "calls": 198,
+        "tris": 589432
+      },
+      {
+        "tier": "high",
+        "region": "deep-stairs",
+        "fps": 143.4029123506899,
+        "p95Ms": 8.300000071525574,
+        "calls": 234,
+        "tris": 849270
+      },
+      {
+        "tier": "high",
+        "region": "deep-arch",
+        "fps": 172.22283752808298,
+        "p95Ms": 7.100000023841858,
+        "calls": 217,
+        "tris": 654982
+      },
+      {
+        "tier": "high",
+        "region": "deep-columns",
+        "fps": 200.6429442491692,
+        "p95Ms": 6.300000071525574,
+        "calls": 154,
+        "tris": 404436
+      },
+      {
+        "tier": "high",
+        "region": "deep-fissure",
+        "fps": 184.42395288923785,
+        "p95Ms": 6.799999952316284,
+        "calls": 156,
+        "tris": 410004
+      },
+      {
+        "tier": "high",
+        "region": "deep-fungi",
+        "fps": 189.1187399453669,
+        "p95Ms": 6.799999952316284,
+        "calls": 151,
+        "tris": 401582
+      }
+    ]
+  },
+  "regions": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "browser": "158.0.8127.108",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "clock": "unpaced RAF with GPU readback",
+    "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)",
+    "thresholds": {
+      "low": {
+        "fps": 120
+      },
+      "medium": {
+        "fps": 90
+      },
+      "high": {
+        "fps": 60,
+        "p95Ms": 16.7
+      }
+    },
+    "visualBaseline": {
+      "ocean-star": "aeb8b98",
+      "deep": "aeb8b98"
+    },
+    "tiers": {
+      "low": {
+        "minFps": 206.5863275474961,
+        "maxP95Ms": 6.199999928474426
+      },
+      "medium": {
+        "minFps": 158.8800622166613,
+        "maxP95Ms": 7.600000023841858
+      },
+      "high": {
+        "minFps": 127.13746390958117,
+        "maxP95Ms": 9.099999904632568
+      }
+    },
+    "pixels": {
+      "preset": {
+        "count": 51,
+        "p99": 0,
+        "over8": 0,
+        "cameraDelta": 0
+      },
+      "adaptive": {
+        "count": 85,
+        "p99": 2,
+        "over8": 0.0018160149821236026,
+        "cameraDelta": 0
+      }
+    },
+    "measurements": [
+      {
+        "tier": "low",
+        "region": "spawn",
+        "fps": 223.3209266122302,
+        "p95Ms": 5.899999976158142,
+        "calls": 143,
+        "tris": 1068731,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "coral-forest",
+        "fps": 225.72236704649023,
+        "p95Ms": 5.800000071525574,
+        "calls": 135,
+        "tris": 888589,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "sand-plain",
+        "fps": 236.65351926146826,
+        "p95Ms": 5.600000023841858,
+        "calls": 129,
+        "tris": 599233,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "cliff",
+        "fps": 227.15912246598168,
+        "p95Ms": 5.899999976158142,
+        "calls": 141,
+        "tris": 692705,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "cave",
+        "fps": 237.34264959314444,
+        "p95Ms": 5.399999976158142,
+        "calls": 134,
+        "tris": 680393,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "terrace",
+        "fps": 254.04925670170235,
+        "p95Ms": 5.100000023841858,
+        "calls": 97,
+        "tris": 581425,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "terrace-cave",
+        "fps": 227.38616826275785,
+        "p95Ms": 6,
+        "calls": 138,
+        "tris": 723001,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "terrace-approach",
+        "fps": 219.4148936083257,
+        "p95Ms": 5.799999952316284,
+        "calls": 153,
+        "tris": 784161,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "terrace-summit",
+        "fps": 262.7931474296149,
+        "p95Ms": 4.899999976158142,
+        "calls": 66,
+        "tris": 340961,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "outer-reef",
+        "fps": 249.34892226842956,
+        "p95Ms": 5.199999928474426,
+        "calls": 110,
+        "tris": 597045,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "deep-entry",
+        "fps": 252.71558413102704,
+        "p95Ms": 5.100000023841858,
+        "calls": 144,
+        "tris": 383060,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "deep-canyon",
+        "fps": 238.8756180180572,
+        "p95Ms": 5.300000071525574,
+        "calls": 168,
+        "tris": 403652,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "deep-stairs",
+        "fps": 206.5863275474961,
+        "p95Ms": 6.199999928474426,
+        "calls": 191,
+        "tris": 440630,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "deep-arch",
+        "fps": 228.4320248361908,
+        "p95Ms": 5.799999952316284,
+        "calls": 191,
+        "tris": 470746,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "deep-columns",
+        "fps": 263.27482780209516,
+        "p95Ms": 5,
+        "calls": 126,
+        "tris": 301358,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "deep-fissure",
+        "fps": 258.86012666287917,
+        "p95Ms": 5,
+        "calls": 126,
+        "tris": 288518,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "low",
+        "region": "deep-fungi",
+        "fps": 270.8553033174694,
+        "p95Ms": 4.800000071525574,
+        "calls": 119,
+        "tris": 304258,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "spawn",
+        "fps": 179.07634306783888,
+        "p95Ms": 6.800000071525574,
+        "calls": 159,
+        "tris": 1121453,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 2,
+          "over8": 0.0018160149821236026,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "coral-forest",
+        "fps": 180.35516093229745,
+        "p95Ms": 6.600000023841858,
+        "calls": 151,
+        "tris": 951321,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 2,
+          "over8": 0.00087963225696612,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "sand-plain",
+        "fps": 197.76679073122875,
+        "p95Ms": 6.299999952316284,
+        "calls": 130,
+        "tris": 391179,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 1,
+          "over8": 0.0006342699386093465,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "cliff",
+        "fps": 172.29916897506925,
+        "p95Ms": 7,
+        "calls": 150,
+        "tris": 623335,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 1,
+          "over8": 0.00030044365513074307,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "cave",
+        "fps": 180.05540166204986,
+        "p95Ms": 6.800000071525574,
+        "calls": 150,
+        "tris": 722025,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 1,
+          "over8": 0.00025203884402634556,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "terrace",
+        "fps": 210.94704119297734,
+        "p95Ms": 6,
+        "calls": 97,
+        "tris": 489745,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 1,
+          "over8": 0.00031045844363510115,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "terrace-cave",
+        "fps": 181.093204846522,
+        "p95Ms": 6.899999976158142,
+        "calls": 159,
+        "tris": 750833,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 1,
+          "over8": 0.00016524401032190868,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "terrace-approach",
+        "fps": 158.8800622166613,
+        "p95Ms": 7.600000023841858,
+        "calls": 168,
+        "tris": 773591,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 2,
+          "over8": 0.0007310795608181414,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "terrace-summit",
+        "fps": 198.08023080831836,
+        "p95Ms": 6.399999976158142,
+        "calls": 88,
+        "tris": 406615,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 1,
+          "over8": 0.00024870058119155953,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "outer-reef",
+        "fps": 199.52336086544034,
+        "p95Ms": 6.200000047683716,
+        "calls": 117,
+        "tris": 520985,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 1,
+          "over8": 0.0004957320309657261,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "deep-entry",
+        "fps": 210.39191740036424,
+        "p95Ms": 6.100000023841858,
+        "calls": 153,
+        "tris": 385963,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 1,
+          "over8": 0.0005424677106527305,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "deep-canyon",
+        "fps": 201.44284128745838,
+        "p95Ms": 6.200000047683716,
+        "calls": 189,
+        "tris": 453113,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 2,
+          "over8": 0.00041728285434825425,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "deep-stairs",
+        "fps": 177.77777777777777,
+        "p95Ms": 7,
+        "calls": 226,
+        "tris": 634215,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 2,
+          "over8": 0.0006559686470354556,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "deep-arch",
+        "fps": 199.76693856902347,
+        "p95Ms": 6.5,
+        "calls": 208,
+        "tris": 530867,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 1,
+          "over8": 0.0006326008071919534,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "deep-columns",
+        "fps": 231.58947017354132,
+        "p95Ms": 5.600000023841858,
+        "calls": 136,
+        "tris": 272035,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 1,
+          "over8": 0.0003238114949742453,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "deep-fissure",
+        "fps": 222.59136212624585,
+        "p95Ms": 5.800000071525574,
+        "calls": 130,
+        "tris": 266223,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 1,
+          "over8": 0.00019028098158280394,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "medium",
+        "region": "deep-fungi",
+        "fps": 223.51636161952302,
+        "p95Ms": 5.899999976158142,
+        "calls": 120,
+        "tris": 266765,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        "adaptivePixels": {
+          "p99": 2,
+          "over8": 0.0003989224087569311,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "spawn",
+        "fps": 145.66602049293823,
+        "p95Ms": 8.100000023841858,
+        "calls": 177,
+        "tris": 1287386,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "coral-forest",
+        "fps": 146.8876448071049,
+        "p95Ms": 8.199999928474426,
+        "calls": 178,
+        "tris": 1136890,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "sand-plain",
+        "fps": 157.78109948930054,
+        "p95Ms": 7.700000047683716,
+        "calls": 168,
+        "tris": 833816,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "cliff",
+        "fps": 142.00920841524228,
+        "p95Ms": 8.299999952316284,
+        "calls": 185,
+        "tris": 954616,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "cave",
+        "fps": 139.4212075802078,
+        "p95Ms": 8.5,
+        "calls": 178,
+        "tris": 1018744,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "terrace",
+        "fps": 175.05955348502923,
+        "p95Ms": 7,
+        "calls": 139,
+        "tris": 754506,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "terrace-cave",
+        "fps": 146.70062001965104,
+        "p95Ms": 8.100000023841858,
+        "calls": 185,
+        "tris": 989004,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "terrace-approach",
+        "fps": 127.13746390958117,
+        "p95Ms": 9.099999904632568,
+        "calls": 192,
+        "tris": 996192,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "terrace-summit",
+        "fps": 167.91354945968413,
+        "p95Ms": 7.199999928474426,
+        "calls": 147,
+        "tris": 721168,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "outer-reef",
+        "fps": 163.6615811373093,
+        "p95Ms": 7.5,
+        "calls": 154,
+        "tris": 860060,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "deep-entry",
+        "fps": 173.67661746294442,
+        "p95Ms": 7.100000023841858,
+        "calls": 173,
+        "tris": 513748,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "deep-canyon",
+        "fps": 163.4349030470914,
+        "p95Ms": 7.399999976158142,
+        "calls": 198,
+        "tris": 589444,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "deep-stairs",
+        "fps": 143.2776142573266,
+        "p95Ms": 8.300000071525574,
+        "calls": 234,
+        "tris": 849270,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "deep-arch",
+        "fps": 171.51709638380507,
+        "p95Ms": 7.299999952316284,
+        "calls": 217,
+        "tris": 654996,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "deep-columns",
+        "fps": 201.93054476599667,
+        "p95Ms": 6.200000047683716,
+        "calls": 154,
+        "tris": 404436,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "deep-fissure",
+        "fps": 185.257085808651,
+        "p95Ms": 6.900000095367432,
+        "calls": 155,
+        "tris": 409672,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      },
+      {
+        "tier": "high",
+        "region": "deep-fungi",
+        "fps": 190.20684301506668,
+        "p95Ms": 6.699999928474426,
+        "calls": 151,
+        "tris": 401582,
+        "pixels": {
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      }
+    ]
+  }
+}
