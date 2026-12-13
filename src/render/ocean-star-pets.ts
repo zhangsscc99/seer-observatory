@@ -292,7 +292,7 @@ export class OceanStarPets {
 
   endEncounter(): void {
     if (this.selected === undefined) return;
-    this.batches.get(this.wild[this.selected].species)!.battleMaterial.update();
+    this.opponentBattleMaterial?.update();
     this.selected = undefined;
     this.opponent!.visible = false;
     this.companion!.material = this.companionForm!.material;
@@ -306,6 +306,11 @@ export class OceanStarPets {
 
   battleBodies(): readonly PetBody[] {
     return this.selected === undefined ? [] : [this.companion!, this.opponent!];
+  }
+
+  get opponentBattleMaterial(): BattlePetMaterial | undefined {
+    if (this.selected === undefined) return;
+    return this.batches.get(this.wild[this.selected].species)?.battleMaterial;
   }
 
   private flashBody(body: THREE.MeshToonMaterial, base: THREE.MeshToonMaterial, flash: number): void {

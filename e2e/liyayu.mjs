@@ -195,6 +195,12 @@ export async function verifyLiyayu(browser, baseUrl, shotsDir) {
     await watchDeepFrames(page);
     const target = await findTapPoint(page, 1);
     await startBattle(page, target);
+    assert.deepEqual(await page.evaluate(() => {
+      const { scene, oceanStar } = window.__seer;
+      const [player, opponent] = oceanStar.pets.battleBodies();
+      return { scene, player: player.name, opponent: opponent.name, visible: opponent.visible,
+        hasMaterial: opponent.material === oceanStar.pets.opponentBattleMaterial.material };
+    }), { scene: 'deep', player: 'yanhuohou', opponent: 'battle-liyayu', visible: true, hasMaterial: true });
     const inspect = () => page.evaluate(() => window.__seer.battle.inspect().rounds);
     const initial = await inspect();
     const encounter = school.entries[target.index];
