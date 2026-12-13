@@ -214,6 +214,21 @@ export async function verifyLiyayu(browser, baseUrl, shotsDir) {
     assert.equal(await hud.locator('[data-side="enemy"] [data-hp]').textContent(), `${abilities.体力} / ${abilities.体力}`);
     await shoot('02-battle');
 
+    const panel = hud.locator('#os-battle-capture');
+    const captureCommand = hud.locator('[data-command="capture"]');
+    const selectCapsule = (id) => panel.locator(`[data-capsule="${id}"]`).tap();
+    const shownRate = () => panel.locator('[data-capture-rate]').textContent();
+    const capsuleIds = Object.keys(CAPSULES);
+    const fullHealthRates = [15, 25, 30, 45, 100];
+    await captureCommand.tap();
+    assert.deepEqual(await panel.locator('[data-capsule]').evaluateAll((buttons) => buttons.map((el) => el.dataset.capsule)),
+      capsuleIds);
+    for (const [index, id] of capsuleIds.entries()) {
+      await selectCapsule(id);
+      assert.equal(await shownRate(), `${fullHealthRates[index]}%`);
+    }
+    await panel.getByRole('button', { name: '返回', exact: true }).tap();
+
     const team = await page.evaluate(() => window.__seer.inventory.snapshot.pets);
     await page.evaluate(() => { window.__seer.battle.session.rounds.random = () => 0.9; });
     await hud.locator('[data-skill="3"]').tap();
@@ -225,17 +240,16 @@ export async function verifyLiyayu(browser, baseUrl, shotsDir) {
     assert.ok(weakened.hp.enemy > 0 && weakened.hp.enemy / weakened.maxHp.enemy < 0.70);
     assert.equal(weakened.enemyPp[3], species.skills[3].pp - 1);
     assert.ok(weakened.log.some((entry) => entry.includes(`利牙鱼使用${species.skills[3].name}`)));
-    await hud.locator('[data-command="capture"]').tap();
-    const panel = hud.locator('#os-battle-capture');
-    assert.deepEqual(await panel.locator('[data-capsule]').evaluateAll((buttons) => buttons.map((el) => el.dataset.capsule)),
-      Object.keys(CAPSULES));
-    for (const id of Object.keys(CAPSULES)) {
-      await panel.locator(`[data-capsule="${id}"]`).tap();
-      assert.equal(await panel.locator('[data-capture-rate]').textContent(),
-        `${captureRate(weakened.hp.enemy / weakened.maxHp.enemy, id)}%`);
+    await captureCommand.tap();
+    for (const id of capsuleIds) {
+      await selectCapsule(id);
+      assert.equal(await shownRate(), `${captureRate(weakened.hp.enemy / weakened.maxHp.enemy, id)}%`);
     }
-    const capsule = 'ultimate-capsule';
+    await selectCapsule('basic-capsule');
+    assert.ok(Number.parseInt(await shownRate(), 10) > 15);
     await shoot('03-capsules');
+    const capsule = 'ultimate-capsule';
+    await selectCapsule(capsule);
     await panel.getByRole('button', { name: '使用', exact: true }).tap();
     const result = hud.locator('.os-battle-result');
     await result.getByRole('heading', { name: '捕捉成功' }).waitFor();
@@ -261,6 +275,9 @@ export async function verifyLiyayu(browser, baseUrl, shotsDir) {
     await bag.locator('.inventory-stage-view[data-preview="ready"]').waitFor();
     assert.equal(await bag.locator('.inventory-stage h2').textContent(), species.name);
     assert.equal(await bag.locator(`[data-pet-instance="${pet.id}"]`).getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await bag.locator('.inventory-pet-stats dd').allTextContents(), [species.number, `Lv. ${pet.level}`, pet.temperament]);
+    assert.deepEqual(await bag.locator('.inventory-skills strong').allTextContents(), pet.skills.map(({ name }) => name));
+    assert.equal(await bag.locator('.inventory-capture-facts dd').first().textContent(), CAPSULES[capsule].name);
     await bag.getByRole('button', { name: '查看图鉴（利牙鱼）' }).tap();
     const codex = bag.locator('[data-codex-pet="liyayu"]');
     assert.equal(await codex.locator('dd').textContent(), '海洋星深水区');
