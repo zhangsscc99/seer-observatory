@@ -1,0 +1,632 @@
+[
+  {
+    "id": "high-charge",
+    "frame": 0,
+    "ms": 0,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-charge",
+    "frame": 35,
+    "ms": 291.667,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-charge",
+    "frame": 53,
+    "ms": 441.667,
+    "original": {
+      "p99": 1,
+      "over8": 0.00003493741645400413,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-charge",
+    "frame": 76,
+    "ms": 633.333,
+    "original": {
+      "p99": 190,
+      "over8": 0.4974495685988577,
+      "pass": false
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-charge",
+    "frame": 99,
+    "ms": 825,
+    "original": {
+      "p99": 197,
+      "over8": 0.7291735022481468,
+      "pass": false
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-charge",
+    "frame": 125,
+    "ms": 1041.667,
+    "original": {
+      "p99": 36,
+      "over8": 0.8570307753068417,
+      "pass": false
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-charge",
+    "frame": 144,
+    "ms": 1200,
+    "original": {
+      "p99": 8,
+      "over8": 0.005423654149957467,
+      "pass": false
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-wheel",
+    "frame": 0,
+    "ms": 0,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-wheel",
+    "frame": 35,
+    "ms": 291.667,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-wheel",
+    "frame": 53,
+    "ms": 441.667,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-wheel",
+    "frame": 76,
+    "ms": 633.333,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-wheel",
+    "frame": 99,
+    "ms": 825,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-wheel",
+    "frame": 125,
+    "ms": 1041.667,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-wheel",
+    "frame": 144,
+    "ms": 1200,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-spark",
+    "frame": 0,
+    "ms": 0,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-spark",
+    "frame": 35,
+    "ms": 291.667,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-spark",
+    "frame": 53,
+    "ms": 441.667,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-spark",
+    "frame": 76,
+    "ms": 633.333,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-spark",
+    "frame": 99,
+    "ms": 825,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-spark",
+    "frame": 125,
+    "ms": 1041.667,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "high-spark",
+    "frame": 144,
+    "ms": 1200,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-charge",
+    "frame": 0,
+    "ms": 0,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-charge",
+    "frame": 35,
+    "ms": 291.667,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-charge",
+    "frame": 53,
+    "ms": 441.667,
+    "original": {
+      "p99": 1,
+      "over8": 0.00035886325473949866,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-charge",
+    "frame": 76,
+    "ms": 633.333,
+    "original": {
+      "p99": 193,
+      "over8": 0.5354389982540886,
+      "pass": false
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-charge",
+    "frame": 99,
+    "ms": 825,
+    "original": {
+      "p99": 199,
+      "over8": 0.7648944942031066,
+      "pass": false
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-charge",
+    "frame": 125,
+    "ms": 1041.667,
+    "original": {
+      "p99": 36,
+      "over8": 0.8710863041090677,
+      "pass": false
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-charge",
+    "frame": 144,
+    "ms": 1200,
+    "original": {
+      "p99": 8,
+      "over8": 0.006521296447754518,
+      "pass": false
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-wheel",
+    "frame": 0,
+    "ms": 0,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-wheel",
+    "frame": 35,
+    "ms": 291.667,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-wheel",
+    "frame": 53,
+    "ms": 441.667,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-wheel",
+    "frame": 76,
+    "ms": 633.333,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-wheel",
+    "frame": 99,
+    "ms": 825,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-wheel",
+    "frame": 125,
+    "ms": 1041.667,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-wheel",
+    "frame": 144,
+    "ms": 1200,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-spark",
+    "frame": 0,
+    "ms": 0,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-spark",
+    "frame": 35,
+    "ms": 291.667,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-spark",
+    "frame": 53,
+    "ms": 441.667,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-spark",
+    "frame": 76,
+    "ms": 633.333,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-spark",
+    "frame": 99,
+    "ms": 825,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-spark",
+    "frame": 125,
+    "ms": 1041.667,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  },
+  {
+    "id": "medium-spark",
+    "frame": 144,
+    "ms": 1200,
+    "original": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    },
+    "exposureOnly": {
+      "p99": 0,
+      "over8": 0,
+      "pass": true
+    }
+  }
+]
