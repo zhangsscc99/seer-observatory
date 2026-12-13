@@ -73,6 +73,9 @@ export function createSeabedBatch(
     maxDistance: opts.lodDist,
     minPixels: opts.minPixels,
     lodDrawLimit: opts.lodDrawLimit,
+    // Thin rims expose both sides of the silhouette. Budget half a pixel
+    // of combined geometric error before moving to a coarser mesh.
+    lodPixelRatio: geo.hasAttribute('coralSurface') ? 2.2 : 1,
     lods: opts.geometryLod === true ? buildGeometryLods(geo) : opts.geometryLod,
     mainOnly: opts.mainOnly,
     battleFade: opts.battleFade,

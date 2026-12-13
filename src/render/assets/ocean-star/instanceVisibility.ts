@@ -139,6 +139,7 @@ interface StaticBatchOptions {
   maxDistance?: number;
   minPixels?: number;
   lodDrawLimit?: 1 | 2;
+  lodPixelRatio?: number;
   lods?: GeometryLods;
   mainOnly?: boolean;
   params?: THREE.InstancedBufferAttribute;
@@ -157,6 +158,7 @@ export class StaticInstanceBatch {
   private readonly maxDistance: number;
   private readonly minPixels: number;
   private readonly lodDrawLimit?: 1 | 2;
+  private readonly lodPixelRatio: number;
   private readonly lods?: GeometryLods;
   private readonly matrices: THREE.Matrix4[];
   private readonly bounds: THREE.Box3[];
@@ -175,11 +177,13 @@ export class StaticInstanceBatch {
   constructor(
     readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>,
     parent: THREE.Group,
-    { maxDistance = Infinity, minPixels = 0, lodDrawLimit, lods, mainOnly = false, params, battleFade = false }: StaticBatchOptions = {},
+    { maxDistance = Infinity, minPixels = 0, lodDrawLimit, lodPixelRatio = 1,
+      lods, mainOnly = false, params, battleFade = false }: StaticBatchOptions = {},
   ) {
     this.maxDistance = maxDistance;
     this.minPixels = minPixels;
     this.lodDrawLimit = lodDrawLimit;
+    this.lodPixelRatio = lodPixelRatio;
     this.lods = lods;
     this.totalCount = mesh.count;
     this.material = mesh.material;
@@ -303,7 +307,7 @@ export class StaticInstanceBatch {
             if (distance <= NEAR_LOD0_M || bounds.distanceToPoint(player) <= PLAYER_LOD0_M) {
               state.locked.push(id);
             } else {
-              const pixelsPerUnit = view.pixelsPerUnit(bounds) * this.scales[id] * scale;
+              const pixelsPerUnit = view.pixelsPerUnit(bounds) * this.scales[id] * scale * this.lodPixelRatio;
               level = selectGeometryLevel(state.previous[id] as LodLevel, this.lods, pixelsPerUnit);
             }
             state.previous[id] = level;

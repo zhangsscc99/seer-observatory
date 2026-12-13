@@ -3632,6 +3632,7 @@ export function createSmallCoralMaterials(shared: GenshinSharedUniforms, reefTin
   const make = (variant: number, base: number, rimColor: number) => {
     const color = new THREE.Color(base);
     if (reefTints) color.lerp(new THREE.Color(reefTints[variant]), 0.36);
+    else color.multiplyScalar(0.68); // Leave headroom for the warm caustics on the lagoon floor.
     const brain = variant === 2;
     const mat = stylizeGenshinToon(new THREE.MeshToonMaterial({ color, gradientMap, vertexColors: true }), shared, {
       materialClass: 'coral', colorCategory: 'coral', maxSaturation: reefTints ? 0.35 : 0.43,
