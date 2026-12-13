@@ -281,7 +281,7 @@ export async function buildDeepWaterScene(
   const contactShadows = createOceanStarContactShadows(contacts, [
     ...DEEP_CONTACT_SEAMS,
     ...world.steps.map((step) => ({ x: step.cx, z: step.cz + step.halfZ, length: step.halfX * 2, depth: 0.60, rotY: step.rotY })),
-  ], world.terrainHeight);
+  ], world.terrainHeight, mats.shared.uSunDirWorld);
   root.add(contactShadows.group);
 
   const ridge = buildRidgeBackdrop(mats);

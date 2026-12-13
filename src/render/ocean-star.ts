@@ -3129,7 +3129,7 @@ export class OceanStarController {
     {
       this.contactShadowResult?.dispose();
       const linearSeams = buildDefaultOceanStarLinearSeams();
-      const cs = createOceanStarContactShadows(radialContactSpecs, linearSeams);
+      const cs = createOceanStarContactShadows(radialContactSpecs, linearSeams, terrainHeightAt, this.mats.shared.uSunDirWorld);
       this.contactShadowResult = cs;
       root.add(cs.group);
     }

@@ -140,6 +140,7 @@ export function createOceanStarContactShadows(
   radialSpecs: RadialContactSpec[],
   linearSpecs: LinearContactSpec[],
   heightAt = terrainHeightAt,
+  sunDirection?: { value: THREE.Vector3 },
 ): OceanStarContactShadowResult {
   const group = new THREE.Group();
   group.name = 'OceanStarContactShadows';
@@ -188,18 +189,31 @@ export function createOceanStarContactShadows(
       Float32Array.from(radialSpecs, (s) => s.sediment ? 1 : 0), 1,
     ));
     radialMat.onBeforeCompile = (shader) => {
-      shader.vertexShader = 'attribute float sediment; varying float vSediment;\n' +
-        shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSediment = sediment;');
-      shader.fragmentShader = 'varying float vSediment;\n' + shader.fragmentShader.replace(
+      shader.uniforms.uSiltSun = sunDirection ?? { value: new THREE.Vector3(0, 1, 0) };
+      // The sun stays in world space as individual stones turn. Carry the
+      // signed exposure across the quad so the lip tapers into the lee.
+      shader.vertexShader = /* glsl */ `
+        attribute float sediment;
+        uniform vec3 uSiltSun;
+        varying float vSediment;
+        varying float vExposure;
+      ` + shader.vertexShader.replace('#include <begin_vertex>', /* glsl */ `
+        #include <begin_vertex>
+        vSediment = sediment;
+        vec3 radial = normalize(instanceMatrix[0].xyz) * position.x
+                    + normalize(instanceMatrix[2].xyz) * position.z;
+        vExposure = dot(uSiltSun, radial);
+      `);
+      shader.fragmentShader = 'varying float vSediment; varying float vExposure;\n' + shader.fragmentShader.replace(
         '#include <map_fragment>', /* glsl */ `
           #include <map_fragment>
           if (vSediment > 0.5) {
             vec2 uv = vMapUv * 2.0 - 1.0;
             float r = length(uv) + 0.035 * sin(uv.y * 11.0 + uv.x * 6.0);
             float lip = smoothstep(0.49, 0.66, r) * (1.0 - smoothstep(0.66, 0.92, r));
-            float sun = clamp(0.48 + uv.y * 0.65 - uv.x * 0.45, 0.0, 1.0);
+            float sun = smoothstep(-0.11, 0.11, vExposure);
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.91, 0.79, 0.52), lip * sun);
-            diffuseColor.a = opacity * (0.89 * (1.0 - smoothstep(0.31, 0.72, r)) + lip * 0.20);
+            diffuseColor.a = opacity * (0.89 * (1.0 - smoothstep(0.31, 0.72, r)) + lip * (0.08 + 0.08 * sun));
           }`,
       );
     };
