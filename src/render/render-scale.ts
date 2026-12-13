@@ -1,3 +1,5 @@
+export type FrameTarget = 60 | 90 | 120;
+
 const WINDOW_FRAMES = 60;
 export const EFFECT_SCALES = [0.75, 0.8, 0.85, 0.9, 0.95, 1] as const;
 
@@ -12,9 +14,9 @@ export class RenderScaleGovernor {
   private fastSince = 0;
   private p95 = 0;
   private switches = 0;
-  private targetFps: 60 | 90 = 60;
+  private targetFps: FrameTarget = 60;
 
-  setTarget(fps: 60 | 90): void {
+  setTarget(fps: FrameTarget): void {
     if (this.targetFps === fps) return;
     this.targetFps = fps;
     this.resetSamples();

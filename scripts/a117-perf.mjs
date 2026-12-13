@@ -1,11 +1,12 @@
-// node scripts/a117-perf.mjs URL output.json [dpr] [raf|sync|profile]
+// node scripts/a117-perf.mjs URL output.json [dpr] [raf|sync|profile|display]
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
 const [url, path, ratio = '2', mode = 'raf'] = process.argv.slice(2);
-const browser = await chromium.launch({ channel: 'chrome', args: [
-  '--use-gl=angle', '--use-angle=metal', '--disable-frame-rate-limit', '--disable-gpu-vsync',
+const display = mode === 'display';
+const browser = await chromium.launch({ channel: 'chrome', headless: !display, args: [
+  '--use-gl=angle', '--use-angle=metal', ...(display ? [] : ['--disable-frame-rate-limit', '--disable-gpu-vsync']),
 ] });
 const results = { chrome: browser.version(), mode, dpr: Number(ratio), rows: [] };
 try {
@@ -21,7 +22,7 @@ try {
       const { renderer } = post, gl = renderer.getContext(), pixel = new Uint8Array(4);
       const timer = mode === 'profile' && gl.getExtension('EXT_disjoint_timer_query_webgl2');
       if (mode === 'profile' && !timer) throw Error('Missing GPU timer');
-      let queries = [], frames = [], phase, current;
+      let queries = [], phase, current;
       function stage(name) {
         if (phase) gl.endQuery(timer.TIME_ELAPSED_EXT);
         phase = name;
@@ -51,9 +52,12 @@ try {
         watch(post.hooks, 'renderOverlay', 'overlay');
       }
       async function measure(name) {
-        let last = 0, first = 0, n = window.__frames;
+        const start = await new Promise(requestAnimationFrame);
+        let n = window.__frames;
+        const first = mode === 'sync' ? performance.now() : start;
+        let last = first;
         queries = [];
-        frames = [];
+        const frames = [];
         if (name !== 'static') {
           if (!battle.choose({ kind: 'skill', slot })) throw Error('Skill unavailable');
           current = battle.session.rounds.animation.action;
@@ -63,8 +67,7 @@ try {
           if (window.__frames !== ++n || gl.isContextLost()) throw Error('Frame discontinuity');
           if (mode === 'sync') gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
           const now = mode === 'sync' ? performance.now() : t;
-          if (last) frames.push(+(now - last).toFixed(3));
-          first ||= now;
+          frames.push(+(now - last).toFixed(3));
           last = now;
         } while (name === 'static' ? last - first < 1800 : current === battle.session.rounds.animation.action);
         const passes = {}, pending = queries;
@@ -73,7 +76,7 @@ try {
           while (!gl.getQueryParameter(pending.at(-1)[1], gl.QUERY_RESULT_AVAILABLE)) await new Promise(r => setTimeout(r, 10));
           if (gl.getParameter(timer.GPU_DISJOINT_EXT)) throw Error('Disjoint timer');
           for (const [key, q] of pending) {
-            passes[key] = (passes[key] || 0) + gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6 / (frames.length + 1);
+            passes[key] = (passes[key] || 0) + gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6 / frames.length;
             gl.deleteQuery(q);
           }
         }

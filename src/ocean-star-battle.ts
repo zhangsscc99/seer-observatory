@@ -63,7 +63,7 @@ export class OceanStarBattle {
   private readonly captureOrigin = new THREE.Vector3();
   private readonly captureTarget = new THREE.Vector3();
   private returnFinished = false;
-  private effects?: OceanStarBattleEffects;
+  private readonly effects: OceanStarBattleEffects;
   private effectAction?: BattleAction;
   private skillPhase?: {
     phase: ReturnType<typeof sampleFireMotion>['phase'] | 'legacy';
@@ -75,8 +75,14 @@ export class OceanStarBattle {
   private readonly floor = (x: number, z: number) => supportHeightAt(x, z, this.options.oceanStar.world);
 
   constructor(private readonly options: BattleOptions) {
+    const { oceanStar } = options;
+    this.effects = new OceanStarBattleEffects(oceanStar.pets.group, oceanStar.mats.shared.uFireLight.value);
     this.hud = new BattleHud(options.mount, (command) => this.choose(command),
       (viewPet) => this.leave(performance.now(), viewPet), (id) => this.resolveCapture(id));
+  }
+
+  prepareEffects(): void {
+    this.effects.prepare(this.options.post.renderer);
   }
 
   get active(): boolean {
@@ -98,14 +104,14 @@ export class OceanStarBattle {
 
   inspectEffects() {
     return {
-      ...this.effects?.inspect(),
+      ...this.effects.inspect(),
       motion: this.skillPhase ?? null,
       heat: this.options.post.getBattleHeat(),
     };
   }
 
   private clearEffects(): void {
-    if (this.effectAction) this.effects?.clear();
+    if (this.effectAction) this.effects.clear();
     this.effectAction = this.skillPhase = undefined;
     this.options.post.setBattleHeat(0);
     this.options.post.setFirePass();
@@ -250,9 +256,8 @@ export class OceanStarBattle {
       if (this.effectAction !== action) {
         this.clearEffects();
         this.effectAction = action;
-        this.effects ??= new OceanStarBattleEffects(oceanStar.pets.group, oceanStar.mats.shared.uFireLight.value);
       }
-      if (move === 'flame-wheel' || move === 'blazing-charge') post.setFirePass(this.effects!.renderFire);
+      if (move === 'flame-wheel' || move === 'blazing-charge') post.setFirePass(this.effects.renderFire);
       const moveAge = now - action.startedAt;
       const impactAge = impactAt === null ? -1 : now - impactAt;
       const height = oceanStar.pets.beier[session.index].home.height;
@@ -291,14 +296,14 @@ export class OceanStarBattle {
           phase: motion.phase, hitstop: motion.stopped, shake: cameraShake, travel: caster.travel, visualImpactAt: impactAt,
         };
       }
-      this.effects!.update({
+      this.effects.update({
         effect: move, tier, elapsed: moveAge, impactAge, camera,
         player: this.playerPosition, playerStart: session.shot.player, enemy: this.enemyPosition, enemyStart: session.enemyStart,
         axis: session.axis, sideways: session.sideways, travel, height, heading: facing, floor: this.floor,
         waterY: oceanStar.mats.shared.uWaterSurfaceY.value,
       });
       if (move === 'tackle' && hitAge < HIT_FLASH_MS) {
-        meshFrame = { time: moveAge / 1000, contactAge: hitAge, contactLights: this.effects!.tackleLights };
+        meshFrame = { time: moveAge / 1000, contactAge: hitAge, contactLights: this.effects.tackleLights };
       }
       post.setBattleHeat(move === 'blazing-charge' ? battleHeat(impactAge) : 0);
     } else if (this.effectAction) this.clearEffects();
@@ -346,8 +351,7 @@ export class OceanStarBattle {
     const outcome = rounds.snapshot.outcome;
     this.returnFinished = false;
     this.session = undefined;
-    this.effects?.dispose();
-    this.effects = undefined;
+    this.clearEffects();
     this.options.oceanStar.pets.endEncounter();
     this.options.controls.setSuspended(false);
     this.hud.end();

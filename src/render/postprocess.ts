@@ -18,7 +18,7 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { OCEAN_STAR_COLOR_SPEC } from '../game/ocean-star.ts';
 import { INSTANCE_PASS_LAYER } from './assets/ocean-star/instanceVisibility.ts';
 import { DEFAULT_QUALITY_TIER, OCEAN_STAR_HIGH_BASELINE, QUALITY_PRESETS, type QualityTier } from './quality.ts';
-import { RenderScaleGovernor } from './render-scale.ts';
+import { RenderScaleGovernor, type FrameTarget } from './render-scale.ts';
 import { DEEP_WATER_LOOK, DEEP_WATER_QUALITY, DeepWaterPass, OceanStarBloomPass, deepWaterEmission, type EmissionOcclusion } from './deep-water.ts';
 
 export interface PostProcessHooks {
@@ -939,7 +939,7 @@ export class OceanStarPostPipeline {
   private fxaaPass: ShaderPass;
   private readonly governor = new RenderScaleGovernor();
   private adaptiveScale = 1;
-  private frameTarget: 60 | 90 = 60;
+  private frameTarget: FrameTarget = 60;
   private width = 1280;
   private height = 720;
   private overlayInfo = { calls: 0, triangles: 0 };
@@ -1106,7 +1106,7 @@ export class OceanStarPostPipeline {
     this.governor.resetSamples();
   }
 
-  setFrameTarget(fps: 60 | 90): void {
+  setFrameTarget(fps: FrameTarget): void {
     this.frameTarget = fps;
     this.governor.setTarget(fps);
   }
@@ -1116,7 +1116,7 @@ export class OceanStarPostPipeline {
     const ao = this.sceneSsaoPass.getAoSize();
     return {
       renderScale: this.adaptiveScale,
-      targetFps: this.tier === 'medium' ? this.frameTarget : undefined,
+      targetFps: this.tier === 'low' ? undefined : this.frameTarget,
       frameTime: this.governor.getStatus(),
       scene: size(this.sceneRT),
       ssao: ao ? { width: ao[0], height: ao[1] } : null,

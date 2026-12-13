@@ -76,6 +76,36 @@ export class OceanStarBattleEffects {
     this.clear();
   }
 
+  // Metal can defer pipeline creation until the first draw, even after
+  // compileAsync. Submit a clipped triangle for each material during loading.
+  // Match the two HDR attachment layouts used by the scene and fire passes.
+  prepare(renderer: THREE.WebGLRenderer): void {
+    const previous = renderer.getRenderTarget();
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.z = -4; // All vertices are behind the eye.
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const colorOnly = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    try {
+      for (const mesh of this.group.children) mesh.visible = true;
+      this.shell.frustumCulled = this.ring.frustumCulled = this.flame.frustumCulled = false;
+      this.particles.mesh.geometry.instanceCount = 1;
+      this.ribbon.mesh.geometry.setDrawRange(0, 3);
+      camera.layers.set(INSTANCE_PASS_LAYER.main);
+      renderer.setRenderTarget(target);
+      renderer.render(this.group, camera);
+      this.particles.mesh.layers.set(FIRE_LAYER);
+      camera.layers.set(FIRE_LAYER);
+      renderer.setRenderTarget(colorOnly);
+      renderer.render(this.group, camera);
+    } finally {
+      renderer.setRenderTarget(previous);
+      target.dispose();
+      colorOnly.dispose();
+      this.shell.frustumCulled = this.ring.frustumCulled = this.flame.frustumCulled = true;
+      this.clear();
+    }
+  }
+
   // Only these two meshes sample depth. Render into the color buffer after
   // sceneRT is unbound. No second traversal of the level or depth copy.
   readonly renderFire = (renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, depth: THREE.DepthTexture) => {
