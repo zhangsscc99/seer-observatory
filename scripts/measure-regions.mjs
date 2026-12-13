@@ -15,9 +15,11 @@ import { chromium } from 'playwright';
 import { connectDevice } from './fps-webdriver.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const shallowVisualBaseline = '84ad513';
-// A118 changes the deep scenery and brings the companion into the camera.
-const visualBaselines = { 'ocean-star': shallowVisualBaseline, deep: '5682e49' };
+// A119 replaces the gravel in both scenes. Keep the old comparison
+// reproducible, including the A109 grade for the archived shallow scene.
+const visualBaselines = process.env.SEER_REGIONS_PRE_A119 === '1'
+  ? { 'ocean-star': '84ad513', deep: '5682e49' }
+  : { 'ocean-star': 'aeb8b98', deep: 'aeb8b98' };
 // Keep the benchmark on the authored waypoints with the same Node support as the build.
 const { outputFiles: [layout] } = await build({
   stdin: {
@@ -513,7 +515,7 @@ async function checkLook(browser, url, baselines, output, tier, rows, failures, 
         await open(page, url, scene, tier);
         if (baseline) {
           await open(beforePage, baseline.url, scene, tier);
-          if (baseline.revision === shallowVisualBaseline) await beforePage.evaluate(gradeArchivedOutput);
+          if (baseline.revision === '84ad513') await beforePage.evaluate(gradeArchivedOutput);
         }
         loadedScene = scene;
       }
