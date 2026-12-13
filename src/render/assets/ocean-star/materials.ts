@@ -1365,13 +1365,19 @@ export function createStratifiedRockMaterial(
        }
        ${opts.wetGravel ? /* glsl */ `
        // A recessed centre and a worn lip. Fade the pits before they alias.
-       float mineralPit(vec2 uv) {
+       // Return height and its UV gradient together. Differentiating a filtered
+       // height again would take a second derivative of fwidth on mobile GPUs.
+       vec3 mineralPit(vec2 uv) {
          vec2 cell = floor(uv);
          vec2 jitter = vec2(rkHash(cell), rkHash(cell + 7.1)) - 0.5;
-         float r = length(fract(uv) - 0.5 - 0.50 * jitter);
+         vec2 delta = fract(uv) - 0.5 - 0.48 * jitter;
+         float r = length(delta);
          float size = 0.045 + 0.16 * rkHash(cell + 1.6);
          float fade = 1.0 - smoothstep(0.10, 0.56, length(fwidth(uv)));
-         return (smoothstep(0.0, size, r) - smoothstep(size * 0.73, size * 1.3, r) * 0.40 - 0.60) * fade;
+         vec2 t = clamp((r / size - vec2(0.0, 0.73)) / vec2(1.0, 0.57), 0.0, 1.0);
+         float height = dot(t * t * (3.0 - 2.0 * t), vec2(1.0, -0.4)) - 0.6;
+         float slope = dot(6.0 * t * (1.0 - t), vec2(1.0, -0.4 / 0.57)) / size;
+         return vec3(height, delta * (slope / max(r, 0.0001))) * fade;
        }` : ''}
        float rkNoise(vec2 p) {
          vec2 i = floor(p);
@@ -1473,7 +1479,10 @@ export function createStratifiedRockMaterial(
 
            ${opts.wetGravel ? /* glsl */ `
              vec3 pores = wpShift * 28.0;
-             float pit = dot(triW, vec3(mineralPit(pores.zy), mineralPit(pores.xz), mineralPit(pores.xy)));
+             vec3 pitX = triW.x * mineralPit(pores.zy);
+             vec3 pitY = triW.y * mineralPit(pores.xz);
+             vec3 pitZ = triW.z * mineralPit(pores.xy);
+             float pit = pitX.x + pitY.x + pitZ.x;
              float polish = smoothstep(0.22, 0.85, vRockInfo.x);
              // Pale calcite threads follow a warped mineral seam across projection axes.
              vec2 bed = vec2(wpShift.x + 0.76 * wpShift.z, wpShift.y + wpShift.z * 0.18);
@@ -1516,9 +1525,9 @@ export function createStratifiedRockMaterial(
            vec3 osN = normalize(nFine + vec3(0.0, stDeriv * (1.0 - abs(geomN.y) * 0.65), 0.0));
 
            ${opts.wetGravel ? /* glsl */ `
-             vec3 dx = dFdx(vOsWorldPos), dy = dFdy(vOsWorldPos);
-             vec3 slope = dFdx(pit) * cross(dy, geomN) + dFdy(pit) * cross(geomN, dx);
-             osN = normalize(osN - 0.0018 * slope / max(1e-9, abs(dot(dx, cross(dy, geomN)))));
+             // Project the pore gradient onto the surface tangent plane.
+             vec3 slope = vec3(pitY.y + pitZ.y, pitX.z + pitZ.z, pitX.y + pitY.z);
+             osN = normalize(osN - 0.0018 * 28.0 * (slope - geomN * dot(geomN, slope)));
            ` : ''}
            vec3 osViewDirW = normalize(cameraPosition - vOsWorldPos);
            vec3 sunDir = normalize(uSunDirWorld);
