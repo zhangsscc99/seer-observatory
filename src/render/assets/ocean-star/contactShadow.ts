@@ -17,6 +17,7 @@ export interface RadialContactSpec {
   sz: number;
   rotY?: number;
   yOffset?: number;
+  sediment?: boolean;
 }
 
 export interface LinearContactSpec {
@@ -181,6 +182,27 @@ export function createOceanStarContactShadows(
   let drawCalls = 0;
 
   if (radialSpecs.length > 0) {
+    // The upstream face of each silt lip catches light. Keep the lee side
+    // in contact shade and fade both into the existing sand texture.
+    planeGeo.setAttribute('sediment', new THREE.InstancedBufferAttribute(
+      Float32Array.from(radialSpecs, (s) => s.sediment ? 1 : 0), 1,
+    ));
+    radialMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = 'attribute float sediment; varying float vSediment;\n' +
+        shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSediment = sediment;');
+      shader.fragmentShader = 'varying float vSediment;\n' + shader.fragmentShader.replace(
+        '#include <map_fragment>', /* glsl */ `
+          #include <map_fragment>
+          if (vSediment > 0.5) {
+            vec2 uv = vMapUv * 2.0 - 1.0;
+            float r = length(uv) + 0.035 * sin(uv.y * 11.0 + uv.x * 6.0);
+            float lip = smoothstep(0.49, 0.66, r) * (1.0 - smoothstep(0.66, 0.92, r));
+            float sun = clamp(0.48 + uv.y * 0.65 - uv.x * 0.45, 0.0, 1.0);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.91, 0.79, 0.52), lip * sun);
+            diffuseColor.a = opacity * (0.89 * (1.0 - smoothstep(0.31, 0.72, r)) + lip * 0.20);
+          }`,
+      );
+    };
     const radialInst = new THREE.InstancedMesh(planeGeo, radialMat, radialSpecs.length);
     radialInst.name = 'RadialContactShadows';
     radialInst.renderOrder = 1;

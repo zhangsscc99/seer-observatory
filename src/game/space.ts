@@ -508,7 +508,26 @@ function buildDeepSeabedProps(shallow: OceanStarWorld, colliders: Collider[], st
       place(pool[Math.floor(random() * pool.length)], `drift-${drift}-${i}`, x, z, size, 'near');
     }
   }
-  // Keep every original anchor. Small chips collect around exposed stones
+  // Move blades rooted inside a limestone block to its margin. Leave the
+  // stone anchors intact, including the one beside the entrance fan coral.
+  const blocks = placements.filter((p) => p.kind === 'boulder-grey' && p.tier === 'near');
+  for (const blade of placements.filter((p) => p.kind === 'seagrass-blade' && p.tier === 'near')) {
+    for (const { pos, scale } of blocks) {
+      const dx = blade.pos.x - pos.x, dz = blade.pos.z - pos.z;
+      const r = Math.max(scale.x, scale.z);
+      if (Math.hypot(dx, dz) >= r) continue;
+      const angle = Math.atan2(dz, dx);
+      for (const turn of [0, 0.5, -0.5, 1, -1]) {
+        const x = pos.x + (r + 0.26) * Math.cos(angle + turn);
+        const z = pos.z + (r + 0.26) * Math.sin(angle + turn);
+        if (!canPlace(x, z, 0.21) || Math.abs(x - deepChannelCenter(z)) < 1.6 ||
+            (z < DEEP_FISSURE.headZ && Math.abs(x - deepFissureCenter(z)) < 1.5)) continue;
+        blade.pos = { x, y: deepTerrainHeightAt(x, z), z };
+        break;
+      }
+    }
+  }
+  // Keep every original stone anchor. Small chips collect around exposed stones
   // caught by coral and seagrass, without disturbing the layout RNG above.
   const driftRng = mulberry32(119);
   const cover = placements.filter(({ kind }) => kind === 'seagrass-blade' || kind.includes('coral'));

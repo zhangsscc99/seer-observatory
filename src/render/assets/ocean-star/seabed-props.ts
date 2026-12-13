@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { OceanStarWorld, Placement } from '../../../game/ocean-star.ts';
+import { mulberry32 } from '../../../game/rng.ts';
+import { terrainNormalAt, worldTerrainHeightAt, type OceanStarWorld, type Placement } from '../../../game/ocean-star.ts';
 import { buildBladeLods, buildGeometryLods, type GeometryLods } from './geometryLod.ts';
 import type { LoadedGlbAsset, OceanStarGlbId } from './glb-loader.ts';
 import { StaticInstanceBatch } from './instanceVisibility.ts';
@@ -7,7 +8,7 @@ import { buildLandmarkSilhouetteGeometry } from './landmarks.ts';
 import type { OceanStarMaterials } from './materials.ts';
 import {
   createBoulderGeometry, createGrassTuftGeometry, createPebbleGeometry, createSeagrassBladeGeometry,
-  createSmallCoralGeometry,
+  createSmallCoralGeometry, PEBBLE_RADII,
 } from './props.ts';
 
 export interface InstanceTransform {
@@ -84,7 +85,7 @@ export function buildSeabedProps(
     name: string, geo: THREE.BufferGeometry, mat: THREE.Material,
     items: readonly InstanceTransform[], opts?: SeabedBatchOptions,
   ) => void,
-  addContactShadow: (x: number, z: number, rx: number, rz?: number, yOff?: number, rotY?: number) => void,
+  addContactShadow: (x: number, z: number, rx: number, rz?: number, yOff?: number, rotY?: number, sediment?: boolean) => void,
 ): number {
   let seagrassBandGroups = 0;
   // ── 2. LAYOUT-DRIVEN INSTANCED GLB BATCHES (100% from src/game/ocean-star.ts, with distance LOD!) ──
@@ -146,10 +147,16 @@ export function buildSeabedProps(
     }
   }
 
+  // The shallow foreground framing rule is tied to the lagoon camera. At
+  // the canyon entrance it would turn ordinary stones into dark silhouettes.
+  const isLimestone = (p: Placement) => world.id === 'deep' &&
+    (p.tier === 'near' || Math.max(p.scale.x, p.scale.z) <= 1.5);
+  const limestone = byKindNonFar('boulder-grey').filter(isLimestone);
+
   // Sculpted stratified seabed boulders (6 distinct rock archetypes with varied slope tilts;
   // foreground-margin rocks z > 7.2 use darkened fgFrameRock for A38 ② 3-tier value framing!)
   for (let v = 0; v < 6; v++) {
-    const greyList = byKindNonFar('boulder-grey', v);
+    const greyList = byKindNonFar('boulder-grey', v).filter((p) => !isLimestone(p));
     if (!greyList.length) continue;
     const geo = createBoulderGeometry(v);
     const nearGrey = greyList.filter((p) => p.tier === 'near' && p.pos.z <= 7.2);
@@ -549,26 +556,38 @@ export function buildSeabedProps(
     }
   }
 
-  // Wet seabed pebbles, rubble & mini reef fragments (4 distinct rock variants)
-  for (let v = 0; v < 4; v++) {
-    const list = byKindNonFar('pebble', v);
-    if (!list.length) continue;
-    const transforms: InstanceTransform[] = list.map((p, idx) => ({
-      x: p.pos.x,
-      y: p.pos.y,
-      z: p.pos.z,
-      rotY: p.rotY,
-      rotX: Math.sin(idx * 1.9 + v) * 0.14,
-      rotZ: Math.cos(idx * 2.3 - v) * 0.14,
-      sx: p.scale.x,
-      sy: p.scale.y,
-      sz: p.scale.z,
-    }));
-    addInstancedBatch(`coastal-pebbles-v${v}-instanced`, createPebbleGeometry(v), mats.pebble, transforms, {
-      castShadow: false,
-      receiveShadow: true,
-      lodDist: 34,
-    });
+  // Both sizes use the same profiles. Keep the longer visibility range and
+  // shadow casting of reef stones separate from the much smaller loose gravel.
+  const up = new THREE.Vector3(0, 1, 0);
+  for (let v = 0; v < PEBBLE_RADII.length; v++) {
+    const [rx, ry, rz] = PEBBLE_RADII[v];
+    const chips = byKindNonFar('pebble', v);
+    const blocks = limestone.filter((p) => p.variant % PEBBLE_RADII.length === v);
+    for (const list of [chips, blocks]) {
+      if (!list.length) continue;
+      const large = list === blocks;
+      const geo = createPebbleGeometry(v, large);
+      geo.computeBoundingBox();
+      const height = geo.boundingBox!.max.y - geo.boundingBox!.min.y;
+      const transforms = list.map(({ pos: { x, z }, rotY, scale }) => {
+        const random = mulberry32(Math.round(x * 1000) * 65537 + Math.round(z * 1000));
+        const burial = large ? 0.18 + random() * 0.17 : random() * 0.35;
+        const sx = large ? scale.x / rx : scale.x;
+        const sy = large ? scale.y * 0.61 / ry : scale.y;
+        const sz = large ? scale.z / rz : scale.z;
+        const n = terrainNormalAt(x, z, world);
+        const tilt = new THREE.Quaternion().setFromUnitVectors(up, new THREE.Vector3(n.x, n.y, n.z));
+        const rotation = new THREE.Euler().setFromQuaternion(tilt.multiply(
+          new THREE.Quaternion().setFromEuler(new THREE.Euler((random() - 0.5) * 0.18, rotY, (random() - 0.5) * 0.18, 'YXZ')),
+        ));
+        const y = worldTerrainHeightAt(x, z, world) - burial * sy * height;
+        addContactShadow(x, z, 3.6 * rx * sx, 3.6 * rz * sz, large ? 0.022 : 0.008, rotY, true);
+        return { x, y, z, sx, sy, sz, rotX: rotation.x, rotY: rotation.y, rotZ: rotation.z };
+      });
+      addInstancedBatch(large ? `boulder-limestone-v${v}` : `coastal-pebbles-v${v}-instanced`, geo, mats.pebble, transforms, {
+        castShadow: large, receiveShadow: true, lodDist: large ? 90 : 34,
+      });
+    }
   }
 
   // Poly Haven CC0 Seashells (`lambis_shell.glb`) — nestled half-buried in sand with nacreous iridescence (#04)

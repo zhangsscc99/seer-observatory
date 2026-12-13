@@ -1475,7 +1475,14 @@ export function createStratifiedRockMaterial(
              vec3 pores = wpShift * 28.0;
              float pit = dot(triW, vec3(mineralPit(pores.zy), mineralPit(pores.xz), mineralPit(pores.xy)));
              float polish = smoothstep(0.22, 0.85, vRockInfo.x);
-             rockBase *= 1.0 + pit * 0.66 + 0.10 * polish;
+             // Pale calcite threads follow a warped mineral seam across projection axes.
+             vec2 bed = vec2(wpShift.x + 0.76 * wpShift.z, wpShift.y + wpShift.z * 0.18);
+             float mineral = rkFbm(bed * 5.1 + fineMottle * 1.3);
+             float seam = abs(mineral - 0.43 + 0.24 * sin(bed.y * 14.0 + bed.x * 3.8));
+             float vein = 1.0 - smoothstep(0.005, 0.022 + fwidth(seam), seam);
+             vein *= 1.0 - smoothstep(0.04, 0.13, fwidth(seam));
+             rockBase *= 0.69 + 0.59 * mineral + pit * 0.55 + 0.06 * polish;
+             rockBase = mix(rockBase, vec3(0.93, 0.85, 0.67), vein * (0.045 + 0.115 * mineral));
              // Sand adheres to the lower lip, independent of the depth of the canyon.
              float heel = 1.0 - smoothstep(0.18, 0.49, vRockInfo.w + texDetail * 0.16);
              rockBase = mix(rockBase, vec3(0.65, 0.56, 0.39) * (0.8 + texVal), heel * 0.44);
@@ -3839,8 +3846,8 @@ export function getOceanStarMaterials(): OceanStarMaterials {
     }),
     pebble: createStratifiedRockMaterial(grad, shared, {
       wetGravel: true,
-      darkColor: 0x9baea9,
-      lightColor: 0xf8e5c4,
+      darkColor: 0x829b9e,
+      lightColor: 0xe3ddd0,
       edgeWearColor: 0xf1e9d5,
       edgeWearStrength: 0.13,
       mossColor: 0xbbbd93,
@@ -3851,7 +3858,7 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       normalStrength: 0.50,
       creviceAoStrength: 0.24,
       colorVariation: 0.25,
-      specStrength: 0.32,
+      specStrength: 0.23,
       coolShadowStrength: 0.14,
       rimColor: 0xd9ebe4,
       rimStrength: 0.07,

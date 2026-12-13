@@ -455,14 +455,18 @@ export const PEBBLE_RADII = [
   [0.259, 0.081, 0.122], // long, cambered shingle
 ] as const;
 
-export function createPebbleGeometry(variant = 0): THREE.BufferGeometry {
+export function createPebbleGeometry(variant = 0, block = false): THREE.BufferGeometry {
   const v = ((variant % 4) + 4) % 4;
   const [rx, ry, rz] = PEBBLE_RADII[v];
-  const geo = new THREE.SphereGeometry(1, 20, 6);
+  const geo = new THREE.SphereGeometry(1, block ? 28 : 20, block ? 7 : 6);
   const pos = geo.attributes.position;
   const seed = 41.3 + v * 17.9;
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    // Shift one latitude ring from the buried face to the upper bevel.
+    const lat = pos.getY(i);
+    const y = (lat + 0.32) / (1 + 0.32 * lat);
+    const radial = Math.sqrt(1 - 0.32 ** 2) / (1 + 0.32 * lat);
+    const x = pos.getX(i) * radial, z = pos.getZ(i) * radial;
     const a = Math.atan2(z, x);
     const grain = rockFbm3(x + seed, y, z - seed);
     let radius = 1 + 0.045 * grain;
@@ -472,7 +476,7 @@ export function createPebbleGeometry(variant = 0): THREE.BufferGeometry {
       crest = 0.07 * z;
     } else if (v === 1) {
       // Three soft shoulders and a sloping fracture plane, with no hard clip.
-      radius *= 1 + 0.105 * Math.cos(3 * a + 0.4) - 0.10 * z;
+      radius *= 1 + 0.083 * Math.cos(3 * a + 0.4) - 0.10 * z;
       crest = 0.29 * x - 0.13 * z;
     } else if (v === 2) {
       radius *= 1 + 0.135 * Math.sin(3 * a) + 0.086 * Math.cos(5 * a + 1.2);
@@ -481,11 +485,18 @@ export function createPebbleGeometry(variant = 0): THREE.BufferGeometry {
       radius *= 1 - 0.17 * x + 0.055 * Math.sin(3 * a);
       crest = 0.12 * x - 0.20 * x * x;
     }
-    const h = y < 0 ? 1 + y * (1.24 + 0.24 * y) : 1 + y * (1 + crest + grain * 0.08);
-    pos.setXYZ(i, rx * x * radius, ry * h, rz * (z * radius + (v === 3 ? 0.27 * x * x : 0)));
+    // Flatten the seat and use a broad, rounded bevel on the larger blocks.
+    const shoulder = block ? 1.15 - 0.15 * (x ** 4 + y ** 4 + z ** 4) : 1;
+    const relief = block ? rockFbm3(x * 1.7 + seed, y * 1.4, z * 1.7) : 0;
+    const bevel = block ? shoulder * (1 + 0.105 * relief + 0.018 * Math.sin(8 * y + 1.5 * x)) : 1;
+    const h = y < 0 ? (1 + y) ** (block ? 2.7 : 1.6)
+      : 1 + y * (1 + crest + grain * 0.08 + (block ? 0.23 * relief : 0));
+    const width = radius * bevel * (1 - (block ? 0.23 : 0.11) * y);
+    pos.setXYZ(i, rx * x * width, ry * h, rz * (z * width + (v === 3 ? 0.27 * x * x : 0)));
   }
   return bakeRockCurvatureAttributes(geo, {
-    botHex: 0xced7d4, topHex: v === 2 ? 0xfff1d6 : 0xfffdf6, strataFreq: 9, seed,
+    botHex: block ? 0x91acbc : 0xb0bdc3,
+    topHex: block ? 0xc6d9de : v === 2 ? 0xffe4c3 : 0xdee5ea, strataFreq: 9, seed,
   });
 }
 
