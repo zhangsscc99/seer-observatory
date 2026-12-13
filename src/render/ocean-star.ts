@@ -2339,8 +2339,8 @@ export class OceanStarController {
       this.world.placements.filter((p) => p.kind === kind && (variant === undefined || p.variant === variant));
 
     const radialContactSpecs: RadialContactSpec[] = [];
-    const addContactShadow = (x: number, z: number, rx: number, rz = rx, yOff = 0.024, rotY = 0) => {
-      radialContactSpecs.push({ x, z, sx: rx, sz: rz, rotY, yOffset: yOff });
+    const addContactShadow = (x: number, z: number, rx: number, rz = rx, yOff = 0.024, rotY = 0, sediment = false) => {
+      radialContactSpecs.push({ x, z, sx: rx, sz: rz, rotY, yOffset: yOff, sediment });
     };
 
     const addInstancedBatch = (
@@ -3129,7 +3129,7 @@ export class OceanStarController {
     {
       this.contactShadowResult?.dispose();
       const linearSeams = buildDefaultOceanStarLinearSeams();
-      const cs = createOceanStarContactShadows(radialContactSpecs, linearSeams);
+      const cs = createOceanStarContactShadows(radialContactSpecs, linearSeams, terrainHeightAt, this.mats.shared.uSunDirWorld);
       this.contactShadowResult = cs;
       root.add(cs.group);
     }

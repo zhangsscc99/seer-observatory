@@ -288,3 +288,19 @@ test('A95 plate coral colonies are deterministic, submerged and clear of the pic
     assert.ok(DEEP_PICKUP_SITES.every(({ x, z }) => Math.hypot(pos.x - x, pos.z - z) > scale.x + 0.85));
   }
 });
+
+test('A119 small limestone chips cluster in cover, clear of pickup sites', () => {
+  const chips = world.placements.filter(({ id }) => id.startsWith('reef-chip-'));
+  const cover = world.placements.filter(({ kind }) => kind.includes('coral') || kind === 'seagrass-blade');
+  const stones = world.placements.filter(({ kind, scale }) => kind === 'pebble' && scale.x > 0.54);
+  assert.ok(chips.length > 60 && chips.length <= 96);
+  for (const { pos, scale } of chips) {
+    const nearby = ({ pos: p }: typeof chips[number]) => Math.hypot(pos.x - p.x, pos.z - p.z);
+    assert.ok(scale.x < 0.48 && stones.some((p) => nearby(p) < 0.75));
+    assert.ok(cover.some((p) => nearby(p) < 1.7));
+    assert.ok(DEEP_PICKUP_SITES.every((p) => Math.hypot(pos.x - p.x, pos.z - p.z) > 1));
+  }
+  for (const { minZ, maxZ } of DEEP_ECOLOGY_BANDS) {
+    assert.ok(chips.some(({ pos }) => pos.z >= minZ && pos.z < maxZ));
+  }
+});

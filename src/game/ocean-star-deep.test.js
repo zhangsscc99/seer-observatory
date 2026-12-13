@@ -3821,6 +3821,45 @@ function buildDeepSeabedProps(shallow, colliders, steps) {
       place(pool[Math.floor(random() * pool.length)], `drift-${drift}-${i}`, x, z, size, "near");
     }
   }
+  const blocks = placements.filter((p) => p.kind === "boulder-grey" && p.tier === "near");
+  for (const blade of placements.filter((p) => p.kind === "seagrass-blade" && p.tier === "near")) {
+    for (const { pos, scale } of blocks) {
+      const dx = blade.pos.x - pos.x, dz = blade.pos.z - pos.z;
+      const r = Math.max(scale.x, scale.z);
+      if (Math.hypot(dx, dz) >= r) continue;
+      const angle = Math.atan2(dz, dx);
+      for (const turn of [0, 0.5, -0.5, 1, -1]) {
+        const x = pos.x + (r + 0.26) * Math.cos(angle + turn);
+        const z = pos.z + (r + 0.26) * Math.sin(angle + turn);
+        if (!canPlace(x, z, 0.21) || Math.abs(x - deepChannelCenter(z)) < 1.6 || z < DEEP_FISSURE.headZ && Math.abs(x - deepFissureCenter(z)) < 1.5) continue;
+        blade.pos = { x, y: deepTerrainHeightAt(x, z), z };
+        break;
+      }
+    }
+  }
+  const driftRng = mulberry32(119);
+  const cover = placements.filter(({ kind }) => kind === "seagrass-blade" || kind.includes("coral"));
+  const seeds = placements.filter(({ kind, pos, scale, tier }) => kind === "pebble" && tier === "near" && scale.x > 0.54 && cover.some(({ pos: q }) => Math.hypot(q.x - pos.x, q.z - pos.z) < 0.95));
+  for (let i = seeds.length - 1; i > 0; i--) {
+    const j = Math.floor(driftRng() * (i + 1));
+    [seeds[i], seeds[j]] = [seeds[j], seeds[i]];
+  }
+  let chips = 0;
+  for (const seed of seeds) {
+    if (chips >= 96 || driftRng() < 0.24) continue;
+    const direction = driftRng() * Math.PI * 2;
+    const count = 2 + Math.floor(driftRng() * 3);
+    for (let i = 0; i < count && chips < 96; i++) {
+      const angle = direction + (driftRng() - 0.5) * 3.6;
+      const r = 0.23 * seed.scale.x + 0.1 + driftRng() * 0.31;
+      const x = seed.pos.x + r * Math.cos(angle), z = seed.pos.z + r * Math.sin(angle);
+      if (!canPlace(x, z, 0.16) || deepTerrainMaterialWeightsAt(x, z).rock > 0.1 || z < DEEP_FISSURE.headZ && Math.abs(x - deepFissureCenter(z)) < 1.5) continue;
+      const source = rubble[Math.floor(driftRng() * rubble.length)];
+      const scale = (0.21 + 0.26 * driftRng() ** 2) / source.scale.x;
+      const id = `reef-chip-${++chips}`;
+      place({ ...source, name: id, rotY: driftRng() * Math.PI * 2 }, id, x, z, scale, "near");
+    }
+  }
   return placements;
 }
 var fishGlyph = [
@@ -4577,5 +4616,20 @@ test("A95 plate coral colonies are deterministic, submerged and clear of the pic
   for (const { pos, scale } of plates) {
     assert.ok(pos.y < OCEAN_STAR.waterSurfaceY && pos.y > deepTerrainHeightAt(pos.x, pos.z));
     assert.ok(DEEP_PICKUP_SITES.every(({ x, z }) => Math.hypot(pos.x - x, pos.z - z) > scale.x + 0.85));
+  }
+});
+test("A119 small limestone chips cluster in cover, clear of pickup sites", () => {
+  const chips = world.placements.filter(({ id }) => id.startsWith("reef-chip-"));
+  const cover = world.placements.filter(({ kind }) => kind.includes("coral") || kind === "seagrass-blade");
+  const stones = world.placements.filter(({ kind, scale }) => kind === "pebble" && scale.x > 0.54);
+  assert.ok(chips.length > 60 && chips.length <= 96);
+  for (const { pos, scale } of chips) {
+    const nearby = ({ pos: p }) => Math.hypot(pos.x - p.x, pos.z - p.z);
+    assert.ok(scale.x < 0.48 && stones.some((p) => nearby(p) < 0.75));
+    assert.ok(cover.some((p) => nearby(p) < 1.7));
+    assert.ok(DEEP_PICKUP_SITES.every((p) => Math.hypot(pos.x - p.x, pos.z - p.z) > 1));
+  }
+  for (const { minZ, maxZ } of DEEP_ECOLOGY_BANDS) {
+    assert.ok(chips.some(({ pos }) => pos.z >= minZ && pos.z < maxZ));
   }
 });

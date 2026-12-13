@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A119 · 海床碎石对照</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;background:#091d28;color:#eff8f8;font:16px/1.6 system-ui,sans-serif;max-width:1150px;padding:24px 20px}
+h1{margin:0;font-size:clamp(20px,4vw,32px);font-weight:570}
+small{font:600 13px ui-monospace,monospace;color:#7dd9cb;letter-spacing:.12em}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
+button,select{font:inherit;cursor:pointer;background:#173645;color:#e0f1f5;padding:5px 14px;border:1px solid #376070;border-radius:8px}
+button[aria-pressed=true]{background:#9ce3d3;color:#082c32}
+figure{position:relative;margin:auto;overflow:hidden;border-radius:10px;--split:50%;background:#0d2835}
+figure img{width:100%;display:block}
+#left{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+figure:after{content:"";position:absolute;inset:0 auto 0 var(--split);width:2px;background:white;pointer-events:none}
+input{margin:0;cursor:ew-resize;accent-color:#81d3c3;width:100%}
+.controls{display:grid;grid-template-columns:auto 1fr auto;gap:14px;margin:10px 0;color:#cfede6}
+p{margin:8px 0;color:#bcdae2}
+#note{font-size:14px} a{color:#9ce3d3}
+</style>
+<small>OCEAN STAR / A119</small>
+<h1>海床上的石灰岩与珊瑚碎屑</h1>
+<nav aria-label="机位"></nav>
+<figure><img id="right" alt=""><img id="left" alt=""></figure>
+<div class="controls"><span id="a">修前</span><input aria-label="拖动比较" type="range" min="0" max="100" value="50"><span id="b">修后</span></div>
+<p id="caption"></p>
+<p id="note">拖动滑杆或用方向键对照。按 Home 查看右图，按 End 查看左图。反馈视角依据截图中的贝壳、晶簇和采集标记复原，前后使用同一相机。<a href="views.json">原始测量</a></p>
+<script>
+const views = [
+  ['feedback','红圈局部','反馈图左侧珊瑚旁的石块。该视角下，石块与画面内海床的亮度比从 0.493 升到 0.831。'],
+  ['bank','石块特写','入口石块的侧面。上方的叶片已移到石边，石面有细小凹坑和浅色矿脉。'],
+  ['near','近景','海星旁的同一簇碎石，镜头距中心约 0.8 米。'],
+  ['middle','中景','从右侧看向石簇，镜头距中心约 1.9 米。'],
+  ['far','远景','从沙地看向石簇与海草，镜头距中心约 4 米。'],
+  ['family','深浅对照','同一块 pebble-36 在两区的近景，保持朝向、比例、相对机位和视场角一致。'],
+  ['full','反馈全景','原始竖屏渲染，红圈位置靠近左边缘。两张图保留完整像素。']
+];
+const get = s => document.querySelector(s);
+const frame = get('figure'), slider = get('input');
+slider.oninput = () => frame.style.setProperty('--split', slider.value + '%');
+for (const [id,title,text] of views) {
+  const button = document.createElement('button');
+  button.textContent = title;
+  get('nav').append(button);
+  button.onclick = () => {
+    document.querySelectorAll('button').forEach(el => el.setAttribute('aria-pressed', String(el === button)));
+    const family = id === 'family', full = id === 'full';
+    const key = full ? 'feedback' : id, ext = full ? 'png' : 'webp';
+    get('#left').src = family ? 'shallow-after.webp' : key + '-before.' + ext;
+    get('#right').src = family ? 'near-after.webp' : key + '-after.' + ext;
+    get('#a').textContent = family ? '浅水' : '修前';
+    get('#b').textContent = family ? '深水' : '修后';
+    frame.style.maxWidth = full ? 'min(576px,31vh)' : 'min(100%, 105vh)';
+    get('#caption').textContent = text;
+    slider.value = full ? 9 : id === "feedback" ? 15 : 50;
+    slider.oninput();
+  };
+}
+get('button').click();
+</script>
+</html>

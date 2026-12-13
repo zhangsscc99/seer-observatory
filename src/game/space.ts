@@ -508,6 +508,54 @@ function buildDeepSeabedProps(shallow: OceanStarWorld, colliders: Collider[], st
       place(pool[Math.floor(random() * pool.length)], `drift-${drift}-${i}`, x, z, size, 'near');
     }
   }
+  // Move blades rooted inside a limestone block to its margin. Leave the
+  // stone anchors intact, including the one beside the entrance fan coral.
+  const blocks = placements.filter((p) => p.kind === 'boulder-grey' && p.tier === 'near');
+  for (const blade of placements.filter((p) => p.kind === 'seagrass-blade' && p.tier === 'near')) {
+    for (const { pos, scale } of blocks) {
+      const dx = blade.pos.x - pos.x, dz = blade.pos.z - pos.z;
+      const r = Math.max(scale.x, scale.z);
+      if (Math.hypot(dx, dz) >= r) continue;
+      const angle = Math.atan2(dz, dx);
+      for (const turn of [0, 0.5, -0.5, 1, -1]) {
+        const x = pos.x + (r + 0.26) * Math.cos(angle + turn);
+        const z = pos.z + (r + 0.26) * Math.sin(angle + turn);
+        if (!canPlace(x, z, 0.21) || Math.abs(x - deepChannelCenter(z)) < 1.6 ||
+            (z < DEEP_FISSURE.headZ && Math.abs(x - deepFissureCenter(z)) < 1.5)) continue;
+        blade.pos = { x, y: deepTerrainHeightAt(x, z), z };
+        break;
+      }
+    }
+  }
+  // Keep every original stone anchor. Small chips collect around exposed stones
+  // caught by coral and seagrass, without disturbing the layout RNG above.
+  const driftRng = mulberry32(119);
+  const cover = placements.filter(({ kind }) => kind === 'seagrass-blade' || kind.includes('coral'));
+  const seeds = placements.filter(({ kind, pos, scale, tier }) =>
+    kind === 'pebble' && tier === 'near' && scale.x > 0.54 &&
+    cover.some(({ pos: q }) => Math.hypot(q.x - pos.x, q.z - pos.z) < 0.95));
+  // Shuffle before capping the combined triangle budget across all three bands.
+  for (let i = seeds.length - 1; i > 0; i--) {
+    const j = Math.floor(driftRng() * (i + 1));
+    [seeds[i], seeds[j]] = [seeds[j], seeds[i]];
+  }
+  let chips = 0;
+  for (const seed of seeds) {
+    if (chips >= 96 || driftRng() < 0.24) continue;
+    const direction = driftRng() * Math.PI * 2;
+    const count = 2 + Math.floor(driftRng() * 3);
+    for (let i = 0; i < count && chips < 96; i++) {
+      const angle = direction + (driftRng() - 0.5) * 3.6;
+      const r = 0.23 * seed.scale.x + 0.10 + driftRng() * 0.31;
+      const x = seed.pos.x + r * Math.cos(angle), z = seed.pos.z + r * Math.sin(angle);
+      if (!canPlace(x, z, 0.16) || deepTerrainMaterialWeightsAt(x, z).rock > 0.1 ||
+          (z < DEEP_FISSURE.headZ && Math.abs(x - deepFissureCenter(z)) < 1.5)) continue;
+      const source = rubble[Math.floor(driftRng() * rubble.length)];
+      const scale = (0.21 + 0.26 * driftRng() ** 2) / source.scale.x;
+      const id = `reef-chip-${++chips}`;
+      place({ ...source, name: id, rotY: driftRng() * Math.PI * 2 }, id, x, z, scale, 'near');
+    }
+  }
   return placements;
 }
 

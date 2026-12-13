@@ -1,0 +1,664 @@
+{
+  "before": {
+    "feedback": {
+      "from": [
+        4.51,
+        -12.23,
+        21.21
+      ],
+      "to": [
+        -0.82,
+        -14.89,
+        12.72
+      ],
+      "fov": 34,
+      "calls": 187,
+      "triangles": 596664,
+      "reflection": {
+        "calls": 11,
+        "triangles": 45380
+      },
+      "beier": 0,
+      "sand": {
+        "pixels": 405800,
+        "median": 142
+      },
+      "gravel": {
+        "pixels": 1872,
+        "median": 110,
+        "ratio": 0.7746478873239436
+      },
+      "bank": {
+        "pixels": 4598,
+        "median": 70,
+        "ratio": 0.49295774647887325
+      },
+      "anchors": {
+        "ring": "boulder-fg-v1",
+        "stale": 354,
+        "min": -0.00004481528655434805,
+        "max": 0.7156357215576751,
+        "gravel": 295,
+        "chips": 0,
+        "count": 354,
+        "sha256": "b4b01fb3ad6b625e35fafd1eafc6ea312ce670bae2df18da3bae8fa6185edb6d"
+      }
+    },
+    "bank": {
+      "from": [
+        -3.72,
+        -13.86,
+        12.89
+      ],
+      "to": [
+        -5.64,
+        -14.6,
+        11.45
+      ],
+      "fov": 46,
+      "calls": 138,
+      "triangles": 403758,
+      "reflection": {
+        "calls": 9,
+        "triangles": 44612
+      },
+      "beier": 0,
+      "sand": {
+        "pixels": 114507,
+        "median": 100
+      },
+      "bank": {
+        "pixels": 391809,
+        "median": 80,
+        "ratio": 0.8
+      }
+    },
+    "near": {
+      "from": [
+        3.850210809086022,
+        -14.751269333713104,
+        5.605355569523897
+      ],
+      "to": [
+        3.6902108090860217,
+        -15.096269333713105,
+        6.2853555695238965
+      ],
+      "fov": 43,
+      "calls": 114,
+      "triangles": 416772,
+      "reflection": {
+        "calls": 6,
+        "triangles": 34956
+      },
+      "beier": 0,
+      "sand": {
+        "pixels": 247150,
+        "median": 140
+      },
+      "gravel": {
+        "pixels": 393166,
+        "median": 118,
+        "ratio": 0.8428571428571429
+      }
+    },
+    "middle": {
+      "from": [
+        4.940210809086022,
+        -13.951269333713105,
+        5.415355569523896
+      ],
+      "to": [
+        3.6902108090860217,
+        -15.096269333713105,
+        6.2853555695238965
+      ],
+      "fov": 43,
+      "calls": 105,
+      "triangles": 411188,
+      "reflection": {
+        "calls": 6,
+        "triangles": 34956
+      },
+      "beier": 0,
+      "sand": {
+        "pixels": 437952,
+        "median": 153
+      },
+      "gravel": {
+        "pixels": 144280,
+        "median": 126,
+        "ratio": 0.8235294117647058
+      }
+    },
+    "far": {
+      "from": [
+        0.2902108090860218,
+        -13.101269333713105,
+        6.7453555695238965
+      ],
+      "to": [
+        3.6902108090860217,
+        -15.096269333713105,
+        6.2853555695238965
+      ],
+      "fov": 43,
+      "calls": 122,
+      "triangles": 484160,
+      "reflection": {
+        "calls": 7,
+        "triangles": 36868
+      },
+      "beier": 0,
+      "sand": {
+        "pixels": 449719,
+        "median": 130
+      },
+      "gravel": {
+        "pixels": 37701,
+        "median": 121,
+        "ratio": 0.9307692307692308
+      }
+    },
+    "shallow": {
+      "from": [
+        3.87134728871742,
+        0.41433957856856923,
+        0.7004740926985281
+      ],
+      "to": [
+        3.7113472887174197,
+        0.06933957856856923,
+        1.3804740926985282
+      ],
+      "fov": 43,
+      "calls": 109,
+      "triangles": 707004,
+      "reflection": {
+        "calls": 18,
+        "triangles": 66052
+      },
+      "beier": 12,
+      "sand": {
+        "pixels": 328413,
+        "median": 124
+      },
+      "gravel": {
+        "pixels": 345643,
+        "median": 119,
+        "ratio": 0.9596774193548387
+      }
+    },
+    "01-overview": {
+      "from": [
+        5.8,
+        -6.3,
+        25.8
+      ],
+      "to": [
+        0.8,
+        -9.1,
+        -13
+      ],
+      "fov": 62,
+      "calls": 220,
+      "triangles": 708736,
+      "reflection": {
+        "calls": 17,
+        "triangles": 50254
+      },
+      "beier": 0
+    },
+    "02-obelisk": {
+      "from": [
+        1.7,
+        -12.3,
+        1
+      ],
+      "to": [
+        -1.25,
+        -13.7,
+        -13
+      ],
+      "fov": 55,
+      "calls": 185,
+      "triangles": 545486,
+      "reflection": {
+        "calls": 12,
+        "triangles": 45764
+      },
+      "beier": 0
+    },
+    "03-coral-crystals": {
+      "from": [
+        3.2,
+        -9.7,
+        17.2
+      ],
+      "to": [
+        6,
+        -12.2,
+        9.2
+      ],
+      "fov": 49,
+      "calls": 190,
+      "triangles": 492838,
+      "reflection": {
+        "calls": 12,
+        "triangles": 45764
+      },
+      "beier": 0
+    },
+    "04-pickup": {
+      "from": [
+        0.5,
+        -12.75,
+        17.1
+      ],
+      "to": [
+        -1,
+        -14.25,
+        12.1
+      ],
+      "fov": 52,
+      "calls": 207,
+      "triangles": 596526,
+      "reflection": {
+        "calls": 11,
+        "triangles": 45380
+      },
+      "beier": 0
+    },
+    "landscape": {
+      "from": [
+        0.75,
+        -5.8,
+        24.4
+      ],
+      "to": [
+        0.4,
+        -8.6,
+        -14
+      ],
+      "fov": 46,
+      "calls": 224,
+      "triangles": 761478,
+      "reflection": {
+        "calls": 19,
+        "triangles": 51022
+      },
+      "beier": 0
+    },
+    "floor": {
+      "from": [
+        1.8,
+        -18.6,
+        -12
+      ],
+      "to": [
+        0.5,
+        -23,
+        -31
+      ],
+      "fov": 53,
+      "calls": 165,
+      "triangles": 471568,
+      "reflection": {
+        "calls": 9,
+        "triangles": 44612
+      },
+      "beier": 0
+    },
+    "surface": {
+      "from": [
+        -3.4,
+        -9.6,
+        7.5
+      ],
+      "to": [
+        0.5,
+        1.2,
+        -15
+      ],
+      "fov": 54,
+      "calls": 117,
+      "triangles": 317380,
+      "reflection": {
+        "calls": 47,
+        "triangles": 89674
+      },
+      "beier": 0
+    }
+  },
+  "after": {
+    "feedback": {
+      "from": [
+        4.51,
+        -12.23,
+        21.21
+      ],
+      "to": [
+        -0.82,
+        -14.89,
+        12.72
+      ],
+      "fov": 34,
+      "calls": 176,
+      "triangles": 600744,
+      "reflection": {
+        "calls": 11,
+        "triangles": 45380
+      },
+      "beier": 0,
+      "sand": {
+        "pixels": 403421,
+        "median": 142
+      },
+      "gravel": {
+        "pixels": 1603,
+        "median": 122,
+        "ratio": 0.8591549295774648
+      },
+      "bank": {
+        "pixels": 6200,
+        "median": 118,
+        "ratio": 0.8309859154929577
+      },
+      "anchors": {
+        "ring": "boulder-limestone-v1",
+        "stale": 0,
+        "min": 0.0012068657275404176,
+        "max": 0.34894411180935136,
+        "gravel": 295,
+        "chips": 96,
+        "count": 354,
+        "sha256": "b4b01fb3ad6b625e35fafd1eafc6ea312ce670bae2df18da3bae8fa6185edb6d"
+      }
+    },
+    "bank": {
+      "from": [
+        -3.72,
+        -13.86,
+        12.89
+      ],
+      "to": [
+        -5.64,
+        -14.6,
+        11.45
+      ],
+      "fov": 46,
+      "calls": 127,
+      "triangles": 407992,
+      "reflection": {
+        "calls": 9,
+        "triangles": 44612
+      },
+      "beier": 0,
+      "sand": {
+        "pixels": 10550,
+        "median": 104
+      },
+      "bank": {
+        "pixels": 544512,
+        "median": 139,
+        "ratio": 1.3365384615384615
+      }
+    },
+    "near": {
+      "from": [
+        3.850210809086022,
+        -14.751269333713104,
+        5.605355569523897
+      ],
+      "to": [
+        3.6902108090860217,
+        -15.096269333713105,
+        6.2853555695238965
+      ],
+      "fov": 43,
+      "calls": 107,
+      "triangles": 422378,
+      "reflection": {
+        "calls": 6,
+        "triangles": 34956
+      },
+      "beier": 0,
+      "sand": {
+        "pixels": 268880,
+        "median": 144
+      },
+      "gravel": {
+        "pixels": 351440,
+        "median": 152,
+        "ratio": 1.0555555555555556
+      }
+    },
+    "middle": {
+      "from": [
+        4.940210809086022,
+        -13.951269333713105,
+        5.415355569523896
+      ],
+      "to": [
+        3.6902108090860217,
+        -15.096269333713105,
+        6.2853555695238965
+      ],
+      "fov": 43,
+      "calls": 98,
+      "triangles": 417332,
+      "reflection": {
+        "calls": 6,
+        "triangles": 34956
+      },
+      "beier": 0,
+      "sand": {
+        "pixels": 440240,
+        "median": 153
+      },
+      "gravel": {
+        "pixels": 124827,
+        "median": 158,
+        "ratio": 1.0326797385620916
+      }
+    },
+    "far": {
+      "from": [
+        0.2902108090860218,
+        -13.101269333713105,
+        6.7453555695238965
+      ],
+      "to": [
+        3.6902108090860217,
+        -15.096269333713105,
+        6.2853555695238965
+      ],
+      "fov": 43,
+      "calls": 116,
+      "triangles": 490066,
+      "reflection": {
+        "calls": 7,
+        "triangles": 36868
+      },
+      "beier": 0,
+      "sand": {
+        "pixels": 440954,
+        "median": 131
+      },
+      "gravel": {
+        "pixels": 33813,
+        "median": 147,
+        "ratio": 1.1221374045801527
+      }
+    },
+    "shallow": {
+      "from": [
+        3.87134728871742,
+        0.41433957856856923,
+        0.7004740926985281
+      ],
+      "to": [
+        3.7113472887174197,
+        0.06933957856856923,
+        1.3804740926985282
+      ],
+      "fov": 43,
+      "calls": 109,
+      "triangles": 707668,
+      "reflection": {
+        "calls": 18,
+        "triangles": 66496
+      },
+      "beier": 12,
+      "sand": {
+        "pixels": 369829,
+        "median": 126
+      },
+      "gravel": {
+        "pixels": 301242,
+        "median": 156,
+        "ratio": 1.2380952380952381
+      }
+    },
+    "01-overview": {
+      "from": [
+        5.8,
+        -6.3,
+        25.8
+      ],
+      "to": [
+        0.8,
+        -9.1,
+        -13
+      ],
+      "fov": 62,
+      "calls": 205,
+      "triangles": 713536,
+      "reflection": {
+        "calls": 17,
+        "triangles": 51036
+      },
+      "beier": 0
+    },
+    "02-obelisk": {
+      "from": [
+        1.7,
+        -12.3,
+        1
+      ],
+      "to": [
+        -1.25,
+        -13.7,
+        -13
+      ],
+      "fov": 55,
+      "calls": 176,
+      "triangles": 550468,
+      "reflection": {
+        "calls": 12,
+        "triangles": 45764
+      },
+      "beier": 0
+    },
+    "03-coral-crystals": {
+      "from": [
+        3.2,
+        -9.7,
+        17.2
+      ],
+      "to": [
+        6,
+        -12.2,
+        9.2
+      ],
+      "fov": 49,
+      "calls": 177,
+      "triangles": 496400,
+      "reflection": {
+        "calls": 12,
+        "triangles": 45764
+      },
+      "beier": 0
+    },
+    "04-pickup": {
+      "from": [
+        0.5,
+        -12.75,
+        17.1
+      ],
+      "to": [
+        -1,
+        -14.25,
+        12.1
+      ],
+      "fov": 52,
+      "calls": 193,
+      "triangles": 602666,
+      "reflection": {
+        "calls": 11,
+        "triangles": 45380
+      },
+      "beier": 0
+    },
+    "landscape": {
+      "from": [
+        0.75,
+        -5.8,
+        24.4
+      ],
+      "to": [
+        0.4,
+        -8.6,
+        -14
+      ],
+      "fov": 46,
+      "calls": 211,
+      "triangles": 767130,
+      "reflection": {
+        "calls": 19,
+        "triangles": 51804
+      },
+      "beier": 0
+    },
+    "floor": {
+      "from": [
+        1.8,
+        -18.6,
+        -12
+      ],
+      "to": [
+        0.5,
+        -23,
+        -31
+      ],
+      "fov": 53,
+      "calls": 157,
+      "triangles": 475196,
+      "reflection": {
+        "calls": 9,
+        "triangles": 44612
+      },
+      "beier": 0
+    },
+    "surface": {
+      "from": [
+        -3.4,
+        -9.6,
+        7.5
+      ],
+      "to": [
+        0.5,
+        1.2,
+        -15
+      ],
+      "fov": 54,
+      "calls": 109,
+      "triangles": 320954,
+      "reflection": {
+        "calls": 47,
+        "triangles": 89800
+      },
+      "beier": 0
+    }
+  }
+}

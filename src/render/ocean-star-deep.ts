@@ -266,7 +266,7 @@ export async function buildDeepWaterScene(
   buildSeabedProps(world, mats, must, cc0Shell, (name, geometry, material, items, options) => {
     const batch = createSeabedBatch(props, name, geometry, material, items, { geometryLod: true, ...options });
     if (batch) batches.set(batch.mesh, batch);
-  }, (x, z, sx, sz = sx, yOffset, rotY) => contacts.push({ x, z, sx, sz, yOffset, rotY }));
+  }, (x, z, sx, sz = sx, yOffset, rotY, sediment) => contacts.push({ x, z, sx, sz, yOffset, rotY, sediment }));
   buildReef(landmarks, must, batches);
   buildDeepAccents(landmarks, mats, batches, contacts);
   for (const { pos, size, turn } of DEEP_WATER_LANDMARKS.reefAssets) {
@@ -281,7 +281,7 @@ export async function buildDeepWaterScene(
   const contactShadows = createOceanStarContactShadows(contacts, [
     ...DEEP_CONTACT_SEAMS,
     ...world.steps.map((step) => ({ x: step.cx, z: step.cz + step.halfZ, length: step.halfX * 2, depth: 0.60, rotY: step.rotY })),
-  ], world.terrainHeight);
+  ], world.terrainHeight, mats.shared.uSunDirWorld);
   root.add(contactShadows.group);
 
   const ridge = buildRidgeBackdrop(mats);

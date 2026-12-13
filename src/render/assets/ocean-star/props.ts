@@ -446,50 +446,57 @@ export function createBoulderGeometry(variant: number): THREE.BufferGeometry {
   });
 }
 
-/**
- * 4 distinct seabed pebble / rubble / mini-reef-chunk variants (NOT 1 repeated convex hull!):
- *   0: Flat water-worn river/tidal cobble
- *   1: Angular fractured limestone shard
- *   2: Pitted rounded coral-rubble chunk
- *   3: Elongated layered slate pebble
- */
-export function createPebbleGeometry(variant = 0): THREE.BufferGeometry {
+// Spend the vertex budget on the visible shoulders and waterline. The seat
+// closes at y=0, so instance placement can control the burial fraction.
+export const PEBBLE_RADII = [
+  [0.244, 0.071, 0.173], // stream-polished oval
+  [0.191, 0.112, 0.146], // broken limestone wedge
+  [0.169, 0.100, 0.155], // porous coral fragment
+  [0.259, 0.081, 0.122], // long, cambered shingle
+] as const;
+
+export function createPebbleGeometry(variant = 0, block = false): THREE.BufferGeometry {
   const v = ((variant % 4) + 4) % 4;
-  const geo = new THREE.IcosahedronGeometry(0.19, 2);
+  const [rx, ry, rz] = PEBBLE_RADII[v];
+  const geo = new THREE.SphereGeometry(1, block ? 28 : 20, block ? 7 : 6);
   const pos = geo.attributes.position;
-  const scaleTable: Array<[number, number, number]> = [
-    [1.36, 0.44, 1.02],
-    [1.12, 0.72, 0.86],
-    [1.04, 0.62, 1.08],
-    [1.54, 0.48, 0.78],
-  ];
-  const [sx, sy, sz] = scaleTable[v];
   const seed = 41.3 + v * 17.9;
-
   for (let i = 0; i < pos.count; i++) {
-    let x = pos.getX(i);
-    let y = pos.getY(i);
-    let z = pos.getZ(i);
-    const n = rockFbm3(x * 7.5 + seed, y * 7.5, z * 7.5 - seed);
-    const disp = 1.0 + n * (v === 1 ? 0.24 : 0.15);
-    x *= disp;
-    y *= disp;
-    z *= disp;
-    // Angular cleavage for variant 1 (reef shard) & flat bed for variant 3
-    if (v === 1 && x * 0.65 + y * 0.75 > 0.12) {
-      const k = (x * 0.65 + y * 0.75 - 0.12) * 0.55;
-      x -= 0.65 * k;
-      y -= 0.75 * k;
+    // Shift one latitude ring from the buried face to the upper bevel.
+    const lat = pos.getY(i);
+    const y = (lat + 0.32) / (1 + 0.32 * lat);
+    const radial = Math.sqrt(1 - 0.32 ** 2) / (1 + 0.32 * lat);
+    const x = pos.getX(i) * radial, z = pos.getZ(i) * radial;
+    const a = Math.atan2(z, x);
+    const grain = rockFbm3(x + seed, y, z - seed);
+    let radius = 1 + 0.045 * grain;
+    let crest = 0;
+    if (v === 0) {
+      radius *= 1 + 0.10 * x - 0.07 * x * z;
+      crest = 0.07 * z;
+    } else if (v === 1) {
+      // Three soft shoulders and a sloping fracture plane, with no hard clip.
+      radius *= 1 + 0.083 * Math.cos(3 * a + 0.4) - 0.10 * z;
+      crest = 0.29 * x - 0.13 * z;
+    } else if (v === 2) {
+      radius *= 1 + 0.135 * Math.sin(3 * a) + 0.086 * Math.cos(5 * a + 1.2);
+      crest = 0.17 * Math.sin(4 * x + 2 * z) - 0.25 * Math.exp(-7 * (x * x + z * z));
+    } else {
+      radius *= 1 - 0.17 * x + 0.055 * Math.sin(3 * a);
+      crest = 0.12 * x - 0.20 * x * x;
     }
-    if (y < -0.05) y = -0.05 + (y + 0.05) * 0.25;
-    pos.setXYZ(i, x * sx, (y + 0.08) * sy, z * sz);
+    // Flatten the seat and use a broad, rounded bevel on the larger blocks.
+    const shoulder = block ? 1.15 - 0.15 * (x ** 4 + y ** 4 + z ** 4) : 1;
+    const relief = block ? rockFbm3(x * 1.7 + seed, y * 1.4, z * 1.7) : 0;
+    const bevel = block ? shoulder * (1 + 0.105 * relief + 0.018 * Math.sin(8 * y + 1.5 * x)) : 1;
+    const h = y < 0 ? (1 + y) ** (block ? 2.7 : 1.6)
+      : 1 + y * (1 + crest + grain * 0.08 + (block ? 0.23 * relief : 0));
+    const width = radius * bevel * (1 - (block ? 0.23 : 0.11) * y);
+    pos.setXYZ(i, rx * x * width, ry * h, rz * (z * width + (v === 3 ? 0.27 * x * x : 0)));
   }
-
   return bakeRockCurvatureAttributes(geo, {
-    botHex: 0x606b7e,
-    topHex: 0xc0cad8,
-    strataFreq: 16.0,
-    seed,
+    botHex: block ? 0x91acbc : 0xb0bdc3,
+    topHex: block ? 0xc6d9de : v === 2 ? 0xffe4c3 : 0xdee5ea, strataFreq: 9, seed,
   });
 }
 

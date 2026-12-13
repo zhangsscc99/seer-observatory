@@ -1,0 +1,718 @@
+{
+  "coverage": {
+    "deep": {
+      "original": 354,
+      "replaced": 354,
+      "added": 96,
+      "lod0Delta": 26826
+    },
+    "ocean-star": {
+      "original": 222,
+      "replaced": 222,
+      "added": 0,
+      "lod0Delta": 4884
+    }
+  },
+  "deltas": {
+    "feedback": {
+      "calls": -13,
+      "triangles": 4242
+    },
+    "near": {
+      "calls": -16,
+      "triangles": 5962
+    },
+    "mid": {
+      "calls": -9,
+      "triangles": 8260
+    },
+    "far": {
+      "calls": -8,
+      "triangles": 5164
+    },
+    "limestone": {
+      "calls": -10,
+      "triangles": 3990
+    },
+    "deep": {
+      "calls": -8,
+      "triangles": 7400
+    },
+    "shallow": {
+      "calls": 0,
+      "triangles": 464
+    }
+  },
+  "before": {
+    "views": {
+      "feedback": {
+        "calls": 195,
+        "triangles": 588120,
+        "beier": 0,
+        "camera": [
+          3.98,
+          -12.54,
+          20.72,
+          -0.11317313163576882,
+          0.26784058792642956,
+          0.03169860182470169,
+          0.9562679856490734,
+          51
+        ],
+        "stonePixels": 4045,
+        "sandPixels": 7081,
+        "stone": 70,
+        "sand": 143,
+        "ratio": 0.48951048951048953
+      },
+      "near": {
+        "calls": 206,
+        "triangles": 689770,
+        "beier": 0,
+        "camera": [
+          -1.8756846367076543,
+          -14.571263121787174,
+          16.62124115404673,
+          -0.22718985744737588,
+          0.09485208896143575,
+          0.022239638877140915,
+          0.9689650398003571,
+          42
+        ],
+        "stonePixels": 66529,
+        "sandPixels": 90086,
+        "stone": 119,
+        "sand": 162,
+        "ratio": 0.7345679012345679
+      },
+      "mid": {
+        "calls": 199,
+        "triangles": 834088,
+        "beier": 0,
+        "camera": [
+          4.0715127866463146,
+          -14.208921145385718,
+          7.565722203554793,
+          -0.23459064671599766,
+          0.09849032467927249,
+          0.0238984166054094,
+          0.9667966436131724,
+          42
+        ],
+        "stonePixels": 104065,
+        "sandPixels": 148275,
+        "stone": 123,
+        "sand": 142,
+        "ratio": 0.8661971830985915
+      },
+      "far": {
+        "calls": 151,
+        "triangles": 438028,
+        "beier": 0,
+        "camera": [
+          0.12465430830288415,
+          -12.856324307125234,
+          14.950000000000001,
+          -0.10866439346647025,
+          0.5054146088647282,
+          0.06434102534687806,
+          0.8535855875048443,
+          42
+        ],
+        "stonePixels": 47891,
+        "sandPixels": 31340,
+        "stone": 81,
+        "sand": 121,
+        "ratio": 0.6694214876033058
+      },
+      "limestone": {
+        "calls": 120,
+        "triangles": 344180,
+        "beier": 0,
+        "camera": [
+          -2.075345691697116,
+          -13.456324307125234,
+          12.75,
+          -0.11450895041965502,
+          0.5908192018127028,
+          0.08519816891358749,
+          0.7940791163712605,
+          42
+        ],
+        "stonePixels": 160213,
+        "sandPixels": 49333,
+        "stone": 79,
+        "sand": 111,
+        "ratio": 0.7117117117117117
+      },
+      "deep": {
+        "calls": 199,
+        "triangles": 817928,
+        "beier": 0,
+        "camera": [
+          3.8915127866463144,
+          -14.668921145385717,
+          6.725722203554793,
+          -0.22718985744737566,
+          0.09485208896143565,
+          0.022239638877140862,
+          0.9689650398003571,
+          42
+        ],
+        "stonePixels": 322854,
+        "sandPixels": 163364,
+        "stone": 120,
+        "sand": 145,
+        "ratio": 0.8275862068965517
+      },
+      "shallow": {
+        "calls": 109,
+        "triangles": 764246,
+        "beier": 12,
+        "camera": [
+          3.863076133157171,
+          0.5211352852641284,
+          1.8050681741815056,
+          -0.2271898574473756,
+          0.09485208896143571,
+          0.02223963887714087,
+          0.9689650398003571,
+          42
+        ],
+        "stonePixels": 256203,
+        "sandPixels": 114896,
+        "stone": 120,
+        "sand": 123,
+        "ratio": 0.975609756097561
+      }
+    },
+    "deep": {
+      "profiles": {
+        "boulder-grey-v0": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-fg-v0": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v0": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-v1": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-fg-v1": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v1": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-v2": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-fg-v2": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v2": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-v3": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-fg-v3": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v3": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-v4": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-fg-v4": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v4": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-v5": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-fg-v5": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v5": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "coastal-pebbles-v0-instanced": {
+          "faces": 180,
+          "wetGravel": false
+        },
+        "coastal-pebbles-v1-instanced": {
+          "faces": 180,
+          "wetGravel": false
+        },
+        "coastal-pebbles-v2-instanced": {
+          "faces": 180,
+          "wetGravel": false
+        },
+        "coastal-pebbles-v3-instanced": {
+          "faces": 180,
+          "wetGravel": false
+        }
+      },
+      "lod0WithRadialContacts": 82934,
+      "emissive": 0,
+      "batches": {
+        "boulder-fg-v0": 4,
+        "boulder-fg-v1": 4,
+        "boulder-fg-v2": 3,
+        "boulder-fg-v3": 3,
+        "boulder-fg-v4": 2,
+        "boulder-fg-v5": 3,
+        "boulder-grey-v1": 3,
+        "boulder-grey-v5": 3,
+        "boulder-grey-v2": 4,
+        "coastal-pebbles-v1-instanced": 85,
+        "coastal-pebbles-v2-instanced": 61,
+        "coastal-pebbles-v3-instanced": 85,
+        "coastal-pebbles-v0-instanced": 64,
+        "boulder-grey-v0": 2,
+        "boulder-grey-v3": 2,
+        "boulder-grey-v4": 4,
+        "boulder-grey-outer-v3": 5,
+        "boulder-grey-outer-v4": 1,
+        "boulder-grey-outer-v2": 6,
+        "boulder-grey-outer-v5": 5,
+        "boulder-grey-outer-v0": 4,
+        "boulder-grey-outer-v1": 1
+      },
+      "feedback": [
+        "entrance-shelf:1",
+        "-6.075345516204834,11.550000190734863",
+        "boulder-fg-v1"
+      ]
+    },
+    "ocean-star": {
+      "profiles": {
+        "boulder-grey-v0": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-fg-v0": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v0": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-v1": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-fg-v1": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v1": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-v2": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v2": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-v3": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-fg-v3": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v3": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-v4": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v4": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-v5": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-fg-v5": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v5": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "coastal-pebbles-v0-instanced": {
+          "faces": 180,
+          "wetGravel": false
+        },
+        "coastal-pebbles-v1-instanced": {
+          "faces": 180,
+          "wetGravel": false
+        },
+        "coastal-pebbles-v2-instanced": {
+          "faces": 180,
+          "wetGravel": false
+        },
+        "coastal-pebbles-v3-instanced": {
+          "faces": 180,
+          "wetGravel": false
+        }
+      },
+      "lod0WithRadialContacts": 69592,
+      "emissive": 0,
+      "batches": {
+        "coastal-pebbles-v1-instanced": 65,
+        "coastal-pebbles-v2-instanced": 45,
+        "coastal-pebbles-v3-instanced": 66,
+        "coastal-pebbles-v0-instanced": 46
+      }
+    }
+  },
+  "after": {
+    "views": {
+      "feedback": {
+        "calls": 182,
+        "triangles": 592362,
+        "beier": 0,
+        "camera": [
+          3.98,
+          -12.54,
+          20.72,
+          -0.11317313163576882,
+          0.26784058792642956,
+          0.03169860182470169,
+          0.9562679856490734,
+          51
+        ],
+        "stonePixels": 7014,
+        "sandPixels": 8619,
+        "stone": 116,
+        "sand": 145,
+        "ratio": 0.8
+      },
+      "near": {
+        "calls": 190,
+        "triangles": 695732,
+        "beier": 0,
+        "camera": [
+          -1.8756846367076543,
+          -14.571263121787174,
+          16.62124115404673,
+          -0.22718985744737588,
+          0.09485208896143575,
+          0.022239638877140915,
+          0.9689650398003571,
+          42
+        ],
+        "stonePixels": 56644,
+        "sandPixels": 89341,
+        "stone": 154,
+        "sand": 164,
+        "ratio": 0.9390243902439024
+      },
+      "mid": {
+        "calls": 190,
+        "triangles": 842348,
+        "beier": 0,
+        "camera": [
+          4.0715127866463146,
+          -14.208921145385718,
+          7.565722203554793,
+          -0.23459064671599766,
+          0.09849032467927249,
+          0.0238984166054094,
+          0.9667966436131724,
+          42
+        ],
+        "stonePixels": 87958,
+        "sandPixels": 148517,
+        "stone": 150,
+        "sand": 144,
+        "ratio": 1.0416666666666667
+      },
+      "far": {
+        "calls": 143,
+        "triangles": 443192,
+        "beier": 0,
+        "camera": [
+          0.12465430830288415,
+          -12.856324307125234,
+          14.950000000000001,
+          -0.10866439346647025,
+          0.5054146088647282,
+          0.06434102534687806,
+          0.8535855875048443,
+          42
+        ],
+        "stonePixels": 68678,
+        "sandPixels": 42447,
+        "stone": 134,
+        "sand": 122,
+        "ratio": 1.098360655737705
+      },
+      "limestone": {
+        "calls": 110,
+        "triangles": 348170,
+        "beier": 0,
+        "camera": [
+          -2.075345691697116,
+          -13.456324307125234,
+          12.75,
+          -0.11450895041965502,
+          0.5908192018127028,
+          0.08519816891358749,
+          0.7940791163712605,
+          42
+        ],
+        "stonePixels": 242317,
+        "sandPixels": 54729,
+        "stone": 136,
+        "sand": 112,
+        "ratio": 1.2142857142857142
+      },
+      "deep": {
+        "calls": 191,
+        "triangles": 825328,
+        "beier": 0,
+        "camera": [
+          3.8915127866463144,
+          -14.668921145385717,
+          6.725722203554793,
+          -0.22718985744737566,
+          0.09485208896143565,
+          0.022239638877140862,
+          0.9689650398003571,
+          42
+        ],
+        "stonePixels": 280793,
+        "sandPixels": 185910,
+        "stone": 143,
+        "sand": 150,
+        "ratio": 0.9533333333333334
+      },
+      "shallow": {
+        "calls": 109,
+        "triangles": 764710,
+        "beier": 12,
+        "camera": [
+          3.863076133157171,
+          0.5211352852641284,
+          1.8050681741815056,
+          -0.2271898574473756,
+          0.09485208896143571,
+          0.02223963887714087,
+          0.9689650398003571,
+          42
+        ],
+        "stonePixels": 222098,
+        "sandPixels": 113070,
+        "stone": 154,
+        "sand": 124,
+        "ratio": 1.2419354838709677
+      }
+    },
+    "deep": {
+      "profiles": {
+        "boulder-grey-outer-v0": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v1": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v2": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v3": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v4": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v5": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "coastal-pebbles-v0-instanced": {
+          "faces": 200,
+          "wetGravel": true
+        },
+        "boulder-limestone-v0": {
+          "faces": 336,
+          "wetGravel": true
+        },
+        "coastal-pebbles-v1-instanced": {
+          "faces": 200,
+          "wetGravel": true
+        },
+        "boulder-limestone-v1": {
+          "faces": 336,
+          "wetGravel": true
+        },
+        "coastal-pebbles-v2-instanced": {
+          "faces": 200,
+          "wetGravel": true
+        },
+        "boulder-limestone-v2": {
+          "faces": 336,
+          "wetGravel": true
+        },
+        "coastal-pebbles-v3-instanced": {
+          "faces": 200,
+          "wetGravel": true
+        },
+        "boulder-limestone-v3": {
+          "faces": 336,
+          "wetGravel": true
+        }
+      },
+      "lod0WithRadialContacts": 109760,
+      "emissive": 0,
+      "batches": {
+        "boulder-limestone-v0": 17,
+        "boulder-limestone-v1": 19,
+        "boulder-limestone-v2": 13,
+        "boulder-limestone-v3": 10,
+        "coastal-pebbles-v1-instanced": 117,
+        "coastal-pebbles-v2-instanced": 72,
+        "coastal-pebbles-v3-instanced": 117,
+        "coastal-pebbles-v0-instanced": 85
+      },
+      "feedback": [
+        "entrance-shelf:1",
+        "-6.075345516204834,11.550000190734863",
+        "boulder-limestone-v1"
+      ]
+    },
+    "ocean-star": {
+      "profiles": {
+        "boulder-grey-v0": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-fg-v0": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v0": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-v1": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-fg-v1": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v1": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-v2": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v2": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-v3": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-fg-v3": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v3": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-v4": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v4": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-v5": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-fg-v5": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "boulder-grey-outer-v5": {
+          "faces": 320,
+          "wetGravel": false
+        },
+        "coastal-pebbles-v0-instanced": {
+          "faces": 200,
+          "wetGravel": true
+        },
+        "coastal-pebbles-v1-instanced": {
+          "faces": 200,
+          "wetGravel": true
+        },
+        "coastal-pebbles-v2-instanced": {
+          "faces": 200,
+          "wetGravel": true
+        },
+        "coastal-pebbles-v3-instanced": {
+          "faces": 200,
+          "wetGravel": true
+        }
+      },
+      "lod0WithRadialContacts": 74476,
+      "emissive": 0,
+      "batches": {
+        "coastal-pebbles-v1-instanced": 65,
+        "coastal-pebbles-v2-instanced": 45,
+        "coastal-pebbles-v3-instanced": 66,
+        "coastal-pebbles-v0-instanced": 46
+      }
+    }
+  }
+}
