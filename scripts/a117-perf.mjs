@@ -1,20 +1,58 @@
-// node scripts/a117-perf.mjs URL output.json [dpr] [raf|sync|profile|display]
+// node scripts/a117-perf.mjs URL output.json [dpr] [raf|sync|profile|display|pace120]
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
 const [url, path, ratio = '2', mode = 'raf'] = process.argv.slice(2);
+assert.ok(['raf', 'sync', 'profile', 'display', 'pace120'].includes(mode));
 const display = mode === 'display';
 const browser = await chromium.launch({ channel: 'chrome', headless: !display, args: [
   '--use-gl=angle', '--use-angle=metal', ...(display ? [] : ['--disable-frame-rate-limit', '--disable-gpu-vsync']),
 ] });
 const results = { chrome: browser.version(), mode, dpr: Number(ratio), rows: [] };
+// Optional wall-clock driver for browsers with no CDP beginFrame support.
+// Drive the real game callback on an independent 120 Hz clock. Expired
+// ticks are dropped. Measure actual dispatch times, never the ideal schedule.
+function pace120() {
+  const url = URL.createObjectURL(new Blob([`
+    const period = 1000 / 120;
+    const origin = performance.now();
+    let next = 1;
+    function tick() {
+      const due = origin + next * period;
+      // Allow for the browser’s 4 ms timer clamp and OS scheduling jitter.
+      while (performance.now() < due) {}
+      const t = performance.now();
+      next = Math.max(next + 1, Math.floor((t - origin) / period) + 1);
+      postMessage(performance.timeOrigin + t);
+      setTimeout(tick, 4);
+    }
+    tick();
+  `], { type: 'text/javascript' }));
+  const worker = new Worker(url);
+  URL.revokeObjectURL(url);
+  const queue = new Map();
+  let id = 0;
+  window.requestAnimationFrame = cb => { queue.set(++id, cb); return id; };
+  window.cancelAnimationFrame = handle => queue.delete(handle);
+  worker.onmessage = ({ data }) => {
+    const t = data - performance.timeOrigin;
+    if (performance.now() - t >= 1000 / 120) return;
+    for (const handle of Array.from(queue.keys())) {
+      const fn = queue.get(handle);
+      queue.delete(handle);
+      fn?.(t);
+    }
+  };
+}
+
 try {
   for (const tier of ['high', 'medium']) for (const slot of [1, 3, 0]) {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: results.dpr, hasTouch: true });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    if (mode === 'pace120') await page.addInitScript(pace120);
     await page.goto(url + '?quality=' + tier, { waitUntil: 'commit' });
     await page.waitForFunction(() => window.__seer?.isReady && window.__frames > 60, undefined, { timeout: 90000 });
     const run = await page.evaluate(async ({ slot, mode }) => {
@@ -22,7 +60,7 @@ try {
       const { renderer } = post, gl = renderer.getContext(), pixel = new Uint8Array(4);
       const timer = mode === 'profile' && gl.getExtension('EXT_disjoint_timer_query_webgl2');
       if (mode === 'profile' && !timer) throw Error('Missing GPU timer');
-      let queries = [], phase, current;
+      let queries = [], phase, current, recording = false;
       function stage(name) {
         if (phase) gl.endQuery(timer.TIME_ELAPSED_EXT);
         phase = name;
@@ -35,7 +73,7 @@ try {
       function watch(obj, key, name, filter = () => true) {
         const original = obj[key];
         obj[key] = function (...args) {
-          if (!filter(...args)) return original.apply(this, args);
+          if (!recording || !filter(...args)) return original.apply(this, args);
           const previous = phase;
           stage(name);
           try { return original.apply(this, args); } finally { stage(previous); }
@@ -55,9 +93,10 @@ try {
         const start = await new Promise(requestAnimationFrame);
         let n = window.__frames;
         const first = mode === 'sync' ? performance.now() : start;
-        let last = first;
+        let last = first, lastDelivery = performance.now();
+        recording = true;
         queries = [];
-        const frames = [];
+        const frames = [], delivery = [];
         if (name !== 'static') {
           if (!battle.choose({ kind: 'skill', slot })) throw Error('Skill unavailable');
           current = battle.session.rounds.animation.action;
@@ -67,9 +106,15 @@ try {
           if (window.__frames !== ++n || gl.isContextLost()) throw Error('Frame discontinuity');
           if (mode === 'sync') gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
           const now = mode === 'sync' ? performance.now() : t;
+          if (mode === 'pace120') {
+            const wall = performance.now();
+            delivery.push(+(wall - lastDelivery).toFixed(3));
+            lastDelivery = wall;
+          }
           frames.push(+(now - last).toFixed(3));
           last = now;
         } while (name === 'static' ? last - first < 1800 : current === battle.session.rounds.animation.action);
+        recording = false;
         const passes = {}, pending = queries;
         queries = [];
         if (timer) {
@@ -80,7 +125,7 @@ try {
             gl.deleteQuery(q);
           }
         }
-        return { name, frames, passes, status: post.getPerformanceStatus() };
+        return { name, frames, delivery, passes, status: post.getPerformanceStatus() };
       }
       const rows = [];
       if (slot === 1) rows.push(await measure('static'));
