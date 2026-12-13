@@ -222,13 +222,14 @@ const SsaoCompositeFragment = /* glsl */ `
         base.rgb = mix(base.rgb, indigo, evaluateAO(vUv, depth));
         #endif
       }
-      // Expose for the burning column before compositing it. Distant scenery
-      // falls into shadow. Preserve the foreground, hit rays and lit wet bed.
+      // Keep the plume in relief without pushing distant water through the
+      // ACES toe. At full ignition retain at least 42% of the linear scene
+      // light, before the separately depth-tested fire and bloom are added.
       if (uBlazeExposure.y > 0.0) {
         float behind = sampleViewZ(vUv) - uBlazeExposure.x;
         float far = smoothstep(-0.35, 2.6, behind);
         float light = smoothstep(0.8, 2.1, base.r - base.b) * (1.0 - smoothstep(0.9, 2.5, behind));
-        float exposure = mix(0.41, 0.997, far) * (1.0 - light);
+        float exposure = mix(0.41, 0.58, far) * (1.0 - light);
         base.rgb *= 1.0 - exposure * uBlazeExposure.y;
       }
       gl_FragColor = base;
