@@ -166,11 +166,11 @@ const HORIZON_DIRECTIONS: readonly CompassDir[] = ['N', 'NE', 'E', 'SE', 'S', 'S
 
 export async function buildDeepWaterScene(
   mats: OceanStarMaterials, shallow: OceanStarWorld, assets: ReadonlyMap<OceanStarGlbId, LoadedGlbAsset>,
-  cc0Shell: LoadedGlbAsset, streamConfig?: OceanStarStreamConfig,
+  cc0Shell: LoadedGlbAsset, shallowPets: OceanStarPets, streamConfig?: OceanStarStreamConfig,
 ) {
   const world = buildDeepWaterWorld(shallow);
   const cameraObstacles = buildCameraObstacles(world);
-  const pets = new OceanStarPets(world, mats, cameraObstacles, buildDeepWildSpawns(world));
+  const pets = new OceanStarPets(world, mats, cameraObstacles, buildDeepWildSpawns(world), shallowPets);
   await pets.load();
   const root = new THREE.Group();
   root.name = 'deep-water';

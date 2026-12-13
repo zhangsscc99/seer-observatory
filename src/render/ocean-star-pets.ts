@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PET_SPECIES, petName, type OwnedPet, type PetId, type WildPetId } from '../game/inventory.ts';
 import type { BattleSide } from '../game/ocean-star-battle.ts';
-import { BEIER, COMPANION, CompanionMotion, type WildPet, type WildPetMotion } from '../game/ocean-star-pets.ts';
+import { BEIER, COMPANION, CompanionMotion, type CompanionArrival, type WildPet, type WildPetMotion } from '../game/ocean-star-pets.ts';
 import {
   isOnWalkStep, OCEAN_STAR, supportHeightAt, terrainNormalAt, type CameraObstacleVolume, type OceanStarWorld, type Vec3,
 } from '../game/ocean-star.ts';
@@ -40,7 +40,7 @@ export class OceanStarPets {
   private companion?: PetBody;
   private opponent?: PetBody;
   private readonly batches = new Map<WildPetId, WildBatch>();
-  private readonly companionForms = new Map<PetId, CompanionForm>();
+  private readonly companionForms: Map<PetId, CompanionForm>;
   private companionForm?: CompanionForm;
   private lead?: OwnedPet;
   private readonly retired = new Set<string>();
@@ -64,9 +64,12 @@ export class OceanStarPets {
     private readonly materials: OceanStarMaterials,
     private readonly obstacles: readonly CameraObstacleVolume[],
     readonly wild: readonly WildPet[],
+    sharedCompanion?: OceanStarPets,
   ) {
     this.group.name = world.id === OCEAN_STAR.id ? 'ocean-star-pets' : 'deep-wildlife';
     this.follow = new CompanionMotion(world, obstacles);
+    this.companion = sharedCompanion?.companion;
+    this.companionForms = sharedCompanion?.companionForms ?? new Map();
     this.refreshWild();
   }
 
@@ -143,9 +146,17 @@ export class OceanStarPets {
     return species === 'beier' ? BEIER.height : COMPANION.height;
   }
 
+  get companionPet(): OwnedPet | undefined {
+    return this.lead;
+  }
+
+  attachCompanion(): void {
+    if (this.companion) this.group.add(this.companion);
+  }
+
   setCompanion(lead: OwnedPet | undefined): void {
     this.lead = lead;
-    if (!this.companion) return;
+    if (!this.companion || this.companion.parent !== this.group) return;
     if (!lead) {
       this.companion.visible = false;
       return;
@@ -158,7 +169,7 @@ export class OceanStarPets {
       }, () => {});
       return;
     }
-    if (form !== this.companionForm) {
+    if (form !== this.companionForm || this.companion.geometry !== form.geometry) {
       this.companionForm = form;
       this.companion.name = lead.species === 'yanhuohou' ? lead.species : `companion-${lead.species}`;
       this.companion.geometry = form.geometry;
@@ -322,8 +333,8 @@ export class OceanStarPets {
     if (this.companion) this.companion.visible = visible && Boolean(this.lead && this.companionForms.has(this.lead.species));
   }
 
-  resetCompanion(hero: Vec3, heading: number): void {
-    this.follow.reset(hero, heading);
+  resetCompanion(hero: Vec3, heading: number, arrival?: CompanionArrival): void {
+    this.follow.reset(hero, heading, arrival);
     this.syncCompanion();
   }
 
@@ -367,7 +378,7 @@ export class OceanStarPets {
   }
 
   update(hero: Vec3, heading: number, dt: number, grounded: boolean): Vec3 | undefined {
-    const follows = this.world.id === OCEAN_STAR.id && this.lead;
+    const follows = Boolean(this.lead);
     const constrainedHero = follows ? this.follow.update(hero, heading, dt, grounded) : undefined;
     this.syncCompanion();
     for (const motion of this.roaming) {

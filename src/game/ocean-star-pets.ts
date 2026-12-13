@@ -39,6 +39,12 @@ const SLOT_TURNS = [0, ...Array.from({ length: 11 }, (_, i) => (i + 1) * Math.PI
   .flatMap((turn) => [turn, -turn]), Math.PI];
 const STEER_TURNS = [0, 0.36, -0.36, 0.76, -0.76, 1.18, -1.18, 1.57, -1.57, 2.05, -2.05];
 
+export interface CompanionArrival {
+  offset: Vec3;
+  heading: number;
+  pitch: number;
+}
+
 export function petVolumeIsClear(
   x: number, y: number, z: number, radius: number, height: number, obstacles: readonly CameraObstacleVolume[],
 ): boolean {
@@ -73,9 +79,9 @@ export class CompanionMotion {
     this.reset(world.spawn, world.spawn.heading);
   }
 
-  reset(hero: Vec3, heading: number): void {
-    this.bearing = heading + SLOT_BEARING;
-    const slot = this.findSlot(hero, this.bearing)
+  reset(hero: Vec3, heading: number, arrival?: CompanionArrival): void {
+    this.bearing = arrival ? Math.atan2(arrival.offset.x, arrival.offset.z) : heading + SLOT_BEARING;
+    const slot = (arrival && this.arrivalSlot(hero, arrival.offset)) ?? this.findSlot(hero, this.bearing)
       ?? this.findSlot(hero, this.bearing, COMPANION.maxDistance, 1.65);
     if (slot) {
       this.bearing = slot.bearing;
@@ -86,13 +92,22 @@ export class CompanionMotion {
     Object.assign(this.lastHero, hero);
     Object.assign(this.heroVelocity, { x: 0, y: 0, z: 0 });
     Object.assign(this.velocity, { x: 0, y: 0, z: 0 });
-    this.heading = Math.atan2(hero.x - this.position.x, hero.z - this.position.z);
-    this.pitch = 0;
+    this.heading = arrival?.heading ?? Math.atan2(hero.x - this.position.x, hero.z - this.position.z);
+    this.pitch = arrival?.pitch ?? 0;
     this.yawSpeed = 0;
     this.recentHeroSpeed = 0;
     this.phase = 0;
     this.wasGrounded = true;
     this.takeoffAge = Infinity;
+  }
+
+  private arrivalSlot(hero: Vec3, offset: Vec3) {
+    const distance = Math.hypot(offset.x, offset.z);
+    if (distance < COMPANION_MIN_DISTANCE || distance > COMPANION.maxDistance) return;
+    const x = hero.x + offset.x;
+    const z = hero.z + offset.z;
+    const y = Math.max(hero.y + offset.y, this.floor(x, z));
+    if (y <= COMPANION_CEILING && this.clear(x, y, z)) return { x, y, z, bearing: this.bearing };
   }
 
   private floor(x: number, z: number): number {

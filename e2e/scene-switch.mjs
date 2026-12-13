@@ -32,6 +32,24 @@ async function verifySceneReady(page, expectedScene) {
   assert.equal(await page.getByRole('button', { name: destination, exact: true }).isVisible(), true);
   assert.equal(await page.locator('#osLoadingScreen').isVisible(), false);
   assert.doesNotMatch(await page.locator('body').innerText(), /浅滩/);
+  const companion = await page.evaluate(() => {
+    const { oceanStar, inventory } = window.__seer;
+    const expected = oceanStar.sceneId === 'deep' && inventory.lead.species === 'beier'
+      ? 'yanhuohou' : inventory.lead.species;
+    const models = [];
+    let beier = 0;
+    oceanStar.group.traverseVisible((object) => {
+      if (object.isMesh && !object.isInstancedMesh && /^(yanhuohou|companion-)/.test(object.name)) models.push(object.name);
+      if (object.isMesh && /(^|-)beier$/.test(object.name)) beier += object.count ?? 1;
+    });
+    return { expected, models, beier, label: oceanStar.pets.nameplates?.names[0] };
+  });
+  assert.deepEqual(companion.models, [companion.expected === 'yanhuohou' ? 'yanhuohou' : `companion-${companion.expected}`]);
+  assert.ok(companion.label);
+  if (expectedScene === 'deep') {
+    assert.equal(companion.beier, 0);
+    if (companion.expected === 'yanhuohou') assert.equal(companion.label, '炎火猴');
+  }
 }
 
 export async function verifySceneAccess(browser, base, shotsDir) {
@@ -70,12 +88,16 @@ export async function verifySceneAccess(browser, base, shotsDir) {
 }
 
 async function walkFrom(page, { x, z }) {
+  const pet = await page.evaluate(() => ({ ...window.__seer.oceanStar.pets.follow.position }));
   await page.keyboard.down('KeyW');
   try {
-    await page.waitForFunction(({ x, z }) => {
-      const walker = window.__seer.walker;
-      return walker.grounded && Math.hypot(walker.x - x, walker.z - z) > 0.5;
-    }, { x, z }, { timeout: 10000 });
+    await page.waitForFunction(({ x, z, pet }) => {
+      const { walker, oceanStar } = window.__seer;
+      const follower = oceanStar.pets.follow.position;
+      return walker.grounded && Math.hypot(walker.x - x, walker.z - z) > 0.5 &&
+        Math.hypot(follower.x - pet.x, follower.z - pet.z) > 0.25 &&
+        Math.hypot(follower.x - walker.x, follower.z - walker.z) < 2.65;
+    }, { x, z, pet }, { timeout: 2000 });
   } finally {
     await page.keyboard.up('KeyW');
   }
@@ -126,6 +148,20 @@ async function verifySceneSwitch(page, shotsDir) {
     const shows = [];
     const enters = [];
     const ready = [];
+    const transfers = [];
+    const { oceanStar, post } = window.__seer;
+    const companion = oceanStar.pets.group.getObjectByName('companion-beier');
+    const relative = () => companion.position.clone().sub(oceanStar.heroPos);
+    let lastOffset = relative();
+    const render = post.render;
+    post.render = function () {
+      render.call(this);
+      lastOffset = relative();
+    };
+    const onSceneChange = ({ detail: { id } }) => transfers.push({
+      id, sameMesh: companion.parent === oceanStar.pets.group, step: relative().distanceTo(lastOffset),
+    });
+    window.addEventListener('ocean-star:scene-change', onSceneChange);
     const observer = new MutationObserver((records) => {
       for (const record of records) {
         if (record.oldValue === null) continue;
@@ -145,9 +181,11 @@ async function verifySceneSwitch(page, shotsDir) {
     loadingScreen.el.addEventListener('animationstart', onAnimation);
     return () => {
       observer.disconnect();
+      post.render = render;
+      window.removeEventListener('ocean-star:scene-change', onSceneChange);
       window.removeEventListener('ocean-star:ready', onReady);
       loadingScreen.el.removeEventListener('animationstart', onAnimation);
-      return { shows, enters, ready, sameRuntime: keys.every((key, i) => runtime[i] === window.__seer[key]) };
+      return { shows, enters, ready, transfers, sameRuntime: keys.every((key, i) => runtime[i] === window.__seer[key]) };
     };
   });
 
@@ -182,6 +220,11 @@ async function verifySceneSwitch(page, shotsDir) {
   assert.deepEqual(result.ready, trips);
   assert.deepEqual(result.shows, trips.map((scene) => ({ title: scenes[scene].title, suspended: true })));
   assert.deepEqual(result.enters, trips.map((scene) => `正在进入${scenes[scene].title}…`));
+  assert.deepEqual(result.transfers.map(({ id }) => id), trips);
+  for (const transfer of result.transfers) {
+    assert.ok(transfer.sameMesh && transfer.step <= 1.5, JSON.stringify(transfer));
+  }
+  console.log('ok  A118 companion transfers', JSON.stringify(result.transfers));
 
   await page.locator('#osInventoryBtn').tap();
   const backpack = page.getByRole('dialog', { name: '精灵背包' });

@@ -123,7 +123,7 @@ export class OceanStarBattle {
 
   start(index: number): void {
     const { camera, oceanStar, controls, inventory, sfx, canStart } = this.options;
-    const lead = inventory.lead;
+    const lead = oceanStar.pets.companionPet;
     if (this.active || !canStart() || !lead || inventory.snapshot.pendingCapture) return;
     const startedAt = performance.now();
     if (!oceanStar.pets.beginEncounter(index)) return;

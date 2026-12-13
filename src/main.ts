@@ -160,11 +160,18 @@ const starMap = new StarMap(hud.touchPad.topCluster, {
   onTravel: switchScene,
 });
 const canExplore = () => isReady && !inventoryPanel.isOpen && !starMap.isOpen;
+function syncCompanion(): void {
+  const lead = inventory.lead;
+  const companion = oceanStar.sceneId === deepSceneId && lead?.species === 'beier'
+    ? inventory.snapshot.pets.find(({ species }) => species === 'yanhuohou') : lead;
+  oceanStar.pets.setCompanion(companion);
+}
+
 const battle = new OceanStarBattle({
   mount: hudMount, canvas, camera, oceanStar, post, inventory, controls, sfx,
   canStart: canExplore,
   onExit(outcome, viewPet) {
-    oceanStar.pets.setCompanion(inventory.lead);
+    syncCompanion();
     if (viewPet) inventoryPanel.openPet(viewPet);
     if (outcome === 'fled' || outcome === 'defeat') hud.showToast(outcome === 'fled' ? '已撤离战斗' : '战斗失败 · 已返回探索');
   },
@@ -172,11 +179,11 @@ const battle = new OceanStarBattle({
 
 window.addEventListener('ocean-star:scene-change', () => {
   oceanStar.deepPickups?.updateCollected(inventory.snapshot.scans);
-  oceanStar.pets.setCompanion(inventory.lead);
+  syncCompanion();
 });
 inventory.subscribe(({ scans }) => {
   oceanStar.deepPickups?.updateCollected(scans);
-  if (!battle.active) oceanStar.pets.setCompanion(inventory.lead);
+  if (!battle.active) syncCompanion();
 });
 
 const pointer = new THREE.Vector2();
