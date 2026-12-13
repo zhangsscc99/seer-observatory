@@ -1,0 +1,815 @@
+{
+  "shallow": {
+    "views": {
+      "near": {
+        "calls": 122,
+        "triangles": 781162,
+        "camera": [
+          0.7947999921063286,
+          0.7716320968176934,
+          -3.7429962391526224,
+          -0.16614122446880653,
+          -0.2532528826361761,
+          -0.04419714467748144,
+          0.9520014093323763,
+          40
+        ],
+        "visible": [
+          [
+            0
+          ],
+          [
+            6
+          ],
+          [
+            5
+          ],
+          [
+            0
+          ],
+          [
+            0
+          ]
+        ]
+      },
+      "mid": {
+        "calls": 129,
+        "triangles": 837952,
+        "camera": [
+          -0.38678097568607717,
+          1.6277120968176932,
+          -1.6793222298791712,
+          -0.16614122446880653,
+          -0.2532528826361761,
+          -0.04419714467748143,
+          0.9520014093323763,
+          40
+        ],
+        "visible": [
+          [
+            0
+          ],
+          [
+            7
+          ],
+          [
+            6
+          ],
+          [
+            0
+          ],
+          [
+            0
+          ]
+        ]
+      },
+      "far": {
+        "calls": 142,
+        "triangles": 1082250,
+        "camera": [
+          -3.787428639088611,
+          4.091552096817693,
+          4.260032235834664,
+          -0.16614122446880653,
+          -0.2532528826361762,
+          -0.04419714467748144,
+          0.9520014093323763,
+          40
+        ],
+        "visible": [
+          [
+            0
+          ],
+          [
+            17
+          ],
+          [
+            19
+          ],
+          [
+            2
+          ],
+          [
+            7
+          ]
+        ]
+      },
+      "sponge": {
+        "calls": 131,
+        "triangles": 773066,
+        "camera": [
+          2.472706324540114,
+          0.6351517750089907,
+          5.063118721988827,
+          -0.15288670725546932,
+          -0.450529140520168,
+          -0.07862537001640775,
+          0.8760520529492081,
+          40
+        ],
+        "visible": [
+          [
+            0
+          ],
+          [
+            1
+          ],
+          [
+            1
+          ],
+          [
+            0
+          ],
+          [
+            3
+          ]
+        ]
+      },
+      "brain": {
+        "calls": 136,
+        "triangles": 867004,
+        "camera": [
+          1.3462279125444176,
+          0.5664858204408889,
+          6.42191774850446,
+          -0.12282286454734127,
+          -0.6892980110869548,
+          -0.12029479627158468,
+          0.7037840278423003,
+          40
+        ],
+        "visible": [
+          [
+            0
+          ],
+          [
+            0
+          ],
+          [
+            2
+          ],
+          [
+            1
+          ],
+          [
+            0
+          ]
+        ]
+      },
+      "tree": {
+        "calls": 138,
+        "triangles": 951376,
+        "camera": [
+          0.6694488320737225,
+          0.753308541708106,
+          6.944315345710693,
+          -0.14656553895360797,
+          0.5149049450435841,
+          0.08986009602084237,
+          0.8398312946681775,
+          40
+        ],
+        "visible": [
+          [
+            0
+          ],
+          [
+            25
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            3
+          ]
+        ]
+      }
+    },
+    "total": 115,
+    "batches": [
+      {
+        "name": "far-horizon-corals-instanced",
+        "ids": [
+          "small-coral-858",
+          "small-coral-863",
+          "small-coral-868",
+          "small-coral-873",
+          "small-coral-878",
+          "small-coral-883",
+          "small-coral-888",
+          "small-coral-893",
+          "small-coral-898",
+          "small-coral-903",
+          "small-coral-908",
+          "small-coral-913",
+          "small-coral-918"
+        ],
+        "triangles": [
+          1632
+        ]
+      },
+      {
+        "name": "small-coral-v0-instanced",
+        "ids": [
+          "small-coral-290",
+          "small-coral-294",
+          "small-coral-296",
+          "small-coral-298",
+          "small-coral-306",
+          "small-coral-310",
+          "small-coral-313",
+          "small-coral-315",
+          "small-coral-317",
+          "small-coral-319",
+          "small-coral-321",
+          "small-coral-323",
+          "small-coral-325",
+          "small-coral-328",
+          "small-coral-330",
+          "small-coral-332",
+          "small-coral-334",
+          "small-coral-336",
+          "small-coral-338",
+          "small-coral-341",
+          "small-coral-342",
+          "small-coral-343",
+          "small-coral-345",
+          "small-coral-557",
+          "small-coral-592",
+          "small-coral-628",
+          "small-coral-743",
+          "small-coral-755",
+          "small-coral-767",
+          "small-coral-771",
+          "small-coral-775",
+          "small-coral-779",
+          "small-coral-783",
+          "small-coral-787",
+          "small-coral-791",
+          "small-coral-795",
+          "small-coral-799",
+          "small-coral-803",
+          "small-coral-807",
+          "small-coral-811",
+          "small-coral-815",
+          "small-coral-819",
+          "small-coral-823",
+          "small-coral-827",
+          "small-coral-831",
+          "small-coral-835",
+          "small-coral-839",
+          "small-coral-843",
+          "small-coral-847",
+          "small-coral-851"
+        ],
+        "triangles": [
+          2560
+        ]
+      },
+      {
+        "name": "small-coral-v1-instanced",
+        "ids": [
+          "small-coral-291",
+          "small-coral-295",
+          "small-coral-297",
+          "small-coral-299",
+          "small-coral-303",
+          "small-coral-307",
+          "small-coral-311",
+          "small-coral-314",
+          "small-coral-316",
+          "small-coral-318",
+          "small-coral-320",
+          "small-coral-322",
+          "small-coral-324",
+          "small-coral-326",
+          "small-coral-327",
+          "small-coral-329",
+          "small-coral-331",
+          "small-coral-333",
+          "small-coral-335",
+          "small-coral-337",
+          "small-coral-339",
+          "small-coral-340",
+          "small-coral-344",
+          "small-coral-346",
+          "small-coral-538",
+          "small-coral-573",
+          "small-coral-609",
+          "small-coral-644",
+          "small-coral-752",
+          "small-coral-764"
+        ],
+        "triangles": [
+          2560
+        ]
+      },
+      {
+        "name": "small-coral-v2-instanced",
+        "ids": [
+          "small-coral-292",
+          "small-coral-304",
+          "small-coral-308",
+          "small-coral-312",
+          "small-coral-539",
+          "small-coral-574",
+          "small-coral-610",
+          "small-coral-645",
+          "small-coral-749",
+          "small-coral-761"
+        ],
+        "triangles": [
+          2560
+        ]
+      },
+      {
+        "name": "small-coral-v3-instanced",
+        "ids": [
+          "small-coral-293",
+          "small-coral-300",
+          "small-coral-301",
+          "small-coral-302",
+          "small-coral-305",
+          "small-coral-309",
+          "small-coral-556",
+          "small-coral-591",
+          "small-coral-627",
+          "small-coral-746",
+          "small-coral-758",
+          "small-coral-770"
+        ],
+        "triangles": [
+          1000
+        ]
+      }
+    ]
+  },
+  "deep": {
+    "views": {
+      "near": {
+        "calls": 112,
+        "triangles": 375846,
+        "camera": [
+          -1.6151118153040418,
+          -14.341294429318927,
+          13.312184305183036,
+          -0.1447391447135563,
+          0.5315974736279282,
+          0.09277323996295954,
+          0.8293659216333689,
+          40
+        ],
+        "visible": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ]
+        ]
+      },
+      "mid": {
+        "calls": 140,
+        "triangles": 420702,
+        "camera": [
+          1.067174265230045,
+          -13.278574429318928,
+          14.544923280868108,
+          -0.14473914471355606,
+          0.5315974736279284,
+          0.09277323996295944,
+          0.8293659216333689,
+          40
+        ],
+        "visible": [
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            1
+          ],
+          [
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            1,
+            2
+          ],
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ]
+        ]
+      },
+      "far": {
+        "calls": 184,
+        "triangles": 644766,
+        "camera": [
+          8.786924448230588,
+          -10.220014429318928,
+          18.092806186498322,
+          -0.14473914471355612,
+          0.5315974736279284,
+          0.09277323996295944,
+          0.8293659216333689,
+          40
+        ],
+        "visible": [
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            4
+          ],
+          [
+            0,
+            0,
+            3
+          ],
+          [
+            0,
+            1,
+            4
+          ],
+          [
+            1,
+            3,
+            4
+          ],
+          [
+            0,
+            3,
+            0
+          ],
+          [
+            0,
+            2,
+            1
+          ]
+        ]
+      },
+      "feedback": {
+        "calls": 180,
+        "triangles": 587456,
+        "camera": [
+          3.98,
+          -12.54,
+          20.72,
+          -0.11317313163576882,
+          0.26784058792642956,
+          0.03169860182470169,
+          0.9562679856490734,
+          51
+        ],
+        "visible": [
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            3
+          ],
+          [
+            0,
+            0,
+            4
+          ],
+          [
+            0,
+            0,
+            3
+          ],
+          [
+            0,
+            3,
+            2
+          ],
+          [
+            0,
+            3,
+            0
+          ],
+          [
+            0,
+            2,
+            1
+          ]
+        ]
+      }
+    },
+    "total": 128,
+    "batches": [
+      {
+        "name": "far-horizon-corals-instanced",
+        "ids": [
+          "deep-outer:859",
+          "deep-outer:863",
+          "deep-outer:867"
+        ],
+        "triangles": [
+          1632,
+          898,
+          448
+        ]
+      },
+      {
+        "name": "small-coral-v0-instanced",
+        "ids": [
+          "entrance-shelf:101",
+          "entrance-shelf:107",
+          "entrance-shelf:108",
+          "canyon-shelves:103",
+          "canyon-shelves:105",
+          "canyon-shelves:113",
+          "canyon-shelves:115",
+          "canyon-shelves:117",
+          "canyon-shelves:119",
+          "canyon-shelves:121",
+          "canyon-shelves:124",
+          "canyon-shelves:126",
+          "canyon-shelves:128",
+          "canyon-shelves:227",
+          "abyssal-bed:35",
+          "abyssal-bed:37",
+          "abyssal-bed:39",
+          "abyssal-bed:41",
+          "abyssal-bed:43",
+          "abyssal-bed:45",
+          "abyssal-bed:47",
+          "abyssal-bed:50",
+          "abyssal-bed:51",
+          "abyssal-bed:53",
+          "abyssal-bed:80",
+          "abyssal-bed:90",
+          "deep-outer:556",
+          "deep-outer:591",
+          "deep-outer:627",
+          "deep-outer:770",
+          "deep-outer:774",
+          "deep-outer:778",
+          "deep-outer:782",
+          "deep-outer:786",
+          "deep-outer:790",
+          "deep-outer:794",
+          "deep-outer:798",
+          "deep-outer:802",
+          "deep-outer:806",
+          "deep-outer:810",
+          "deep-outer:814",
+          "deep-outer:818",
+          "deep-outer:822",
+          "deep-outer:826",
+          "deep-outer:830",
+          "deep-outer:834",
+          "deep-outer:838",
+          "deep-outer:842",
+          "deep-outer:846",
+          "deep-outer:850"
+        ],
+        "triangles": [
+          2560,
+          1408,
+          704
+        ]
+      },
+      {
+        "name": "small-coral-v1-instanced",
+        "ids": [
+          "entrance-shelf:102",
+          "entrance-shelf:104",
+          "entrance-shelf:109",
+          "entrance-shelf:184",
+          "canyon-shelves:104",
+          "canyon-shelves:106",
+          "canyon-shelves:110",
+          "canyon-shelves:114",
+          "canyon-shelves:116",
+          "canyon-shelves:118",
+          "canyon-shelves:120",
+          "canyon-shelves:122",
+          "canyon-shelves:123",
+          "canyon-shelves:125",
+          "canyon-shelves:127",
+          "canyon-shelves:228",
+          "abyssal-bed:36",
+          "abyssal-bed:38",
+          "abyssal-bed:40",
+          "abyssal-bed:42",
+          "abyssal-bed:44",
+          "abyssal-bed:46",
+          "abyssal-bed:48",
+          "abyssal-bed:49",
+          "abyssal-bed:52",
+          "abyssal-bed:54",
+          "abyssal-bed:88",
+          "deep-outer:572",
+          "deep-outer:608",
+          "deep-outer:643"
+        ],
+        "triangles": [
+          2560,
+          1408,
+          704
+        ]
+      },
+      {
+        "name": "small-coral-v2-instanced",
+        "ids": [
+          "entrance-shelf:103",
+          "entrance-shelf:105",
+          "entrance-shelf:110",
+          "entrance-shelf:185",
+          "canyon-shelves:111",
+          "abyssal-bed:76",
+          "abyssal-bed:86",
+          "deep-outer:573",
+          "deep-outer:609",
+          "deep-outer:644"
+        ],
+        "triangles": [
+          2560,
+          1408,
+          704
+        ]
+      },
+      {
+        "name": "small-coral-v3-instanced",
+        "ids": [
+          "entrance-shelf:106",
+          "entrance-shelf:207",
+          "entrance-shelf:208",
+          "entrance-shelf:209",
+          "entrance-shelf:210",
+          "entrance-shelf:211",
+          "entrance-shelf:212",
+          "entrance-shelf:213",
+          "canyon-shelves:102",
+          "canyon-shelves:107",
+          "canyon-shelves:108",
+          "canyon-shelves:109",
+          "canyon-shelves:112",
+          "canyon-shelves:255",
+          "canyon-shelves:256",
+          "canyon-shelves:257",
+          "canyon-shelves:258",
+          "canyon-shelves:259",
+          "canyon-shelves:260",
+          "canyon-shelves:261",
+          "abyssal-bed:73",
+          "abyssal-bed:83",
+          "abyssal-bed:92",
+          "abyssal-bed:118",
+          "abyssal-bed:119",
+          "abyssal-bed:120",
+          "abyssal-bed:121",
+          "abyssal-bed:122",
+          "abyssal-bed:123",
+          "abyssal-bed:124",
+          "abyssal-bed:125",
+          "abyssal-bed:126",
+          "deep-outer:555",
+          "deep-outer:590",
+          "deep-outer:626"
+        ],
+        "triangles": [
+          1000,
+          550,
+          274
+        ]
+      },
+      {
+        "name": "deep-pink-coral-clusters",
+        "ids": [
+          [
+            -8.479999542236328,
+            7.75
+          ],
+          [
+            5.360000133514404,
+            9.920000076293945
+          ],
+          [
+            -6.199999809265137,
+            0.550000011920929
+          ],
+          [
+            0.3499999940395355,
+            -12.050000190734863
+          ],
+          [
+            -4.599999904632568,
+            9.699999809265137
+          ],
+          [
+            -3.8499999046325684,
+            -23.100000381469727
+          ]
+        ],
+        "triangles": [
+          2560,
+          1408,
+          704
+        ]
+      },
+      {
+        "name": "deep-purple-coral-clusters",
+        "ids": [
+          [
+            -8.960000038146973,
+            6.150000095367432
+          ],
+          [
+            8.399999618530273,
+            -6.519999980926514
+          ],
+          [
+            -4.28000020980835,
+            12.199999809265137
+          ],
+          [
+            2.299999952316284,
+            -25.5
+          ],
+          [
+            2.7200000286102295,
+            -4.5
+          ],
+          [
+            -6.28000020980835,
+            6.460000038146973
+          ],
+          [
+            7.519999980926514,
+            11.149999618530273
+          ],
+          [
+            6.150000095367432,
+            -33.400001525878906
+          ]
+        ],
+        "triangles": [
+          2560,
+          1408,
+          704
+        ]
+      }
+    ]
+  }
+}
