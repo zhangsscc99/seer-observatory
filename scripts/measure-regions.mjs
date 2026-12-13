@@ -15,7 +15,9 @@ import { chromium } from 'playwright';
 import { connectDevice } from './fps-webdriver.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const visualBaseline = '84ad513';
+const shallowVisualBaseline = '84ad513';
+// A118 changes the deep scenery and brings the companion into the camera.
+const visualBaselines = { 'ocean-star': shallowVisualBaseline, deep: '5682e49' };
 // Keep the benchmark on the authored waypoints with the same Node support as the build.
 const { outputFiles: [layout] } = await build({
   stdin: {
@@ -93,19 +95,19 @@ async function preview(dist) {
   throw new Error('Could not start the production preview. Run npm run build first.');
 }
 
-async function baselinePreview() {
+async function baselinePreview(revision) {
   const dir = mkdtempSync(resolve(tmpdir(), 'seer-fps-reference-'));
   try {
     const archive = resolve(dir, 'reference.tar');
-    execFileSync('git', ['archive', '--output', archive, visualBaseline, 'src', 'public', 'assets',
+    execFileSync('git', ['archive', '--output', archive, revision, 'src', 'public', 'assets',
       'assets-src/models/pets', 'index.html', 'vite.config.ts', 'tsconfig.json', 'package.json'], { cwd: root });
     execFileSync('tar', ['-xf', archive, '-C', dir]);
     symlinkSync(resolve(root, 'node_modules'), resolve(dir, 'node_modules'), 'dir');
     execFileSync(process.execPath, [resolve(root, 'node_modules/vite/bin/vite.js'), 'build'], { cwd: dir, stdio: 'ignore' });
-    return { ...await preview(resolve(dir, 'dist')), dir };
+    return { ...await preview(resolve(dir, 'dist')), dir, revision };
   } catch (error) {
     rmSync(dir, { recursive: true, force: true });
-    throw new Error(`Could not build reference ${visualBaseline}. Provide SEER_FPS_BASELINE_URL or SEER_REGIONS_REFERENCE.`, { cause: error });
+    throw new Error(`Could not build reference ${revision}. Provide SEER_FPS_BASELINE_URL or SEER_REGIONS_REFERENCE.`, { cause: error });
   }
 }
 
@@ -421,23 +423,16 @@ function summarize(samples, profile) {
   return { ...result, timing, info: { ...result.info, ...info }, passes, cpu, rayMeshes };
 }
 
-async function capturePixels(page, region, scale = 1, hideLiyayu = false) {
+async function capturePixels(page, region, scale = 1) {
   await page.evaluate(placePlayer, region);
-  return page.evaluate(({ scale, hideLiyayu }) => {
+  return page.evaluate((scale) => {
     const { oceanStar, cam, camera, post } = window.__seer;
     const idle = { suspended: true, moveX: 0, moveY: 0, run: false };
     post.setRenderScale(scale);
     // Keep the free-play camera and advance every scene to the same animation time.
     for (let frame = 0; frame < 4; frame++) oceanStar.update(1.25, 0, camera, idle, cam);
-    const school = hideLiyayu ? oceanStar.pets.group.getObjectByName('liyayu') : undefined;
-    const visible = school?.visible;
-    if (school) school.visible = false;
-    try {
-      oceanStar.renderWaterReflection();
-      post.render();
-    } finally {
-      if (school) school.visible = visible;
-    }
+    oceanStar.renderWaterReflection();
+    post.render();
     const gl = post.renderer.getContext();
     const { drawingBufferWidth: width, drawingBufferHeight: height } = gl;
     const rgba = new Uint8Array(width * height * 4);
@@ -445,7 +440,7 @@ async function capturePixels(page, region, scale = 1, hideLiyayu = false) {
     const chunks = [];
     for (let i = 0; i < rgba.length; i += 16384) chunks.push(String.fromCharCode(...rgba.subarray(i, i + 16384)));
     return { width, height, matrix: [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements], rgba: btoa(chunks.join('')) };
-  }, { scale, hideLiyayu });
+  }, scale);
 }
 
 // Only the built-in 84ad513 reference predates A109. Apply its expected HSV
@@ -491,9 +486,8 @@ function comparePixels(before, after) {
   return { p99, over8, cameraDelta };
 }
 
-async function checkLook(browser, url, baseline, output, tier, rows, failures, errors) {
+async function checkLook(browser, url, baselines, output, tier, rows, failures, errors) {
   const capture = process.env.SEER_REGIONS_CAPTURE === '1';
-  const archivedLook = baseline && !process.env.SEER_FPS_BASELINE_URL;
   async function newStillPage() {
     const page = await browser.newPage({ viewport, deviceScaleFactor, hasTouch: true });
     watchErrors(page, errors);
@@ -508,27 +502,26 @@ async function checkLook(browser, url, baseline, output, tier, rows, failures, e
   const page = await newStillPage();
   let beforePage;
   try {
-    if (baseline) beforePage = await newStillPage();
+    if (baselines.size) beforePage = await newStillPage();
     let loadedScene;
     for (const region of regions) {
       const scene = region.scene ?? 'ocean-star';
+      const baseline = baselines.get(scene);
       const compare = baseline || (reference && (!referenceScene || scene === referenceScene));
       if (!compare && !capture) continue;
       if (scene !== loadedScene) {
         await open(page, url, scene, tier);
-        if (beforePage) {
-          await open(beforePage, baseline, scene, tier);
-          if (archivedLook) await beforePage.evaluate(gradeArchivedOutput);
+        if (baseline) {
+          await open(beforePage, baseline.url, scene, tier);
+          if (baseline.revision === shallowVisualBaseline) await beforePage.evaluate(gradeArchivedOutput);
         }
         loadedScene = scene;
       }
-      // The archived deep-water scene predates the A115 school.
-      const hideLiyayu = Boolean(archivedLook && scene === 'deep');
-      const shot = await capturePixels(page, region, 1, hideLiyayu);
+      const shot = await capturePixels(page, region);
       const name = `${tier}-${region.id}-pixels.json`;
       if (compare) {
         const row = rows.find((row) => row.tier === tier && row.region === region.id);
-        const before = beforePage ? await capturePixels(beforePage, region) : JSON.parse(readFileSync(resolve(reference, name), 'utf8'));
+        const before = baseline ? await capturePixels(beforePage, region) : JSON.parse(readFileSync(resolve(reference, name), 'utf8'));
         const diff = comparePixels(before, shot);
         row.pixels = diff;
         const check = ({ p99, over8, cameraDelta }, label) => {
@@ -541,7 +534,7 @@ async function checkLook(browser, url, baseline, output, tier, rows, failures, e
           row.adaptiveChecks = [];
           for (const scale of EFFECT_SCALES) {
             if (scale === 1) continue;
-            const adaptive = comparePixels(before, await capturePixels(page, region, scale, hideLiyayu));
+            const adaptive = comparePixels(before, await capturePixels(page, region, scale));
             check(adaptive, `adaptive scale ${scale}`);
             row.adaptiveChecks.push({ scale, ...adaptive });
           }
@@ -549,10 +542,7 @@ async function checkLook(browser, url, baseline, output, tier, rows, failures, e
             .map((key) => [key, Math.max(...row.adaptiveChecks.map((entry) => entry[key]))]));
         }
       }
-      if (capture) {
-        const pixels = hideLiyayu ? await capturePixels(page, region) : shot;
-        writeFileSync(resolve(output, name), JSON.stringify(pixels));
-      }
+      if (capture) writeFileSync(resolve(output, name), JSON.stringify(shot));
     }
   } finally {
     await page.close();
@@ -593,7 +583,7 @@ export async function runRegions({ report = 'regions', detailed = true } = {}) {
   let mobile;
   let runtime;
   let target;
-  let baseline;
+  const baselines = new Map();
   try {
     if (device) {
       assert.ok(['iphone-safari', 'android-chrome'].includes(device), 'Unknown physical device target');
@@ -611,8 +601,10 @@ export async function runRegions({ report = 'regions', detailed = true } = {}) {
     target = process.env.SEER_URL ? { url: process.env.SEER_URL }
       : await preview(resolve(process.env.SEER_DIST ?? resolve(root, 'dist')));
     if (browser && detailed && !reference) {
-      if (process.env.SEER_FPS_BASELINE_URL) baseline = { url: process.env.SEER_FPS_BASELINE_URL };
-      else if (!diagnostic) baseline = await baselinePreview();
+      for (const scene of new Set(regions.map(({ scene }) => scene ?? 'ocean-star'))) {
+        if (process.env.SEER_FPS_BASELINE_URL) baselines.set(scene, { url: process.env.SEER_FPS_BASELINE_URL });
+        else if (!diagnostic) baselines.set(scene, await baselinePreview(visualBaselines[scene]));
+      }
     }
     for (const [tier, threshold] of Object.entries(thresholds)) {
       const page = mobile?.page ?? await browser.newPage({ viewport, deviceScaleFactor, hasTouch: true, isMobile: true });
@@ -660,8 +652,8 @@ export async function runRegions({ report = 'regions', detailed = true } = {}) {
       } finally {
         if (browser) await page.close();
       }
-      if (browser && detailed && (baseline || reference || process.env.SEER_REGIONS_CAPTURE)) {
-        await checkLook(browser, target.url, baseline?.url, output, tier, rows, failures, errors);
+      if (browser && detailed && (baselines.size || reference || process.env.SEER_REGIONS_CAPTURE)) {
+        await checkLook(browser, target.url, baselines, output, tier, rows, failures, errors);
         if (errors.length) throw new Error(errors.join('\n'));
       }
     }
@@ -671,14 +663,17 @@ export async function runRegions({ report = 'regions', detailed = true } = {}) {
     await mobile?.page.close().catch((error) => failures.push(String(error)));
     await browser?.close();
     target?.server?.kill();
-    baseline?.server?.kill();
-    if (baseline?.dir) rmSync(baseline.dir, { recursive: true, force: true });
+    for (const baseline of baselines.values()) {
+      baseline.server?.kill();
+      if (baseline.dir) rmSync(baseline.dir, { recursive: true, force: true });
+    }
     const path = resolve(output, `${report}.json`);
     writeFileSync(path, `${JSON.stringify({
       platform: platform(), arch: arch(), browser: browserVersion, runtime,
       device: device ?? 'desktop-chrome', diagnostic, viewport: device ? undefined : viewport, cpuSlowdown,
       clock: paced ? 'display-paced RAF' : syncGpu ? 'unpaced RAF with GPU readback' : 'unpaced RAF', refreshHz,
-      visualBaseline: baseline?.dir ? visualBaseline : baseline?.url ?? reference,
+      visualBaseline: reference ?? process.env.SEER_FPS_BASELINE_URL ??
+        (baselines.size ? Object.fromEntries([...baselines].map(([scene, baseline]) => [scene, baseline.revision])) : undefined),
       warmupMs, sampleMs, thresholds, failures, rows,
     }, null, 2)}\n`);
     console.table(rows.map(({ tier, region, fps, p50Ms, p95Ms, p99Ms, info, pixels }) => ({

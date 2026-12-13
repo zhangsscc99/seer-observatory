@@ -6,6 +6,7 @@ import {
   sandstoneTerraceCenterU, supportHeightAt, terraceLocalToWorld, type CameraObstacleVolume,
 } from './ocean-star.ts';
 import { angleDelta } from './rng.ts';
+import { buildDeepWaterWorld } from './space.ts';
 
 const world = buildOceanStarWorld();
 const flatWorld = {
@@ -106,6 +107,52 @@ test('the companion keeps clearance along the sandstone stairs and the coral wal
     }
     if (route.climb) assert.ok(hero.y - start.y >= route.climb && follow.position.y - start.y >= route.climb);
   }
+});
+
+test('A118 scene travel carries the companion offset to the deep seabed and resumes steering', () => {
+  const shallow = new CompanionMotion(world, buildCameraObstacles(world));
+  const deepWorld = buildDeepWaterWorld(world);
+  const obstacles = buildCameraObstacles(deepWorld);
+  const deep = new CompanionMotion(deepWorld, obstacles);
+  const offset = {
+    x: shallow.position.x - world.spawn.x,
+    y: shallow.position.y - world.spawn.y,
+    z: shallow.position.z - world.spawn.z,
+  };
+  const hero = { ...deepWorld.spawn };
+  deep.reset(hero, hero.heading, { offset, heading: shallow.heading, pitch: shallow.pitch });
+  assert.equal(deep.heading, shallow.heading);
+  assert.ok(Math.hypot(deep.position.x - hero.x - offset.x, deep.position.z - hero.z - offset.z) < 1e-6);
+
+  const distances: number[] = [];
+  const start = { ...deep.position };
+  for (let frame = 0; frame < 600; frame++) {
+    const previous = { ...deep.position };
+    const previousYaw = deep.heading;
+    if (frame < 410) {
+      hero.z -= 1.8 * dt;
+      hero.y = supportHeightAt(hero.x, hero.z, deepWorld);
+    }
+    deep.update(hero, hero.heading, dt);
+    const { x, y, z } = deep.position;
+    distances.push(Math.hypot(x - hero.x, y - hero.y, z - hero.z));
+    assert.ok(petVolumeIsClear(x, y, z, COMPANION.radius, COMPANION.height, obstacles));
+    assert.ok(y >= maxSupportHeightAround(x, z, COMPANION.radius, deepWorld));
+    assert.ok(Math.hypot(x - previous.x, y - previous.y, z - previous.z) < 0.5);
+    assert.ok(Math.abs(angleDelta(previousYaw, deep.heading)) <= 4.8 * dt + 1e-8);
+  }
+  assert.ok(start.z - deep.position.z > 10);
+  const mean = distances.reduce((sum, x) => sum + x, 0) / distances.length;
+  const deviation = Math.sqrt(distances.reduce((sum, x) => sum + (x - mean) ** 2, 0) / distances.length);
+  assert.ok(deviation <= 0.25, `deep follow deviation: ${deviation}m`);
+
+  shallow.reset(world.spawn, world.spawn.heading, {
+    offset: { x: deep.position.x - hero.x, y: deep.position.y - hero.y, z: deep.position.z - hero.z },
+    heading: deep.heading, pitch: deep.pitch,
+  });
+  assert.ok(Math.hypot(shallow.position.x - deep.position.x - world.spawn.x + hero.x,
+    shallow.position.y - deep.position.y - world.spawn.y + hero.y,
+    shallow.position.z - deep.position.z - world.spawn.z + hero.z) < 1.5);
 });
 
 test('a boxed-in companion reserves clearance without jumping away from the player', () => {

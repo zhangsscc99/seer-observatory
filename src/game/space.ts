@@ -144,7 +144,8 @@ const columns: readonly DeepStoneColumn[] = [
 
 export interface DeepReefAsset {
   id: string;
-  asset: 'rock-pitted-b' | 'plateau-round' | 'coral-blue' | 'seaweed-green';
+  asset: 'rock-pitted-a' | 'rock-pitted-b' | 'plateau-a' | 'plateau-round' | 'coral-blue' | 'seaweed-green'
+    | 'blob-green' | 'starfish' | 'stone-emblem' | 'arch-large' | 'arch-small' | 'gate-ruin' | 'cave-glow' | 'cave-crystal';
   pos: Vec3;
   size: Vec3;
   turn: number;
@@ -182,6 +183,37 @@ const reefAssets: readonly DeepReefAsset[] = [
   reef('deep-right-table-kelp', 'seaweed-green', 7.82, 9.65, 1.6, 2.3, 1.45, -0.67, { y: slabTop('deep-crystal-ledge') - 0.1 }),
   reef('deep-east-rim-kelp', 'seaweed-green', 10.85, -9, 1.4, 2.0, 1.45, -0.58, { y: slabTop('deep-right-rune-table') - 0.18 }),
 ];
+
+const sharedReefLandmarks: readonly DeepReefAsset[] = [
+  // Low-growing reef life on the entrance banks and canyon floor.
+  reef('deep-entrance-blob', 'blob-green', 2.6, 12.1, 1.55, 0.86, 1.22, 0.5),
+  reef('deep-west-bank-blob', 'blob-green', -4.3, 9.0, 1.55, 0.76, 1.28, -0.5),
+  reef('deep-rift-bank-blob', 'blob-green', -3.1, -22.3, 1.48, 0.70, 1.16, 0.7),
+  reef('deep-entrance-starfish', 'starfish', -1.85, 11.9, 0.77, 0.22, 0.75, 0.42,
+    { y: deepTerrainHeightAt(-1.85, 11.9) - 0.035 }),
+  reef('deep-east-bank-starfish', 'starfish', 3.1, 6.4, 0.68, 0.19, 0.64, -0.7,
+    { y: deepTerrainHeightAt(3.1, 6.4) - 0.035 }),
+  reef('deep-rift-bank-starfish', 'starfish', -2.65, -23.1, 0.70, 0.21, 0.68, 1.1,
+    { y: deepTerrainHeightAt(-2.65, -23.1) - 0.035 }),
+  reef('deep-pitted-flank', 'rock-pitted-a', -6.9, 19.4, 4.3, 3.15, 3.55, -0.15, { solid: true }),
+  reef('deep-table-emblem', 'stone-emblem', -6.9, 8.1, 1.25, 1.23, 0.85, 0.4,
+    { y: slabTop('deep-left-rune-table') - 0.18 }),
+  reef('deep-crystal-shelf', 'cave-crystal', 8.1, 10.7, 3.7, 2.9, 2.9, -0.65,
+    { y: slabTop('deep-crystal-ledge') - 0.42 }),
+  // The larger silhouettes sit on the canyon shoulders, clear of the route and samples.
+  reef('deep-east-plateau', 'plateau-a', 11.7, -12.8, 6.4, 4.1, 5.6, 0.65, { solid: true }),
+  reef('deep-east-reef-arch', 'arch-large', 12.9, -19.6, 6.1, 5.8, 3.5, -0.62, { solid: true }),
+  reef('deep-west-reef-arch', 'arch-small', -8.9, -26.7, 3.5, 3.05, 2.35, 0.36, { solid: true }),
+  reef('deep-cave-mouth', 'cave-glow', -10.9, -25.2, 4.3, 3.55, 2.75, 0.61, { solid: true }),
+  reef('deep-rear-gate', 'gate-ruin', 8.1, -33.5, 4.3, 4.85, 2.5, -0.62, { solid: true }),
+];
+
+function reefCollider({ id, pos, size }: DeepReefAsset): Collider {
+  return {
+    kind: 'cylinder', id, placementId: id, x: pos.x, z: pos.z,
+    radius: Math.min(size.x, size.z) * 0.36, minY: pos.y, maxY: pos.y + size.y * 0.84,
+  };
+}
 
 
 export type DeepAccentKind = 'pink-coral' | 'purple-coral' | 'blue-crystal' | 'gold-crystal';
@@ -533,12 +565,7 @@ export function buildDeepWaterWorld(shallow = buildOceanStarWorld()): OceanStarW
     kind: 'cylinder', id, placementId: id, x: pos.x, z: pos.z,
     radius: Math.min(width, depth) * 0.43, minY: pos.y, maxY: pos.y + height,
   });
-  for (const { id, solid, pos, size } of reefAssets) {
-    if (solid) colliders.push({
-      kind: 'cylinder', id, placementId: id, x: pos.x, z: pos.z,
-      radius: Math.min(size.x, size.z) * 0.36, minY: pos.y, maxY: pos.y + size.y * 0.84,
-    });
-  }
+  colliders.push(...reefAssets.filter(({ solid }) => solid).map(reefCollider));
   const { innerRadius, outerRadius, springHeight, depth, rotation } = DEEP_RUIN_ARCH;
   const legX = (innerRadius + outerRadius) * 0.5;
   for (const sign of [-1, 1]) {
@@ -567,6 +594,8 @@ export function buildDeepWaterWorld(shallow = buildOceanStarWorld()): OceanStarW
   const spawn = DEEP_WATER.spawn;
   const bubbleSources = buildDeepBubbleSources();
   const placements = buildDeepSeabedProps(shallow, colliders, steps);
+  // The hand-placed shoulder landmarks leave the seeded ecology and fish routes in place.
+  colliders.push(...sharedReefLandmarks.filter(({ solid }) => solid).map(reefCollider));
   const suspendedAnchor = (anchor: Vec3, index: number, lift: number): Vec3 => {
     const band = DEEP_ECOLOGY_BANDS[index % DEEP_ECOLOGY_BANDS.length];
     const z = (band.minZ + band.maxZ) * 0.5 + Math.sin(anchor.z * 0.43 + index * 2.4) * (band.maxZ - band.minZ) * 0.43;
@@ -611,7 +640,7 @@ export function buildDeepWaterWorld(shallow = buildOceanStarWorld()): OceanStarW
   };
 }
 
-export const DEEP_WATER_LANDMARKS = { columns, reefAssets, runes: DEEP_WATER_RUNES };
+export const DEEP_WATER_LANDMARKS = { columns, reefAssets: [...reefAssets, ...sharedReefLandmarks], runes: DEEP_WATER_RUNES };
 
 export const DEEP_CONTACT_SEAMS = [
   [-8.1, 11.3, 4.1, 1.45, -0.48], [8.0, 13.7, 4.0, 1.45, 0.71],

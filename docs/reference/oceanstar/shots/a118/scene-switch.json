@@ -1,0 +1,37 @@
+{
+  "command": "node e2e/scene-switch.mjs",
+  "equippedPet": "beier",
+  "measurement": "hero-relative model step in meters",
+  "transfers": [
+    {
+      "id": "deep",
+      "sameMesh": true,
+      "step": 1.047382306668854e-15
+    },
+    {
+      "id": "ocean-star",
+      "sameMesh": true,
+      "step": 1.1102230246251565e-16
+    },
+    {
+      "id": "deep",
+      "sameMesh": true,
+      "step": 7.771561172376096e-16
+    },
+    {
+      "id": "ocean-star",
+      "sameMesh": true,
+      "step": 0
+    },
+    {
+      "id": "deep",
+      "sameMesh": true,
+      "step": 9.155133597044475e-16
+    },
+    {
+      "id": "ocean-star",
+      "sameMesh": true,
+      "step": 1.1102230246251565e-16
+    }
+  ]
+}

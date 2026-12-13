@@ -1,0 +1,83 @@
+{
+  "shallow": {
+    "arch-large": 5,
+    "arch-small": 1,
+    "blob-green": 1,
+    "cave-crystal": 3,
+    "cave-glow": 1,
+    "coral-blue": 27,
+    "coral-orange": 21,
+    "coral-pink": 43,
+    "coral-purple": 32,
+    "crystal": 20,
+    "gate-ruin": 3,
+    "lambis_shell": 39,
+    "mushroom-pink": 24,
+    "plateau-a": 7,
+    "plateau-round": 4,
+    "rock-pitted-a": 1,
+    "rock-pitted-b": 19,
+    "seaweed-green": 27,
+    "starfish": 1,
+    "stone-emblem": 1
+  },
+  "deep": {
+    "coral-blue": 19,
+    "coral-orange": 15,
+    "coral-pink": 29,
+    "coral-purple": 26,
+    "crystal": 13,
+    "lambis_shell": 64,
+    "mushroom-pink": 24,
+    "plateau-round": 3,
+    "rock-pitted-b": 9,
+    "seaweed-green": 19
+  },
+  "draws": {
+    "01-overview": {
+      "calls": 216,
+      "triangles": 672274,
+      "reflection": 17
+    },
+    "02-obelisk": {
+      "calls": 183,
+      "triangles": 516614,
+      "reflection": 12
+    },
+    "03-coral-crystals": {
+      "calls": 185,
+      "triangles": 454898,
+      "reflection": 12
+    },
+    "04-pickup": {
+      "calls": 205,
+      "triangles": 592634,
+      "reflection": 11
+    },
+    "landscape": {
+      "calls": 220,
+      "triangles": 715602,
+      "reflection": 19
+    },
+    "floor": {
+      "calls": 162,
+      "triangles": 461778,
+      "reflection": 9
+    },
+    "surface": {
+      "calls": 116,
+      "triangles": 309506,
+      "reflection": 47
+    },
+    "canyon": {
+      "calls": 240,
+      "triangles": 941328,
+      "reflection": 16
+    },
+    "spawn": {
+      "calls": 146,
+      "triangles": 405122,
+      "reflection": 11
+    }
+  }
+}

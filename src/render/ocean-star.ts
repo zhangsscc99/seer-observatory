@@ -79,7 +79,7 @@ import {
 } from '../game/ocean-star.ts';
 import { OCEAN_STAR_SCENES, type OceanStarSceneId } from '../game/ocean-star-scenes.ts';
 import { PET_SPECIES } from '../game/inventory.ts';
-import { BeierMotion, buildBeierHomes } from '../game/ocean-star-pets.ts';
+import { BeierMotion, buildBeierHomes, type CompanionArrival } from '../game/ocean-star-pets.ts';
 import { clamp, mulberry32 } from '../game/rng.ts';
 import type { OceanStarStreamConfig } from '../game/ocean-star-streaming.ts';
 import { buildDeepGodRayLayout, DEEP_SEABED_SCATTER_AREA, DEEP_WATER, DEEP_WATER_LIFE, DEEP_WATER_LOOK_VIEWS, deepMotePosition } from '../game/space.ts';
@@ -2145,7 +2145,7 @@ export class OceanStarController {
         if (!this.deep) {
           if (!this.sceneAssets) throw new Error('Ocean Star assets are still loading');
           const { glbs, shell } = this.sceneAssets;
-          const deep = await buildDeepWaterScene(this.mats, this.shallowWorld, glbs, shell, this.streamConfig);
+          const deep = await buildDeepWaterScene(this.mats, this.shallowWorld, glbs, shell, this.shallowPets, this.streamConfig);
           this.prepareDeepLook(deep);
           deep.root.visible = false;
           this.group.add(deep.root);
@@ -2175,14 +2175,17 @@ export class OceanStarController {
         }
       }
 
+      const { position, heading, pitch } = this.pets.follow;
+      const arrival = { offset: new THREE.Vector3().subVectors(position, this.heroPos), heading, pitch };
       this.activeDeep = target;
+      this.pets.attachCompanion();
       if (this.deep) this.deep.root.visible = Boolean(target);
       this.shallowGroup.visible = !target;
       this.motes.visible = this.godRayMesh.visible = this.godRayDustPoints.visible = !target;
       this.applyWaterLook(scene, renderer);
       this.streamedShadowRevision = -1;
       this.sunShadows.invalidateFar();
-      this.resetToSpawn(this.cameraStateRef);
+      this.resetToSpawn(this.cameraStateRef, arrival);
       window.dispatchEvent(new CustomEvent('ocean-star:scene-change', { detail: { id, previousId } }));
       return id;
     });
@@ -3689,7 +3692,7 @@ export class OceanStarController {
     this.walker.reset({ x, y, z }, heading);
     this.heroPos.set(x, y, z);
     this.heroHeading = heading;
-    if (!this.activeDeep) this.pets.resetCompanion(this.heroPos, heading);
+    this.pets.resetCompanion(this.heroPos, heading);
     this.heroInitialized = true;
     this.camInitialized = false;
     if (this.robotView) {
@@ -4044,7 +4047,6 @@ export class OceanStarController {
   }
 
   createBattleCamera(camera: THREE.PerspectiveCamera, index: number): OceanStarBattleCamera {
-    if (this.activeDeep) this.pets.resetCompanion(this.heroPos, this.heroHeading);
     const enemy = this.pets.wild[index].motion;
     const player = new THREE.Vector3().copy(this.pets.follow.position);
     return new OceanStarBattleCamera(camera, player, enemy, this.world, this.camObstacles,
@@ -4055,7 +4057,7 @@ export class OceanStarController {
     return this.battleOcclusion.audit();
   }
 
-  resetToSpawn(camState?: OceanStarCameraState): void {
+  resetToSpawn(camState?: OceanStarCameraState, arrival?: CompanionArrival): void {
     this.walker.reset(this.world.spawn, this.world.spawn.heading);
     this.cameraMode = 'free-play';
     this.camOverride = null;
@@ -4065,7 +4067,7 @@ export class OceanStarController {
     this.clearFootParticles();
     this.heroPos.set(this.walker.x, this.walker.y, this.walker.z);
     this.heroHeading = this.walker.heading;
-    if (!this.activeDeep) this.pets.resetCompanion(this.heroPos, this.heroHeading);
+    this.pets.resetCompanion(this.heroPos, this.heroHeading, arrival);
     this.heroInitialized = true;
     this.camInitialized = false;
     this.resetCameraSprings();
@@ -4279,7 +4281,7 @@ export class OceanStarController {
     if (this.heroInitialized && Math.hypot(x - this.heroPos.x, y - this.heroPos.y, z - this.heroPos.z) > 0.65) {
       this.heroPos.set(x, y, z);
       this.heroHeading = heading;
-      if (!this.activeDeep) this.pets.resetCompanion(this.heroPos, heading);
+      this.pets.resetCompanion(this.heroPos, heading);
       this.camInitialized = false;
     }
 
@@ -4450,7 +4452,7 @@ export class OceanStarController {
 
     let constrainedHero: ReturnType<OceanStarPets['update']>;
     if (!inBattle) {
-      this.pets.showCompanion(!this.activeDeep && (!this.camOverride || this.camOverride.showHero));
+      this.pets.showCompanion(!this.camOverride || this.camOverride.showHero);
       constrainedHero = this.pets.update(this.heroPos, this.heroHeading, safeDt, this.walker.grounded);
     }
     if (constrainedHero) {
@@ -5056,7 +5058,7 @@ export class OceanStarController {
       camera.position.copy(this.camCurPos);
       camera.lookAt(this.tmpLook);
       const companionFraming = clamp((camState.zoom - 1) / 0.20, 0, 1);
-      if (portrait && companionFraming > 0 && !this.activeDeep) {
+      if (portrait && companionFraming > 0) {
         const framed = this.frameZoomedCompanion(camera, wantFov, wantNear, companionFraming);
         wantFov += (framed.fov - wantFov) * companionFraming;
         filmOffset = framed.filmOffset * companionFraming;
