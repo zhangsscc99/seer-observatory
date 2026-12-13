@@ -54,7 +54,8 @@ export function createFireSpine(speed: number) {
       const lip = smoothstep((h - 0.82) / 0.17);
       const bend = smoothstep(h / 0.38) * (1 - crown * 0.77);
       const pulse = Math.sin(t * 12.2 - 18 * h);
-      const throat = 0.322 + 0.203 * Math.exp(-16 * h) + 0.021 * pulse;
+      const throat = 0.355 + 0.17 * Math.exp(-16 * h) + 0.021 * pulse
+        - 0.033 * smoothstep((h - 0.22) / 0.12);
       const fan = throat + waist * (0.042 + 0.085 * shoulder)
         + crown * (0.34 + 0.209 * bloom) + 0.044 * lip;
       const j = row + i * 4;
