@@ -29,9 +29,16 @@ export interface SeabedBatchOptions {
   lodDist?: number;
   minPixels?: number;
   lodDrawLimit?: 1 | 2;
+  lodPixelRatio?: number;
   geometryLod?: true | GeometryLods;
   mainOnly?: boolean;
   battleFade?: boolean;
+}
+
+// Bright rims against the lagoon floor need a tighter error bound than
+// the same shapes behind the canyon's denser fog. Both remain subpixel.
+export function coralLod(deep: boolean): SeabedBatchOptions {
+  return { geometryLod: true, minPixels: 6, lodPixelRatio: deep ? 1.35 : 2.2 };
 }
 
 export function buildInstancedFromTransforms(
@@ -73,9 +80,7 @@ export function createSeabedBatch(
     maxDistance: opts.lodDist,
     minPixels: opts.minPixels,
     lodDrawLimit: opts.lodDrawLimit,
-    // Thin rims expose both sides of the silhouette. Budget half a pixel
-    // of combined geometric error before moving to a coarser mesh.
-    lodPixelRatio: geo.hasAttribute('coralSurface') ? 2.2 : 1,
+    lodPixelRatio: opts.lodPixelRatio,
     lods: opts.geometryLod === true ? buildGeometryLods(geo) : opts.geometryLod,
     mainOnly: opts.mainOnly,
     battleFade: opts.battleFade,
@@ -433,7 +438,8 @@ export function buildSeabedProps(
         createSmallCoralGeometry(3),
         mats.smallCoralCyan,
         transforms,
-        { castShadow: false, receiveShadow: false, lodDist: 175, geometryLod: true, minPixels: 6, lodDrawLimit: 1, battleFade: false },
+        { castShadow: false, receiveShadow: false, lodDist: 175, lodDrawLimit: 1, battleFade: false,
+          ...coralLod(world.id === 'deep') },
       );
     }
     const farKelp = byKindFar('seagrass-blade');
@@ -556,8 +562,7 @@ export function buildSeabedProps(
         castShadow: false,
         receiveShadow: true,
         lodDist: 42,
-        geometryLod: true,
-        minPixels: 6,
+        ...coralLod(world.id === 'deep'),
         lodDrawLimit: list.length <= 16 ? 1 : 2,
       });
       for (const p of list) {

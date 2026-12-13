@@ -9,7 +9,7 @@ import type { RadialContactSpec } from './contactShadow.ts';
 import type { StaticInstanceBatch } from './instanceVisibility.ts';
 import type { OceanStarMaterials } from './materials.ts';
 import { createSmallCoralGeometry } from './props.ts';
-import { createSeabedBatch } from './seabed-props.ts';
+import { coralLod, createSeabedBatch } from './seabed-props.ts';
 
 export function crystalGeometry(blue: boolean): THREE.BufferGeometry {
   const positions: number[] = [];
@@ -109,11 +109,14 @@ export function buildDeepAccents(
 ): void {
   function add(
     name: string, geometry: THREE.BufferGeometry, material: THREE.Material, placements: readonly DeepDecoration[],
-    { geometryLod = true, castShadow = false, minPixels = 0 } = {},
+    { geometryLod = true, castShadow = false, coral = false } = {},
   ) {
     const batch = createSeabedBatch(root, name, geometry, material, placements.map(({ pos, scale, turn }) => ({
       ...pos, sx: scale.x, sy: scale.y, sz: scale.z, rotY: turn,
-    })), { geometryLod: geometryLod ? true : undefined, minPixels, castShadow, receiveShadow: true, mainOnly: !castShadow });
+    })), {
+      geometryLod: geometryLod ? true : undefined, castShadow, receiveShadow: true, mainOnly: !castShadow,
+      ...(coral ? coralLod(true) : {}),
+    });
     if (batch) batches.set(batch.mesh, batch);
     for (const { pos, scale, turn } of placements) {
       if (pos.y - deepTerrainHeightAt(pos.x, pos.z) < 0.4) {
@@ -134,7 +137,7 @@ export function buildDeepAccents(
     [0, 'pink-coral', mats.smallCoralPink], [1, 'purple-coral', mats.smallCoralPurple],
   ] as const) {
     add(`deep-${kind}-clusters`, createSmallCoralGeometry(variant), material,
-      DEEP_ACCENTS.filter((spot) => spot.kind === kind), { castShadow: true, minPixels: 6 });
+      DEEP_ACCENTS.filter((spot) => spot.kind === kind), { castShadow: true, coral: true });
   }
 
   add('deep-plate-corals', plateGeometry(), new THREE.MeshToonMaterial({
