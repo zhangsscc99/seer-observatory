@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import type { PetId } from '../../../game/inventory.ts';
 import { decodeOceanStarAsset, downloadOceanStarAsset } from './asset-queue.ts';
 import catalog from './stream-catalog.json';
 import { materialTextureBindings, type StreamSource } from './streaming.ts';
@@ -46,8 +47,7 @@ export type OceanStarGlbId =
   | 'crystal'
   | 'mushroom-pink';
 
-export type OceanStarPetId = 'yanhuohou' | 'beier';
-type ToonGlbId = OceanStarGlbId | OceanStarPetId;
+type ToonGlbId = OceanStarGlbId | PetId;
 
 export interface GlbCalibration {
   /** Material color category enforcing A40 per-category saturation ceiling */
@@ -122,6 +122,7 @@ const GLB_MATERIAL_CLASS_MAP: Record<ToonGlbId, MaterialClassId> = {
   'mushroom-pink': 'coral',
   yanhuohou: 'coral',
   beier: 'shell',
+  liyayu: 'coral',
 };
 
 export interface OceanStarGlbSpec {
@@ -1284,7 +1285,7 @@ function normalizeTripoGlb<Id extends ToonGlbId>(
   }
 }
 
-const PET_CALIBRATION: Record<OceanStarPetId, GlbCalibration> = {
+const PET_CALIBRATION: Record<PetId, GlbCalibration> = {
   yanhuohou: {
     category: 'coral', baseRotY: -Math.PI / 2, tint: 0xffffff, satBoost: 1, brightness: 1.12,
     maxSaturation: 0.86, albedoFloor: 0.022, normalScale: 0.62, sssStrength: 0,
@@ -1295,11 +1296,33 @@ const PET_CALIBRATION: Record<OceanStarPetId, GlbCalibration> = {
     maxSaturation: 0.83, albedoFloor: 0.022, normalScale: 0.62, sssStrength: 0,
     rimColor: 0xbaf4de, rimStrength: 0.22, coolShadowStrength: 0.27, specStrength: 0.22,
   },
+  liyayu: {
+    category: 'coral', baseRotY: -Math.PI / 2, tint: 0xffffff, satBoost: 1.04, brightness: 1.15,
+    maxSaturation: 0.83, albedoFloor: 0.028, normalScale: 0.66, sssStrength: 0,
+    rimColor: 0xa8deff, rimStrength: 0.25, coolShadowStrength: 0.20, specStrength: 0.23,
+  },
 };
 
-export async function loadOceanStarPet(id: OceanStarPetId, mats: OceanStarMaterials): Promise<LoadedGlbAsset<OceanStarPetId>> {
-  const gltf = await loadOceanStarGltf(`${import.meta.env.BASE_URL}models/pets/${id}.glb`);
-  return normalizeTripoGlb(id, gltf.scene, PET_CALIBRATION[id], mats, { requirePbr: true });
+export function petModelUrl(id: PetId): string {
+  return `${import.meta.env.BASE_URL}models/pets/${id}.glb`;
+}
+
+export function petModelFrontYaw(id: PetId): number {
+  return PET_CALIBRATION[id].baseRotY;
+}
+
+const petAssets = new WeakMap<OceanStarMaterials, Map<PetId, Promise<LoadedGlbAsset<PetId>>>>();
+
+export function loadOceanStarPet(id: PetId, mats: OceanStarMaterials): Promise<LoadedGlbAsset<PetId>> {
+  let assets = petAssets.get(mats);
+  if (!assets) petAssets.set(mats, assets = new Map());
+  const cached = assets.get(id);
+  if (cached) return cached;
+  const loading = loadOceanStarGltf(petModelUrl(id)).then(({ scene }) =>
+    normalizeTripoGlb(id, scene, PET_CALIBRATION[id], mats, { requirePbr: true }));
+  assets.set(id, loading);
+  void loading.catch(() => assets.delete(id));
+  return loading;
 }
 
 export function caveCrystalStreamSource(): StreamSource {

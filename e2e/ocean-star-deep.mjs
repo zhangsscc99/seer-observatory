@@ -130,7 +130,7 @@ try {
       shallowShown: oceanStar.group.getObjectByName('coral-shoal').visible,
       rune: root.getObjectByName('deep-obelisk-rune')?.userData.rune.emissionColor,
       goldClusters: root.getObjectByName('deep-gold-crystals')?.isInstancedMesh,
-      wildSpecies: root.getObjectByName('deep-wildlife')?.children.length,
+      liyayu: root.getObjectByName('liyayu')?.count,
       beier: Boolean(root.getObjectByName('beier')),
     };
   });
@@ -143,7 +143,7 @@ try {
   assert.ok(deep.report.horizon.every(({ object, distanceM }) => object && distanceM > 0),
     JSON.stringify(deep.report.horizon));
   assert.ok(deep.rune && deep.goldClusters);
-  assert.equal(deep.wildSpecies, 0);
+  assert.ok(deep.liyayu >= 6);
   assert.equal(deep.beier, false);
   const chunks = deep.manifest.filter(({ kind }) => kind === 'terrain');
   assert.equal(chunks.length, 25);
@@ -192,7 +192,7 @@ try {
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await verifySamples(page);
-  console.log('A82 DEEP WATER SAMPLES OK (touch, reach, backpack, codex, scene round trip, empty wildlife)');
+  console.log('A82 DEEP WATER SAMPLES OK (touch, reach, backpack, codex, scene round trip)');
   const back = await page.evaluate(async () => {
     const { oceanStar, walker } = window.__seer;
     await oceanStar.switchScene('ocean-star');

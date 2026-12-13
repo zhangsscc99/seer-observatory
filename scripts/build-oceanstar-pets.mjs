@@ -1,4 +1,4 @@
-// Rebuild the two runtime pets from the supplied Tripo GLBs (requires Python Pillow).
+// Rebuild runtime pets from the supplied Tripo GLBs (requires Python Pillow).
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
@@ -17,7 +17,10 @@ image.save(sys.stdout.buffer, format='WEBP', lossless=sys.argv[1] == 'data', qua
 await Promise.all([MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 mkdirSync(output, { recursive: true });
 
-for (const [name, triangleLimit] of [['yanhuohou', 10500], ['beier', 2400]]) {
+const pets = new Map([['yanhuohou', 10500], ['beier', 2400], ['liyayu', 2300]]);
+for (const name of process.argv.length > 2 ? process.argv.slice(2) : pets.keys()) {
+  const triangleLimit = pets.get(name);
+  if (!triangleLimit) throw new Error(`Unknown pet ${name}`);
   const original = readFileSync(new URL(`${name}.glb`, source));
   const jsonEnd = 20 + original.readUInt32LE(12);
   const gltf = JSON.parse(original.toString('utf8', 20, jsonEnd));

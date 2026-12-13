@@ -3,6 +3,7 @@ import {
   type InventoryItemId, type InventoryState, type OwnedPet, type PetId, type ScanId,
 } from '../../game/inventory.ts';
 import { inventoryIcon } from './icons.ts';
+import { PET_PORTRAITS } from './pet-portraits.ts';
 
 const formatNumber = new Intl.NumberFormat('zh-CN');
 const formatPickup = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
@@ -143,37 +144,43 @@ export function renderTools(panel: HTMLElement, state: InventoryState, selected:
   panel.append(detail);
 }
 
-export function renderCodex(panel: HTMLElement, thumbnails: Record<PetId, string>): void {
-  const ids = Object.keys(PET_SPECIES) as PetId[];
+export function renderCodex(panel: HTMLElement): void {
   panel.innerHTML = `
-    <div class="inventory-section-heading"><h2>精灵图鉴</h2><span>已解锁 ${ids.length} 种</span></div>
-    <ul class="inventory-codex-list" aria-label="已解锁精灵">
-      ${ids.map((id) => {
-        const species = PET_SPECIES[id];
-        return `<li class="inventory-codex-card inventory-glass" data-codex-pet="${id}" tabindex="-1">
-          <div class="inventory-codex-thumbnail">
-            <canvas width="256" height="256" data-codex-preview="${id}" aria-hidden="true"></canvas>
-            <img src="${thumbnails[id]}" alt="" draggable="false" loading="lazy">
-          </div>
-          <div class="inventory-codex-detail">
-            <header><h3>${species.name}</h3><span>No. ${species.number}</span></header>
-            <p class="inventory-codex-meta"><strong>${species.element}</strong><span>${species.role}</span></p>
-            <p>${species.habits}</p>
-            <dl><div><dt>栖息地</dt><dd>${species.habitat}</dd></div></dl>
-            <p data-codex-victories hidden></p>
-            <details class="inventory-codex-captures">
-              <summary data-codex-captures="${id}">已捕获 0 只</summary>
-              <p data-codex-no-captures>暂无捕获个体</p>
-              <ul class="inventory-codex-individuals" aria-label="${species.name}的捕获个体"></ul>
-            </details>
-          </div>
-        </li>`;
-      }).join('')}
-    </ul>
+    <div class="inventory-section-heading"><h2>精灵图鉴</h2><span data-codex-total></span></div>
+    <ul class="inventory-codex-list" aria-label="已解锁精灵"></ul>
     <section class="inventory-codex-scans" aria-label="生态图鉴" hidden></section>`;
 }
 
+function codexEntry(id: PetId): string {
+  const species = PET_SPECIES[id];
+  return `<li class="inventory-codex-card inventory-glass" data-codex-pet="${id}" tabindex="-1">
+    <div class="inventory-codex-thumbnail">
+      <canvas width="256" height="256" data-codex-preview="${id}" aria-hidden="true"></canvas>
+      <img src="${PET_PORTRAITS[id]}" alt="" draggable="false" loading="lazy">
+    </div>
+    <div class="inventory-codex-detail">
+      <header><h3>${species.name}</h3><span>No. ${species.number}</span></header>
+      <p class="inventory-codex-meta"><strong>${species.element}</strong><span>${species.role}</span></p>
+      <p>${species.habits}</p>
+      <dl><div><dt>栖息地</dt><dd>${species.habitat}</dd></div></dl>
+      <p data-codex-victories hidden></p>
+      <details class="inventory-codex-captures">
+        <summary data-codex-captures="${id}">已捕获 0 只</summary>
+        <p data-codex-no-captures>暂无捕获个体</p>
+        <ul class="inventory-codex-individuals" aria-label="${species.name}的捕获个体"></ul>
+      </details>
+    </div>
+  </li>`;
+}
+
 export function renderCodexCaptures(panel: HTMLElement, state: InventoryState): void {
+  const list = panel.querySelector('.inventory-codex-list')!;
+  const known = new Set([...state.pets.map(({ species }) => species), ...state.captures.map(({ pet }) => pet)]);
+  const unlocked = new Set([...list.children].map((entry) => (entry as HTMLElement).dataset.codexPet));
+  for (const id of known) {
+    if (!unlocked.has(id)) list.insertAdjacentHTML('beforeend', codexEntry(id));
+  }
+  panel.querySelector('[data-codex-total]')!.textContent = `已解锁 ${list.children.length} 种`;
   const team = new Set(state.pets.map(({ id }) => id));
   const individuals = [...state.pets, ...state.releasedCaptures, ...(state.pendingCapture ? [state.pendingCapture] : [])];
   const byId = new Map(individuals.map((pet) => [pet.id, pet]));

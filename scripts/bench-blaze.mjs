@@ -24,13 +24,13 @@ async function prepare(page, tier) {
     const gl = post.renderer.getContext(), pixel = new Uint8Array(4);
     const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
     const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
-    const hp = rounds.hp.beier, log = rounds.log.slice();
+    const hp = rounds.hp.enemy, log = rounds.log.slice();
     let frames, queries;
     window.rewind = () => {
       // Replay the one chosen action. The sampled window never crosses turn end.
       if (rounds.impactAt !== null) {
         battle.clearEffects();
-        rounds.hp.beier = hp;
+        rounds.hp.enemy = hp;
         rounds.impactAt = rounds.hit = rounds.pendingLog = null;
         rounds.burnTicks = 0;
         rounds.log = log.slice();
@@ -62,7 +62,7 @@ async function prepare(page, tier) {
       }
     };
     window.collect = async () => {
-      if (rounds.hp.beier !== hp - 35) throw Error('Replay did not reach second burn tick');
+      if (rounds.hp.enemy !== hp - 35) throw Error('Replay did not reach second burn tick');
       if (timer) {
         await new Promise(resolve => setTimeout(resolve, 30));
         if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) queries.forEach((q, i) => {

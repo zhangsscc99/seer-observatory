@@ -63,7 +63,7 @@ export function at(page, elapsed) {
     const { rounds } = battle.inspect();
     return {
       fx: battle.inspectEffects(), fov: window.__seer.camera.fov,
-      hit: rounds.hit, hp: rounds.hp.beier,
+      hit: rounds.hit, hp: rounds.hp.enemy,
       player: pose(player, oceanStar.pets.companionForm.battleMaterial),
       enemy: pose(enemy, oceanStar.pets.opponentBattleMaterial),
       meshes: meshes.length, depthTested: meshes.every(({ material }) => material.depthTest && !material.depthWrite),
@@ -219,7 +219,7 @@ export async function verifyBattleEffects(page, shotsDir) {
       }
     });
     const round = await waitForPlayerOrResult(page);
-    assert.equal(round.hp.beier, slot === 3 ? 9 : 0);
+    assert.equal(round.hp.enemy, slot === 3 ? 9 : 0);
     await clearState(page);
   }
   const [wheel, blaze] = charges;

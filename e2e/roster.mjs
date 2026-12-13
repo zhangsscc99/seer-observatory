@@ -13,15 +13,15 @@ async function startNextBattle(page, requireTap = false) {
     const { oceanStar, camera } = window.__seer;
     const canvas = document.querySelector('#game');
     const rect = canvas.getBoundingClientRect();
-    const live = oceanStar.pets.getBeierVisibility().live;
+    const live = oceanStar.pets.getWildVisibility().live;
     for (const index of live) {
-      const { position, home } = oceanStar.pets.beier[index];
+      const { position, home } = oceanStar.pets.wild[index].motion;
       const aim = camera.position.clone().copy(position);
       aim.y += home.height * 0.49;
       aim.project(camera);
       const x = rect.left + (aim.x + 1) * rect.width / 2;
       const y = rect.top + (1 - aim.y) * rect.height / 2;
-      if (document.elementFromPoint(x, y) === canvas && oceanStar.pickBeier(camera, aim, rect.height, true) === index) {
+      if (document.elementFromPoint(x, y) === canvas && oceanStar.pickWildPet(camera, aim, rect.height, true) === index) {
         return { index, x, y };
       }
     }
@@ -60,7 +60,7 @@ export async function verifyRoster(browser, url, shotsDir) {
     await page.goto(url, { waitUntil: 'commit' });
     await waitForReady(page);
     const initial = await readInventory(page);
-    const initialWild = await page.evaluate(() => window.__seer.oceanStar.pets.getBeierVisibility().live);
+    const initialWild = await page.evaluate(() => window.__seer.oceanStar.pets.getWildVisibility().live);
     const initialStorage = await page.evaluate(() => ({ ...localStorage }));
     const result = await capture(page, 0, true);
     let state = await readInventory(page);
@@ -191,7 +191,7 @@ export async function verifyRoster(browser, url, shotsDir) {
     await page.reload({ waitUntil: 'commit' });
     await waitForReady(page);
     assert.deepEqual(await readInventory(page), initial);
-    assert.deepEqual(await page.evaluate(() => window.__seer.oceanStar.pets.getBeierVisibility().live), initialWild);
+    assert.deepEqual(await page.evaluate(() => window.__seer.oceanStar.pets.getWildVisibility().live), initialWild);
     assert.deepEqual(await page.evaluate(() => ({ ...localStorage })), initialStorage);
     return { captured: state.captures.length, team: state.pets.length };
   } finally {

@@ -1,19 +1,17 @@
 import './inventory.css';
-import yanhuohouThumb from '../../../assets-src/models/pets/yanhuohou-preview.png?url';
-import beierThumb from '../../../assets-src/models/pets/beier-preview.png?url';
 import {
   PARTY_CAPACITY, PET_NAME_LIMIT, PET_SPECIES, petName,
   type Inventory, type InventoryItemId, type InventoryState, type OwnedPet, type PetId, type PetInstanceId,
 } from '../../game/inventory.ts';
 import { PetPreview } from '../../render/pet-preview.ts';
 import { inventoryIcon } from './icons.ts';
+import { PET_PORTRAITS } from './pet-portraits.ts';
 import {
   renderAbilities, renderCodex, renderCodexCaptures, renderEmpty, renderPetInfo, renderPetManagement, renderScans, renderTools,
 } from './inventory-content.ts';
 
 const categories = { pets: '精灵', codex: '图鉴' } as const;
 const tabs = { info: '信息', abilities: '能力', tools: '道具' } as const;
-const thumbnails: Record<PetId, string> = { yanhuohou: yanhuohouThumb, beier: beierThumb };
 type Category = keyof typeof categories;
 type Tab = keyof typeof tabs;
 
@@ -106,7 +104,7 @@ export class InventoryPanel {
       pets: find('[data-category-panel="pets"]'),
       codex: find('[data-category-panel="codex"]'),
     };
-    renderCodex(this.panels.codex, thumbnails);
+    renderCodex(this.panels.codex);
     this.scanPanel = find('.inventory-codex-scans');
     this.tabPanels = {
       info: find('[data-tab-panel="info"]'), abilities: find('[data-tab-panel="abilities"]'), tools: find('[data-tab-panel="tools"]'),
@@ -404,7 +402,7 @@ export class InventoryPanel {
     this.stage.dataset.pet = pet.species;
     this.stage.querySelector('h2')!.textContent = petName(pet);
     this.stage.querySelector('.inventory-element')!.replaceChildren(
-      inventoryIcon(pet.species === 'beier' ? 'droplet' : 'flame', 15), species.element,
+      inventoryIcon(species.element === '水系' ? 'droplet' : 'flame', 15), species.element,
     );
     this.codexLink.setAttribute('aria-label', `查看图鉴（${species.name}）`);
     this.selectPreview();
@@ -473,7 +471,7 @@ export class InventoryPanel {
     card.title = name;
     card.setAttribute('aria-label', `${name}，等级 ${level}，${temperament}，气血 ${hp}/${maxHp}${lead ? '，首发' : ''}`);
     const image = document.createElement('img');
-    image.src = thumbnails[species];
+    image.src = PET_PORTRAITS[species];
     image.alt = '';
     image.draggable = false;
     image.loading = 'lazy';

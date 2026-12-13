@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildCameraObstacles, worldTerrainHeightAt, type CompassDir, type OceanStarWorld } from '../game/ocean-star.ts';
+import { buildDeepWildSpawns } from '../game/deep-wildlife.ts';
 import type { OceanStarStreamConfig } from '../game/ocean-star-streaming.ts';
 import {
   buildDeepWaterWorld, DEEP_CONTACT_SEAMS, DEEP_RUIN_ARCH, DEEP_WATER, DEEP_WATER_LANDMARKS, deepArchPart, deepStoneRings, deepStoneSeed,
@@ -8,7 +9,7 @@ import {
 } from '../game/space.ts';
 import { buildDeepAccents } from './assets/ocean-star/deep-accents.ts';
 import { DeepWaterPickups } from './deep-pickups.ts';
-import { buildDeepWildlife } from './deep-wildlife.ts';
+import { OceanStarPets } from './ocean-star-pets.ts';
 import { buildDeepSpill } from './assets/ocean-star/deep-spill.ts';
 import { createOceanStarContactShadows, type RadialContactSpec } from './assets/ocean-star/contactShadow.ts';
 import { createOceanStarGlbVariant, type LoadedGlbAsset, type OceanStarGlbId } from './assets/ocean-star/glb-loader.ts';
@@ -168,7 +169,9 @@ export async function buildDeepWaterScene(
   cc0Shell: LoadedGlbAsset, streamConfig?: OceanStarStreamConfig,
 ) {
   const world = buildDeepWaterWorld(shallow);
-  const wildlife = await buildDeepWildlife(world);
+  const cameraObstacles = buildCameraObstacles(world);
+  const pets = new OceanStarPets(world, mats, cameraObstacles, buildDeepWildSpawns(world));
+  await pets.load();
   const root = new THREE.Group();
   root.name = 'deep-water';
   const landmarks = new THREE.Group();
@@ -268,14 +271,14 @@ export async function buildDeepWaterScene(
   registerSceneStreaming(streaming, root, null, world, assets, cc0Shell, batches, solidMeshes);
   root.add(terrain.group);
   terrain.registerStreaming(streaming);
-  const cameraObstacles = buildCameraObstacles(world);
   const pickups = new DeepWaterPickups(world);
-  root.add(wildlife, pickups.group);
+  root.add(pets.group, pickups.group);
 
   return {
     root,
     world,
     pickups,
+    pets,
     spill,
     contactShadows,
     ridgeMeta,

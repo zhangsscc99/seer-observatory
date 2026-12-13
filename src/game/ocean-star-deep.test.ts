@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildDeepWildSpawns, registerDeepWildSpecies } from './deep-wildlife.ts';
+import { PET_SPECIES } from './inventory.ts';
+import { petVolumeIsClear } from './ocean-star-pets.ts';
 import {
-  OCEAN_STAR, OceanStarWalker, buildVolumetricGodRayLayout, isSlopeWalkable, overlapsCollider, resolveCollisions,
+  OCEAN_STAR, OceanStarWalker, buildCameraObstacles, buildVolumetricGodRayLayout, isSlopeWalkable, overlapsCollider, resolveCollisions,
   supportHeightAt, worldTerrainSlopeAt,
 } from './ocean-star.ts';
 import { OCEAN_STAR_SCENES } from './ocean-star-scenes.ts';
@@ -129,22 +131,65 @@ test('A81 each coral and crystal color has 6–10 clusters', () => {
   }
 });
 
-test('A82 deep wildlife is empty until a compatible species is registered', (t) => {
-  assert.deepEqual(buildDeepWildSpawns(world), []);
-  const sample = { id: 'test-species', modelUrl: '/test-species.glb', heightM: 0.75, habitats: ['shelf', 'rift'] } as const;
+test('A115 Liyayu occupies two deep-water schools and is absent from shallow water', () => {
+  const fish = buildDeepWildSpawns(world);
+  const { name, wildLevels: [min, max] } = PET_SPECIES.liyayu;
+  assert.equal(name, '利牙鱼');
+  assert.ok(fish.length >= 6);
+  assert.equal(new Set(fish.map(({ id }) => id)).size, fish.length);
+  assert.deepEqual(buildDeepWildSpawns(world), fish);
+  assert.deepEqual(buildDeepWildSpawns(OCEAN_STAR_SCENES['ocean-star'].buildWorld()), []);
+  const obstacles = buildCameraObstacles(world);
+  const distance = (a: typeof fish[number], b: typeof fish[number]) => {
+    const p = a.motion.position, q = b.motion.position;
+    return Math.hypot(p.x - q.x, p.z - q.z);
+  };
+  for (const pet of fish) {
+    const { x, y, z } = pet.motion.position;
+    assert.equal(pet.species, 'liyayu');
+    assert.ok(pet.level >= min && pet.level <= max);
+    assert.ok(fish.some((other) => other !== pet && distance(pet, other) < 2.8));
+    assert.ok(fish.some((other) => distance(pet, other) > 20));
+    assert.ok(y > supportHeightAt(x, z, world) + 0.3);
+    assert.ok(petVolumeIsClear(x, y, z, pet.motion.radius, pet.motion.home.height, obstacles));
+  }
+});
+
+test('A82 compatible species can register for unused deep-water habitats', (t) => {
+  const baseline = buildDeepWildSpawns(world);
+  const sample = { id: 'beier', heightM: 0.75, habitats: ['rift'] } as const;
   const unregister = registerDeepWildSpecies(sample);
   t.after(unregister);
   assert.throws(() => registerDeepWildSpecies(sample), /duplicate/);
   assert.deepEqual(buildDeepWildSpawns(OCEAN_STAR_SCENES['ocean-star'].buildWorld()), []);
-  const slots = DEEP_WILD_SLOTS.filter(({ habitat }) => habitat !== 'ruins');
-  assert.deepEqual(buildDeepWildSpawns(world).map(({ id }) => id), slots.map(({ id }) => `deep:${id}`));
-  for (const { position: { x, y, z }, species } of buildDeepWildSpawns(world)) {
-    assert.equal(species.id, sample.id);
-    assert.equal(y, supportHeightAt(x, z, world));
-    assert.equal(overlapsCollider(x, z, y, OCEAN_STAR.playerRadius, world), false);
-  }
+  const slots = DEEP_WILD_SLOTS.filter(({ habitat }) => habitat === 'rift');
+  assert.deepEqual(buildDeepWildSpawns(world).filter(({ species }) => species === sample.id).map(({ id }) => id),
+    slots.map(({ id }) => `deep:${id}:beier`));
   unregister();
-  assert.deepEqual(buildDeepWildSpawns(world), []);
+  assert.deepEqual(buildDeepWildSpawns(world), baseline);
+});
+
+test('A115 Liyayu swims above the floor, tucks and moves away on approach', () => {
+  const school = buildDeepWildSpawns(world).map(({ motion }) => motion);
+  const fish = school[0];
+  const obstacles = buildCameraObstacles(world);
+  const distantHero = { ...world.spawn, z: world.spawn.z + 4 };
+  const start = { ...fish.position };
+  for (let frame = 0; frame < 60; frame++) fish.update(distantHero, dt, world, obstacles, school);
+  assert.ok(Math.hypot(fish.position.x - start.x, fish.position.z - start.z) > 0.1);
+  assert.ok(Math.abs(fish.position.y - start.y) > 0.02);
+  assert.equal(fish.tuck, 0);
+
+  const hero = { ...fish.position, z: fish.position.z + 0.75 };
+  for (let frame = 0; frame < 45; frame++) {
+    fish.update(hero, dt, world, obstacles, school);
+    const { x, y, z } = fish.position;
+    assert.ok(y > supportHeightAt(x, z, world) && petVolumeIsClear(x, y, z, fish.radius, fish.home.height, obstacles));
+  }
+  assert.ok(fish.tuck > 0.65);
+  assert.ok(Math.hypot(fish.position.x - hero.x, fish.position.z - hero.z) > 1.12);
+  for (let frame = 0; frame < 120; frame++) fish.update(distantHero, dt, world, obstacles, school);
+  assert.ok(fish.tuck < 0.02);
 });
 
 test('A82 landmark routes and sample sites are walkable', () => {

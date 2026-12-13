@@ -3192,6 +3192,7 @@ function buildBeierHomes(world2, obstacles) {
 }
 var BeierMotion = class {
   home;
+  radius = BEIER.radius;
   position;
   heading;
   pitch = 0;

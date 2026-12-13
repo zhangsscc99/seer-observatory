@@ -3,7 +3,7 @@
 // Produces plain numbers; knows nothing about Three.js.
 
 export interface SurfaceTarget {
-  kind: 'beier' | 'pickup';
+  kind: 'wild-pet' | 'pickup';
   index: number;
 }
 

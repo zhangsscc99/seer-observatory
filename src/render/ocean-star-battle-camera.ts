@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CAMERA_COLLISION, evaluateCameraClearance, maxSupportHeightAround, supportHeightAt, sweepCameraTerrainCrest } from '../game/ocean-star.ts';
 import type { CameraObstacleVolume, OceanStarWorld, Vec3 } from '../game/ocean-star.ts';
 import { smoothstep } from '../game/ocean-star-battle.ts';
-import { BEIER, COMPANION, petVolumeIsClear } from '../game/ocean-star-pets.ts';
+import { COMPANION, petVolumeIsClear, type WildPetMotion } from '../game/ocean-star-pets.ts';
 import type { BattleShot } from './ocean-star-battle-occlusion.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -27,6 +27,7 @@ export class OceanStarBattleCamera {
   readonly player: THREE.Vector3;
   private readonly foot: THREE.Vector3;
   private readonly shot: Shot;
+  private readonly enemyRadius: number;
   private readonly targetRotation = new THREE.Quaternion();
   private readonly aim = new THREE.Vector3();
   private readonly sample = new THREE.Vector3();
@@ -35,8 +36,7 @@ export class OceanStarBattleCamera {
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
     player: THREE.Vector3,
-    enemy: Vec3,
-    enemyHeight: number,
+    enemy: WildPetMotion,
     private readonly world: OceanStarWorld,
     private readonly obstacles: readonly CameraObstacleVolume[],
     private readonly occluded: (from: THREE.Vector3, to: THREE.Vector3) => boolean,
@@ -45,10 +45,11 @@ export class OceanStarBattleCamera {
       position: camera.position.clone(), rotation: camera.quaternion.clone(),
       fov: camera.fov, filmOffset: camera.filmOffset, aspect: camera.aspect,
     };
-    this.foot = new THREE.Vector3().copy(enemy);
+    this.foot = new THREE.Vector3().copy(enemy.position);
     this.target = this.foot.clone();
-    this.target.y += enemyHeight * 0.51;
-    this.shot = this.planShot(player, enemy);
+    this.target.y += enemy.home.height * 0.51;
+    this.enemyRadius = enemy.radius;
+    this.shot = this.planShot(player, enemy.position);
     this.player = this.shot.player;
   }
 
@@ -115,10 +116,11 @@ export class OceanStarBattleCamera {
 
     // Keep the companion close to its current pose when it already fits the encounter.
     const stances = separation >= 1.3 && separation <= 3.3 && Math.abs(player.y - enemy.y) <= 1.15 ? [player] : [];
+    const heightGap = Math.max(0.8, enemy.y - supportHeightAt(enemy.x, enemy.z, this.world));
     for (const angle of [0, 45, -45, 90, -90, 135, -135, 180]) {
       const spot = fromEnemy.clone().applyAxisAngle(UP, THREE.MathUtils.degToRad(angle)).multiplyScalar(1.95).add(enemy);
       spot.y = maxSupportHeightAround(spot.x, spot.z, COMPANION.radius, this.world) + 0.13;
-      if (Math.abs(spot.y - enemy.y) <= 0.8 &&
+      if (Math.abs(spot.y - enemy.y) <= heightGap &&
         petVolumeIsClear(spot.x, spot.y, spot.z, COMPANION.radius, COMPANION.height, this.obstacles)) {
         stances.push(spot);
       }
@@ -185,7 +187,7 @@ export class OceanStarBattleCamera {
         const height = this.sample.y - player.y;
         const intersectsPlayer = height > -0.13 && height < COMPANION.height + 0.13 &&
           Math.hypot(this.sample.x - player.x, this.sample.z - player.z) < COMPANION.radius + 0.13;
-        const intersectsEnemy = this.sample.distanceToSquared(this.target) < (BEIER.radius + 0.13) ** 2;
+        const intersectsEnemy = this.sample.distanceToSquared(this.target) < (this.enemyRadius + 0.13) ** 2;
         if (intersectsPlayer || intersectsEnemy || !this.hasClearance(this.sample) || this.occluded(this.lastSample, this.sample)) {
           clear = false;
           break;

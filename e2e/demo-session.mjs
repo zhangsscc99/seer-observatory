@@ -18,7 +18,8 @@ function readScene() {
     mesh.getMatrixAt(index, matrix);
     return matrix.toArray();
   });
-  const wild = scene === 'ocean-star' ? instances(oceanStar.pets.group.getObjectByName('beier')) : [];
+  const wild = scene === 'ocean-star' ? instances(oceanStar.pets.group.getObjectByName('beier'))
+    : oceanStar.pets.wild.map(({ motion: { home } }) => matrix.makeTranslation(home.x, home.y, home.z).toArray());
   const pickups = oceanStar.deepPickups?.sites.filter(({ group }) => group.visible)
     .map(({ id, group }) => ({ id, pose: group.matrix.toArray() })) ?? [];
   const { placements, ecology } = oceanStar.world;
@@ -174,7 +175,7 @@ export async function verifyDemoSession(browser, url, shotsDir) {
     await switchScene(page, 'deep');
     const deepLayout = await page.evaluate(readScene);
     deep = fingerprint(deepLayout);
-    assert.equal(deep.wildCount, 0);
+    assert.ok(deep.wildCount >= 6);
     assert.equal(deep.pickupCount, 3);
     await collectSamples(page, deepLayout.pickups);
     await switchScene(page, 'ocean-star');

@@ -140,7 +140,7 @@ export async function verifyBattleOcclusion(page, shotsDir) {
 
     // Stage the encounter on the reef Beier's home with its authored foreground coral.
     const index = 7;
-    const enemy = pets.beier[index];
+    const enemy = pets.wild[index].motion;
     const { home } = enemy;
     Object.assign(enemy.position, { x: home.x, y: home.y, z: home.z });
     Object.assign(enemy, { heading: home.heading, pitch: 0, roll: 0, tuck: 0, retreating: false });
@@ -175,7 +175,7 @@ export async function verifyBattleOcclusion(page, shotsDir) {
       battle.prepareFrame = prepare;
       oceanStar.resetToSpawn(cam);
     } };
-    return { index, picked: oceanStar.pickBeier(camera, point, height, true),
+    return { index, picked: oceanStar.pickWildPet(camera, point, height, true),
       x: left + (point.x + 1) * width / 2, y: top + (1 - point.y) * height / 2 };
   });
   try {

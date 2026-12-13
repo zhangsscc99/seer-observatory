@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { petName, type OwnedPet, type PetId } from '../game/inventory.ts';
+import { PET_SPECIES, petName, type OwnedPet, type PetId, type WildPetId } from '../game/inventory.ts';
 import type { BattleSide } from '../game/ocean-star-battle.ts';
-import { BEIER, BeierMotion, buildBeierHomes, COMPANION, CompanionMotion } from '../game/ocean-star-pets.ts';
+import { BEIER, COMPANION, CompanionMotion, type WildPet, type WildPetMotion } from '../game/ocean-star-pets.ts';
 import {
   isOnWalkStep, OCEAN_STAR, supportHeightAt, terrainNormalAt, type CameraObstacleVolume, type OceanStarWorld, type Vec3,
 } from '../game/ocean-star.ts';
@@ -12,15 +12,9 @@ import type { OceanStarMaterials } from './assets/ocean-star/materials.ts';
 import { BattlePetMaterial, type BattlePetFrame } from './battle-pet-material.ts';
 import { OceanStarPetNames } from './ocean-star-pet-names.ts';
 
-export const OCEAN_STAR_PET_ASSET_COUNT = 2;
-
 const WHITE = new THREE.Color(0xffffff);
 const PRESSED = new THREE.Color(1.8, 1.65, 1.40);
 const HOVERED = new THREE.Color(1.3, 1.25, 1.15);
-
-export function beierEncounterId(index: number): string {
-  return `ocean-star:beier:${index}`;
-}
 
 function copyPetMaterial(source: THREE.MeshToonMaterial): THREE.MeshToonMaterial {
   const copy = source.clone();
@@ -31,24 +25,27 @@ function copyPetMaterial(source: THREE.MeshToonMaterial): THREE.MeshToonMaterial
 
 type PetBody = THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>;
 type CompanionForm = { geometry: PetBody['geometry']; material: PetBody['material']; battleMaterial: BattlePetMaterial };
+interface WildBatch {
+  readonly mesh: THREE.InstancedMesh<PetBody['geometry'], PetBody['material']>;
+  readonly base: PetBody['material'];
+  readonly fade: PetBody['material'];
+  readonly battleMaterial: BattlePetMaterial;
+  indices: number[];
+}
 
 export class OceanStarPets {
   readonly group = new THREE.Group();
   readonly follow: CompanionMotion;
-  readonly beier: readonly BeierMotion[];
   nameplates?: OceanStarPetNames;
   private companion?: PetBody;
   private opponent?: PetBody;
-  private wild?: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshToonMaterial>;
-  private opponentBattleMaterial?: BattlePetMaterial;
+  private readonly batches = new Map<WildPetId, WildBatch>();
   private readonly companionForms = new Map<PetId, CompanionForm>();
   private companionForm?: CompanionForm;
   private lead?: OwnedPet;
-  private wildMaterial?: THREE.MeshToonMaterial;
-  private wildFade?: THREE.MeshToonMaterial;
   private readonly retired = new Set<string>();
   private wildIndices: number[] = [];
-  private roaming: BeierMotion[] = [];
+  private roaming: WildPetMotion[] = [];
   private selected?: number;
   private highlighted?: number;
   private pressed?: number;
@@ -66,70 +63,73 @@ export class OceanStarPets {
     private readonly world: OceanStarWorld,
     private readonly materials: OceanStarMaterials,
     private readonly obstacles: readonly CameraObstacleVolume[],
+    readonly wild: readonly WildPet[],
   ) {
-    this.group.name = 'ocean-star-pets';
+    this.group.name = world.id === OCEAN_STAR.id ? 'ocean-star-pets' : 'deep-wildlife';
     this.follow = new CompanionMotion(world, obstacles);
-    this.beier = buildBeierHomes(world, obstacles).map((home) => new BeierMotion(home));
     this.refreshWild();
   }
 
-  async load(onProgress: () => void): Promise<void> {
+  private async loadCompanionForm(id: PetId): Promise<CompanionForm> {
+    const asset = await loadOceanStarPet(id, this.materials);
+    let form = this.companionForms.get(id);
+    if (!form) {
+      form = { geometry: asset.geometry, material: asset.material, battleMaterial: new BattlePetMaterial(copyPetMaterial(asset.material)) };
+      this.companionForms.set(id, form);
+    }
+    return form;
+  }
+
+  async load(onProgress = () => {}): Promise<void> {
+    const species = new Set(this.wild.map((entry) => entry.species));
     const results = await Promise.allSettled([
       (async () => {
         if (!this.companion) {
-          const asset = await loadOceanStarPet('yanhuohou', this.materials);
-          const mesh = new THREE.Mesh(asset.geometry, asset.material);
-          mesh.name = asset.id;
+          const form = await this.loadCompanionForm('yanhuohou');
+          const mesh = new THREE.Mesh(form.geometry, form.material);
+          mesh.name = 'yanhuohou';
           mesh.scale.setScalar(COMPANION.height);
           mesh.layers.set(INSTANCE_PASS_LAYER.main);
           mesh.receiveShadow = true;
           this.group.add(mesh);
           this.companion = mesh;
-          this.companionForms.set('yanhuohou', { ...asset, battleMaterial: new BattlePetMaterial(copyPetMaterial(asset.material)) });
           this.syncCompanion();
         }
         onProgress();
       })(),
-      (async () => {
-        if (!this.wild) {
-          const asset = await loadOceanStarPet('beier', this.materials);
-          this.companionForms.set('beier', { ...asset, battleMaterial: new BattlePetMaterial(copyPetMaterial(asset.material)) });
-          const mesh = new THREE.InstancedMesh(asset.geometry, asset.material, this.beier.length);
-          mesh.name = asset.id;
+      ...Array.from(species, async (id) => {
+        if (!this.batches.has(id)) {
+          const { geometry, material } = await this.loadCompanionForm(id);
+          const capacity = this.wild.filter((entry) => entry.species === id).length;
+          const mesh = new THREE.InstancedMesh(geometry, material, capacity);
+          mesh.name = id;
           mesh.layers.set(INSTANCE_PASS_LAYER.main);
           mesh.receiveShadow = true;
           mesh.frustumCulled = false;
           mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           this.group.add(mesh);
-          this.wild = mesh;
-          this.wildMaterial = asset.material;
-          this.wildFade = copyPetMaterial(asset.material);
-          this.wildFade.transparent = true;
-          this.wildFade.depthWrite = false;
-          this.wildFade.forceSinglePass = true;
-          this.opponentBattleMaterial = new BattlePetMaterial(copyPetMaterial(asset.material));
-          this.opponent = new THREE.Mesh(asset.geometry, this.opponentBattleMaterial.material);
-          this.opponent.name = 'battle-beier';
-          this.opponent.layers.set(INSTANCE_PASS_LAYER.main);
-          this.opponent.receiveShadow = true;
-          this.opponent.visible = false;
-          this.group.add(this.opponent);
-          this.refreshWild();
+          const fade = copyPetMaterial(material);
+          fade.transparent = true;
+          fade.depthWrite = false;
+          fade.forceSinglePass = true;
+          this.batches.set(id, { mesh, base: material, fade, battleMaterial: new BattlePetMaterial(copyPetMaterial(material)), indices: [] });
         }
         onProgress();
-      })(),
+      }),
     ]);
     for (const item of results) if (item.status === 'rejected') throw item.reason;
-    this.nameplates ??= new OceanStarPetNames(this.companion!, this.wild!);
+    this.refreshWild();
+    this.nameplates ??= new OceanStarPetNames(this.companion!, Array.from(this.batches, ([id, { mesh }]) =>
+      ({ mesh, name: PET_SPECIES[id].name })));
     this.setCompanion(this.lead);
-    if (!this.contact) {
+    if (!this.contact && this.world.id === OCEAN_STAR.id) {
       const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
       const material = new THREE.MeshBasicMaterial({
         map: createUnderwaterContactTextures().radial,
         transparent: true, opacity: 0.51, depthWrite: false,
         polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
       });
-      this.contact = new THREE.InstancedMesh(geometry, material, this.beier.length + 1);
+      this.contact = new THREE.InstancedMesh(geometry, material, this.wild.length + 1);
       this.contact.name = 'pet-contact-shadows';
       this.contact.layers.set(INSTANCE_PASS_LAYER.main);
       this.contact.frustumCulled = false;
@@ -139,7 +139,8 @@ export class OceanStarPets {
   }
 
   get companionHeight(): number {
-    return this.lead?.species === 'beier' ? BEIER.height : COMPANION.height;
+    const species = this.lead?.species;
+    return species === 'beier' ? BEIER.height : COMPANION.height;
   }
 
   setCompanion(lead: OwnedPet | undefined): void {
@@ -150,9 +151,16 @@ export class OceanStarPets {
       return;
     }
     const form = this.companionForms.get(lead.species);
-    if (form && form !== this.companionForm) {
+    if (!form) {
+      this.companion.visible = false;
+      void this.loadCompanionForm(lead.species).then(() => {
+        if (this.lead?.species === lead.species) this.setCompanion(this.lead);
+      }, () => {});
+      return;
+    }
+    if (form !== this.companionForm) {
       this.companionForm = form;
-      this.companion.name = lead.species === 'beier' ? 'companion-beier' : lead.species;
+      this.companion.name = lead.species === 'yanhuohou' ? lead.species : `companion-${lead.species}`;
       this.companion.geometry = form.geometry;
       this.companion.material = form.material;
       this.companion.scale.setScalar(this.companionHeight);
@@ -160,24 +168,25 @@ export class OceanStarPets {
     this.nameplates?.setCompanionName(petName(lead));
   }
 
-  getBeierVisibility() {
+  getWildVisibility() {
+    const visible = [...this.batches.values()].filter(({ mesh }) => mesh.visible);
     return {
       participant: this.opponent?.visible ? this.selected ?? null : null,
-      others: this.wild?.visible ? this.wild.count : 0,
-      opacity: this.selected !== undefined && this.wild?.visible ? this.wild.material.opacity : 0,
-      live: this.beier.flatMap((_, index) => this.retired.has(beierEncounterId(index)) ? [] : [index]),
+      others: visible.reduce((sum, { mesh }) => sum + mesh.count, 0),
+      opacity: this.selected !== undefined ? visible[0]?.mesh.material.opacity ?? 0 : 0,
+      live: this.wild.flatMap(({ id }, index) => this.retired.has(id) ? [] : [index]),
       pressed: this.pressed,
     };
   }
 
-  pickBeier(
+  pickWildPet(
     camera: THREE.PerspectiveCamera,
     ndc: THREE.Vector2,
     viewportHeight: number,
     touch: boolean,
     occluded: (from: THREE.Vector3, to: THREE.Vector3) => boolean,
   ): number | undefined {
-    if (!this.wild?.visible || !this.group.visible || !this.group.parent?.visible || this.selected !== undefined) return;
+    if (!this.batches.size || !this.group.visible || !this.group.parent?.visible || this.selected !== undefined) return;
     camera.updateMatrixWorld();
     this.pickRay.setFromCamera(ndc, camera);
     const ray = this.pickRay.ray;
@@ -185,7 +194,7 @@ export class OceanStarPets {
     let best: number | undefined;
     let score = Infinity;
     for (const index of this.wildIndices) {
-      const { position, home } = this.beier[index];
+      const { position, home } = this.wild[index].motion;
       const center = this.pickCenter.copy(position).addScaledVector(this.up, home.height * 0.49);
       const depth = this.pickOffset.subVectors(center, ray.origin).dot(ray.direction);
       if (depth <= camera.near || depth >= camera.far) continue;
@@ -200,14 +209,26 @@ export class OceanStarPets {
     return best;
   }
 
-  highlightBeier(index: number | undefined, pressed: boolean): void {
+  highlightWildPet(index: number | undefined, pressed: boolean): void {
     this.highlighted = index;
     this.pressed = pressed ? index : undefined;
     this.syncWildColors();
   }
 
   beginEncounter(index: number): boolean {
-    if (!this.opponent || !this.companion || !this.companionForm || this.selected !== undefined || !this.wildIndices.includes(index)) return false;
+    const pet = this.wild[index];
+    const batch = pet && this.batches.get(pet.species);
+    if (!batch || !this.companion || !this.lead || !this.companionForm || this.selected !== undefined ||
+      this.companionForms.get(this.lead.species) !== this.companionForm || !this.wildIndices.includes(index)) return false;
+    if (!this.opponent) {
+      this.opponent = new THREE.Mesh(batch.mesh.geometry, batch.battleMaterial.material);
+      this.opponent.layers.set(INSTANCE_PASS_LAYER.main);
+      this.opponent.receiveShadow = true;
+      this.group.add(this.opponent);
+    }
+    this.opponent.name = `battle-${pet.species}`;
+    this.opponent.geometry = batch.mesh.geometry;
+    this.opponent.material = batch.battleMaterial.material;
     this.selected = index;
     this.companion.material = this.companionForm.battleMaterial.material;
     this.companion.visible = this.opponent.visible = true;
@@ -217,7 +238,7 @@ export class OceanStarPets {
 
   retireParticipant(): void {
     if (this.selected === undefined) return;
-    this.retired.add(beierEncounterId(this.selected));
+    this.retired.add(this.wild[this.selected].id);
     this.opponent!.visible = false;
   }
 
@@ -233,7 +254,8 @@ export class OceanStarPets {
     effects?: BattlePetFrame,
   ): void {
     if (this.selected === undefined) return;
-    const { home, pitch, roll, tuck } = this.beier[this.selected];
+    const { species, motion: { home, pitch, roll, tuck } } = this.wild[this.selected];
+    const batch = this.batches.get(species)!;
     const opponent = this.opponent!;
     const companion = this.companion!;
     opponent.position.copy(enemy);
@@ -255,27 +277,28 @@ export class OceanStarPets {
       opponent.scale.set(home.height * target.width, opponent.scale.y * target.height, home.height * target.stretch);
     }
     this.flashBody(companion.material, this.companionForm!.material, hitSide === 'player' ? flash : 0);
-    this.flashBody(opponent.material, this.wildMaterial!, target?.flash ?? (hitSide === 'beier' ? flash : 0));
+    this.flashBody(opponent.material, batch.base, target?.flash ?? (hitSide === 'enemy' ? flash : 0));
     this.companionForm!.battleMaterial.update(caster);
-    this.opponentBattleMaterial!.update(target, effects?.time, effects?.contactAge, effects?.contactLights);
+    batch.battleMaterial.update(target, effects?.time, effects?.contactAge, effects?.contactLights);
 
-    const wild = this.wild!;
-    this.wildFade!.opacity = otherOpacity;
-    wild.material = otherOpacity < 1 ? this.wildFade! : this.wildMaterial!;
-    wild.count = otherOpacity > 0 ? this.wildIndices.length : 0;
-    wild.visible = wild.count > 0;
+    for (const { mesh, fade, base, indices } of this.batches.values()) {
+      fade.opacity = otherOpacity;
+      mesh.material = otherOpacity < 1 ? fade : base;
+      mesh.count = otherOpacity > 0 ? indices.length : 0;
+      mesh.visible = mesh.count > 0;
+    }
     this.syncContactShadows(otherOpacity, target?.dissolve);
   }
 
   endEncounter(): void {
     if (this.selected === undefined) return;
+    this.batches.get(this.wild[this.selected].species)!.battleMaterial.update();
     this.selected = undefined;
     this.opponent!.visible = false;
     this.companion!.material = this.companionForm!.material;
     this.companion!.scale.setScalar(this.companionHeight);
     this.companionForm!.battleMaterial.update();
-    this.opponentBattleMaterial!.update();
-    this.wild!.material = this.wildMaterial!;
+    for (const { mesh, base } of this.batches.values()) mesh.material = base;
     this.refreshWild();
     this.syncCompanion();
     this.syncContactShadows();
@@ -291,7 +314,7 @@ export class OceanStarPets {
   }
 
   showCompanion(visible: boolean): void {
-    if (this.companion) this.companion.visible = visible && Boolean(this.lead);
+    if (this.companion) this.companion.visible = visible && Boolean(this.lead && this.companionForms.has(this.lead.species));
   }
 
   resetCompanion(hero: Vec3, heading: number): void {
@@ -339,14 +362,13 @@ export class OceanStarPets {
   }
 
   update(hero: Vec3, heading: number, dt: number, grounded: boolean): Vec3 | undefined {
-    const constrainedHero = this.lead ? this.follow.update(hero, heading, dt, grounded) : undefined;
+    const follows = this.world.id === OCEAN_STAR.id && this.lead;
+    const constrainedHero = follows ? this.follow.update(hero, heading, dt, grounded) : undefined;
     this.syncCompanion();
-    if (this.wild) {
-      for (const motion of this.roaming) {
-        motion.update(constrainedHero ?? hero, dt, this.world, this.obstacles, this.roaming, this.lead ? this.follow.position : undefined);
-      }
-      this.syncWild();
+    for (const motion of this.roaming) {
+      motion.update(constrainedHero ?? hero, dt, this.world, this.obstacles, this.roaming, follows ? this.follow.position : undefined);
     }
+    for (const batch of this.batches.values()) this.syncWild(batch);
     this.syncContactShadows();
     return constrainedHero;
   }
@@ -359,21 +381,20 @@ export class OceanStarPets {
   }
 
   private refreshWild(): void {
-    this.wildIndices = this.beier.flatMap((_, index) =>
-      index !== this.selected && !this.retired.has(beierEncounterId(index)) ? [index] : []);
-    this.roaming = this.wildIndices.map((index) => this.beier[index]);
-    if (this.wild) {
-      this.wild.count = this.wildIndices.length;
-      this.wild.visible = this.wild.count > 0;
-      this.syncWild();
-      this.syncWildColors();
+    this.wildIndices = this.wild.flatMap(({ id }, index) => index !== this.selected && !this.retired.has(id) ? [index] : []);
+    this.roaming = this.wildIndices.map((index) => this.wild[index].motion);
+    for (const [id, batch] of this.batches) {
+      batch.indices = this.wildIndices.filter((index) => this.wild[index].species === id);
+      batch.mesh.count = batch.indices.length;
+      batch.mesh.visible = batch.mesh.count > 0;
+      this.syncWild(batch);
     }
+    this.syncWildColors();
   }
 
-  private syncWild(): void {
-    const mesh = this.wild!;
-    this.wildIndices.forEach((index, slot) => {
-      const { position, home, pitch, heading, roll, tuck } = this.beier[index];
+  private syncWild({ mesh, indices }: WildBatch): void {
+    indices.forEach((index, slot) => {
+      const { position, home, pitch, heading, roll, tuck } = this.wild[index].motion;
       this.transform.position.copy(position);
       this.transform.rotation.set(pitch, heading, roll, 'YXZ');
       this.transform.scale.set(home.height, home.height * (1 - 0.16 * tuck), home.height);
@@ -384,13 +405,13 @@ export class OceanStarPets {
   }
 
   private syncWildColors(): void {
-    const mesh = this.wild;
-    if (!mesh) return;
-    this.wildIndices.forEach((index, slot) => {
-      const color = index !== this.highlighted ? WHITE : index === this.pressed ? PRESSED : HOVERED;
-      mesh.setColorAt(slot, color);
-    });
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    for (const { mesh, indices } of this.batches.values()) {
+      indices.forEach((index, slot) => {
+        const color = index !== this.highlighted ? WHITE : index === this.pressed ? PRESSED : HOVERED;
+        mesh.setColorAt(slot, color);
+      });
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
   }
 
   private syncContactShadows(otherOpacity = 1, dissolve = 0): void {
@@ -398,7 +419,7 @@ export class OceanStarPets {
     let slot = 0;
     if (otherOpacity > 0) {
       for (const index of this.wildIndices) {
-        const pet = this.beier[index];
+        const pet = this.wild[index].motion;
         this.setContactShadow(slot++, pet.position, pet.home.height * 1.72 * otherOpacity);
       }
     }

@@ -35,6 +35,7 @@ var PET_SPECIES = {
     habitat: SHALLOW_WATER_TITLE,
     habits: "\u5E38\u5728\u73CA\u745A\u95F4\u7F13\u6E38\uFF0C\u9047\u5230\u52A8\u9759\u4F1A\u7F29\u8FDB\u58F3\u91CC\u3002",
     starter: { level: 8, xp: 0, xpNext: 300 },
+    wildLevels: [8, 8],
     skills: [
       { name: "\u6C34\u67AA", power: 40, pp: 25 },
       { name: "\u7F29\u58F3", power: null, pp: 30 },
@@ -42,6 +43,24 @@ var PET_SPECIES = {
       { name: "\u6CE1\u6CAB", power: 20, pp: 30 }
     ],
     abilities: { \u4F53\u529B: 37, \u653B\u51FB: 24, \u9632\u5FA1: 32, \u7279\u653B: 29, \u7279\u9632: 32, \u901F\u5EA6: 21 }
+  },
+  liyayu: {
+    name: "\u5229\u7259\u9C7C",
+    number: "044",
+    element: "\u6C34\u7CFB",
+    temperament: "\u673A\u8B66",
+    role: "\u91CE\u751F\u7CBE\u7075",
+    habitat: DEEP_WATER_TITLE,
+    habits: "\u5728\u6D77\u5E95\u7684\u5CA9\u68DA\u65C1\u7ED3\u7FA4\u6E38\u52A8\uFF0C\u53D7\u60CA\u65F6\u4F1A\u6536\u9CCD\u95EA\u907F\u3002",
+    starter: { level: 12, xp: 0, xpNext: 450 },
+    wildLevels: [11, 14],
+    skills: [
+      { name: "\u5229\u9F7F", power: 34, pp: 30 },
+      { name: "\u6C34\u6D41\u7A81\u88AD", power: 42, pp: 25 },
+      { name: "\u6025\u6D41\u6446\u5C3E", power: 50, pp: 20 },
+      { name: "\u6DF1\u6F5C\u6495\u54AC", power: 58, pp: 15 }
+    ],
+    abilities: { \u4F53\u529B: 48, \u653B\u51FB: 38, \u9632\u5FA1: 29, \u7279\u653B: 35, \u7279\u9632: 31, \u901F\u5EA6: 44 }
   }
 };
 var PARTY_CAPACITY = 6;
@@ -101,14 +120,18 @@ var STARTER_BATTLE_SUPPLIES = [
 function itemCollection(id) {
   return STARTER_BATTLE_SUPPLIES.some((stack) => stack.id === id) ? "battleItems" : "items";
 }
-function createPet(id, species, progress, temperament, capture) {
+function petAbilitiesAtLevel(species, level) {
   const definition = PET_SPECIES[species];
-  const growth = progress.level - definition.starter.level;
+  const growth = level - definition.starter.level;
   const abilities = { ...definition.abilities };
   for (const stat of Object.keys(abilities)) {
     abilities[stat] = Math.max(1, abilities[stat] + growth * (stat === "\u4F53\u529B" ? 2 : 1));
   }
-  const skills = definition.skills.map((skill) => ({ ...skill }));
+  return abilities;
+}
+function createPet(id, species, progress, temperament, capture) {
+  const abilities = petAbilitiesAtLevel(species, progress.level);
+  const skills = PET_SPECIES[species].skills.map((skill) => ({ ...skill }));
   return {
     id,
     species,

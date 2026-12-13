@@ -43,7 +43,7 @@ export async function fixture(browser, url, { width = 390, height = 844, dpr = 1
     const session = battle.session;
     session.startedAt -= 3000;
     session.rounds.random = () => 0;
-    if (hp) session.rounds.hp.beier = hp;
+    if (hp) session.rounds.hp.enemy = hp;
     window.step(performance.now());
     if (!battle.choose({ kind: 'skill', slot })) throw Error('Skill unavailable');
     if (surface) session.enemyStart.y = oceanStar.mats.shared.uWaterSurfaceY.value - 2.48;

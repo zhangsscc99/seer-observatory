@@ -39,7 +39,7 @@ export async function findTapPoint(page, preferredIndex, touch = true) {
     const { oceanStar, camera } = window.__seer;
     const game = document.querySelector('#game');
     const box = game.getBoundingClientRect();
-    const points = oceanStar.pets.beier.map(({ position, home }, index) => {
+    const points = oceanStar.pets.wild.map(({ motion: { position, home } }, index) => {
       const projected = camera.position.clone().copy(position);
       projected.y += home.height * 0.49;
       projected.project(camera);
@@ -53,10 +53,10 @@ export async function findTapPoint(page, preferredIndex, touch = true) {
       const y = box.top + (1 - projected.y) * box.height / 2;
       if (document.elementFromPoint(x, y) !== game) continue;
       const ndc = { x: 2 * (x - box.left) / box.width - 1, y: 1 - 2 * (y - box.top) / box.height };
-      if (oceanStar.pickBeier(camera, ndc, box.height, touch) === index) return { index, x, y };
+      if (oceanStar.pickWildPet(camera, ndc, box.height, touch) === index) return { index, x, y };
     }
   }, { preferredIndex, touch });
-  assert.ok(target, `a visible wild Beier must accept a ${touch ? 'touch' : 'mouse'} ray at spawn`);
+  assert.ok(target, `a visible wild pet must accept a ${touch ? 'touch' : 'mouse'} ray at spawn`);
   return target;
 }
 
@@ -77,10 +77,10 @@ async function observeIntro(page) {
       const p = camera.position;
       const [x, y, z] = encounter.originalCamera;
       trace.travel = Math.max(trace.travel, Math.hypot(p.x - x, p.y - y, p.z - z));
-      const { position } = oceanStar.pets.beier[encounter.index];
+      const { position } = oceanStar.pets.wild[encounter.index].motion;
       trace.near = Math.min(trace.near, p.distanceTo(position));
       trace.clearance = Math.min(trace.clearance, oceanStar.getCameraDiagnostics().minClearance);
-      const { opacity, others } = oceanStar.pets.getBeierVisibility();
+      const { opacity, others } = oceanStar.pets.getWildVisibility();
       trace.faded ||= others > 0 && opacity > 0 && opacity < 1;
       const lens = post.getBattleLens();
       if (lens.distortion >= 1.03 && lens.vignette > 0.25 && lens.flash > 0.56) trace.peak ??= lens;
@@ -95,7 +95,7 @@ export async function startBattle(page, target, input = 'touch') {
       await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: target.x, y: target.y }] });
       const highlight = await page.evaluate(() => {
         const { battle, oceanStar } = window.__seer;
-        const { pressed } = oceanStar.pets.getBeierVisibility();
+        const { pressed } = oceanStar.pets.getWildVisibility();
         const model = oceanStar.pets.group.getObjectByName('beier');
         return { pressed, active: battle.active, brighter: model.instanceColor.getX(pressed) > 1 };
       });
@@ -116,7 +116,7 @@ export async function startBattle(page, target, input = 'touch') {
       original: battle.inspect().originalCamera,
       rotation: battle.inspect().originalRotation,
       walker: [walker.x, walker.y, walker.z],
-      others: oceanStar.pets.beier.map(({ position, heading, pitch, roll, tuck, retreating }) =>
+      others: oceanStar.pets.wild.map(({ motion: { position, heading, pitch, roll, tuck, retreating } }) =>
         [position.x, position.y, position.z, heading, pitch, roll, tuck, retreating]),
     };
   });
@@ -125,8 +125,8 @@ export async function startBattle(page, target, input = 'touch') {
     const { battle, oceanStar, controls } = window.__seer;
     return {
       introMs: battle.inspect().introMs,
-      visibility: oceanStar.pets.getBeierVisibility(),
-      others: oceanStar.pets.beier.map(({ position, heading, pitch, roll, tuck, retreating }) =>
+      visibility: oceanStar.pets.getWildVisibility(),
+      others: oceanStar.pets.wild.map(({ motion: { position, heading, pitch, roll, tuck, retreating } }) =>
         [position.x, position.y, position.z, heading, pitch, roll, tuck, retreating]),
       suspended: controls.suspended,
     };
@@ -135,7 +135,7 @@ export async function startBattle(page, target, input = 'touch') {
   assert.equal(ready.visibility.participant, target.index);
   assert.equal(ready.visibility.others, 0);
   assert.equal(ready.visibility.pressed, undefined);
-  assert.deepEqual(ready.others, opening.others, 'Beier movement must pause through the intro and encounter');
+  assert.deepEqual(ready.others, opening.others, 'Wild pet movement must pause through the intro and encounter');
   assert.equal(ready.suspended, true);
   return { ...opening, introMs: ready.introMs };
 }
@@ -457,7 +457,7 @@ async function verifyActionHudHidden(page, kind) {
     if (opacity(header) !== 0 || opacity(panels) * opacity(controls) !== 0) return;
 
     if (kind === 'skill') {
-      const damage = root.querySelector('.os-battle-damage[data-target="beier"]:not([hidden]) span');
+      const damage = root.querySelector('.os-battle-damage[data-target="enemy"]:not([hidden]) span');
       if (!damage || opacity(damage) < 0.95) return;
       const { top, right, bottom, left } = damage.getBoundingClientRect();
       if (left < 0 || top < 0 || right > innerWidth || bottom > innerHeight) return;
@@ -507,7 +507,7 @@ async function verifyReturn(page, start, count) {
       rotation: camera.quaternion.toArray(),
       walker: [walker.x, walker.y, walker.z],
       suspended: controls.suspended,
-      visible: oceanStar.pets.getBeierVisibility().others,
+      visible: oceanStar.pets.getWildVisibility().others,
       occlusion: oceanStar.getBattleOcclusionReport(),
     };
   });
@@ -572,7 +572,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
     await page.screenshot({ path: path.join(directory, `${name}-${width}x${height}.png`), scale: 'css', timeout: 60000 });
   };
 
-  const total = await page.evaluate(() => window.__seer.oceanStar.pets.getBeierVisibility().others);
+  const total = await page.evaluate(() => window.__seer.oceanStar.pets.getWildVisibility().others);
   const initialInventory = await page.evaluate(() => window.__seer.inventory.snapshot);
   const explorationFps = await sampleFps(page);
   const first = await findTapPoint(page);
@@ -638,10 +638,10 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   assert.deepEqual(playerAction.action.command, { kind: 'skill', slot: 2 });
   assert.equal(await tacklePp.innerText(), 'PP 19/20');
   await verifySkills(page, Array(4).fill('动画播放中'));
-  const damage = page.locator('#osBattle .os-battle-damage[data-target="beier"]');
+  const damage = page.locator('#osBattle .os-battle-damage[data-target="enemy"]');
   await damage.waitFor({ state: 'visible', timeout: 10000 });
   assert.match(await damage.innerText(), /−8/);
-  assert.equal(await page.locator('#osBattle [data-side="beier"] [data-hp]').innerText(), '29 / 37');
+  assert.equal(await page.locator('#osBattle [data-side="enemy"] [data-hp]').innerText(), '29 / 37');
   const fightPoint = await verifyActionHudHidden(page, 'skill');
   await page.touchscreen.tap(fightPoint.x, fightPoint.y);
   const moves = page.locator('#os-battle-skills');
@@ -649,7 +649,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   if (actionShotsDir) await shoot('01-skill', actionShotsDir);
   await shoot('a78-01-direct-hit');
 
-  await page.waitForFunction(() => window.__seer.battle.inspect().rounds.action?.actor === 'beier');
+  await page.waitForFunction(() => window.__seer.battle.inspect().rounds.action?.actor === 'enemy');
   await verifySkills(page, Array(4).fill('敌方回合'));
   await tackle.tap({ force: true });
   let round = await waitForPlayerOrResult(page);
@@ -778,7 +778,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   assert.equal(await superQuantity.innerText(), `×${superCount - 1}`);
   assert.equal(await basic.locator('[data-quantity]').innerText(), `×${ordinaryCount}`);
   await page.locator('.os-battle-status').filter({ hasText: '捕捉失败' }).waitFor({ state: 'visible' });
-  await page.waitForFunction(() => window.__seer.battle.inspect()?.rounds.action?.actor === 'beier');
+  await page.waitForFunction(() => window.__seer.battle.inspect()?.rounds.action?.actor === 'enemy');
   page.off('request', recordRequest);
   assert.deepEqual(captureRequests, [], 'flight must reuse the loaded panel image');
   assert.equal(await page.evaluate(() => window.__seer.inventory.snapshot.captures.length), 0);
@@ -802,7 +802,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   for (const [hp, rate] of [[24, 35], [14, 60], [4, 85]]) {
     await tapSkill(page, 0);
     round = await waitForPlayerOrResult(page);
-    assert.equal(round.hp.beier, hp);
+    assert.equal(round.hp.enemy, hp);
     if (rate === 85) {
       const scroll = await page.locator('#osBattle [role="log"]').evaluate((log) => {
         log.scrollTop = 0;
@@ -875,7 +875,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
     if ((await waitForPlayerOrResult(page)).outcome) break;
   }
   await page.locator('.os-battle-result').waitFor({ state: 'visible' });
-  assert.equal(await page.locator('#osBattle [data-side="beier"] [data-hp]').innerText(), '0 / 37');
+  assert.equal(await page.locator('#osBattle [data-side="enemy"] [data-hp]').innerText(), '0 / 37');
   await leaveResult(page, '战斗胜利');
   await verifyReturn(page, victory, total - 2);
   const captures = await page.evaluate(() => window.__seer.inventory.snapshot.captures);
@@ -938,12 +938,12 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   await setRolls(page, [], 0);
   await tapSkill(page, 2);
   const interrupted = await waitForPlayerOrResult(page);
-  assert.ok(interrupted.hp.player < 64 && interrupted.hp.beier < 37 && interrupted.pp[2] < 20);
+  assert.ok(interrupted.hp.player < 64 && interrupted.hp.enemy < 37 && interrupted.pp[2] < 20);
 
   await page.reload({ waitUntil: 'commit' });
   await page.waitForFunction(() => window.__seer?.isReady, undefined, { timeout: 120000 });
   assert.equal(await page.evaluate(() => window.__seer.battle.inspect()), null);
-  assert.equal(await page.evaluate(() => window.__seer.oceanStar.pets.getBeierVisibility().others), total);
+  assert.equal(await page.evaluate(() => window.__seer.oceanStar.pets.getWildVisibility().others), total);
   assert.deepEqual(await page.evaluate(() => window.__seer.inventory.snapshot), initialInventory);
   await page.locator('#osInventoryBtn').tap();
   await page.locator('#osInventory [data-category="codex"]').tap();
@@ -956,7 +956,7 @@ export async function verifyOceanStarBattle(page, shotsDir, capsuleShotsDir, act
   await page.waitForFunction(() => !window.__seer.controls.suspended);
   await startBattle(page, await findTapPoint(page));
   const restored = await page.evaluate(() => window.__seer.battle.inspect().rounds);
-  assert.deepEqual(restored.hp, { player: 64, beier: 37 });
+  assert.deepEqual(restored.hp, { player: 64, enemy: 37 });
   assert.deepEqual(restored.pp, [25, 20, 20, 25]);
   assert.equal(restored.round, 1);
   return {

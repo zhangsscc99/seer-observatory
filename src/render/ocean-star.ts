@@ -78,12 +78,14 @@ import {
   type ZoneId,
 } from '../game/ocean-star.ts';
 import { OCEAN_STAR_SCENES, type OceanStarSceneId } from '../game/ocean-star-scenes.ts';
+import { PET_SPECIES } from '../game/inventory.ts';
+import { BeierMotion, buildBeierHomes } from '../game/ocean-star-pets.ts';
 import { clamp, mulberry32 } from '../game/rng.ts';
 import type { OceanStarStreamConfig } from '../game/ocean-star-streaming.ts';
 import { buildDeepGodRayLayout, DEEP_SEABED_SCATTER_AREA, DEEP_WATER, DEEP_WATER_LIFE, DEEP_WATER_LOOK_VIEWS, deepMotePosition } from '../game/space.ts';
 import type { Sfx } from '../audio/sfx.ts';
 import type { Controls } from '../input/controls.ts';
-import { OCEAN_STAR_PET_ASSET_COUNT, OceanStarPets } from './ocean-star-pets.ts';
+import { OceanStarPets } from './ocean-star-pets.ts';
 import { OceanStarBattleCamera, type OceanStarBattleFrame } from './ocean-star-battle-camera.ts';
 import { OceanStarBattleOcclusion, type BattleProp } from './ocean-star-battle-occlusion.ts';
 import { buildDeepWaterScene, type DeepWaterScene } from './ocean-star-deep.ts';
@@ -147,7 +149,7 @@ import {
   type RadialContactSpec,
 } from './assets/ocean-star/index.ts';
 
-export const OCEAN_STAR_STARTUP_ASSET_COUNT = SCENE_ASSET_COUNT + OCEAN_STAR_PET_ASSET_COUNT;
+export const OCEAN_STAR_STARTUP_ASSET_COUNT = SCENE_ASSET_COUNT + 2; // Starter companion and shallow-water wildlife.
 const SHOAL_HEMISPHERE_INTENSITY = 1.04;
 const DEEP_SUN_POSITION = new THREE.Vector3(...DEEP_WATER_LIFE.sunPosition);
 
@@ -1514,7 +1516,7 @@ export class OceanStarController {
   readonly group: THREE.Group;
   readonly mats: OceanStarMaterials;
   readonly walker: OceanStarWalker;
-  readonly pets: OceanStarPets;
+  private readonly shallowPets: OceanStarPets;
   readonly presets = OCEAN_STAR_CAMERA_PRESETS;
   readonly scenes = OCEAN_STAR_SCENES;
 
@@ -1538,6 +1540,10 @@ export class OceanStarController {
 
   get deepPickups() {
     return this.activeDeep?.pickups;
+  }
+
+  get pets(): OceanStarPets {
+    return this.activeDeep?.pets ?? this.shallowPets;
   }
 
   get world(): OceanStarWorld {
@@ -1752,8 +1758,11 @@ export class OceanStarController {
     this.group.visible = false;
     this.shallowGroup.name = 'coral-shoal';
     this.group.add(this.shallowGroup);
-    this.pets = new OceanStarPets(this.world, this.mats, this.camObstacles);
-    this.shallowGroup.add(this.pets.group);
+    const beier = buildBeierHomes(this.shallowWorld, this.shallowCamObstacles).map((home, index) => ({
+      id: `${OCEAN_STAR.id}:beier:${index}`, species: 'beier' as const, level: PET_SPECIES.beier.wildLevels[0], motion: new BeierMotion(home),
+    }));
+    this.shallowPets = new OceanStarPets(this.shallowWorld, this.mats, this.shallowCamObstacles, beier);
+    this.shallowGroup.add(this.shallowPets.group);
     this.shallowStreaming = new OceanStarStreaming(this.group, streamConfig);
 
     // ── #09 + A45: Luminous 3-tier underwater lighting (+25% prominent warm-gold key + clean azure fill, zero grey wash!) ──
@@ -2087,7 +2096,7 @@ export class OceanStarController {
       this.mats.loadTerrainTextures().then(() => { dependencies++; progress(); }),
       loadCc0ShellAsset(this.mats).then((asset) => { dependencies++; progress(); return asset; }),
       geometryLodsReady,
-      this.pets.load(() => { dependencies++; progress(); }),
+      this.shallowPets.load(() => { dependencies++; progress(); }),
     ]);
     if (glbs.status === 'rejected') throw glbs.reason;
     if (textures.status === 'rejected') throw textures.reason;
@@ -3611,11 +3620,19 @@ export class OceanStarController {
   }
 
   private visitBattleProps(time: number, region: THREE.Box3, offer: (prop: BattleProp) => void): void {
-    for (const batch of this.lodBatches) {
+    for (const batch of this.activeDeep?.lodBatches ?? this.lodBatches) {
       batch.forEachBattleInstance(region, (index, matrixWorld) => offer({
         mesh: batch.mesh, index, matrixWorld, castsShadow: batch.hasPass('shadowFar'),
         setOpacity: (opacity) => batch.setBattleOpacity(index, opacity),
       }));
+    }
+    if (this.activeDeep) {
+      for (const { mesh, box } of this.activeDeep.cameraMeshes) {
+        if (!Array.isArray(mesh.material) && box.intersectsBox(region)) {
+          offer({ mesh: mesh as THREE.Mesh<THREE.BufferGeometry, THREE.Material>, matrixWorld: mesh.matrixWorld });
+        }
+      }
+      return;
     }
     for (const group of [this.battleForeground, ...this.battleLandmarks]) {
       group.traverseVisible((object) => {
@@ -4018,9 +4035,8 @@ export class OceanStarController {
       this.landmarkBlocksRay(from, to);
   }
 
-  pickBeier(camera: THREE.PerspectiveCamera, ndc: THREE.Vector2, height: number, touch: boolean): number | undefined {
-    if (this.activeDeep) return undefined;
-    return this.pets.pickBeier(camera, ndc, height, touch, (from, to) => this.interactionOccluded(from, to));
+  pickWildPet(camera: THREE.PerspectiveCamera, ndc: THREE.Vector2, height: number, touch: boolean): number | undefined {
+    return this.pets.pickWildPet(camera, ndc, height, touch, (from, to) => this.interactionOccluded(from, to));
   }
 
   pickDeepPickup(camera: THREE.PerspectiveCamera, ndc: THREE.Vector2, height: number, touch: boolean): number | undefined {
@@ -4028,9 +4044,10 @@ export class OceanStarController {
   }
 
   createBattleCamera(camera: THREE.PerspectiveCamera, index: number): OceanStarBattleCamera {
-    const enemy = this.pets.beier[index];
+    if (this.activeDeep) this.pets.resetCompanion(this.heroPos, this.heroHeading);
+    const enemy = this.pets.wild[index].motion;
     const player = new THREE.Vector3().copy(this.pets.follow.position);
-    return new OceanStarBattleCamera(camera, player, enemy.position, enemy.home.height, this.world, this.camObstacles,
+    return new OceanStarBattleCamera(camera, player, enemy, this.world, this.camObstacles,
       (from, to) => this.landmarkBlocksRay(from, to));
   }
 
@@ -4432,8 +4449,8 @@ export class OceanStarController {
     this.heroHeading = wrapAngleRad(this.heroHeading + clamp(rawHeadStep, -maxHeadStep, maxHeadStep));
 
     let constrainedHero: ReturnType<OceanStarPets['update']>;
-    if (!inBattle && !this.activeDeep) {
-      this.pets.showCompanion(!this.camOverride || this.camOverride.showHero);
+    if (!inBattle) {
+      this.pets.showCompanion(!this.activeDeep && (!this.camOverride || this.camOverride.showHero));
       constrainedHero = this.pets.update(this.heroPos, this.heroHeading, safeDt, this.walker.grounded);
     }
     if (constrainedHero) {

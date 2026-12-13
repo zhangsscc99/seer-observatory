@@ -6,6 +6,103 @@ import test from "node:test";
 var SHALLOW_WATER_TITLE = "\u6D77\u6D0B\u661F\u6D45\u6C34\u533A";
 var DEEP_WATER_TITLE = "\u6D77\u6D0B\u661F\u6DF1\u6C34\u533A";
 
+// src/game/inventory.ts
+var BASIC_ATTACK_POWER = 32;
+var PET_SPECIES = {
+  yanhuohou: {
+    name: "\u708E\u706B\u7334",
+    number: "008",
+    element: "\u706B\u7CFB",
+    temperament: "\u52C7\u6562",
+    role: "\u73A9\u5BB6\u7CBE\u7075",
+    habitat: "\u968F\u73A9\u5BB6\u63A2\u7D22",
+    habits: "\u52C7\u6562\u597D\u52A8\uFF0C\u5E38\u8E66\u8DF3\u7740\u8DDF\u968F\u73A9\u5BB6\u3002",
+    starter: { level: 18, xp: 680, xpNext: 1e3 },
+    skills: [
+      { name: "\u706B\u82B1", power: 40, pp: 25, effect: "spark" },
+      { name: "\u70C8\u7130\u51B2\u649E", power: 125, pp: 20, effect: "blazing-charge" },
+      { name: "\u649E\u51FB", power: BASIC_ATTACK_POWER, pp: 20 },
+      { name: "\u706B\u7130\u8F66", power: 95, pp: 25, effect: "flame-wheel" }
+    ],
+    abilities: { \u4F53\u529B: 64, \u653B\u51FB: 52, \u9632\u5FA1: 36, \u7279\u653B: 48, \u7279\u9632: 34, \u901F\u5EA6: 56 }
+  },
+  beier: {
+    name: "\u8D1D\u5C14",
+    number: "019",
+    element: "\u6C34\u7CFB",
+    temperament: "\u6C89\u7740",
+    role: "\u91CE\u751F\u7CBE\u7075",
+    habitat: SHALLOW_WATER_TITLE,
+    habits: "\u5E38\u5728\u73CA\u745A\u95F4\u7F13\u6E38\uFF0C\u9047\u5230\u52A8\u9759\u4F1A\u7F29\u8FDB\u58F3\u91CC\u3002",
+    starter: { level: 8, xp: 0, xpNext: 300 },
+    wildLevels: [8, 8],
+    skills: [
+      { name: "\u6C34\u67AA", power: 40, pp: 25 },
+      { name: "\u7F29\u58F3", power: null, pp: 30 },
+      { name: "\u51B2\u649E", power: 35, pp: 35 },
+      { name: "\u6CE1\u6CAB", power: 20, pp: 30 }
+    ],
+    abilities: { \u4F53\u529B: 37, \u653B\u51FB: 24, \u9632\u5FA1: 32, \u7279\u653B: 29, \u7279\u9632: 32, \u901F\u5EA6: 21 }
+  },
+  liyayu: {
+    name: "\u5229\u7259\u9C7C",
+    number: "044",
+    element: "\u6C34\u7CFB",
+    temperament: "\u673A\u8B66",
+    role: "\u91CE\u751F\u7CBE\u7075",
+    habitat: DEEP_WATER_TITLE,
+    habits: "\u5728\u6D77\u5E95\u7684\u5CA9\u68DA\u65C1\u7ED3\u7FA4\u6E38\u52A8\uFF0C\u53D7\u60CA\u65F6\u4F1A\u6536\u9CCD\u95EA\u907F\u3002",
+    starter: { level: 12, xp: 0, xpNext: 450 },
+    wildLevels: [11, 14],
+    skills: [
+      { name: "\u5229\u9F7F", power: 34, pp: 30 },
+      { name: "\u6C34\u6D41\u7A81\u88AD", power: 42, pp: 25 },
+      { name: "\u6025\u6D41\u6446\u5C3E", power: 50, pp: 20 },
+      { name: "\u6DF1\u6F5C\u6495\u54AC", power: 58, pp: 15 }
+    ],
+    abilities: { \u4F53\u529B: 48, \u653B\u51FB: 38, \u9632\u5FA1: 29, \u7279\u653B: 35, \u7279\u9632: 31, \u901F\u5EA6: 44 }
+  }
+};
+var nameCharacters = new Intl.Segmenter("zh", { granularity: "grapheme" });
+var FIELD_SUPPLIES = "\u8D5B\u5C14\u53F7 \xB7 \u63A2\u7D22\u8865\u7ED9";
+var BATTLE_POTIONS = {
+  "small-potion": { name: "\u5C0F\u578B\u4F53\u529B\u836F\u5242", heal: 20, description: "\u4E3A\u51FA\u6218\u7CBE\u7075\u6062\u590D 20 \u70B9\u4F53\u529B\u3002", source: FIELD_SUPPLIES },
+  potion: { name: "\u4F53\u529B\u836F\u5242", heal: 50, description: "\u4E3A\u51FA\u6218\u7CBE\u7075\u6062\u590D 50 \u70B9\u4F53\u529B\u3002", source: FIELD_SUPPLIES },
+  "full-potion": { name: "\u8D85\u7EA7\u4F53\u529B\u836F\u5242", heal: 150, description: "\u4E3A\u51FA\u6218\u7CBE\u7075\u6062\u590D 150 \u70B9\u4F53\u529B\u3002", source: FIELD_SUPPLIES }
+};
+var CAPSULES = {
+  "basic-capsule": { name: "\u666E\u901A\u80F6\u56CA", bonus: 0, maxRate: 100, description: "\u7528\u4E8E\u6355\u6349\u91CE\u5916\u7CBE\u7075\u3002\u76EE\u6807\u4F53\u529B\u8D8A\u4F4E\uFF0C\u6210\u529F\u7387\u8D8A\u9AD8\u3002", source: FIELD_SUPPLIES },
+  "advanced-capsule": { name: "\u4E2D\u7EA7\u80F6\u56CA", bonus: 10, maxRate: 100, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 10 \u4E2A\u767E\u5206\u70B9\u3002", source: FIELD_SUPPLIES },
+  "high-capsule": { name: "\u9AD8\u7EA7\u80F6\u56CA", bonus: 15, maxRate: 97, description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 15 \u4E2A\u767E\u5206\u70B9\uFF0C\u6700\u9AD8\u53EF\u8FBE 97%\u3002", source: FIELD_SUPPLIES },
+  "super-capsule": {
+    name: "\u8D85\u7EA7\u7CBE\u7075\u80F6\u56CA",
+    shortName: "\u8D85\u7EA7\u80F6\u56CA",
+    bonus: 30,
+    maxRate: 99,
+    description: "\u6355\u6349\u6210\u529F\u7387\u63D0\u9AD8 30 \u4E2A\u767E\u5206\u70B9\uFF0C\u6700\u9AD8\u53EF\u8FBE 99%\u3002",
+    source: FIELD_SUPPLIES
+  },
+  "ultimate-capsule": { name: "\u65E0\u654C\u80F6\u56CA", bonus: 100, maxRate: 100, description: "\u6355\u6349\u91CE\u5916\u7CBE\u7075\u7684\u6210\u529F\u7387\u4E3A 100%\u3002", source: FIELD_SUPPLIES }
+};
+var DEEP_SAMPLES = {
+  "canyon-shard": { name: "\u6F6E\u5149\u6676\u7247", description: "\u5CE1\u8C37\u5165\u53E3\u7684\u84DD\u6676\u788E\u7247\uFF0C\u65AD\u9762\u4ECD\u900F\u51FA\u9752\u5149\u3002", source: DEEP_WATER_TITLE },
+  "luminous-spore": { name: "\u5E7D\u5149\u83CC\u5B62", description: "\u53D1\u5149\u83CC\u843D\u91CA\u653E\u7684\u5B62\u5B50\uFF0C\u5728\u6C34\u4E2D\u6563\u7740\u67D4\u548C\u7EFF\u5149\u3002", source: DEEP_WATER_TITLE },
+  "abyssal-gold": { name: "\u88C2\u9699\u91D1\u6676", description: "\u6DF1\u6E0A\u88C2\u9699\u8FB9\u7684\u91D1\u8272\u7ED3\u6676\uFF0C\u6676\u68F1\u4FDD\u7559\u7740\u7EC6\u5BC6\u7684\u6C89\u79EF\u7EB9\u3002", source: DEEP_WATER_TITLE }
+};
+var INVENTORY_ITEMS = {
+  ...DEEP_SAMPLES,
+  ...BATTLE_POTIONS,
+  ...CAPSULES,
+  potion: { ...BATTLE_POTIONS.potion, description: "\u4E3A\u7CBE\u7075\u8865\u5145\u4F53\u529B\u7684\u4FBF\u643A\u836F\u5242\u3002" },
+  chip: { name: "\u7ECF\u9A8C\u82AF\u7247", description: "\u50A8\u5B58\u8BAD\u7EC3\u7ECF\u9A8C\u7684\u6676\u7247\uFF0C\u53EF\u7528\u4E8E\u7CBE\u7075\u57F9\u517B\u3002", source: "\u8D5B\u5C14\u53F7 \xB7 \u8BAD\u7EC3\u8865\u7ED9" }
+};
+var SCAN_SITES = {
+  ...DEEP_SAMPLES,
+  "coral-forest": { name: "\u73CA\u745A\u6797", description: "\u5C42\u53E0\u7684\u73CA\u745A\u679D\u4E3A\u6D45\u6D77\u9C7C\u7FA4\u63D0\u4F9B\u85CF\u8EAB\u5904\u3002" },
+  "sand-flat": { name: "\u6C99\u539F", description: "\u6D0B\u6D41\u5728\u7EC6\u6C99\u4E0A\u7559\u4E0B\u7F13\u6162\u53D8\u52A8\u7684\u7EB9\u8DEF\u3002" },
+  "crystal-cave": { name: "\u6D77\u5E95\u6D1E\u7A74", description: "\u5CA9\u58C1\u95F4\u7684\u6676\u7C07\u5728\u6D77\u6C34\u4E2D\u6298\u5C04\u5FAE\u5149\u3002" }
+};
+
 // src/game/rng.ts
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -18,6 +115,13 @@ function mulberry32(seed) {
   };
 }
 var clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+function angleDelta(a, b) {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d <= -Math.PI) d += Math.PI * 2;
+  return d;
+}
+var damp = (rate, dt2) => 1 - Math.exp(-rate * dt2);
 
 // src/game/ocean-star.ts
 var WORLD_EXPANSION_SPEC = {
@@ -30,6 +134,30 @@ var WORLD_EXPANSION_SPEC = {
   midRadiusM: 46,
   farRadiusM: 195
 };
+var FOREGROUND_FRAME_SPECS = [
+  {
+    id: "fg-frame-left",
+    side: "left",
+    x: -2.42,
+    z: 10.15,
+    rockScale: { x: 0.86, y: 0.78, z: 0.74 },
+    coralHeight: 0.66,
+    rotY: 0.42,
+    totalHeight: 1.42,
+    radius: 0.72
+  },
+  {
+    id: "fg-frame-right",
+    side: "right",
+    x: 2.78,
+    z: 9.8,
+    rockScale: { x: 0.82, y: 0.68, z: 0.72 },
+    coralHeight: 0.62,
+    rotY: -0.58,
+    totalHeight: 1.26,
+    radius: 0.7
+  }
+];
 var OCEAN_STAR = {
   id: "ocean-star",
   title: SHALLOW_WATER_TITLE,
@@ -2447,10 +2575,108 @@ function buildOceanStarWorld() {
     biomes: BIOME_SPECS
   };
 }
+function buildCameraObstacles(world2) {
+  const out = [];
+  for (const col of world2.colliders) {
+    if (col.kind === "cylinder") {
+      out.push({
+        kind: "cylinder",
+        id: col.id,
+        isCollider: true,
+        x: col.x,
+        z: col.z,
+        radius: col.radius,
+        halfX: col.radius,
+        halfZ: col.radius,
+        rotY: 0,
+        minY: col.minY,
+        maxY: col.maxY
+      });
+    } else {
+      out.push({
+        kind: "box",
+        id: col.id,
+        isCollider: true,
+        x: col.cx,
+        z: col.cz,
+        radius: Math.hypot(col.halfX, col.halfZ),
+        halfX: col.halfX,
+        halfZ: col.halfZ,
+        rotY: col.rotY,
+        minY: col.minY,
+        maxY: col.maxY
+      });
+    }
+  }
+  for (const p of world2.placements) {
+    if (p.role === "solid" || p.role === "hybrid" || p.role === "backdrop" || p.kind === "grass-tuft" || p.kind === "seagrass-blade" || p.kind === "pebble" || p.kind === "seashell" || p.kind === "starfish" || p.kind === "ridge-backdrop") {
+      continue;
+    }
+    const minPropHeight = p.kind === "boulder-blue" || p.kind === "boulder-grey" ? 0.42 : 0.65;
+    if (p.size.y < minPropHeight) continue;
+    const rad = Math.max(p.size.x, p.size.z) * 0.38;
+    out.push({
+      kind: "cylinder",
+      id: `prop:${p.name}`,
+      isCollider: false,
+      x: p.pos.x,
+      z: p.pos.z,
+      radius: rad,
+      halfX: rad,
+      halfZ: rad,
+      rotY: 0,
+      minY: p.pos.y,
+      maxY: p.pos.y + p.size.y * 0.88
+    });
+  }
+  for (const fg of world2.id === "deep" ? [] : FOREGROUND_FRAME_SPECS) {
+    const gy = terrainHeightAt(fg.x, fg.z);
+    out.push({
+      kind: "cylinder",
+      id: fg.id,
+      isCollider: false,
+      x: fg.x,
+      z: fg.z,
+      radius: fg.radius * 0.68,
+      halfX: fg.radius * 0.68,
+      halfZ: fg.radius * 0.68,
+      rotY: 0,
+      minY: gy,
+      maxY: gy + fg.rockScale.y * 0.72
+    });
+  }
+  return out;
+}
+function cameraVolumeSignedDist(px, py, pz, vol) {
+  let horizDist;
+  if (vol.kind === "cylinder") {
+    horizDist = Math.hypot(px - vol.x, pz - vol.z) - vol.radius;
+  } else {
+    const { lx, lz } = worldToLocalXZ(px - vol.x, pz - vol.z, vol.rotY);
+    const ox = Math.abs(lx) - vol.halfX;
+    const oz = Math.abs(lz) - vol.halfZ;
+    horizDist = ox > 0 || oz > 0 ? Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) : Math.max(ox, oz);
+  }
+  let vertDist;
+  if (py < vol.minY) vertDist = vol.minY - py;
+  else if (py > vol.maxY) vertDist = py - vol.maxY;
+  else vertDist = -Math.min(py - vol.minY, vol.maxY - py);
+  if (horizDist > 0 && vertDist > 0) return Math.hypot(horizDist, vertDist);
+  return Math.max(horizDist, vertDist);
+}
 var CLEARANCE_FOOTPRINT = Array.from({ length: 8 }, (_, i) => {
   const angle = i / 8 * Math.PI * 2;
   return [Math.cos(angle), Math.sin(angle)];
 });
+function maxSupportHeightAround(px, pz, radius, world2) {
+  let maxY = supportHeightAt(px, pz, world2);
+  for (let i = 0; i < CLEARANCE_FOOTPRINT.length; i++) {
+    const offset = CLEARANCE_FOOTPRINT[i];
+    const sy = supportHeightAt(px + offset[0] * radius, pz + offset[1] * radius, world2);
+    if (sy > maxY) maxY = sy;
+  }
+  return maxY;
+}
 var OceanStarWalker = class {
   x;
   y;
@@ -3052,6 +3278,29 @@ function analyzeGodRayLayout(shafts, dustMoteCount, seed = GOD_RAY_A46_SPEC.seed
   };
 }
 
+// src/game/ocean-star-pets.ts
+var COMPANION = {
+  height: 0.78,
+  radius: 0.49,
+  // Horizontal envelope with the model's animated pitch.
+  heroClearance: 0.35,
+  slotDistance: 1.48,
+  maxDistance: 2.65,
+  speedRatio: 1.35
+};
+var COMPANION_MIN_DISTANCE = OCEAN_STAR.playerRadius + COMPANION.radius + COMPANION.heroClearance;
+var COMPANION_CEILING = OCEAN_STAR.waterSurfaceY - COMPANION.height - 0.04;
+var SLOT_TURNS = [0, ...Array.from({ length: 11 }, (_, i) => (i + 1) * Math.PI / 12).flatMap((turn) => [turn, -turn]), Math.PI];
+function petVolumeIsClear(x, y, z, radius, height, obstacles) {
+  for (const volume of obstacles) {
+    if (y >= volume.maxY || y + height <= volume.minY) continue;
+    const reach = volume.radius + radius;
+    if (Math.abs(volume.x - x) >= reach || Math.abs(volume.z - z) >= reach) continue;
+    if (cameraVolumeSignedDist(x, (volume.minY + volume.maxY) * 0.5, z, volume) < radius) return false;
+  }
+  return true;
+}
+
 // src/game/space.ts
 var DEEP_WATER = {
   id: "deep",
@@ -3376,12 +3625,14 @@ var DEEP_FUNGUS_PATCHES = [
   [-6.9, 5.22, 0.7]
 ];
 var DEEP_WILD_SLOTS = [
-  { id: "west-shelf", habitat: "shelf", x: -2.6, z: 12.45, heading: -0.6 },
-  { id: "east-shelf", habitat: "shelf", x: 2.6, z: 6.8, heading: 0.8 },
-  { id: "ruins-entry", habitat: "ruins", x: -3.2, z: 0.9, heading: 1.6 },
-  { id: "outer-columns", habitat: "ruins", x: 1.45, z: -17.2, heading: -1.2 },
-  { id: "rift-west", habitat: "rift", x: -2.62, z: -26.3, heading: -0.3 },
-  { id: "rift-end", habitat: "rift", x: 0.18, z: -36.3, heading: 0.1 }
+  { id: "west-shelf", habitat: "shelf", x: -2.1, z: 16.52, lift: 0.71, heading: 1.22 },
+  { id: "east-shelf", habitat: "shelf", x: -2.6, z: 15.15, lift: 0.8, heading: 1 },
+  { id: "shelf-crest", habitat: "shelf", x: -3.76, z: 15.52, lift: 1.29, heading: 1.31 },
+  { id: "shelf-channel", habitat: "shelf", x: -2.9, z: 13.8, lift: 0.96, heading: 0.95 },
+  { id: "ruins-entry", habitat: "ruins", x: -0.43, z: -16.45, lift: 0.82, heading: 1.05 },
+  { id: "outer-columns", habitat: "ruins", x: 0.18, z: -18.2, lift: 1.05, heading: -0.68 },
+  { id: "rift-west", habitat: "rift", x: -2.62, z: -26.3, lift: 0.9, heading: -0.3 },
+  { id: "rift-end", habitat: "rift", x: 0.18, z: -36.3, lift: 0.7, heading: 0.1 }
 ];
 var DEEP_PICKUP_REACH = 3.2;
 var DEEP_PICKUP_SITES = [
@@ -3893,8 +4144,8 @@ function buildDeepBubbleSources() {
 var speciesById = /* @__PURE__ */ new Map();
 var habitats = new Set(DEEP_WILD_SLOTS.map((slot) => slot.habitat));
 function registerDeepWildSpecies(species) {
-  const { id, modelUrl, heightM } = species;
-  if (!/^[a-z][a-z0-9-]*$/.test(id) || speciesById.has(id) || !modelUrl.trim() || !Number.isFinite(heightM) || heightM <= 0 || !species.habitats.length || species.habitats.some((habitat) => !habitats.has(habitat))) {
+  const { id, heightM } = species;
+  if (!Object.hasOwn(PET_SPECIES, id) || !("wildLevels" in PET_SPECIES[id]) || speciesById.has(id) || !Number.isFinite(heightM) || heightM <= 0 || !species.habitats.length || species.habitats.some((habitat) => !habitats.has(habitat))) {
     throw new RangeError(`Invalid or duplicate deep-water species ${id}`);
   }
   const entry = { ...species, habitats: [...species.habitats] };
@@ -3903,21 +4154,74 @@ function registerDeepWildSpecies(species) {
     if (speciesById.get(id) === entry) speciesById.delete(id);
   };
 }
+registerDeepWildSpecies({ id: "liyayu", heightM: 0.76, habitats: ["shelf", "ruins"] });
 function buildDeepWildSpawns(world2) {
   if (world2.id !== DEEP_WATER.id) return [];
   const species = [...speciesById.values()];
   const next = { shelf: 0, ruins: 0, rift: 0 };
-  return DEEP_WILD_SLOTS.flatMap(({ id, habitat, x, z, heading }) => {
+  return DEEP_WILD_SLOTS.flatMap(({ id, habitat, x, z, lift, heading }, index) => {
     const available = species.filter((entry) => entry.habitats.includes(habitat));
     if (!available.length) return [];
+    const { id: speciesId, heightM } = available[next[habitat]++ % available.length];
+    const [min, max] = PET_SPECIES[speciesId].wildLevels;
+    const y = maxSupportHeightAround(x, z, heightM * 0.55, world2) + lift;
     return [{
-      id: `${DEEP_WATER.id}:${id}`,
-      species: available[next[habitat]++ % available.length],
-      position: { x, y: supportHeightAt(x, z, world2), z },
-      heading
+      id: `${DEEP_WATER.id}:${id}:${speciesId}`,
+      species: speciesId,
+      level: min + index % (max - min + 1),
+      motion: new DeepSwimMotion({ x, y, z, height: heightM, heading }, index * 2.39996)
     }];
   });
 }
+var DeepSwimMotion = class {
+  constructor(home, phase) {
+    this.home = home;
+    this.phase = phase;
+    const { x, y, z, height, heading } = home;
+    this.position = { x, y, z };
+    this.radius = height * 0.55;
+    this.heading = heading;
+  }
+  position;
+  radius;
+  heading;
+  pitch = 0;
+  roll = 0;
+  tuck = 0;
+  retreating = false;
+  update(hero, dt2, world2, obstacles, neighbors) {
+    if (dt2 <= 0) return;
+    const { home, position: pet, radius } = this;
+    const away = Math.hypot(pet.x - hero.x, pet.z - hero.z);
+    const distance = Math.hypot(away, pet.y + home.height * 0.5 - (hero.y + 0.63));
+    this.retreating = distance < (this.retreating ? 2.65 : 1.95);
+    this.tuck += (Number(this.retreating) - this.tuck) * damp(this.retreating ? 10 : 3, dt2);
+    this.phase += dt2 * (0.97 + this.tuck * 3.2);
+    const phase = this.phase;
+    const escape = away > 0.01 ? Math.atan2(pet.x - hero.x, pet.z - hero.z) : home.heading;
+    const retreat = 1.25 * this.tuck;
+    const dx = home.x + Math.sin(phase) * 0.43 + Math.sin(escape) * retreat - pet.x;
+    const dz = home.z + Math.cos(phase * 0.78) * 0.36 + Math.cos(escape) * retreat - pet.z;
+    const speed = 0.51 + 1.08 * this.tuck;
+    const advance = Math.min(dt2 * 3, speed * dt2 / Math.max(1e-3, Math.hypot(dx, dz)));
+    const x = pet.x + dx * advance;
+    const z = pet.z + dz * advance;
+    const desiredY = home.y + Math.sin(phase * 0.68) * 0.17 + this.tuck * 0.29;
+    const y = Math.max(
+      maxSupportHeightAround(x, z, radius, world2) + 0.24,
+      pet.y + clamp(desiredY - pet.y, -speed * dt2, speed * dt2)
+    );
+    if (Math.abs(y - pet.y) <= speed * dt2 + 1e-6 && petVolumeIsClear(x, y, z, radius, home.height, obstacles) && neighbors.every((other) => other === this || Math.abs(other.position.y - y) >= home.height || Math.hypot(other.position.x - x, other.position.z - z) >= radius + other.radius)) {
+      pet.x = x;
+      pet.y = y;
+      pet.z = z;
+    }
+    const facing = this.retreating ? escape : home.heading + Math.sin(phase * 0.72) * 0.55;
+    this.heading += clamp(angleDelta(this.heading, facing) * damp(5, dt2), -4 * dt2, 4 * dt2);
+    this.pitch = Math.sin(phase) * 0.08 - this.tuck * 0.15;
+    this.roll = Math.sin(phase * 1.9) * (0.11 + 0.08 * this.tuck);
+  }
+};
 
 // src/game/ocean-star-scenes.ts
 var OCEAN_STAR_SCENES = {
@@ -4047,22 +4351,64 @@ test("A81 each coral and crystal color has 6\u201310 clusters", () => {
     assert.ok(count >= 6 && count <= 10, `${kind}: ${count} clusters`);
   }
 });
-test("A82 deep wildlife is empty until a compatible species is registered", (t) => {
-  assert.deepEqual(buildDeepWildSpawns(world), []);
-  const sample = { id: "test-species", modelUrl: "/test-species.glb", heightM: 0.75, habitats: ["shelf", "rift"] };
+test("A115 Liyayu occupies two deep-water schools and is absent from shallow water", () => {
+  const fish = buildDeepWildSpawns(world);
+  const { name, wildLevels: [min, max] } = PET_SPECIES.liyayu;
+  assert.equal(name, "\u5229\u7259\u9C7C");
+  assert.ok(fish.length >= 6);
+  assert.equal(new Set(fish.map(({ id }) => id)).size, fish.length);
+  assert.deepEqual(buildDeepWildSpawns(world), fish);
+  assert.deepEqual(buildDeepWildSpawns(OCEAN_STAR_SCENES["ocean-star"].buildWorld()), []);
+  const obstacles = buildCameraObstacles(world);
+  const distance = (a, b) => {
+    const p = a.motion.position, q = b.motion.position;
+    return Math.hypot(p.x - q.x, p.z - q.z);
+  };
+  for (const pet of fish) {
+    const { x, y, z } = pet.motion.position;
+    assert.equal(pet.species, "liyayu");
+    assert.ok(pet.level >= min && pet.level <= max);
+    assert.ok(fish.some((other) => other !== pet && distance(pet, other) < 2.8));
+    assert.ok(fish.some((other) => distance(pet, other) > 20));
+    assert.ok(y > supportHeightAt(x, z, world) + 0.3);
+    assert.ok(petVolumeIsClear(x, y, z, pet.motion.radius, pet.motion.home.height, obstacles));
+  }
+});
+test("A82 compatible species can register for unused deep-water habitats", (t) => {
+  const baseline = buildDeepWildSpawns(world);
+  const sample = { id: "beier", heightM: 0.75, habitats: ["rift"] };
   const unregister = registerDeepWildSpecies(sample);
   t.after(unregister);
   assert.throws(() => registerDeepWildSpecies(sample), /duplicate/);
   assert.deepEqual(buildDeepWildSpawns(OCEAN_STAR_SCENES["ocean-star"].buildWorld()), []);
-  const slots = DEEP_WILD_SLOTS.filter(({ habitat }) => habitat !== "ruins");
-  assert.deepEqual(buildDeepWildSpawns(world).map(({ id }) => id), slots.map(({ id }) => `deep:${id}`));
-  for (const { position: { x, y, z }, species } of buildDeepWildSpawns(world)) {
-    assert.equal(species.id, sample.id);
-    assert.equal(y, supportHeightAt(x, z, world));
-    assert.equal(overlapsCollider(x, z, y, OCEAN_STAR.playerRadius, world), false);
-  }
+  const slots = DEEP_WILD_SLOTS.filter(({ habitat }) => habitat === "rift");
+  assert.deepEqual(
+    buildDeepWildSpawns(world).filter(({ species }) => species === sample.id).map(({ id }) => id),
+    slots.map(({ id }) => `deep:${id}:beier`)
+  );
   unregister();
-  assert.deepEqual(buildDeepWildSpawns(world), []);
+  assert.deepEqual(buildDeepWildSpawns(world), baseline);
+});
+test("A115 Liyayu swims above the floor, tucks and moves away on approach", () => {
+  const school = buildDeepWildSpawns(world).map(({ motion }) => motion);
+  const fish = school[0];
+  const obstacles = buildCameraObstacles(world);
+  const distantHero = { ...world.spawn, z: world.spawn.z + 4 };
+  const start = { ...fish.position };
+  for (let frame = 0; frame < 60; frame++) fish.update(distantHero, dt, world, obstacles, school);
+  assert.ok(Math.hypot(fish.position.x - start.x, fish.position.z - start.z) > 0.1);
+  assert.ok(Math.abs(fish.position.y - start.y) > 0.02);
+  assert.equal(fish.tuck, 0);
+  const hero = { ...fish.position, z: fish.position.z + 0.75 };
+  for (let frame = 0; frame < 45; frame++) {
+    fish.update(hero, dt, world, obstacles, school);
+    const { x, y, z } = fish.position;
+    assert.ok(y > supportHeightAt(x, z, world) && petVolumeIsClear(x, y, z, fish.radius, fish.home.height, obstacles));
+  }
+  assert.ok(fish.tuck > 0.65);
+  assert.ok(Math.hypot(fish.position.x - hero.x, fish.position.z - hero.z) > 1.12);
+  for (let frame = 0; frame < 120; frame++) fish.update(distantHero, dt, world, obstacles, school);
+  assert.ok(fish.tuck < 0.02);
 });
 test("A82 landmark routes and sample sites are walkable", () => {
   assert.equal(Object.keys(DEEP_LANDMARK_GROUPS).length, 4);
