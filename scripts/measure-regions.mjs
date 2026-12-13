@@ -15,11 +15,13 @@ import { chromium } from 'playwright';
 import { connectDevice } from './fps-webdriver.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-// A119 replaces the gravel in both scenes. Keep the old comparison
-// reproducible, including the A109 grade for the archived shallow scene.
+// Keep both archived looks available for same-camera comparisons. The
+// reference is a fixed renderer commit, independent of the working build.
 const visualBaselines = process.env.SEER_REGIONS_PRE_A119 === '1'
   ? { 'ocean-star': '84ad513', deep: '5682e49' }
-  : { 'ocean-star': 'aeb8b98', deep: 'aeb8b98' };
+  : process.env.SEER_REGIONS_PRE_A120 === '1'
+    ? { 'ocean-star': 'aeb8b98', deep: 'aeb8b98' }
+    : { 'ocean-star': '11631a7', deep: '11631a7' };
 // Keep the benchmark on the authored waypoints with the same Node support as the build.
 const { outputFiles: [layout] } = await build({
   stdin: {

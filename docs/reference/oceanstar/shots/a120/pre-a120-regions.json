@@ -1,0 +1,1177 @@
+{
+  "baseline": "ab5275f",
+  "renderer": "11631a7",
+  "errors": [],
+  "failures": [
+    "low spawn preset: P99=59, >8/255=1.897%, camera Δ=0",
+    "low coral-forest preset: P99=150, >8/255=14.633%, camera Δ=0",
+    "low cliff preset: P99=30, >8/255=1.868%, camera Δ=0",
+    "low cave preset: P99=50, >8/255=5.355%, camera Δ=0",
+    "low terrace-approach preset: P99=72, >8/255=1.990%, camera Δ=0",
+    "low deep-entry preset: P99=0, >8/255=0.629%, camera Δ=0",
+    "low deep-canyon preset: P99=34, >8/255=1.123%, camera Δ=0",
+    "low deep-stairs preset: P99=52, >8/255=1.528%, camera Δ=0",
+    "low deep-arch preset: P99=108, >8/255=8.115%, camera Δ=0",
+    "low deep-columns preset: P99=223, >8/255=15.439%, camera Δ=0",
+    "medium spawn preset: P99=54, >8/255=2.185%, camera Δ=0",
+    "medium spawn adaptive scale 0.75: P99=54, >8/255=2.343%, camera Δ=0",
+    "medium spawn adaptive scale 0.8: P99=54, >8/255=2.300%, camera Δ=0",
+    "medium spawn adaptive scale 0.85: P99=54, >8/255=2.272%, camera Δ=0",
+    "medium spawn adaptive scale 0.9: P99=54, >8/255=2.224%, camera Δ=0",
+    "medium spawn adaptive scale 0.95: P99=54, >8/255=2.218%, camera Δ=0",
+    "medium coral-forest preset: P99=148, >8/255=15.236%, camera Δ=0",
+    "medium coral-forest adaptive scale 0.75: P99=148, >8/255=15.293%, camera Δ=0",
+    "medium coral-forest adaptive scale 0.8: P99=148, >8/255=15.281%, camera Δ=0",
+    "medium coral-forest adaptive scale 0.85: P99=148, >8/255=15.257%, camera Δ=0",
+    "medium coral-forest adaptive scale 0.9: P99=148, >8/255=15.238%, camera Δ=0",
+    "medium coral-forest adaptive scale 0.95: P99=148, >8/255=15.238%, camera Δ=0",
+    "medium cliff preset: P99=26, >8/255=1.922%, camera Δ=0",
+    "medium cliff adaptive scale 0.75: P99=26, >8/255=1.949%, camera Δ=0",
+    "medium cliff adaptive scale 0.8: P99=26, >8/255=1.940%, camera Δ=0",
+    "medium cliff adaptive scale 0.85: P99=26, >8/255=1.934%, camera Δ=0",
+    "medium cliff adaptive scale 0.9: P99=26, >8/255=1.925%, camera Δ=0",
+    "medium cliff adaptive scale 0.95: P99=26, >8/255=1.924%, camera Δ=0",
+    "medium cave preset: P99=46, >8/255=5.265%, camera Δ=0",
+    "medium cave adaptive scale 0.75: P99=46, >8/255=5.291%, camera Δ=0",
+    "medium cave adaptive scale 0.8: P99=46, >8/255=5.283%, camera Δ=0",
+    "medium cave adaptive scale 0.85: P99=46, >8/255=5.276%, camera Δ=0",
+    "medium cave adaptive scale 0.9: P99=46, >8/255=5.265%, camera Δ=0",
+    "medium cave adaptive scale 0.95: P99=46, >8/255=5.265%, camera Δ=0",
+    "medium terrace-approach preset: P99=69, >8/255=2.066%, camera Δ=0",
+    "medium terrace-approach adaptive scale 0.75: P99=69, >8/255=2.130%, camera Δ=0",
+    "medium terrace-approach adaptive scale 0.8: P99=69, >8/255=2.114%, camera Δ=0",
+    "medium terrace-approach adaptive scale 0.85: P99=69, >8/255=2.098%, camera Δ=0",
+    "medium terrace-approach adaptive scale 0.9: P99=69, >8/255=2.067%, camera Δ=0",
+    "medium terrace-approach adaptive scale 0.95: P99=69, >8/255=2.069%, camera Δ=0",
+    "medium deep-entry preset: P99=2, >8/255=0.681%, camera Δ=0",
+    "medium deep-entry adaptive scale 0.75: P99=3, >8/255=0.732%, camera Δ=0",
+    "medium deep-entry adaptive scale 0.8: P99=3, >8/255=0.722%, camera Δ=0",
+    "medium deep-entry adaptive scale 0.85: P99=3, >8/255=0.705%, camera Δ=0",
+    "medium deep-entry adaptive scale 0.9: P99=2, >8/255=0.681%, camera Δ=0",
+    "medium deep-entry adaptive scale 0.95: P99=2, >8/255=0.681%, camera Δ=0",
+    "medium deep-canyon preset: P99=28, >8/255=1.190%, camera Δ=0",
+    "medium deep-canyon adaptive scale 0.75: P99=28, >8/255=1.226%, camera Δ=0",
+    "medium deep-canyon adaptive scale 0.8: P99=28, >8/255=1.221%, camera Δ=0",
+    "medium deep-canyon adaptive scale 0.85: P99=28, >8/255=1.213%, camera Δ=0",
+    "medium deep-canyon adaptive scale 0.9: P99=28, >8/255=1.207%, camera Δ=0",
+    "medium deep-canyon adaptive scale 0.95: P99=28, >8/255=1.204%, camera Δ=0",
+    "medium deep-stairs preset: P99=48, >8/255=1.640%, camera Δ=0",
+    "medium deep-stairs adaptive scale 0.75: P99=48, >8/255=1.701%, camera Δ=0",
+    "medium deep-stairs adaptive scale 0.8: P99=48, >8/255=1.688%, camera Δ=0",
+    "medium deep-stairs adaptive scale 0.85: P99=48, >8/255=1.670%, camera Δ=0",
+    "medium deep-stairs adaptive scale 0.9: P99=48, >8/255=1.651%, camera Δ=0",
+    "medium deep-stairs adaptive scale 0.95: P99=48, >8/255=1.652%, camera Δ=0",
+    "medium deep-arch preset: P99=108, >8/255=8.181%, camera Δ=0",
+    "medium deep-arch adaptive scale 0.75: P99=108, >8/255=8.238%, camera Δ=0",
+    "medium deep-arch adaptive scale 0.8: P99=108, >8/255=8.224%, camera Δ=0",
+    "medium deep-arch adaptive scale 0.85: P99=108, >8/255=8.226%, camera Δ=0",
+    "medium deep-arch adaptive scale 0.9: P99=108, >8/255=8.215%, camera Δ=0",
+    "medium deep-arch adaptive scale 0.95: P99=108, >8/255=8.210%, camera Δ=0",
+    "medium deep-columns preset: P99=221, >8/255=15.564%, camera Δ=0",
+    "medium deep-columns adaptive scale 0.75: P99=221, >8/255=15.593%, camera Δ=0",
+    "medium deep-columns adaptive scale 0.8: P99=221, >8/255=15.583%, camera Δ=0",
+    "medium deep-columns adaptive scale 0.85: P99=221, >8/255=15.573%, camera Δ=0",
+    "medium deep-columns adaptive scale 0.9: P99=221, >8/255=15.564%, camera Δ=0",
+    "medium deep-columns adaptive scale 0.95: P99=221, >8/255=15.564%, camera Δ=0",
+    "high spawn preset: P99=58, >8/255=2.033%, camera Δ=0",
+    "high coral-forest preset: P99=150, >8/255=15.044%, camera Δ=0",
+    "high cliff preset: P99=26, >8/255=1.897%, camera Δ=0",
+    "high cave preset: P99=46, >8/255=5.254%, camera Δ=0",
+    "high terrace-approach preset: P99=70, >8/255=2.032%, camera Δ=0",
+    "high deep-entry preset: P99=2, >8/255=0.676%, camera Δ=0",
+    "high deep-canyon preset: P99=35, >8/255=1.159%, camera Δ=0",
+    "high deep-stairs preset: P99=51, >8/255=1.621%, camera Δ=0",
+    "high deep-arch preset: P99=107, >8/255=8.169%, camera Δ=0",
+    "high deep-columns preset: P99=221, >8/255=15.530%, camera Δ=0"
+  ],
+  "rows": [
+    {
+      "tier": "low",
+      "region": "spawn",
+      "pixels": {
+        "p99": 59,
+        "over8": 0.01897357657599169,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "coral-forest",
+      "pixels": {
+        "p99": 150,
+        "over8": 0.14632971931874744,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "sand-plain",
+      "pixels": {
+        "p99": 0,
+        "over8": 0.0014337033911142852,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "cliff",
+      "pixels": {
+        "p99": 30,
+        "over8": 0.01868142569629293,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "cave",
+      "pixels": {
+        "p99": 50,
+        "over8": 0.053550174208487525,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "terrace",
+      "pixels": {
+        "p99": 0,
+        "over8": 0,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "terrace-cave",
+      "pixels": {
+        "p99": 0,
+        "over8": 0.0024129498582527212,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "terrace-approach",
+      "pixels": {
+        "p99": 72,
+        "over8": 0.019898721028371095,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "terrace-summit",
+      "pixels": {
+        "p99": 0,
+        "over8": 0.003760090025752559,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "outer-reef",
+      "pixels": {
+        "p99": 0,
+        "over8": 0,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "deep-entry",
+      "pixels": {
+        "p99": 0,
+        "over8": 0.0062920643164751456,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "deep-canyon",
+      "pixels": {
+        "p99": 34,
+        "over8": 0.011226168062498647,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "deep-stairs",
+      "pixels": {
+        "p99": 52,
+        "over8": 0.01528381916942587,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "deep-arch",
+      "pixels": {
+        "p99": 108,
+        "over8": 0.08114761193706854,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "deep-columns",
+      "pixels": {
+        "p99": 223,
+        "over8": 0.15438550931636694,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "deep-fissure",
+      "pixels": {
+        "p99": 0,
+        "over8": 0,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "low",
+      "region": "deep-fungi",
+      "pixels": {
+        "p99": 0,
+        "over8": 0.0014932156073492178,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "spawn",
+      "pixels": {
+        "p99": 54,
+        "over8": 0.02185393764792677,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 54,
+          "over8": 0.023427928574528387,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 54,
+          "over8": 0.023000630931675776,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 54,
+          "over8": 0.022720216853553746,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 54,
+          "over8": 0.022236168742509773,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 54,
+          "over8": 0.022182756537153195,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 54,
+        "over8": 0.023427928574528387,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "coral-forest",
+      "pixels": {
+        "p99": 148,
+        "over8": 0.15236499230530418,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 148,
+          "over8": 0.1529341661186352,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 148,
+          "over8": 0.15280564299949592,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 148,
+          "over8": 0.15256528807539133,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 148,
+          "over8": 0.15237500709380852,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 148,
+          "over8": 0.1523783453566433,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 148,
+        "over8": 0.1529341661186352,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "sand-plain",
+      "pixels": {
+        "p99": 0,
+        "over8": 0.001675807943062589,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 2,
+          "over8": 0.0023000630931675776,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 1,
+          "over8": 0.0022065917337935684,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 1,
+          "over8": 0.0018894567644888952,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 1,
+          "over8": 0.0018427210848018908,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 1,
+          "over8": 0.001755926251097454,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 2,
+        "over8": 0.0023000630931675776,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "cliff",
+      "pixels": {
+        "p99": 26,
+        "over8": 0.019223386534115375,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 26,
+          "over8": 0.019492116692315653,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 26,
+          "over8": 0.019398645332941646,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 26,
+          "over8": 0.019340225733332887,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 26,
+          "over8": 0.019245085242541485,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 26,
+          "over8": 0.019238408716871915,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 26,
+        "over8": 0.019492116692315653,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "cave",
+      "pixels": {
+        "p99": 46,
+        "over8": 0.05265108143024533,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 46,
+          "over8": 0.052908127668523854,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 46,
+          "over8": 0.052826340229071594,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 46,
+          "over8": 0.05275957497237588,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 46,
+          "over8": 0.052654419693080115,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 46,
+          "over8": 0.05265275056166272,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 46,
+        "over8": 0.052908127668523854,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "terrace",
+      "pixels": {
+        "p99": 0,
+        "over8": 0,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 1,
+          "over8": 0.00031045844363510115,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 1,
+          "over8": 0.0002436931869393805,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 1,
+          "over8": 0.00018026619307844584,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 0,
+          "over8": 0.0000684343881131137,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 0,
+          "over8": 0.00006676525669572068,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 1,
+        "over8": 0.00031045844363510115,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "terrace-cave",
+      "pixels": {
+        "p99": 0,
+        "over8": 0.002466976234906879,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 1,
+          "over8": 0.002630551113811395,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 1,
+          "over8": 0.0025854845655417834,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 1,
+          "over8": 0.002535410623019993,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 0,
+          "over8": 0.0024686453663242723,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 0,
+          "over8": 0.002470314497741665,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 1,
+        "over8": 0.002630551113811395,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "terrace-approach",
+      "pixels": {
+        "p99": 69,
+        "over8": 0.02065717042165598,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 69,
+          "over8": 0.021303124280187075,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 69,
+          "over8": 0.02113954940128256,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 69,
+          "over8": 0.02097764365379544,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 69,
+          "over8": 0.02067386173582991,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 69,
+          "over8": 0.020693891312838626,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 69,
+        "over8": 0.021303124280187075,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "terrace-summit",
+      "pixels": {
+        "p99": 0,
+        "over8": 0.0038740540197691924,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 1,
+          "over8": 0.004112739812456394,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 1,
+          "over8": 0.004024275847334564,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 1,
+          "over8": 0.003970863641977987,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 0,
+          "over8": 0.0038740540197691924,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 0,
+          "over8": 0.0038740540197691924,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 1,
+        "over8": 0.004112739812456394,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "outer-reef",
+      "pixels": {
+        "p99": 0,
+        "over8": 0,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 1,
+          "over8": 0.0004957320309657261,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 1,
+          "over8": 0.0003722163060786428,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 1,
+          "over8": 0.0002587153696959176,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 0,
+          "over8": 0,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 1,
+        "over8": 0.0004957320309657261,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "deep-entry",
+      "pixels": {
+        "p99": 2,
+        "over8": 0.006813394445798295,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 3,
+          "over8": 0.007317472133850987,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 3,
+          "over8": 0.007218993380224799,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 3,
+          "over8": 0.007052080238485497,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 2,
+          "over8": 0.006813394445798295,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 2,
+          "over8": 0.006813394445798295,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 3,
+        "over8": 0.007317472133850987,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "deep-canyon",
+      "pixels": {
+        "p99": 28,
+        "over8": 0.011900907006012212,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 28,
+          "over8": 0.012258101129334316,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 28,
+          "over8": 0.012206358055395133,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 28,
+          "over8": 0.012127908878777661,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 28,
+          "over8": 0.012067820147751512,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 28,
+          "over8": 0.012042783176490619,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 28,
+        "over8": 0.012258101129334316,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "deep-stairs",
+      "pixels": {
+        "p99": 48,
+        "over8": 0.016402554438721177,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 48,
+          "over8": 0.017010118274652236,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 48,
+          "over8": 0.01688493341834776,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 48,
+          "over8": 0.01670132896243453,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 48,
+          "over8": 0.01650770971801694,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 48,
+          "over8": 0.016517724506521298,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 48,
+        "over8": 0.017010118274652236,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "deep-arch",
+      "pixels": {
+        "p99": 108,
+        "over8": 0.08181414555493612,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 108,
+          "over8": 0.08237998110543235,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 108,
+          "over8": 0.08223977406637134,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 108,
+          "over8": 0.08225813451196266,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 108,
+          "over8": 0.08214797183841473,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 108,
+          "over8": 0.08209622876447555,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 108,
+        "over8": 0.08237998110543235,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "deep-columns",
+      "pixels": {
+        "p99": 221,
+        "over8": 0.15563648988339449,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 221,
+          "over8": 0.15592691875002088,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 221,
+          "over8": 0.1558251017335599,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 221,
+          "over8": 0.1557316303741859,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 221,
+          "over8": 0.15563648988339449,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 221,
+          "over8": 0.15563648988339449,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 221,
+        "over8": 0.15592691875002088,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "deep-fissure",
+      "pixels": {
+        "p99": 0,
+        "over8": 0,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 1,
+          "over8": 0.00019028098158280394,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 1,
+          "over8": 0.00014187617047840644,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 1,
+          "over8": 0.000098478753626188,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 1,
+          "over8": 0.000018360445591323188,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 1,
+          "over8": 0.000025036971260895257,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 1,
+        "over8": 0.00019028098158280394,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "medium",
+      "region": "deep-fungi",
+      "pixels": {
+        "p99": 0,
+        "over8": 0.0017342275426713448,
+        "cameraDelta": 0
+      },
+      "adaptiveChecks": [
+        {
+          "scale": 0.75,
+          "p99": 2,
+          "over8": 0.002128142557176097,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.8,
+          "p99": 2,
+          "over8": 0.0020079650951237995,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.85,
+          "p99": 1,
+          "over8": 0.0019094863414976114,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.9,
+          "p99": 1,
+          "over8": 0.001784301485193135,
+          "cameraDelta": 0
+        },
+        {
+          "scale": 0.95,
+          "p99": 1,
+          "over8": 0.001764271908184419,
+          "cameraDelta": 0
+        }
+      ],
+      "adaptivePixels": {
+        "p99": 2,
+        "over8": 0.002128142557176097,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "spawn",
+      "pixels": {
+        "p99": 58,
+        "over8": 0.020326740794750272,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "coral-forest",
+      "pixels": {
+        "p99": 150,
+        "over8": 0.1504435532871552,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "sand-plain",
+      "pixels": {
+        "p99": 0,
+        "over8": 0.0013929396038400777,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "cliff",
+      "pixels": {
+        "p99": 26,
+        "over8": 0.018974055170737636,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "cave",
+      "pixels": {
+        "p99": 46,
+        "over8": 0.05254435532871552,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "terrace",
+      "pixels": {
+        "p99": 0,
+        "over8": 0,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "terrace-cave",
+      "pixels": {
+        "p99": 0,
+        "over8": 0.0024319479888200266,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "terrace-approach",
+      "pixels": {
+        "p99": 70,
+        "over8": 0.020317626686110098,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "terrace-summit",
+      "pixels": {
+        "p99": 0,
+        "over8": 0.0038993194798882004,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "outer-reef",
+      "pixels": {
+        "p99": 0,
+        "over8": 0,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "deep-entry",
+      "pixels": {
+        "p99": 2,
+        "over8": 0.006759630574796452,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "deep-canyon",
+      "pixels": {
+        "p99": 35,
+        "over8": 0.011587829626929154,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "deep-stairs",
+      "pixels": {
+        "p99": 51,
+        "over8": 0.01621323976181796,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "deep-arch",
+      "pixels": {
+        "p99": 107,
+        "over8": 0.08168519868756835,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "deep-columns",
+      "pixels": {
+        "p99": 221,
+        "over8": 0.15529529711994167,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "deep-fissure",
+      "pixels": {
+        "p99": 0,
+        "over8": 0,
+        "cameraDelta": 0
+      }
+    },
+    {
+      "tier": "high",
+      "region": "deep-fungi",
+      "pixels": {
+        "p99": 0,
+        "over8": 0.00162534937416454,
+        "cameraDelta": 0
+      }
+    }
+  ]
+}
