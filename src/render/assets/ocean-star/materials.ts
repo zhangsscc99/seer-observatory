@@ -1140,6 +1140,8 @@ export interface StratifiedRockOptions {
   warmPreserve?: number;
   shadowFloorScale?: number;
   deepFaceLift?: number;
+  /** Water-polished gravel and limestone, with small dissolution pits. */
+  wetGravel?: boolean;
   side?: THREE.Side;
 }
 
@@ -1203,7 +1205,7 @@ export function createStratifiedRockMaterial(
   };
 
   mat.customProgramCacheKey = () =>
-    `os-stratified-rock-v3-${hasRockInfo ? 'info' : 'ss'}-${hasCaustics ? 'c' : 'n'}-${opts.vertexColors !== false ? 'vc' : 'nc'}${opts.deepFaceLift ? '-deep-face' : ''}`;
+    `os-stratified-rock-v3-${hasRockInfo ? 'info' : 'ss'}-${hasCaustics ? 'c' : 'n'}-${opts.vertexColors !== false ? 'vc' : 'nc'}${opts.deepFaceLift ? '-deep-face' : ''}${opts.wetGravel ? '-gravel' : ''}`;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uFireLight = shared.uFireLight;
@@ -1277,11 +1279,12 @@ export function createStratifiedRockMaterial(
          #endif
          osWp = modelMatrix * osWp;
          vOsWorldPos = osWp.xyz;
+         ${opts.wetGravel ? 'vOsWorldNormal = transformDirectionByInverseViewMatrix(transformedNormal, viewMatrix);' : `
          vec3 osWn = objectNormal;
          #ifdef USE_INSTANCING
            osWn = mat3(instanceMatrix) * osWn;
          #endif
-         vOsWorldNormal = normalize(mat3(modelMatrix) * osWn);
+         vOsWorldNormal = normalize(mat3(modelMatrix) * osWn);`}
          ${rockInfoAssign}
          vInstSeed = fract(sin(dot(floor(instOrigin.xz * 2.0 + 0.5), vec2(127.1, 311.7))) * 43758.5453);`,
       );
@@ -1360,6 +1363,16 @@ export function createStratifiedRockMaterial(
        float rkHash(vec2 p) {
          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
        }
+       ${opts.wetGravel ? /* glsl */ `
+       // A recessed centre and a worn lip. Fade the pits before they alias.
+       float mineralPit(vec2 uv) {
+         vec2 cell = floor(uv);
+         vec2 jitter = vec2(rkHash(cell), rkHash(cell + 7.1)) - 0.5;
+         float r = length(fract(uv) - 0.5 - 0.50 * jitter);
+         float size = 0.045 + 0.16 * rkHash(cell + 1.6);
+         float fade = 1.0 - smoothstep(0.10, 0.56, length(fwidth(uv)));
+         return (smoothstep(0.0, size, r) - smoothstep(size * 0.73, size * 1.3, r) * 0.40 - 0.60) * fade;
+       }` : ''}
        float rkNoise(vec2 p) {
          vec2 i = floor(p);
          vec2 f = fract(p);
@@ -1458,7 +1471,15 @@ export function createStratifiedRockMaterial(
            float creviceDark = clamp(bakedAo * mix(1.0, texAo, 0.58) * (1.0 - strataCrease * 0.26 - vertCrease * 0.20), 0.46, 1.0);
            rockBase *= mix(1.0, creviceDark, uCreviceStr * 1.25);
 
-           ${opts.deepFaceLift ? '' : /* glsl */ `
+           ${opts.wetGravel ? /* glsl */ `
+             vec3 pores = wpShift * 28.0;
+             float pit = dot(triW, vec3(mineralPit(pores.zy), mineralPit(pores.xz), mineralPit(pores.xy)));
+             float polish = smoothstep(0.22, 0.85, vRockInfo.x);
+             rockBase *= 1.0 + pit * 0.66 + 0.10 * polish;
+             // Sand adheres to the lower lip, independent of the depth of the canyon.
+             float heel = 1.0 - smoothstep(0.18, 0.49, vRockInfo.w + texDetail * 0.16);
+             rockBase = mix(rockBase, vec3(0.65, 0.56, 0.39) * (0.8 + texVal), heel * 0.44);
+           ` : opts.deepFaceLift ? '' : /* glsl */ `
              // The gravel skirt is anchored to the shallow seabed's world elevation.
              float skirtWarp = rkFbm(vOsWorldPos.xz * 0.55 + vec2(3.1, -2.4)) * 0.55;
              float skirtBlend = (1.0 - smoothstep(-0.35, 0.92 + skirtWarp, vOsWorldPos.y)) * (1.0 - uSandstoneMix * 0.55);
@@ -1487,6 +1508,11 @@ export function createStratifiedRockMaterial(
            float stDeriv = cos(stPh * 3.14159) * uStrataStr * 0.52;
            vec3 osN = normalize(nFine + vec3(0.0, stDeriv * (1.0 - abs(geomN.y) * 0.65), 0.0));
 
+           ${opts.wetGravel ? /* glsl */ `
+             vec3 dx = dFdx(vOsWorldPos), dy = dFdy(vOsWorldPos);
+             vec3 slope = dFdx(pit) * cross(dy, geomN) + dFdy(pit) * cross(geomN, dx);
+             osN = normalize(osN - 0.0018 * slope / max(1e-9, abs(dot(dx, cross(dy, geomN)))));
+           ` : ''}
            vec3 osViewDirW = normalize(cameraPosition - vOsWorldPos);
            vec3 sunDir = normalize(uSunDirWorld);
            float geomNdl = dot(geomN, sunDir);
@@ -1515,6 +1541,7 @@ export function createStratifiedRockMaterial(
            );
            float microRough = clamp(mix(armR.g, uRockRoughness, 0.56) + (1.0 - bakedConvex) * 0.16 + (stMottle - 0.5) * 0.14, 0.48, 0.98);
 
+           ${opts.wetGravel ? 'microRough = mix(0.36, 0.74, clamp(microRough - polish * 0.38 - pit, 0.0, 1.0));' : ''}
            // Low-saturation cool blue-violet shadow shift + crevice occlusion (lifted floor prevents pitch-black boulders!)
            float creviceTotal = clamp(bakedConcave * 0.75 + (1.0 - armR.r) * 0.58, 0.0, 1.0);
            float rkShLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -3811,34 +3838,34 @@ export function getOceanStarMaterials(): OceanStarMaterials {
       vertexColors: true,
     }),
     pebble: createStratifiedRockMaterial(grad, shared, {
-      darkColor: 0x627298,
-      lightColor: 0xb6c4dc,
-      edgeWearColor: 0xdce4f0,
-      edgeWearStrength: 0.18,
-      mossColor: 0x6c904e,
-      mossStrength: 0.16,
-      triplanarScale: 1.35,
-      strataFreq: 5.5,
-      strataStrength: 0.24,
-      normalStrength: 0.68,
-      creviceAoStrength: 0.42,
-      colorVariation: 0.16,
-      specStrength: 0.14,
-      coolShadowStrength: 0.34,
-      rimColor: 0xc4d4e6,
-      rimStrength: 0.09,
-      topBoost: 0.14,
-      topRimStrength: 0.12,
-      underDarken: 0.42,
-      depthAttenScale: 0.72,
-      depthCyanShift: 0.08,
-      warmPreserve: 0.32,
+      wetGravel: true,
+      darkColor: 0x9baea9,
+      lightColor: 0xf8e5c4,
+      edgeWearColor: 0xf1e9d5,
+      edgeWearStrength: 0.13,
+      mossColor: 0xbbbd93,
+      mossStrength: 0.10,
+      triplanarScale: 1.65,
+      strataFreq: 6.5,
+      strataStrength: 0.10,
+      normalStrength: 0.50,
+      creviceAoStrength: 0.24,
+      colorVariation: 0.25,
+      specStrength: 0.32,
+      coolShadowStrength: 0.14,
+      rimColor: 0xd9ebe4,
+      rimStrength: 0.07,
+      topBoost: 0.10,
+      topRimStrength: 0.09,
+      underDarken: 0.24,
+      depthAttenScale: 0.40,
+      depthCyanShift: 0.06,
+      shadowFloorScale: 0,
+      warmPreserve: 0.58,
       causticMap,
-      causticStrength: 0.14,
+      causticStrength: 0.16,
       causticTint: 0xf4e0a4,
-      sandstoneMix: 0.38,
-      hasRockInfo: true,
-      vertexColors: true,
+      sandstoneMix: 0.55,
     }),
     // A38 ② + A45: Rich translucent deep-indigo foreground framing rocks (keeps fg<mid >=12% while keeping darkFrac <=1.5%!)
     fgFrameRock: createStratifiedRockMaterial(grad, shared, {
