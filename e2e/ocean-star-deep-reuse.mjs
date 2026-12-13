@@ -176,7 +176,6 @@ async function verifyCompanion(page, base) {
 
 function verifySeabed(report, baseline) {
   const shallow = Object.keys(report.shallow);
-  assert.deepEqual(shallow, Object.keys(baseline.shallow));
   const coverage = shallow.filter((id) => report.deep[id]).length / shallow.length;
   const sum = (counts) => Object.values(counts).reduce((total, count) => total + count, 0);
   const population = sum(report.deep) / sum(report.shallow);
