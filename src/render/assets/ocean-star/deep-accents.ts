@@ -130,11 +130,11 @@ export function buildDeepAccents(
       emissive: blue ? 0x239dff : 0xd99324, emissiveIntensity: blue ? 0.22 : 0.075,
     }), DEEP_ACCENTS.filter((spot) => spot.kind === kind), { geometryLod: false, castShadow: true });
   }
-  for (const [variant, kind, color] of [[0, 'pink-coral', 0xff72bf], [1, 'purple-coral', 0xcd81fb]] as const) {
-    add(`deep-${kind}-clusters`, createSmallCoralGeometry(variant), new THREE.MeshToonMaterial({
-      gradientMap: mats.gradientMap, vertexColors: true, color,
-      emissive: color, emissiveIntensity: variant === 0 ? 0.14 : 0.20,
-    }), DEEP_ACCENTS.filter((spot) => spot.kind === kind), { castShadow: true });
+  for (const [variant, kind, material] of [
+    [0, 'pink-coral', mats.smallCoralPink], [1, 'purple-coral', mats.smallCoralPurple],
+  ] as const) {
+    add(`deep-${kind}-clusters`, createSmallCoralGeometry(variant), material,
+      DEEP_ACCENTS.filter((spot) => spot.kind === kind), { castShadow: true });
   }
 
   add('deep-plate-corals', plateGeometry(), new THREE.MeshToonMaterial({
