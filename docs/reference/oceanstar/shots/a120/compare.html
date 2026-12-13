@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小珊瑚 · 同机位对照</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:#071b26; color:#e7f9f6; font:16px/1.5 system-ui,sans-serif }
+main { max-width:1400px; padding:24px clamp(12px,4vw,60px); margin:auto }
+header, nav, section { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+header { justify-content:space-between }
+h1 { font-size:clamp(1.4rem,3vw,2.1rem); margin:.2em 0 }
+small { color:#83cabe; letter-spacing:.12em }
+button { color:#b7d2de; background:#13303e; border:1px solid #2a505f; font:inherit; padding:8px 14px; border-radius:7px; cursor:pointer }
+button:hover { border-color:#8de5d3 }
+button[aria-pressed=true] { background:#96ebda; color:#062637 }
+nav { margin:16px 0 }
+p { color:#afc9d3; margin:8px 0 14px }
+figure { margin:0 auto; position:relative; width:100%; display:flex; gap:6px; --split:50% }
+figure.phone { max-width:min(100%,70vh) }
+img { display:block; width:calc(50% - 3px); height:auto }
+figure.slide { display:block; max-width:960px; cursor:ew-resize }
+figure.slide.phone { max-width:min(100%,38vh) }
+.slide img { width:100% }
+.slide #old { position:absolute; inset:0; clip-path:inset(0 calc(100% - var(--split)) 0 0) }
+.slide::after { content:""; position:absolute; top:0; height:100%; left:var(--split); border-left:2px solid #fff; pointer-events:none }
+b { position:absolute; top:9px; background:#02141ecf; padding:4px 10px; border-radius:5px; font-size:.85rem; pointer-events:none }
+#left { left:9px }
+#right { right:9px }
+input { display:none; width:100%; margin:0; position:absolute; inset:0; height:100%; opacity:0; cursor:ew-resize }
+.slide input { display:block }
+figure:focus-within { outline:2px solid #96ebda }
+footer { margin-top:16px; font-size:.85rem; color:#97b8c6 }
+</style>
+<main>
+  <header>
+    <div><small>海洋星　/　A120</small><h1>小珊瑚同机位对照</h1></div>
+    <section><button id="mode" aria-pressed="false">滑动对比</button></section>
+  </header>
+  <nav aria-label="机位"></nav>
+  <p id="caption" aria-live="polite"></p>
+  <figure>
+    <img id="old" alt="改造前"><img id="current" alt="改造后">
+    <b id="left">改造前</b><b id="right">改造后</b>
+    <input aria-label="前后分界线" type="range" min="0" max="100" value="50">
+  </figure>
+  <footer>高画质 · 左侧为 ab5275f，右侧为 A120。选择滑动对比后，可拖动分界线或用方向键微调。</footer>
+</main>
+<script>
+const shots = [
+  ['deep-feedback','反馈机位','看左下贝壳旁的小海扇，以及左后方海草旁的粉色大丛。手机视角按原反馈图复原。'],
+  ...[['shallow','浅水'],['deep','深水']].flatMap(([scene,title]) =>
+    [['near','近景'],['mid','中景'],['far','远景'],['play','跟随机位']].map(([id,label]) =>
+      [scene+'-'+id,title+' · '+label,id==='play' ? (scene==='deep'?'断柱阵':'珊瑚林')+'的竖屏游玩画面。'
+        : '画面中心为同一株粉色海扇，'+(scene==='deep'?'深水入口 entrance-shelf:101。':'浅水珊瑚林 small-coral-313。')])),
+  ['shallow-sponge','管状海绵','观察起伏的管口、内壁和暗色孔腔。'],
+  ['shallow-brain','脑珊瑚','观察橙色团块表面连续的脊线与沟槽。'],
+  ['shallow-tree','树枝珊瑚','观察青色珊瑚的侧枝和圆钝生长端。'],
+];
+const figure=document.querySelector('figure'), slider=document.querySelector('input');
+const byId=id=>document.getElementById(id);
+const buttons=shots.map(([key,title,caption])=>{
+  const button=document.createElement('button');
+  button.textContent=title;
+  button.onclick=()=>{
+    for(const item of buttons) item.setAttribute('aria-pressed',String(button===item));
+    figure.classList.toggle('phone',/feedback|play/.test(key));
+    byId('old').src=key+'-before.jpg';
+    byId('current').src=key+'-after.jpg';
+    byId('caption').textContent=caption;
+    slider.value=50;
+    slider.oninput();
+  };
+  document.querySelector('nav').append(button);
+  return button;
+});
+slider.oninput=()=>figure.style.setProperty('--split',slider.value+'%');
+byId('mode').onclick=()=>byId('mode').setAttribute('aria-pressed',String(figure.classList.toggle('slide')));
+buttons[0].click();
+if(innerWidth<760) byId('mode').click();
+</script>
+</html>

@@ -1,0 +1,62 @@
+{
+  "shallow": {
+    "placements": 115,
+    "lod0Delta": -5796,
+    "views": {
+      "near": {
+        "calls": 0,
+        "triangles": -1592
+      },
+      "mid": {
+        "calls": 0,
+        "triangles": -1804
+      },
+      "far": {
+        "calls": 0,
+        "triangles": -688
+      },
+      "sponge": {
+        "calls": 0,
+        "triangles": 1696
+      },
+      "brain": {
+        "calls": 0,
+        "triangles": -1888
+      },
+      "tree": {
+        "calls": 2,
+        "triangles": -18304
+      },
+      "play": {
+        "calls": 0,
+        "triangles": -4304
+      }
+    }
+  },
+  "deep": {
+    "placements": 128,
+    "lod0Delta": 8160,
+    "views": {
+      "near": {
+        "calls": 3,
+        "triangles": 4890
+      },
+      "mid": {
+        "calls": -1,
+        "triangles": 9306
+      },
+      "far": {
+        "calls": 2,
+        "triangles": 26670
+      },
+      "play": {
+        "calls": 2,
+        "triangles": 3792
+      },
+      "feedback": {
+        "calls": 2,
+        "triangles": 17008
+      }
+    }
+  }
+}
