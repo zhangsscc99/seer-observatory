@@ -15,11 +15,13 @@ import { chromium } from 'playwright';
 import { connectDevice } from './fps-webdriver.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-// A119 replaces the gravel in both scenes. Keep the old comparison
-// reproducible, including the A109 grade for the archived shallow scene.
+// Keep both archived looks available for same-camera comparisons. The
+// reference is a fixed renderer commit, independent of the working build.
 const visualBaselines = process.env.SEER_REGIONS_PRE_A119 === '1'
   ? { 'ocean-star': '84ad513', deep: '5682e49' }
-  : { 'ocean-star': 'aeb8b98', deep: 'aeb8b98' };
+  : process.env.SEER_REGIONS_PRE_A120 === '1'
+    ? { 'ocean-star': 'aeb8b98', deep: 'aeb8b98' }
+    : { 'ocean-star': '11631a7', deep: '11631a7' };
 // Keep the benchmark on the authored waypoints with the same Node support as the build.
 const { outputFiles: [layout] } = await build({
   stdin: {
@@ -57,7 +59,7 @@ function deepRegion(id, title, landmark, index = 0) {
   return { id, title, scene: 'deep', at: { x, z }, toward: route[index + 1] };
 }
 
-const regions = [
+export const regions = [
   { id: 'spawn', title: '出生点' },
   { id: 'coral-forest', title: '珊瑚林', at: BIOME_SPECS.north.waypoint, toward: [-6, -15] },
   { id: 'sand-plain', title: '沙原', at: BIOME_SPECS.south.waypoint, toward: [0.5, 31.5] },
@@ -145,7 +147,7 @@ async function place(page, region) {
   }, { polling: 100, timeout: 45000 });
 }
 
-function placePlayer({ at, toward }) {
+export function placePlayer({ at, toward }) {
   const { oceanStar, cam } = window.__seer;
   oceanStar.resetToSpawn(cam);
   if (!at) return;

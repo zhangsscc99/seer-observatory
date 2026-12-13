@@ -17,7 +17,7 @@ import { FAR_SHADOW_MIN_HEIGHT_M, INSTANCE_PASS_LAYER, type StaticInstanceBatch 
 import { buildExpanded360Horizon, buildRidgeBackdrop, type DistantBackdropMeta } from './assets/ocean-star/landmarks.ts';
 import { bakeRockCurvatureAttributes } from './assets/ocean-star/props.ts';
 import {
-  createDeepTerrainMaterial, createStratifiedRockMaterial, type OceanStarMaterials,
+  createDeepTerrainMaterial, createSmallCoralMaterials, createStratifiedRockMaterial, type OceanStarMaterials,
 } from './assets/ocean-star/materials.ts';
 import { registerSceneStreaming } from './assets/ocean-star/scene-stream-manifest.ts';
 import { buildSeabedProps, createSeabedBatch } from './assets/ocean-star/seabed-props.ts';
@@ -263,12 +263,15 @@ export async function buildDeepWaterScene(
   const props = new THREE.Group();
   props.name = 'deep-seabed-props';
   root.add(props);
-  buildSeabedProps(world, mats, must, cc0Shell, (name, geometry, material, items, options) => {
+  const reefTints = (['coral-pink', 'coral-purple', 'coral-orange', 'coral-blue'] as const)
+    .map(id => DEEP_REEF_CALIBRATION[id]!.tint!);
+  const deepMats = { ...mats, ...createSmallCoralMaterials(mats.shared, reefTints) };
+  buildSeabedProps(world, deepMats, must, cc0Shell, (name, geometry, material, items, options) => {
     const batch = createSeabedBatch(props, name, geometry, material, items, { geometryLod: true, ...options });
     if (batch) batches.set(batch.mesh, batch);
   }, (x, z, sx, sz = sx, yOffset, rotY, sediment) => contacts.push({ x, z, sx, sz, yOffset, rotY, sediment }));
   buildReef(landmarks, must, batches);
-  buildDeepAccents(landmarks, mats, batches, contacts);
+  buildDeepAccents(landmarks, deepMats, batches, contacts);
   for (const { pos, size, turn } of DEEP_WATER_LANDMARKS.reefAssets) {
     contacts.push({ x: pos.x, z: pos.z, sx: size.x * 1.22, sz: size.z * 1.22, rotY: turn });
   }

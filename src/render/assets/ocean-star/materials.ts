@@ -436,6 +436,7 @@ export interface GenshinStylizeOptions {
   rimPower?: number;
   coolShadowStrength?: number;
   specStrength?: number;
+  sssStrength?: number;
   subsurfaceStrength?: number;
   iridescenceStrength?: number;
   translucencyStrength?: number;
@@ -750,7 +751,7 @@ export function stylizeGenshinToon(
   }
 
   const sssStrength =
-    opts.colorCategory === 'coral' ? 0.44 : opts.colorCategory === 'seagrass' ? 0.42 : 0.0;
+    opts.colorCategory === 'coral' ? (opts.sssStrength ?? 0.44) : opts.colorCategory === 'seagrass' ? 0.42 : 0.0;
   const sssColorHex =
     opts.colorCategory === 'coral'
       ? clampRgbHexSaturation(opts.rimColor ?? 0xf2b090, Math.min(maxSat, 0.45))
@@ -3614,6 +3615,70 @@ function createAlgaeRibbonMaterial(shared: GenshinSharedUniforms): THREE.ShaderM
   });
 }
 
+// Four broad bands with rounded shoulders. Keep this ramp separate from the
+// sharper three-band shading on rocks, grass and shells.
+export function createSmallCoralMaterials(shared: GenshinSharedUniforms, reefTints?: readonly number[]) {
+  const ramp = new Uint8Array(64);
+  for (let i = 0; i < ramp.length; i++) {
+    const t = i / (ramp.length - 1);
+    const { smoothstep } = THREE.MathUtils;
+    ramp[i] = Math.round(255 * (0.34 + 0.22 * smoothstep(t, 0.12, 0.35)
+      + 0.23 * smoothstep(t, 0.38, 0.62) + 0.21 * smoothstep(t, 0.67, 0.94)));
+  }
+  const gradientMap = new THREE.DataTexture(ramp, ramp.length, 1, THREE.RedFormat);
+  gradientMap.minFilter = gradientMap.magFilter = THREE.LinearFilter;
+  gradientMap.needsUpdate = true;
+
+  const make = (variant: number, base: number, rimColor: number) => {
+    const color = new THREE.Color(base);
+    if (reefTints) color.lerp(new THREE.Color(reefTints[variant]), 0.36);
+    else color.multiplyScalar(0.68); // Leave headroom for the warm caustics on the lagoon floor.
+    const brain = variant === 2;
+    const mat = stylizeGenshinToon(new THREE.MeshToonMaterial({ color, gradientMap, vertexColors: true }), shared, {
+      materialClass: 'coral', colorCategory: 'coral', maxSaturation: reefTints ? 0.35 : 0.43,
+      rimColor, rimStrength: 0.11, coolShadowStrength: 0.34, roughness: 0.42,
+      specStrength: 0.14, wetSpec: 0.10, sssStrength: reefTints ? 0.11 : 0.19,
+      depthCyanShift: reefTints ? 0.24 : 0.14, sway: brain ? 0 : 0.012, coralBreath: true,
+    });
+    const key = mat.customProgramCacheKey();
+    const compile = mat.onBeforeCompile.bind(mat);
+    mat.customProgramCacheKey = () => key + (brain ? '-brain' : '-polyps');
+    mat.onBeforeCompile = (shader, renderer) => {
+      compile(shader, renderer);
+      shader.vertexShader = 'attribute vec3 coralSurface; varying vec3 vCoral;\n' +
+        shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCoral = coralSurface;');
+      // Sample in undeformed local coordinates so relief follows the current.
+      // Fade out before a pore spans fewer than two pixels.
+      const relief = brain ? /* glsl */ `
+        vec3 p = normalize(vCoral);
+        vec3 q = p * vec3(10.,9.,10.) + vec3(2.*sin(4.*p.z), 1.6*cos(5.*p.x), 2.*sin(4.*p.y));
+        float valley = abs(dot(sin(q),cos(q.yzx)));
+        float detail = 1. - smoothstep(0.24, 0.86, length(fwidth(q)));
+        float ridge = smoothstep(0.03,0.49,valley);
+        float lip = 1. - smoothstep(0.06,0.29,abs(valley-0.55));
+        diffuseColor.rgb *= 1. + detail * (0.17*lip - 0.53*(1.-ridge));
+      ` : /* glsl */ `
+        vec3 p = vCoral * 22.;
+        p += 0.21 * sin(1.9*p.zxy + 0.4*p.yzx) + 0.13 * cos(2.1*p.yzx);
+        float detail = 1. - smoothstep(0.13,0.40,length(fwidth(p)));
+        float d = length(fract(p)-0.5);
+        float pit = 1. - smoothstep(0.095,0.235,d);
+        float lip = 1. - smoothstep(0.035,0.105,abs(d-0.245));
+        diffuseColor.rgb *= 1. + detail * (0.28*lip - 0.49*pit);
+      `;
+      shader.fragmentShader = 'varying vec3 vCoral;\n' +
+        shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + relief);
+    };
+    return mat;
+  };
+  return {
+    smallCoralPink: make(0, 0xd58fb2, 0xffd0de),
+    smallCoralPurple: make(1, 0x9e89d6, 0xe6ccf8),
+    smallCoralOrange: make(2, 0xdf9c65, 0xffdcb6),
+    smallCoralCyan: make(3, 0x66b6ca, 0xbceef8),
+  };
+}
+
 export function getOceanStarMaterials(): OceanStarMaterials {
   if (cached) return cached;
 
@@ -4075,78 +4140,7 @@ export function getOceanStarMaterials(): OceanStarMaterials {
         depthCyanShift: 0.10,
       },
     ),
-    smallCoralPink: stylizeGenshinToon(
-      new THREE.MeshToonMaterial({
-        color: 0xf47da4,
-        gradientMap: grad,
-        vertexColors: true,
-      }),
-      shared,
-      {
-        materialClass: 'coral',
-        colorCategory: 'coral',
-        rimColor: 0xffd0de,
-        rimStrength: 0.16,
-        coolShadowStrength: 0.38,
-        specStrength: 0.07,
-        sway: 0.022,
-        coralBreath: true,
-      },
-    ),
-    smallCoralPurple: stylizeGenshinToon(
-      new THREE.MeshToonMaterial({
-        color: 0xbc82e6,
-        gradientMap: grad,
-        vertexColors: true,
-      }),
-      shared,
-      {
-        materialClass: 'coral',
-        colorCategory: 'coral',
-        rimColor: 0xe6ccf8,
-        rimStrength: 0.16,
-        coolShadowStrength: 0.40,
-        specStrength: 0.07,
-        sway: 0.022,
-        coralBreath: true,
-      },
-    ),
-    smallCoralOrange: stylizeGenshinToon(
-      new THREE.MeshToonMaterial({
-        color: 0xf69852,
-        gradientMap: grad,
-        vertexColors: true,
-      }),
-      shared,
-      {
-        materialClass: 'coral',
-        colorCategory: 'coral',
-        rimColor: 0xffdcb6,
-        rimStrength: 0.16,
-        coolShadowStrength: 0.34,
-        specStrength: 0.07,
-        sway: 0.02,
-        coralBreath: true,
-      },
-    ),
-    smallCoralCyan: stylizeGenshinToon(
-      new THREE.MeshToonMaterial({
-        color: 0x5ec6dc,
-        gradientMap: grad,
-        vertexColors: true,
-      }),
-      shared,
-      {
-        materialClass: 'coral',
-        colorCategory: 'coral',
-        rimColor: 0xbceef8,
-        rimStrength: 0.16,
-        coolShadowStrength: 0.36,
-        specStrength: 0.08,
-        sway: 0.018,
-        coralBreath: true,
-      },
-    ),
+    ...createSmallCoralMaterials(shared),
     // A38 ③ Shell class preset material (low-roughness pearlescent nacre iridescence + sharp wet glint, A40 low-sat)
     shell: stylizeGenshinToon(
       new THREE.MeshToonMaterial({

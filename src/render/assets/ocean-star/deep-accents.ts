@@ -9,7 +9,7 @@ import type { RadialContactSpec } from './contactShadow.ts';
 import type { StaticInstanceBatch } from './instanceVisibility.ts';
 import type { OceanStarMaterials } from './materials.ts';
 import { createSmallCoralGeometry } from './props.ts';
-import { createSeabedBatch } from './seabed-props.ts';
+import { coralLod, createSeabedBatch } from './seabed-props.ts';
 
 export function crystalGeometry(blue: boolean): THREE.BufferGeometry {
   const positions: number[] = [];
@@ -109,11 +109,14 @@ export function buildDeepAccents(
 ): void {
   function add(
     name: string, geometry: THREE.BufferGeometry, material: THREE.Material, placements: readonly DeepDecoration[],
-    { geometryLod = true, castShadow = false } = {},
+    { geometryLod = true, castShadow = false, coral = false } = {},
   ) {
     const batch = createSeabedBatch(root, name, geometry, material, placements.map(({ pos, scale, turn }) => ({
       ...pos, sx: scale.x, sy: scale.y, sz: scale.z, rotY: turn,
-    })), { geometryLod: geometryLod ? true : undefined, castShadow, receiveShadow: true, mainOnly: !castShadow });
+    })), {
+      geometryLod: geometryLod ? true : undefined, castShadow, receiveShadow: true, mainOnly: !castShadow,
+      ...(coral ? coralLod(true) : {}),
+    });
     if (batch) batches.set(batch.mesh, batch);
     for (const { pos, scale, turn } of placements) {
       if (pos.y - deepTerrainHeightAt(pos.x, pos.z) < 0.4) {
@@ -130,11 +133,11 @@ export function buildDeepAccents(
       emissive: blue ? 0x239dff : 0xd99324, emissiveIntensity: blue ? 0.22 : 0.075,
     }), DEEP_ACCENTS.filter((spot) => spot.kind === kind), { geometryLod: false, castShadow: true });
   }
-  for (const [variant, kind, color] of [[0, 'pink-coral', 0xff72bf], [1, 'purple-coral', 0xcd81fb]] as const) {
-    add(`deep-${kind}-clusters`, createSmallCoralGeometry(variant), new THREE.MeshToonMaterial({
-      gradientMap: mats.gradientMap, vertexColors: true, color,
-      emissive: color, emissiveIntensity: variant === 0 ? 0.14 : 0.20,
-    }), DEEP_ACCENTS.filter((spot) => spot.kind === kind), { castShadow: true });
+  for (const [variant, kind, material] of [
+    [0, 'pink-coral', mats.smallCoralPink], [1, 'purple-coral', mats.smallCoralPurple],
+  ] as const) {
+    add(`deep-${kind}-clusters`, createSmallCoralGeometry(variant), material,
+      DEEP_ACCENTS.filter((spot) => spot.kind === kind), { castShadow: true, coral: true });
   }
 
   add('deep-plate-corals', plateGeometry(), new THREE.MeshToonMaterial({

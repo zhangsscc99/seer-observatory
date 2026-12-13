@@ -18,6 +18,7 @@ export class InstanceView {
   private coordinateSystem?: THREE.CoordinateSystem;
   private reversedDepth = false;
   private pixelScale = 0;
+  private focalPixels = 0;
   private near = 0;
   private perspective = false;
   private clip: THREE.Plane | null = null;
@@ -50,6 +51,7 @@ export class InstanceView {
     const projectionY = Math.hypot(p[1], p[5]);
     const gainX = this.perspective ? Math.hypot(projectionX, 1) : projectionX;
     const gainY = this.perspective ? Math.hypot(projectionY, 1) : projectionY;
+    this.focalPixels = 0.5 * height * projectionY;
     this.pixelScale = Math.max(width * gainX, height * gainY) * 0.5;
     this.near = camera.near;
     this.clip = clip ? this.clipPlane.copy(clip) : null;
@@ -69,6 +71,17 @@ export class InstanceView {
   intersectsSphere(sphere: THREE.Sphere): boolean {
     return (!this.clip || this.clip.distanceToPoint(sphere.center) >= -sphere.radius) &&
       this.frustum.intersectsSphere(sphere);
+  }
+
+  // Approximate an upright ornament by its height at the centre of its
+  // bounds. Unlike the LOD error bound this does not inflate towards corners.
+  projectedHeight(box: THREE.Box3): number {
+    const pixels = (box.max.y - box.min.y) * this.focalPixels;
+    if (!this.perspective) return pixels;
+    const m = this.worldToCamera.elements;
+    const depth = -0.5 * (m[2] * (box.min.x + box.max.x) + m[6] * (box.min.y + box.max.y)
+      + m[10] * (box.min.z + box.max.z)) - m[14];
+    return pixels / Math.max(this.near, depth);
   }
 
   pixelsPerUnit(box: THREE.Box3): number {
@@ -107,6 +120,7 @@ interface PassLevel {
 interface BatchPass {
   levels: PassLevel[];
   previous: Uint8Array;
+  undersized?: Uint8Array;
   locked: number[];
   view?: InstanceView;
   revision?: number;
@@ -123,6 +137,9 @@ interface InstanceCell {
 
 interface StaticBatchOptions {
   maxDistance?: number;
+  minPixels?: number;
+  lodDrawLimit?: 1 | 2;
+  lodPixelRatio?: number;
   lods?: GeometryLods;
   mainOnly?: boolean;
   params?: THREE.InstancedBufferAttribute;
@@ -139,6 +156,9 @@ export const FAR_SHADOW_MIN_HEIGHT_M = 1.25;
 export class StaticInstanceBatch {
   readonly totalCount: number;
   private readonly maxDistance: number;
+  private readonly minPixels: number;
+  private readonly lodDrawLimit?: 1 | 2;
+  private readonly lodPixelRatio: number;
   private readonly lods?: GeometryLods;
   private readonly matrices: THREE.Matrix4[];
   private readonly bounds: THREE.Box3[];
@@ -157,9 +177,13 @@ export class StaticInstanceBatch {
   constructor(
     readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>,
     parent: THREE.Group,
-    { maxDistance = Infinity, lods, mainOnly = false, params, battleFade = false }: StaticBatchOptions = {},
+    { maxDistance = Infinity, minPixels = 0, lodDrawLimit, lodPixelRatio = 1,
+      lods, mainOnly = false, params, battleFade = false }: StaticBatchOptions = {},
   ) {
     this.maxDistance = maxDistance;
+    this.minPixels = minPixels;
+    this.lodDrawLimit = lodDrawLimit;
+    this.lodPixelRatio = lodPixelRatio;
     this.lods = lods;
     this.totalCount = mesh.count;
     this.material = mesh.material;
@@ -233,6 +257,7 @@ export class StaticInstanceBatch {
       });
       this.passes[pass] = {
         levels, previous: new Uint8Array(this.totalCount), locked: [],
+        undersized: minPixels && !shadowPass ? new Uint8Array(this.totalCount) : undefined,
         eye: new THREE.Vector3(), player: new THREE.Vector3(), scale: 0, active: false,
       };
     }
@@ -270,18 +295,40 @@ export class StaticInstanceBatch {
           const distance = bounds.distanceToPoint(mainEye);
           if (distance > range) continue;
 
+          if (state.undersized) {
+            // Hide below the cutoff, require one extra pixel to reappear.
+            const small = view.projectedHeight(bounds) < this.minPixels + state.undersized[id];
+            state.undersized[id] = small ? 1 : 0;
+            if (small) continue;
+          }
+
           let level: LodLevel = 0;
           if (this.lods) {
             if (distance <= NEAR_LOD0_M || bounds.distanceToPoint(player) <= PLAYER_LOD0_M) {
               state.locked.push(id);
             } else {
-              const pixelsPerUnit = view.pixelsPerUnit(bounds) * this.scales[id] * scale;
+              const pixelsPerUnit = view.pixelsPerUnit(bounds) * this.scales[id] * scale * this.lodPixelRatio;
               level = selectGeometryLevel(state.previous[id] as LodLevel, this.lods, pixelsPerUnit);
             }
             state.previous[id] = level;
           }
           state.levels[level].next.push(id);
         }
+      }
+    }
+    // For small populations another draw can cost more than a few extra
+    // triangles. Only promote coarser members, keeping the error bound and
+    // each instance's own hysteresis history intact.
+    if (this.lodDrawLimit && state.levels.length === 3) {
+      const [near, mid, far] = state.levels;
+      const limit = pass === 'reflection' ? 1 : this.lodDrawLimit;
+      if (mid.next.length && (limit === 1 || near.next.length)) {
+        mid.next.push(...far.next);
+        far.next.length = 0;
+      }
+      if (limit === 1 && near.next.length) {
+        near.next.push(...mid.next, ...far.next);
+        mid.next.length = far.next.length = 0;
       }
     }
     let changed = false;

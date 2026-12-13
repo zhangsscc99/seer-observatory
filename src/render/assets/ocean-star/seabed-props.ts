@@ -27,9 +27,18 @@ export interface SeabedBatchOptions {
   castShadow?: boolean;
   receiveShadow?: boolean;
   lodDist?: number;
+  minPixels?: number;
+  lodDrawLimit?: 1 | 2;
+  lodPixelRatio?: number;
   geometryLod?: true | GeometryLods;
   mainOnly?: boolean;
   battleFade?: boolean;
+}
+
+// Bright rims against the lagoon floor need a tighter error bound than
+// the same shapes behind the canyon's denser fog. Both remain subpixel.
+export function coralLod(deep: boolean): SeabedBatchOptions {
+  return { geometryLod: true, minPixels: 6, lodPixelRatio: deep ? 1.35 : 2.2 };
 }
 
 export function buildInstancedFromTransforms(
@@ -69,6 +78,9 @@ export function createSeabedBatch(
   root.add(mesh);
   return new StaticInstanceBatch(mesh, root, {
     maxDistance: opts.lodDist,
+    minPixels: opts.minPixels,
+    lodDrawLimit: opts.lodDrawLimit,
+    lodPixelRatio: opts.lodPixelRatio,
     lods: opts.geometryLod === true ? buildGeometryLods(geo) : opts.geometryLod,
     mainOnly: opts.mainOnly,
     battleFade: opts.battleFade,
@@ -417,16 +429,17 @@ export function buildSeabedProps(
         y: p.pos.y,
         z: p.pos.z,
         rotY: p.rotY,
-        sx: p.scale.x * 0.34,
-        sy: p.scale.y * 0.32,
-        sz: p.scale.z * 0.34,
+        sx: p.scale.x * 2.6,
+        sy: p.scale.y * 2.1,
+        sz: p.scale.z * 2.1,
       }));
       addInstancedBatch(
         'far-horizon-corals-instanced',
-        buildLandmarkSilhouetteGeometry('coral-forest'),
-        mats.distantSilhouette,
+        createSmallCoralGeometry(3),
+        mats.smallCoralCyan,
         transforms,
-        { castShadow: false, receiveShadow: false, lodDist: 175, battleFade: false },
+        { castShadow: false, receiveShadow: false, lodDist: 175, lodDrawLimit: 1, battleFade: false,
+          ...coralLod(world.id === 'deep') },
       );
     }
     const farKelp = byKindFar('seagrass-blade');
@@ -549,6 +562,8 @@ export function buildSeabedProps(
         castShadow: false,
         receiveShadow: true,
         lodDist: 42,
+        ...coralLod(world.id === 'deep'),
+        lodDrawLimit: list.length <= 16 ? 1 : 2,
       });
       for (const p of list) {
         if (p.tier === 'near') addContactShadow(p.pos.x, p.pos.z, p.scale.x * 1.15, p.scale.z * 1.15, 0.018, p.rotY);
