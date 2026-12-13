@@ -47,7 +47,7 @@
   border-radius: 16px;
 }
 
-.os-battle-card[data-side='beier'] {
+.os-battle-card[data-side='enemy'] {
   flex-direction: row-reverse;
   justify-self: end;
   text-align: right;
@@ -79,7 +79,7 @@
   white-space: nowrap;
 }
 
-[data-side='beier'] .os-battle-name {
+[data-side='enemy'] .os-battle-name {
   flex-direction: row-reverse;
 }
 
@@ -120,12 +120,12 @@
   transition: transform 240ms ease-out;
 }
 
-[data-side='beier'] .os-battle-track span {
+[data-side='enemy'] .os-battle-track span {
   background: linear-gradient(90deg, #ffe9c7, #f8c995);
   transform-origin: right;
 }
 
-[data-side='beier'] .os-battle-track[data-low] span {
+[data-side='enemy'] .os-battle-track[data-low] span {
   background: #ffd5a7;
 }
 

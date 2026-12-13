@@ -4,6 +4,23 @@ import {
   type OceanStarWorld, type Vec3,
 } from './ocean-star.ts';
 import { angleDelta, clamp, damp, mulberry32 } from './rng.ts';
+import type { WildEncounter } from './inventory.ts';
+
+export interface WildPetMotion {
+  readonly home: { readonly height: number };
+  readonly radius: number;
+  readonly position: Vec3;
+  readonly heading: number;
+  readonly pitch: number;
+  readonly roll: number;
+  readonly tuck: number;
+  update(hero: Vec3, dt: number, world: OceanStarWorld, obstacles: readonly CameraObstacleVolume[],
+    neighbors: readonly WildPetMotion[], companion?: Vec3): void;
+}
+
+export interface WildPet extends WildEncounter {
+  readonly motion: WildPetMotion;
+}
 
 export const COMPANION = {
   height: 0.78,
@@ -297,8 +314,9 @@ export function buildBeierHomes(world: OceanStarWorld, obstacles: readonly Camer
   return homes;
 }
 
-export class BeierMotion {
+export class BeierMotion implements WildPetMotion {
   readonly home: BeierHome;
+  readonly radius = BEIER.radius;
   readonly position: Vec3;
   heading: number;
   pitch = 0;
@@ -319,7 +337,7 @@ export class BeierMotion {
 
   update(
     hero: Vec3, dt: number, world: OceanStarWorld, obstacles: readonly CameraObstacleVolume[],
-    neighbors: readonly BeierMotion[], companion?: Vec3,
+    neighbors: readonly WildPetMotion[], companion?: Vec3,
   ): void {
     if (dt <= 0) return;
     const pet = this.position;

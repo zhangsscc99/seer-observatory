@@ -63,7 +63,7 @@ function read(ms) {
   const poses = oceanStar.pets.battleBodies().flatMap(body => body.matrixWorld.elements);
   const { hp, hit } = battle.session.rounds;
   return [ms, camera.fov, ...camera.matrixWorld.elements, ...camera.projectionMatrix.elements,
-    ...poses, hp.beier, hit?.damage, fx.motion?.phase, fx.motion?.hitstop];
+    ...poses, hp.enemy ?? hp.beier, hit?.damage, fx.motion?.phase, fx.motion?.hitstop];
 }
 
 try {

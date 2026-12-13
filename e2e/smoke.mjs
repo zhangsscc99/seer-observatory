@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import { measurePassVisibility } from '../scripts/instance-lod-metrics.mjs';
 import { verifyDemoSession } from './demo-session.mjs';
 import { verifyInventory } from './inventory.mjs';
+import { verifyLiyayu } from './liyayu.mjs';
 import { verifyRoster } from './roster.mjs';
 import { verifyOceanStarBattle } from './ocean-star-battle.mjs';
 import { verifyBattleEffects } from './ocean-star-battle-vfx.mjs';
@@ -2253,7 +2254,7 @@ try {
     step('A110 star map, locked nodes, portrait layout, contrast, input suspension and scene travel');
     const { shallow, deep, storageKeys } = await verifyDemoSession(browser, qsUrl,
       process.env.SEER_DEMO_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a84') : undefined);
-    step(`A84 ${shallow.wildCount} wild Beier and ${deep.pickupCount} pickups, same poses over two refreshes and in isolated contexts, ` +
+    step(`A84 ${shallow.wildCount} wild Beier, ${deep.wildCount} wild Liyayu and ${deep.pickupCount} pickups, same spawn poses over two refreshes and in isolated contexts, ` +
       'initial stock and codex, preferences-only game storage');
     step(`A84 wild-coordinate SHA-256 ${shallow.coordinates}`);
     step(`A84 entity SHA-256 shallow ${shallow.entities} deep ${deep.entities}`);
@@ -2261,6 +2262,10 @@ try {
     const roster = await verifyRoster(browser, qsUrl,
       process.env.SEER_ROSTER_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a90') : undefined);
     step(`A90 ${roster.captured} unique captures, ${roster.team} party slots, individual detail, rename, lead, release, full-party replacement, codex and refresh`);
+    const liyayu = await verifyLiyayu(browser, qsUrl,
+      process.env.SEER_A115_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a115') : undefined);
+    step(`A115 ${liyayu.count} deep-water Liyayu, ${liyayu.asset.bytes} B Meshopt GLB / ${liyayu.asset.triangles} tris per model, ` +
+      `+${liyayu.calls} calls / +${liyayu.triangles} tris, ${liyayu.checkedFrames} textured frames, touch battle and capture into party and codex`);
   } finally {
     await browser.close().catch(() => {});
   }

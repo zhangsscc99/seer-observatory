@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import beierUrl from '../../assets-src/models/pets/beier.glb?url';
 import yanhuohouUrl from '../../assets-src/models/pets/yanhuohou.glb?url';
 import type { PetId } from '../game/inventory.ts';
+import { petModelFrontYaw, petModelUrl } from './assets/ocean-star/glb-loader.ts';
 
-const modelUrls: Record<PetId, string> = { yanhuohou: yanhuohouUrl, beier: beierUrl };
+const modelUrls: Record<PetId, string> = { yanhuohou: yanhuohouUrl, beier: beierUrl, liyayu: petModelUrl('liyayu') };
 // Align the faces of the source meshes to the camera on +Z.
-const frontYaw: Record<PetId, number> = { yanhuohou: -1.27, beier: -1.23 };
+const frontYaw: Record<PetId, number> = { yanhuohou: -1.27, beier: -1.23, liyayu: petModelFrontYaw('liyayu') };
 const frameMargin = 0.10;
 const yawPerPixel = THREE.MathUtils.degToRad(1.2);
 const pitchPerPixel = THREE.MathUtils.degToRad(0.4);
@@ -39,7 +41,7 @@ export class PetPreview {
   private readonly camera = new THREE.PerspectiveCamera(32, 1, 0.1, 20);
   private readonly renderer: THREE.WebGLRenderer;
   private readonly pivot = new THREE.Group();
-  private readonly loader = new GLTFLoader();
+  private readonly loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   private readonly models = new Map<PetId, Promise<PreviewModel>>();
   private readonly drawingSize = new THREE.Vector2();
   private readonly host: HTMLElement;

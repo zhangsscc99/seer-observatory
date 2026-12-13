@@ -106,7 +106,7 @@ post.setHooks({
   getFocusDistance: (camRef) => oceanStar.getFocusTargetDistance(camRef),
   renderOverlay(rendererRef, camRef, depth) {
     if (battle.active) return battle.renderCapture(rendererRef, camRef);
-    if (oceanStar.sceneId !== deepSceneId) return oceanStar.pets.nameplates?.render(rendererRef, camRef, depth);
+    return oceanStar.pets.nameplates?.render(rendererRef, camRef, depth);
   },
 });
 oceanStar.applyQualityTier(initialQuality);
@@ -162,7 +162,7 @@ const starMap = new StarMap(hud.touchPad.topCluster, {
 const canExplore = () => isReady && !inventoryPanel.isOpen && !starMap.isOpen;
 const battle = new OceanStarBattle({
   mount: hudMount, canvas, camera, oceanStar, post, inventory, controls, sfx,
-  canStart: () => canExplore() && oceanStar.sceneId === OCEAN_STAR.id,
+  canStart: canExplore,
   onExit(outcome, viewPet) {
     oceanStar.pets.setCompanion(inventory.lead);
     if (viewPet) inventoryPanel.openPet(viewPet);
@@ -170,7 +170,10 @@ const battle = new OceanStarBattle({
   },
 });
 
-window.addEventListener('ocean-star:scene-change', () => oceanStar.deepPickups?.updateCollected(inventory.snapshot.scans));
+window.addEventListener('ocean-star:scene-change', () => {
+  oceanStar.deepPickups?.updateCollected(inventory.snapshot.scans);
+  oceanStar.pets.setCompanion(inventory.lead);
+});
 inventory.subscribe(({ scans }) => {
   oceanStar.deepPickups?.updateCollected(scans);
   if (!battle.active) oceanStar.pets.setCompanion(inventory.lead);
@@ -185,16 +188,16 @@ controls.surfaceTargets = {
     const touch = event.pointerType !== 'mouse';
     const pickup = oceanStar.pickDeepPickup(camera, pointer, rect.height, touch);
     if (pickup !== undefined) return { kind: 'pickup', index: pickup };
-    const beier = oceanStar.pickBeier(camera, pointer, rect.height, touch);
-    if (beier !== undefined) return { kind: 'beier', index: beier };
+    const wild = oceanStar.pickWildPet(camera, pointer, rect.height, touch);
+    if (wild !== undefined) return { kind: 'wild-pet', index: wild };
   },
   highlight(target, pressed) {
-    oceanStar.pets.highlightBeier(target?.kind === 'beier' ? target.index : undefined, pressed);
+    oceanStar.pets.highlightWildPet(target?.kind === 'wild-pet' ? target.index : undefined, pressed);
     oceanStar.deepPickups?.highlight(target?.kind === 'pickup' ? target.index : undefined, pressed);
   },
   activate(target) {
     if (!canExplore() || battle.active) return;
-    if (target.kind === 'beier') {
+    if (target.kind === 'wild-pet') {
       if (inventory.lead) battle.start(target.index);
       else hud.showToast('需要一只随行精灵才能战斗');
       return;

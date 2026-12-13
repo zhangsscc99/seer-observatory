@@ -1,20 +1,14 @@
 import './battle.css';
-import playerPortrait from '../../../assets-src/models/pets/yanhuohou-preview.png?url';
-import beierPortrait from '../../../assets-src/models/pets/beier-preview.png?url';
 import {
-  BATTLE_HP, captureRate,
-  type BattleCommand, type BattleHit, type BattleSide, type BeierBattle,
+  captureRate, type BattleCommand, type BattleHit, type BattleSide, type WildBattle,
 } from '../../game/ocean-star-battle.ts';
 import { BATTLE_POTIONS, CAPSULES, PARTY_CAPACITY, PET_SPECIES, petName,
-  type BattlePotionId, type CapsuleId, type OwnedPet, type PetInstanceId } from '../../game/inventory.ts';
+  type BattlePotionId, type CapsuleId, type OwnedPet, type PetId, type PetInstanceId } from '../../game/inventory.ts';
 import { CAPSULE_IMAGES } from '../../render/capture-capsule.ts';
 import { iconCheck, iconCompass, iconExit, iconPulse, inventoryIcon } from './icons.ts';
+import { PET_PORTRAITS } from './pet-portraits.ts';
 
-const SIDES = {
-  player: { ...PET_SPECIES.yanhuohou, portrait: playerPortrait },
-  beier: { ...PET_SPECIES.beier, portrait: beierPortrait },
-};
-const SKILLS = SIDES.player.skills;
+const SKILL_SLOTS = PET_SPECIES.yanhuohou.skills.map((_, slot) => slot);
 const POTIONS = Object.keys(BATTLE_POTIONS) as BattlePotionId[];
 const CAPSULE_IDS = Object.keys(CAPSULES) as CapsuleId[];
 const BUTTON = 'os-btn os-battle-choice';
@@ -32,12 +26,11 @@ type CommandPanel = (typeof COMMANDS)[number]['panel'];
 type Panel = 'commands' | CommandPanel;
 
 function combatant(side: BattleSide): string {
-  const { name, starter, portrait } = SIDES[side];
   return `<div class="os-battle-card os-glass" data-side="${side}">
-    <img class="os-battle-avatar" src="${portrait}" alt="${name}头像" draggable="false" width="48" height="48">
+    <img class="os-battle-avatar" alt="" draggable="false" width="48" height="48">
     <div class="os-battle-vitals">
-      <div class="os-battle-name"><strong>${name}</strong><span data-level>LV ${starter.level}</span></div>
-      <div class="os-battle-track" role="progressbar" aria-label="${name}体力" aria-valuemin="0" aria-valuemax="${BATTLE_HP[side]}">
+      <div class="os-battle-name"><strong></strong><span data-level></span></div>
+      <div class="os-battle-track" role="progressbar" aria-valuemin="0">
         <span></span>
       </div>
       <span data-hp></span>
@@ -75,7 +68,7 @@ export class BattleHud {
   private readonly flash: HTMLElement;
   private movesHighlight?: Animation;
   private actionFade?: { animations: Animation[]; listeners: AbortController };
-  private state?: BeierBattle['snapshot'];
+  private state?: WildBattle['snapshot'];
   private player!: OwnedPet;
   private resultPet?: PetInstanceId;
   private panel: Panel = 'commands';
@@ -87,9 +80,8 @@ export class BattleHud {
     finish: (pet?: PetInstanceId) => void, resolveCapture: (id: PetInstanceId) => void) {
     this.root.id = 'osBattle';
     this.root.tabIndex = -1;
-    this.root.setAttribute('aria-label', '贝尔对战');
     this.root.innerHTML = `
-      <header class="os-battle-header">${combatant('player')}${combatant('beier')}</header>
+      <header class="os-battle-header">${combatant('player')}${combatant('enemy')}</header>
       <div class="os-battle-damage" aria-hidden="true" hidden></div>
       <div class="os-battle-capsule-flash" aria-hidden="true" hidden></div>
       <div class="os-battle-panels os-glass">
@@ -104,10 +96,10 @@ export class BattleHud {
           aria-labelledby="osBattleSkillsTitle" tabindex="-1">
           <h2 class="os-battle-column-title" id="osBattleSkillsTitle">招式</h2>
           <div class="os-battle-skills">
-            ${SKILLS.map(({ name, power, pp }, slot) => `
+            ${SKILL_SLOTS.map((slot) => `
               <button type="button" class="${BUTTON}" data-skill="${slot}" disabled>
-                <strong>${name}</strong>
-                <small><span data-power>威力 ${power}</span><span data-pp>PP ${pp}/${pp}</span><span data-skill-reason hidden></span></small>
+                <strong></strong>
+                <small><span data-power></span><span data-pp></span><span data-skill-reason hidden></span></small>
               </button>`).join('')}
           </div>
         </section>
@@ -165,7 +157,7 @@ export class BattleHud {
         </div>
       </div>
       <section class="os-battle-result os-glass" aria-labelledby="osBattleResultTitle" hidden>
-        <img src="${beierPortrait}" width="82" height="82" draggable="false" alt="">
+        <img width="82" height="82" draggable="false" alt="">
         <h2 id="osBattleResultTitle"></h2>
         <p class="os-battle-result-meta" hidden></p>
         <p id="osBattleResultStatus" role="status"></p>
@@ -214,7 +206,7 @@ export class BattleHud {
       button.addEventListener('click', () => this.open(panel, button));
       return button;
     });
-    this.skills = SKILLS.map((_, slot) => {
+    this.skills = SKILL_SLOTS.map((slot) => {
       const button = find<HTMLButtonElement>(`[data-skill="${slot}"]`);
       button.addEventListener('click', () => choose({ kind: 'skill', slot }));
       return button;
@@ -299,8 +291,8 @@ export class BattleHud {
     (this.trigger && !this.trigger.disabled ? this.trigger : this.root).focus({ preventScroll: true });
   }
 
-  private updateSkills({ canChoose, action, pp }: BeierBattle['snapshot']): void {
-    const turnReason = canChoose ? '' : action?.actor === 'beier' ? '敌方回合' : '动画播放中';
+  private updateSkills({ canChoose, action, pp }: WildBattle['snapshot']): void {
+    const turnReason = canChoose ? '' : action?.actor === 'enemy' ? '敌方回合' : '动画播放中';
     this.skills.forEach((button, slot) => {
       const reason = turnReason || (pp[slot] === 0 ? 'PP 为 0' : '');
       const note = button.querySelector<HTMLElement>('[data-skill-reason]')!;
@@ -315,18 +307,24 @@ export class BattleHud {
     return this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight <= 4;
   }
 
-  begin(player: OwnedPet): void {
+  private setCombatant(side: BattleSide, name: string, level: number, species: PetId): void {
+    const card = this.root.querySelector(`[data-side="${side}"]`)!;
+    card.querySelector('strong')!.textContent = name;
+    card.querySelector('[data-level]')!.textContent = `LV ${level}`;
+    const portrait = card.querySelector('img')!;
+    portrait.src = PET_PORTRAITS[species];
+    portrait.alt = `${name}头像`;
+    card.querySelector('[role="progressbar"]')!.setAttribute('aria-label', `${name}体力`);
+  }
+
+  begin(player: OwnedPet, enemy: WildBattle['enemy']): void {
     this.player = player;
     this.mount.querySelector<HTMLElement>('.os-quality-panel:popover-open')?.hidePopover();
     this.mount.classList.add('os-battle-active');
-    const card = this.root.querySelector('[data-side="player"]')!;
-    const name = petName(player);
-    card.querySelector('strong')!.textContent = name;
-    card.querySelector('[data-level]')!.textContent = `LV ${player.level}`;
-    const portrait = card.querySelector('img')!;
-    portrait.src = player.species === 'beier' ? beierPortrait : playerPortrait;
-    portrait.alt = `${name}头像`;
-    card.querySelector('[role="progressbar"]')!.setAttribute('aria-label', `${name}体力`);
+    this.root.setAttribute('aria-label', `${enemy.name}对战`);
+    this.setCombatant('player', petName(player), player.level, player.species);
+    this.setCombatant('enemy', enemy.name, enemy.level, enemy.species);
+    this.result.querySelector('img')!.src = PET_PORTRAITS[enemy.species];
     this.skills.forEach((button, slot) => {
       const { name, power } = player.skills[slot];
       button.querySelector('strong')!.textContent = name;
@@ -388,9 +386,9 @@ export class BattleHud {
     this.actionUi.forEach((element) => { element.inert = false; });
   }
 
-  update(state: BeierBattle['snapshot']): void {
+  update(state: WildBattle['snapshot']): void {
     this.state = state;
-    for (const side of ['player', 'beier'] as const) {
+    for (const side of ['player', 'enemy'] as const) {
       const card = this.root.querySelector(`[data-side="${side}"]`)!;
       const track = card.querySelector('.os-battle-track')!;
       const fraction = state.hp[side] / state.maxHp[side];
@@ -423,7 +421,7 @@ export class BattleHud {
     this.renderCapture();
     this.renderAction(state);
 
-    if (state.outcome === 'victory') this.showResult('战斗胜利', '已记录这一只贝尔的对战结果');
+    if (state.outcome === 'victory') this.showResult('战斗胜利', `已记录这一只${state.enemy.name}的对战结果`);
   }
 
   showCapture(pet: OwnedPet, team: readonly OwnedPet[], status: 'joined' | 'pending' | 'released'): void {
@@ -467,7 +465,7 @@ export class BattleHud {
   private renderCapture(): void {
     if (!this.state) return;
     const { name, description } = CAPSULES[this.capsule];
-    const rate = captureRate(this.state.hp.beier / this.state.maxHp.beier, this.capsule);
+    const rate = captureRate(this.state.hp.enemy / this.state.maxHp.enemy, this.capsule);
     this.capsuleName.textContent = name;
     this.capsuleDescription.textContent = description;
     this.capsuleRate.textContent = `${rate}%`;
@@ -480,13 +478,13 @@ export class BattleHud {
     this.throwButton.title = `使用${name}`;
   }
 
-  private renderAction({ action, canChoose, captureResult }: BeierBattle['snapshot']): void {
+  private renderAction({ action, canChoose, captureResult, enemy }: WildBattle['snapshot']): void {
     if (action?.command.kind === 'capture') {
-      this.status.textContent = captureResult === 'failure' ? '捕捉失败，贝尔挣脱了！'
-        : captureResult === 'success' ? '贝尔已被胶囊收服！' : `使用${action.name}`;
+      this.status.textContent = captureResult === 'failure' ? `捕捉失败，${enemy.name}挣脱了！`
+        : captureResult === 'success' ? `${enemy.name}已被胶囊收服！` : `使用${action.name}`;
     } else {
       this.flash.hidden = true;
-      const name = action?.actor === 'player' ? petName(this.player) : SIDES.beier.name;
+      const name = action?.actor === 'player' ? petName(this.player) : enemy.name;
       this.status.textContent = action ? `${name} · ${action.name}` : canChoose ? '我方回合' : '';
     }
   }

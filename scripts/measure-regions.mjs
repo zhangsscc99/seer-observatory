@@ -421,16 +421,23 @@ function summarize(samples, profile) {
   return { ...result, timing, info: { ...result.info, ...info }, passes, cpu, rayMeshes };
 }
 
-async function capturePixels(page, region, scale = 1) {
+async function capturePixels(page, region, scale = 1, hideLiyayu = false) {
   await page.evaluate(placePlayer, region);
-  return page.evaluate((scale) => {
+  return page.evaluate(({ scale, hideLiyayu }) => {
     const { oceanStar, cam, camera, post } = window.__seer;
     const idle = { suspended: true, moveX: 0, moveY: 0, run: false };
     post.setRenderScale(scale);
     // Keep the free-play camera and advance every scene to the same animation time.
     for (let frame = 0; frame < 4; frame++) oceanStar.update(1.25, 0, camera, idle, cam);
-    oceanStar.renderWaterReflection();
-    post.render();
+    const school = hideLiyayu ? oceanStar.pets.group.getObjectByName('liyayu') : undefined;
+    const visible = school?.visible;
+    if (school) school.visible = false;
+    try {
+      oceanStar.renderWaterReflection();
+      post.render();
+    } finally {
+      if (school) school.visible = visible;
+    }
     const gl = post.renderer.getContext();
     const { drawingBufferWidth: width, drawingBufferHeight: height } = gl;
     const rgba = new Uint8Array(width * height * 4);
@@ -438,7 +445,7 @@ async function capturePixels(page, region, scale = 1) {
     const chunks = [];
     for (let i = 0; i < rgba.length; i += 16384) chunks.push(String.fromCharCode(...rgba.subarray(i, i + 16384)));
     return { width, height, matrix: [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements], rgba: btoa(chunks.join('')) };
-  }, scale);
+  }, { scale, hideLiyayu });
 }
 
 // Only the built-in 84ad513 reference predates A109. Apply its expected HSV
@@ -486,6 +493,7 @@ function comparePixels(before, after) {
 
 async function checkLook(browser, url, baseline, output, tier, rows, failures, errors) {
   const capture = process.env.SEER_REGIONS_CAPTURE === '1';
+  const archivedLook = baseline && !process.env.SEER_FPS_BASELINE_URL;
   async function newStillPage() {
     const page = await browser.newPage({ viewport, deviceScaleFactor, hasTouch: true });
     watchErrors(page, errors);
@@ -510,11 +518,13 @@ async function checkLook(browser, url, baseline, output, tier, rows, failures, e
         await open(page, url, scene, tier);
         if (beforePage) {
           await open(beforePage, baseline, scene, tier);
-          if (!process.env.SEER_FPS_BASELINE_URL) await beforePage.evaluate(gradeArchivedOutput);
+          if (archivedLook) await beforePage.evaluate(gradeArchivedOutput);
         }
         loadedScene = scene;
       }
-      const shot = await capturePixels(page, region);
+      // The archived deep-water scene predates the A115 school.
+      const hideLiyayu = Boolean(archivedLook && scene === 'deep');
+      const shot = await capturePixels(page, region, 1, hideLiyayu);
       const name = `${tier}-${region.id}-pixels.json`;
       if (compare) {
         const row = rows.find((row) => row.tier === tier && row.region === region.id);
@@ -531,7 +541,7 @@ async function checkLook(browser, url, baseline, output, tier, rows, failures, e
           row.adaptiveChecks = [];
           for (const scale of EFFECT_SCALES) {
             if (scale === 1) continue;
-            const adaptive = comparePixels(before, await capturePixels(page, region, scale));
+            const adaptive = comparePixels(before, await capturePixels(page, region, scale, hideLiyayu));
             check(adaptive, `adaptive scale ${scale}`);
             row.adaptiveChecks.push({ scale, ...adaptive });
           }
@@ -539,7 +549,10 @@ async function checkLook(browser, url, baseline, output, tier, rows, failures, e
             .map((key) => [key, Math.max(...row.adaptiveChecks.map((entry) => entry[key]))]));
         }
       }
-      if (capture) writeFileSync(resolve(output, name), JSON.stringify(shot));
+      if (capture) {
+        const pixels = hideLiyayu ? await capturePixels(page, region) : shot;
+        writeFileSync(resolve(output, name), JSON.stringify(pixels));
+      }
     }
   } finally {
     await page.close();

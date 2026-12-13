@@ -1,10 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Inventory, PARTY_CAPACITY, PET_SPECIES, petName } from './inventory.ts';
+import { Inventory, PARTY_CAPACITY, PET_SPECIES, petAbilitiesAtLevel, petName } from './inventory.ts';
 
 function catchBeier(inventory: Inventory, encounterId: string, roll = 0.5, enemyLevel = 8) {
   return inventory.capturePet({ species: 'beier', encounterId, enemyLevel, capsule: 'advanced-capsule' }, () => roll, 120);
 }
+
+test('A115 Liyayu has its own water skills and level-scaled health and speed', () => {
+  const { name, element, starter, wildLevels, skills, abilities } = PET_SPECIES.liyayu;
+  assert.equal(name, '利牙鱼');
+  assert.equal(element, '水系');
+  assert.deepEqual(wildLevels, [11, 14]);
+  assert.deepEqual(skills.map(({ name, power, pp }) => [name, power, pp]), [
+    ['利齿', 34, 30], ['水流突袭', 42, 25], ['急流摆尾', 50, 20], ['深潜撕咬', 58, 15],
+  ]);
+  assert.deepEqual(petAbilitiesAtLevel('liyayu', starter.level), abilities);
+  assert.deepEqual(wildLevels.map((level) => {
+    const { 体力, 速度 } = petAbilitiesAtLevel('liyayu', level);
+    return [体力, 速度];
+  }), [[46, 43], [52, 46]]);
+});
 
 test('each inventory starts with the same owned pets, supplies and empty records', () => {
   const { snapshot } = new Inventory();

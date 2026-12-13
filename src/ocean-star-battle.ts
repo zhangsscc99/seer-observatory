@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import type { Sfx } from './audio/sfx.ts';
 import type { Inventory, PetInstanceId } from './game/inventory.ts';
 import {
-  BATTLE_CAPTURE_IMPACT_MS, BATTLE_INTRO_MS, BATTLE_PUSH_MS, BATTLE_TURN_MS, FIRE_SKILL_TIMING, BeierBattle, battleIntro, smoothstep,
+  BATTLE_CAPTURE_IMPACT_MS, BATTLE_INTRO_MS, BATTLE_PUSH_MS, BATTLE_TURN_MS, FIRE_SKILL_TIMING, WildBattle, battleIntro, smoothstep,
   type BattleAction, type BattleCommand, type BattleOutcome,
 } from './game/ocean-star-battle.ts';
-import { BEIER, COMPANION } from './game/ocean-star-pets.ts';
+import { COMPANION } from './game/ocean-star-pets.ts';
 import { supportHeightAt } from './game/ocean-star.ts';
 import type { Controls } from './input/controls.ts';
 import type { BattlePetFrame } from './render/battle-pet-material.ts';
@@ -13,7 +13,6 @@ import { sampleFireMotion } from './render/battle-skill-motion.ts';
 import { CaptureCapsule } from './render/capture-capsule.ts';
 import type { OceanStarBattleCamera, OceanStarBattleFrame } from './render/ocean-star-battle-camera.ts';
 import { battleBurnMs, battleHeat, OceanStarBattleEffects } from './render/ocean-star-battle-effects.ts';
-import { beierEncounterId } from './render/ocean-star-pets.ts';
 import type { OceanStarController } from './render/ocean-star.ts';
 import type { OceanStarPostPipeline } from './render/postprocess.ts';
 import { BattleHud } from './ui/ocean-star/BattleHud.ts';
@@ -23,13 +22,15 @@ const HIT_FLASH_MS = 235;
 
 interface Encounter {
   readonly index: number;
-  readonly rounds: BeierBattle;
+  readonly rounds: WildBattle;
   readonly shot: OceanStarBattleCamera;
   readonly startedAt: number;
   readonly playerStart: THREE.Vector3;
   readonly playerHeading: number;
   readonly enemyStart: THREE.Vector3;
   readonly enemyHeading: number;
+  readonly enemyHeight: number;
+  readonly enemyRadius: number;
   readonly axis: THREE.Vector3;
   readonly sideways: THREE.Vector3;
   readonly gap: number;
@@ -82,7 +83,8 @@ export class OceanStarBattle {
   prepareEffects(): void {
     if (this.effects) return;
     const { oceanStar, post } = this.options;
-    this.effects = new OceanStarBattleEffects(oceanStar.pets.group, oceanStar.mats.shared.uFireLight.value);
+    // The prewarmed effects can be used in either scene's first encounter.
+    this.effects = new OceanStarBattleEffects(oceanStar.group, oceanStar.mats.shared.uFireLight.value);
     this.effects.prepare(post.renderer);
   }
 
@@ -130,19 +132,20 @@ export class OceanStarBattle {
     // encounters recreate their released buffers before command selection.
     this.prepareEffects();
     const shot = oceanStar.createBattleCamera(camera, index);
-    const enemy = oceanStar.pets.beier[index];
-    const enemyStart = new THREE.Vector3().copy(enemy.position);
+    const enemy = oceanStar.pets.wild[index];
+    const { position, heading, home, radius } = enemy.motion;
+    const enemyStart = new THREE.Vector3().copy(position);
     const axis = shot.player.clone().sub(enemyStart).setY(0);
     const gap = axis.length();
     axis.normalize();
     this.session = {
-      index, shot, startedAt, rounds: new BeierBattle(inventory, lead, beierEncounterId(index)), axis, gap,
+      index, shot, startedAt, rounds: new WildBattle(inventory, lead, enemy), axis, gap,
       sideways: new THREE.Vector3(axis.z, 0, -axis.x),
       playerStart: new THREE.Vector3().copy(oceanStar.pets.follow.position),
       playerHeading: oceanStar.pets.follow.heading,
-      enemyStart, enemyHeading: enemy.heading,
+      enemyStart, enemyHeading: heading, enemyHeight: home.height, enemyRadius: radius,
     };
-    this.hud.begin(lead);
+    this.hud.begin(lead, this.session.rounds.enemy);
     sfx.play('prompt');
   }
 
@@ -264,10 +267,10 @@ export class OceanStarBattle {
       if (move === 'flame-wheel' || move === 'blazing-charge') post.setFirePass(this.effects!.renderFire);
       const moveAge = now - action.startedAt;
       const impactAge = impactAt === null ? -1 : now - impactAt;
-      const height = oceanStar.pets.beier[session.index].home.height;
+      const height = session.enemyHeight;
       const tier = post.getTier();
       const { gap } = session;
-      const travel = Math.max(0, gap - (COMPANION.radius * 0.54 + BEIER.radius * 0.63));
+      const travel = Math.max(0, gap - (COMPANION.radius * 0.54 + session.enemyRadius * 0.63));
       if (move === 'tackle') {
         this.skillPhase = { phase: 'legacy', hitstop: false, shake: 0, travel: 0, visualImpactAt: impactAt };
       } else {
@@ -324,7 +327,7 @@ export class OceanStarBattle {
       post.setBattleLens(opening, this.flashCenter);
     } else if (hit && !returning) {
       const playerHit = hit.target === 'player';
-      const height = playerHit ? oceanStar.pets.companionHeight : oceanStar.pets.beier[session.index].home.height;
+      const height = playerHit ? oceanStar.pets.companionHeight : session.enemyHeight;
       this.projected.copy(playerHit ? this.playerPosition : this.enemyPosition);
       this.projected.y += height + 0.07;
       this.projected.project(camera);
@@ -333,7 +336,7 @@ export class OceanStarBattle {
       this.captureOrigin.copy(this.playerPosition);
       this.captureOrigin.y += oceanStar.pets.companionHeight * 0.73;
       this.captureTarget.copy(this.enemyPosition);
-      this.captureTarget.y += oceanStar.pets.beier[session.index].home.height * 0.50;
+      this.captureTarget.y += session.enemyHeight * 0.50;
       const flash = this.capsule.update(this.hud.captureImage(action.command.id), now - action.startedAt,
         this.captureOrigin, this.captureTarget, camera, canvas);
       this.projected.copy(this.captureTarget).project(camera);

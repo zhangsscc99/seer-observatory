@@ -15,6 +15,9 @@ interface PetProgress {
   readonly xpNext: number;
 }
 
+type PetStat = '体力' | '攻击' | '防御' | '特攻' | '特防' | '速度';
+type PetAbilities = Readonly<Record<PetStat, number>>;
+
 interface PetSpecies {
   readonly name: string;
   readonly number: string;
@@ -24,8 +27,9 @@ interface PetSpecies {
   readonly habitat: string;
   readonly habits: string;
   readonly starter: PetProgress;
+  readonly wildLevels?: readonly [min: number, max: number];
   readonly skills: readonly [PetSkill, PetSkill, PetSkill, PetSkill];
-  readonly abilities: Readonly<Record<string, number>>;
+  readonly abilities: PetAbilities;
 }
 
 export const BASIC_ATTACK_POWER = 32;
@@ -47,6 +51,7 @@ export const PET_SPECIES = {
     name: '贝尔', number: '019', element: '水系', temperament: '沉着',
     role: '野生精灵', habitat: SHALLOW_WATER_TITLE, habits: '常在珊瑚间缓游，遇到动静会缩进壳里。',
     starter: { level: 8, xp: 0, xpNext: 300 },
+    wildLevels: [8, 8],
     skills: [
       { name: '水枪', power: 40, pp: 25 },
       { name: '缩壳', power: null, pp: 30 },
@@ -55,9 +60,29 @@ export const PET_SPECIES = {
     ],
     abilities: { 体力: 37, 攻击: 24, 防御: 32, 特攻: 29, 特防: 32, 速度: 21 },
   },
+  liyayu: {
+    name: '利牙鱼', number: '044', element: '水系', temperament: '机警',
+    role: '野生精灵', habitat: DEEP_WATER_TITLE, habits: '在海底的岩棚旁结群游动，受惊时会收鳍闪避。',
+    starter: { level: 12, xp: 0, xpNext: 450 },
+    wildLevels: [11, 14],
+    skills: [
+      { name: '利齿', power: 34, pp: 30 },
+      { name: '水流突袭', power: 42, pp: 25 },
+      { name: '急流摆尾', power: 50, pp: 20 },
+      { name: '深潜撕咬', power: 58, pp: 15 },
+    ],
+    abilities: { 体力: 48, 攻击: 38, 防御: 29, 特攻: 35, 特防: 31, 速度: 44 },
+  },
 } as const satisfies Record<string, PetSpecies>;
 
 export type PetId = keyof typeof PET_SPECIES;
+export type WildPetId = { [Id in PetId]: 'wildLevels' extends keyof typeof PET_SPECIES[Id] ? Id : never }[PetId];
+export interface WildEncounter {
+  readonly id: string;
+  readonly species: WildPetId;
+  readonly level: number;
+}
+
 export type PetInstanceId = `starter-${PetId}` | `capture-${number}`;
 export const PARTY_CAPACITY = 6;
 export const PET_NAME_LIMIT = 6;
@@ -70,7 +95,7 @@ export interface OwnedPet extends PetProgress {
   readonly species: PetId;
   readonly nickname: string | null;
   readonly temperament: string;
-  readonly abilities: Readonly<Record<keyof typeof PET_SPECIES.yanhuohou.abilities, number>>;
+  readonly abilities: PetAbilities;
   readonly skills: readonly PetSkill[];
   readonly hp: number;
   readonly pp: readonly number[];
@@ -185,15 +210,20 @@ function itemCollection(id: InventoryItemId): 'items' | 'battleItems' {
   return STARTER_BATTLE_SUPPLIES.some((stack) => stack.id === id) ? 'battleItems' : 'items';
 }
 
-function createPet(id: PetInstanceId, species: PetId, progress: PetProgress,
-  temperament: string, capture: OwnedPet['capture']): OwnedPet {
+export function petAbilitiesAtLevel(species: PetId, level: number): PetAbilities {
   const definition = PET_SPECIES[species];
-  const growth = progress.level - definition.starter.level;
-  const abilities: Record<keyof OwnedPet['abilities'], number> = { ...definition.abilities };
-  for (const stat of Object.keys(abilities) as (keyof OwnedPet['abilities'])[]) {
+  const growth = level - definition.starter.level;
+  const abilities: Record<PetStat, number> = { ...definition.abilities };
+  for (const stat of Object.keys(abilities) as PetStat[]) {
     abilities[stat] = Math.max(1, abilities[stat] + growth * (stat === '体力' ? 2 : 1));
   }
-  const skills = definition.skills.map((skill) => ({ ...skill }));
+  return abilities;
+}
+
+function createPet(id: PetInstanceId, species: PetId, progress: PetProgress,
+  temperament: string, capture: OwnedPet['capture']): OwnedPet {
+  const abilities = petAbilitiesAtLevel(species, progress.level);
+  const skills = PET_SPECIES[species].skills.map((skill) => ({ ...skill }));
   return { id, species, ...progress, nickname: null, temperament, abilities, skills,
     hp: abilities.体力, pp: skills.map(({ pp }) => pp), capture };
 }

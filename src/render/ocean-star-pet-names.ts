@@ -1,11 +1,11 @@
 import * as THREE from 'three';
+import { PET_SPECIES } from '../game/inventory.ts';
 
-const NAMES = ['炎火猴', '贝尔'] as const;
+const COMPANION_NAME = PET_SPECIES.yanhuohou.name;
 const TILE_HEIGHT = 84;
 const ATLAS_WIDTH = 256;
-const TILE_WIDTHS = [202, 144] as const;
-const ATLAS_HEIGHT = TILE_HEIGHT * NAMES.length;
-const FONT = '700 58px "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+const FONT_SIZE = 58;
+const FONT = `700 ${FONT_SIZE}px "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif`;
 const FADE_NEAR = 4.5;
 const FADE_FAR = 11;
 
@@ -23,25 +23,17 @@ function drawName(ctx: CanvasRenderingContext2D, name: string, index: number, wi
   ctx.fillText(name, width * 0.5, y, width - 16);
 }
 
-function makeAtlas(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = ATLAS_WIDTH;
-  canvas.height = ATLAS_HEIGHT;
-  const ctx = canvas.getContext('2d')!;
-  NAMES.forEach((name, index) => drawName(ctx, name, index, TILE_WIDTHS[index]));
-  const atlas = new THREE.CanvasTexture(canvas);
-  atlas.colorSpace = THREE.SRGBColorSpace;
-  return atlas;
-}
-
 type PetBody = THREE.Mesh<THREE.BufferGeometry>;
+type WildLabels = { readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry>; readonly name: string };
+type Label = { readonly body: PetBody; readonly tile: number; readonly wild?: WildLabels; readonly slot?: number };
 
 /** Camera-facing text composited in one draw and masked by scene depth. */
 export class OceanStarPetNames {
   readonly mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   readonly names: string[];
-  private readonly atlas = makeAtlas();
-  private companionTileWidth: number = TILE_WIDTHS[0];
+  private readonly atlas: THREE.CanvasTexture;
+  private readonly labels: Label[];
+  private readonly widths: number[];
   private readonly scene = new THREE.Scene();
   private readonly occlusion: THREE.InstancedBufferAttribute;
   private readonly opacity: THREE.InstancedBufferAttribute;
@@ -54,10 +46,25 @@ export class OceanStarPetNames {
   private readonly rotation = new THREE.Quaternion();
   private readonly outputSize = new THREE.Vector2();
 
-  constructor(private readonly companion: PetBody, private readonly wild: THREE.InstancedMesh<THREE.BufferGeometry>) {
-    this.names = [NAMES[0], ...Array<typeof NAMES[1]>(wild.count).fill(NAMES[1])];
+  constructor(private readonly companion: PetBody, private readonly wilds: readonly WildLabels[]) {
+    const tileNames = [COMPANION_NAME, ...wilds.map(({ name }) => name)];
+    const canvas = document.createElement('canvas');
+    canvas.width = ATLAS_WIDTH;
+    canvas.height = TILE_HEIGHT * tileNames.length;
+    const ctx = canvas.getContext('2d')!;
+    ctx.font = FONT;
+    this.widths = tileNames.map((name, tile) => {
+      const width = Math.min(ATLAS_WIDTH, [...name].length * FONT_SIZE + 28);
+      drawName(ctx, name, tile, width);
+      return width;
+    });
+    this.atlas = new THREE.CanvasTexture(canvas);
+    this.atlas.colorSpace = THREE.SRGBColorSpace;
+    this.labels = [{ body: companion, tile: 0 }, ...wilds.flatMap((wild, index) =>
+      Array.from({ length: wild.mesh.instanceMatrix.count }, (_, slot) => ({ body: wild.mesh, tile: index + 1, wild, slot })))];
+    this.names = this.labels.map(({ tile }) => tileNames[tile]);
     const geometry = new THREE.PlaneGeometry(1, 1);
-    const tiles = this.names.flatMap((_, i) => [TILE_WIDTHS[i === 0 ? 0 : 1] / ATLAS_WIDTH, i === 0 ? 0.5 : 0]);
+    const tiles = this.labels.flatMap(({ tile }) => [this.widths[tile] / ATLAS_WIDTH, 1 - (tile + 1) / tileNames.length]);
     geometry.setAttribute('atlasTile', new THREE.InstancedBufferAttribute(new Float32Array(tiles), 2));
     this.occlusion = new THREE.InstancedBufferAttribute(new Float32Array(this.names.length * 4), 4);
     this.occlusion.setUsage(THREE.DynamicDrawUsage);
@@ -68,12 +75,14 @@ export class OceanStarPetNames {
     const material = new THREE.ShaderMaterial({
       uniforms: {
         uAtlas: { value: this.atlas },
+        uTileHeight: { value: 1 / tileNames.length },
         uDepth: { value: null },
         uHasDepth: { value: false },
         uOutputSize: { value: this.outputSize },
         uCameraRange: { value: new THREE.Vector2() },
       },
       vertexShader: /* glsl */ `
+        uniform float uTileHeight;
         attribute vec2 atlasTile;
         attribute vec4 petOcclusion;
         attribute float petOpacity;
@@ -81,7 +90,7 @@ export class OceanStarPetNames {
         varying vec3 vPetDepth;
         varying float vOpacity;
         void main() {
-          vAtlasUv = vec2(uv.x * atlasTile.x, uv.y * 0.5 + atlasTile.y);
+          vAtlasUv = vec2(uv.x * atlasTile.x, uv.y * uTileHeight + atlasTile.y);
           vPetDepth = petOcclusion.xyz;
           vOpacity = petOpacity;
           gl_Position = petOcclusion.w > 0.5
@@ -129,35 +138,35 @@ export class OceanStarPetNames {
     if (name === this.names[0]) return;
     const ctx = (this.atlas.image as HTMLCanvasElement).getContext('2d')!;
     ctx.font = FONT;
-    this.companionTileWidth = name === NAMES[0] ? TILE_WIDTHS[0] : Math.min(ATLAS_WIDTH, Math.ceil(ctx.measureText(name).width + 28));
-    drawName(ctx, name, 0, this.companionTileWidth);
+    const width = name === COMPANION_NAME ? 3 * FONT_SIZE + 28 : Math.min(ATLAS_WIDTH, Math.ceil(ctx.measureText(name).width + 28));
+    this.widths[0] = width;
+    drawName(ctx, name, 0, width);
     this.atlas.needsUpdate = true;
     this.names[0] = name;
     const tiles = this.mesh.geometry.getAttribute('atlasTile');
-    tiles.setX(0, this.companionTileWidth / ATLAS_WIDTH);
+    tiles.setX(0, width / ATLAS_WIDTH);
     tiles.needsUpdate = true;
   }
 
   render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, depth: THREE.DepthTexture | null) {
     const empty = { calls: 0, triangles: 0 };
-    if (!this.wild.parent?.visible || !this.wild.parent.parent?.visible) return empty;
+    if (!this.companion.parent?.visible || !this.companion.parent.parent?.visible) return empty;
 
     renderer.getDrawingBufferSize(this.outputSize);
     const viewportHeight = renderer.domElement.clientHeight || this.outputSize.y;
     camera.updateMatrixWorld();
     camera.getWorldQuaternion(this.rotation);
     this.companion.updateWorldMatrix(true, false);
-    this.wild.updateWorldMatrix(true, false);
+    for (const { mesh } of this.wilds) mesh.updateWorldMatrix(true, false);
 
     let visible = 0;
     for (let index = 0; index < this.names.length; index++) {
-      const isCompanion = index === 0;
-      const body = isCompanion ? this.companion : this.wild;
+      const { body, tile, wild, slot = 0 } = this.labels[index];
       this.occlusion.setW(index, 0);
-      if (!body.visible || (!isCompanion && index > this.wild.count)) continue;
+      if (!body.visible || (wild && slot >= wild.mesh.count)) continue;
       this.transform.copy(body.matrixWorld);
-      if (!isCompanion) {
-        this.wild.getMatrixAt(index - 1, this.instance);
+      if (wild) {
+        wild.mesh.getMatrixAt(slot, this.instance);
         this.transform.multiply(this.instance);
       }
 
@@ -181,7 +190,7 @@ export class OceanStarPetNames {
 
       const pixels = THREE.MathUtils.clamp(26 - 0.65 * distance, 17, 25);
       const heightNdc = 2 * pixels / viewportHeight;
-      const ratio = (isCompanion ? this.companionTileWidth : TILE_WIDTHS[1]) / TILE_HEIGHT;
+      const ratio = this.widths[tile] / TILE_HEIGHT;
       const halfWidthNdc = heightNdc * ratio / camera.aspect * 0.5;
       const leftEdge = -0.985 + halfWidthNdc;
       const rightEdge = 0.985 - halfWidthNdc;

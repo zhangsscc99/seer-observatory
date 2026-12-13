@@ -180,7 +180,7 @@ export async function verifyOceanStarPets(page) {
     for (let i = 0; i < 77; i++) {
       input.run = i >= 38 && i < 54;
       oceanStar.update((i + 1) * dt, dt, camera, input, cam);
-      maxTuck = Math.max(maxTuck, ...pets.beier.map((beier) => beier.retreating ? beier.tuck : 0));
+      maxTuck = Math.max(maxTuck, ...pets.wild.map(({ motion }) => motion.retreating ? motion.tuck : 0));
     }
     const walked = startZ - oceanStar.walker.z;
     const look = camera.position.clone().copy(companion.position).add(v.set(0, 0.45, 0));

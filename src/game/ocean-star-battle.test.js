@@ -35,6 +35,7 @@ var PET_SPECIES = {
     habitat: SHALLOW_WATER_TITLE,
     habits: "\u5E38\u5728\u73CA\u745A\u95F4\u7F13\u6E38\uFF0C\u9047\u5230\u52A8\u9759\u4F1A\u7F29\u8FDB\u58F3\u91CC\u3002",
     starter: { level: 8, xp: 0, xpNext: 300 },
+    wildLevels: [8, 8],
     skills: [
       { name: "\u6C34\u67AA", power: 40, pp: 25 },
       { name: "\u7F29\u58F3", power: null, pp: 30 },
@@ -42,6 +43,24 @@ var PET_SPECIES = {
       { name: "\u6CE1\u6CAB", power: 20, pp: 30 }
     ],
     abilities: { \u4F53\u529B: 37, \u653B\u51FB: 24, \u9632\u5FA1: 32, \u7279\u653B: 29, \u7279\u9632: 32, \u901F\u5EA6: 21 }
+  },
+  liyayu: {
+    name: "\u5229\u7259\u9C7C",
+    number: "044",
+    element: "\u6C34\u7CFB",
+    temperament: "\u673A\u8B66",
+    role: "\u91CE\u751F\u7CBE\u7075",
+    habitat: DEEP_WATER_TITLE,
+    habits: "\u5728\u6D77\u5E95\u7684\u5CA9\u68DA\u65C1\u7ED3\u7FA4\u6E38\u52A8\uFF0C\u53D7\u60CA\u65F6\u4F1A\u6536\u9CCD\u95EA\u907F\u3002",
+    starter: { level: 12, xp: 0, xpNext: 450 },
+    wildLevels: [11, 14],
+    skills: [
+      { name: "\u5229\u9F7F", power: 34, pp: 30 },
+      { name: "\u6C34\u6D41\u7A81\u88AD", power: 42, pp: 25 },
+      { name: "\u6025\u6D41\u6446\u5C3E", power: 50, pp: 20 },
+      { name: "\u6DF1\u6F5C\u6495\u54AC", power: 58, pp: 15 }
+    ],
+    abilities: { \u4F53\u529B: 48, \u653B\u51FB: 38, \u9632\u5FA1: 29, \u7279\u653B: 35, \u7279\u9632: 31, \u901F\u5EA6: 44 }
   }
 };
 var PARTY_CAPACITY = 6;
@@ -101,14 +120,18 @@ var STARTER_BATTLE_SUPPLIES = [
 function itemCollection(id) {
   return STARTER_BATTLE_SUPPLIES.some((stack) => stack.id === id) ? "battleItems" : "items";
 }
-function createPet(id, species, progress, temperament, capture) {
+function petAbilitiesAtLevel(species, level) {
   const definition = PET_SPECIES[species];
-  const growth = progress.level - definition.starter.level;
+  const growth = level - definition.starter.level;
   const abilities = { ...definition.abilities };
   for (const stat of Object.keys(abilities)) {
     abilities[stat] = Math.max(1, abilities[stat] + growth * (stat === "\u4F53\u529B" ? 2 : 1));
   }
-  const skills = definition.skills.map((skill) => ({ ...skill }));
+  return abilities;
+}
+function createPet(id, species, progress, temperament, capture) {
+  const abilities = petAbilitiesAtLevel(species, progress.level);
+  const skills = PET_SPECIES[species].skills.map((skill) => ({ ...skill }));
   return {
     id,
     species,
@@ -276,9 +299,6 @@ var Inventory = class {
 };
 
 // src/game/ocean-star-battle.ts
-var PLAYER = PET_SPECIES.yanhuohou;
-var ENEMY = PET_SPECIES.beier;
-var BATTLE_HP = { player: PLAYER.abilities.\u4F53\u529B, beier: ENEMY.abilities.\u4F53\u529B };
 var BATTLE_TURN_MS = 760;
 var BATTLE_IMPACT_MS = 245;
 var BATTLE_CAPTURE_IMPACT_MS = 940;
@@ -318,20 +338,24 @@ function captureRate(hpFraction, capsule) {
   const { bonus, maxRate } = CAPSULES[capsule];
   return Math.min(maxRate, base + bonus);
 }
-var BeierBattle = class {
-  constructor(inventory, player, encounterId, random = Math.random) {
+var WildBattle = class {
+  constructor(inventory, player, { id, species, level }, random = Math.random) {
     this.inventory = inventory;
     this.player = player;
-    this.encounterId = encounterId;
     this.random = random;
-    this.maxHp = { ...BATTLE_HP, player: player.abilities.\u4F53\u529B };
+    const { name, skills } = PET_SPECIES[species];
+    const abilities = petAbilitiesAtLevel(species, level);
+    this.enemy = { id, species, level, name, skills, abilities };
+    this.log = [`\u91CE\u751F${name}\u51FA\u73B0\u4E86\uFF01`];
+    this.maxHp = { player: player.abilities.\u4F53\u529B, enemy: abilities.\u4F53\u529B };
     this.hp = { ...this.maxHp, player: player.hp };
-    this.pp = { player: [...player.pp], beier: ENEMY.skills.map(({ pp }) => pp) };
+    this.pp = { player: [...player.pp], enemy: skills.map(({ pp }) => pp) };
   }
   maxHp;
   hp;
   pp;
-  log = ["\u91CE\u751F\u8D1D\u5C14\u51FA\u73B0\u4E86\uFF01"];
+  enemy;
+  log;
   round = 1;
   action = null;
   hit = null;
@@ -339,7 +363,7 @@ var BeierBattle = class {
   burnTicks = 0;
   pendingLog = null;
   outcome = null;
-  guarded = { player: false, beier: false };
+  guarded = { player: false, enemy: false };
   captureResult = null;
   capturedId = null;
   get canChoose() {
@@ -350,16 +374,18 @@ var BeierBattle = class {
       action: this.action,
       hit: this.hit,
       impactAt: this.impactAt,
-      knockoutAt: this.hp.beier === 0 && this.hit?.target === "beier" ? this.hit.at : null
+      knockoutAt: this.hp.enemy === 0 && this.hit?.target === "enemy" ? this.hit.at : null
     };
   }
   get snapshot() {
     const { items, battleItems } = this.inventory.snapshot;
     return {
+      enemy: this.enemy,
       hp: { ...this.hp },
       maxHp: this.maxHp,
       round: this.round,
       pp: [...this.pp.player],
+      enemyPp: [...this.pp.enemy],
       log: [...this.log],
       items: [...items, ...battleItems],
       canChoose: this.canChoose,
@@ -379,7 +405,7 @@ var BeierBattle = class {
         this.saveVitals();
         return true;
       case "capture":
-        if (this.hp.beier === 0 || !Object.hasOwn(CAPSULES, command.id)) return false;
+        if (this.hp.enemy === 0 || !Object.hasOwn(CAPSULES, command.id)) return false;
         break;
       case "item":
         if (this.hp.player === this.maxHp.player || !Object.hasOwn(BATTLE_POTIONS, command.id)) return false;
@@ -416,9 +442,9 @@ var BeierBattle = class {
     } else if (elapsed < (capture ? BATTLE_CAPTURE_TURN_MS : BATTLE_TURN_MS)) return false;
     if (this.captureResult === "success" && action.command.kind === "capture") {
       const pet = this.inventory.capturePet({
-        species: "beier",
-        encounterId: this.encounterId,
-        enemyLevel: ENEMY.starter.level,
+        species: this.enemy.species,
+        encounterId: this.enemy.id,
+        enemyLevel: this.enemy.level,
         capsule: action.command.id
       }, this.random);
       this.capturedId = pet?.id ?? null;
@@ -432,15 +458,15 @@ var BeierBattle = class {
     this.burnTicks = 0;
     if (this.capturedId) {
       this.outcome = "captured";
-    } else if (this.hp.beier === 0) {
+    } else if (this.hp.enemy === 0) {
       this.outcome = "victory";
-      this.inventory.recordVictory("beier", this.encounterId);
+      this.inventory.recordVictory(this.enemy.species, this.enemy.id);
     } else if (this.hp.player === 0) {
       this.outcome = "defeat";
     } else if (action.actor === "player") {
-      const available = this.pp.beier.flatMap((pp, slot2) => pp > 0 ? [slot2] : []);
+      const available = this.pp.enemy.flatMap((pp, slot2) => pp > 0 ? [slot2] : []);
       const slot = available[Math.floor(this.random() * available.length)];
-      this.start("beier", slot === void 0 ? { kind: "attack" } : { kind: "skill", slot }, now);
+      this.start("enemy", slot === void 0 ? { kind: "attack" } : { kind: "skill", slot }, now);
     } else {
       this.round++;
     }
@@ -458,7 +484,7 @@ var BeierBattle = class {
     switch (command.kind) {
       case "skill": {
         this.pp[actor][command.slot]--;
-        const skill = (actor === "player" ? this.player : ENEMY).skills[command.slot];
+        const skill = (actor === "player" ? this.player : this.enemy).skills[command.slot];
         name = skill.name;
         effect = skill.effect;
         break;
@@ -479,20 +505,20 @@ var BeierBattle = class {
     this.pendingLog = null;
   }
   tickBurn(now, impactAge) {
-    if (this.hp.beier === 0) return false;
+    if (this.hp.enemy === 0) return false;
     let due = this.burnTicks;
     while (due < BURN_TICKS_MS.length && impactAge >= BURN_TICKS_MS[due]) due++;
     if (due === this.burnTicks) return false;
-    const damage = Math.min((due - this.burnTicks) * BURN_DAMAGE, this.hp.beier);
+    const damage = Math.min((due - this.burnTicks) * BURN_DAMAGE, this.hp.enemy);
     this.burnTicks = due;
-    this.hp.beier -= damage;
-    this.hit = { target: "beier", damage, at: now, kind: "burn" };
+    this.hp.enemy -= damage;
+    this.hit = { target: "enemy", damage, at: now, kind: "burn" };
     this.flushActionLog();
-    this.log.push(`\u8D1D\u5C14\u53D7\u5230\u707C\u70E7\uFF0C${damage} \u4F24\u5BB3\u3002`);
+    this.log.push(`${this.enemy.name}\u53D7\u5230\u707C\u70E7\uFF0C${damage} \u4F24\u5BB3\u3002`);
     return true;
   }
   impact({ actor, command, name }, now) {
-    const actorName = actor === "player" ? petName(this.player) : ENEMY.name;
+    const actorName = actor === "player" ? petName(this.player) : this.enemy.name;
     if (command.kind === "item") {
       const missing = this.maxHp.player - this.hp.player;
       const { heal } = BATTLE_POTIONS[command.id];
@@ -502,19 +528,19 @@ var BeierBattle = class {
       return;
     }
     if (command.kind === "capture") {
-      const rate = captureRate(this.hp.beier / BATTLE_HP.beier, command.id);
+      const rate = captureRate(this.hp.enemy / this.maxHp.enemy, command.id);
       const success = this.random() * 100 < rate;
       this.captureResult = success ? "success" : "failure";
-      this.pendingLog = success ? "\u6210\u529F\u6355\u6349\u8D1D\u5C14\uFF01" : "\u6355\u6349\u5931\u8D25\uFF0C\u8D1D\u5C14\u6323\u8131\u4E86\u80F6\u56CA\uFF01";
+      this.pendingLog = success ? `\u6210\u529F\u6355\u6349${this.enemy.name}\uFF01` : `\u6355\u6349\u5931\u8D25\uFF0C${this.enemy.name}\u6323\u8131\u4E86\u80F6\u56CA\uFF01`;
       return;
     }
-    const power = command.kind === "skill" ? (actor === "player" ? this.player : ENEMY).skills[command.slot].power : BASIC_ATTACK_POWER;
+    const power = command.kind === "skill" ? (actor === "player" ? this.player : this.enemy).skills[command.slot].power : BASIC_ATTACK_POWER;
     if (power === null) {
       this.guarded[actor] = true;
       this.pendingLog = `${actorName}\u4F7F\u7528${name}\uFF0C\u4E0B\u6B21\u53D7\u51FB\u4F24\u5BB3\u51CF\u534A\u3002`;
       return;
     }
-    const target = actor === "player" ? "beier" : "player";
+    const target = actor === "player" ? "enemy" : "player";
     const guard = this.guarded[target];
     this.guarded[target] = false;
     const damage = Math.min(this.hp[target], Math.max(1, Math.round(
@@ -531,13 +557,15 @@ var HEAVY = { kind: "skill", slot: 1 };
 var WHEEL = { kind: "skill", slot: 3 };
 var SPARK = { kind: "skill", slot: 0 };
 var TACKLE = { kind: "skill", slot: 2 };
+var BATTLE_HP = { player: PET_SPECIES.yanhuohou.abilities.\u4F53\u529B, enemy: PET_SPECIES.beier.abilities.\u4F53\u529B };
+var beier = { species: "beier", level: PET_SPECIES.beier.wildLevels[0] };
 var BASIC = { kind: "capture", id: "basic-capsule" };
 function stock(inventory, id) {
   const { items, battleItems } = inventory.snapshot;
   return [...items, ...battleItems].find((stack) => stack.id === id)?.quantity ?? 0;
 }
 function startBattle(inventory, random = Math.random, encounterId = "wild-0") {
-  return new BeierBattle(inventory, inventory.lead, encounterId, random);
+  return new WildBattle(inventory, inventory.lead, { ...beier, id: encounterId }, random);
 }
 function failedThrows(inventory) {
   let failureRoll = true;
@@ -557,16 +585,51 @@ function play(battle, command, now) {
   assert.ok(battle.advance(strikeAt));
   if (effect === "flame-wheel" || effect === "blazing-charge") {
     for (const tick of BURN_TICKS_MS) {
-      if (battle.snapshot.hp.beier > 0) assert.ok(battle.advance(strikeAt + tick));
+      if (battle.snapshot.hp.enemy > 0) assert.ok(battle.advance(strikeAt + tick));
     }
   }
   assert.ok(battle.advance(nextTurn));
-  if (battle.snapshot.action?.actor === "beier") {
+  if (battle.snapshot.action?.actor === "enemy") {
     assert.ok(battle.advance(nextTurn + BATTLE_IMPACT_MS));
     assert.ok(battle.advance(nextTurn + BATTLE_TURN_MS));
   }
   return nextTurn + BATTLE_TURN_MS;
 }
+test("A115 Liyayu uses species HP, skills and PP and joins the roster with each capsule tier", () => {
+  const species = "liyayu";
+  const definition = PET_SPECIES[species];
+  const level = definition.wildLevels[1];
+  const abilities = petAbilitiesAtLevel(species, level);
+  const skills = definition.skills;
+  for (const capsule of Object.keys(CAPSULES)) {
+    const inventory = new Inventory();
+    const teamSize = inventory.snapshot.pets.length;
+    const encounter = { id: "deep:shelf:liyayu", species, level };
+    const rolls = [0.99, 0, 0.6, 0.5];
+    const battle = new WildBattle(inventory, inventory.lead, encounter, () => rolls.shift() ?? 0);
+    assert.deepEqual(battle.snapshot.enemy, { ...encounter, name: definition.name, abilities, skills });
+    assert.equal(battle.snapshot.hp.enemy, abilities.\u4F53\u529B);
+    assert.deepEqual(battle.snapshot.enemyPp, skills.map(({ pp }) => pp));
+    assert.match(battle.snapshot.log[0], /野生利牙鱼/);
+    const now = play(battle, TACKLE, 0);
+    assert.equal(battle.snapshot.hp.enemy, abilities.\u4F53\u529B - 8);
+    assert.equal(battle.snapshot.hp.player, BATTLE_HP.player - Math.round(skills[3].power * 0.3));
+    assert.equal(battle.snapshot.enemyPp[3], skills[3].pp - 1);
+    assert.match(battle.snapshot.log.at(-1), new RegExp(`\u5229\u7259\u9C7C\u4F7F\u7528${skills[3].name}`));
+    const before = stock(inventory, capsule);
+    play(battle, { kind: "capture", id: capsule }, now);
+    assert.equal(battle.snapshot.outcome, "captured");
+    assert.equal(stock(inventory, capsule), before - 1);
+    assert.equal(inventory.snapshot.pets.length, teamSize + 1);
+    const pet = inventory.snapshot.pets.at(-1);
+    assert.equal(pet.id, battle.snapshot.capturedId);
+    assert.equal(pet.species, species);
+    assert.ok(Math.abs(pet.level - level) <= 1 && pet.temperament && pet.capture.capturedAt > 0);
+    assert.deepEqual(pet.skills, skills);
+    assert.equal(pet.capture.capsule, capsule);
+    assert.deepEqual(inventory.snapshot.captures, [{ pet: species, encounterId: encounter.id, outcome: "captured", individualId: pet.id }]);
+  }
+});
 test("the intro eases in place from the original view to a two-shot and clears the lens", () => {
   assert.ok(BATTLE_INTRO_MS <= 1400);
   assert.ok(BATTLE_PUSH_MS >= 800 && BATTLE_PUSH_MS <= 1200);
@@ -599,7 +662,7 @@ test("PP is spent on selection, HP changes at impact and the log precedes the co
   assert.deepEqual(battle.snapshot.hp, BATTLE_HP);
   assert.ok(battle.advance(impactMs));
   assert.equal(battle.snapshot.hit?.damage, 10);
-  assert.equal(battle.snapshot.hp.beier, BATTLE_HP.beier - 10);
+  assert.equal(battle.snapshot.hp.enemy, BATTLE_HP.enemy - 10);
   assert.deepEqual(battle.snapshot.log, initial.log);
   assert.ok(battle.advance(end));
   assert.match(battle.snapshot.log.at(-1), /火花.*10/);
@@ -619,8 +682,8 @@ test("Tackle hits like the old basic attack and does not buff the next move", ()
   assert.ok(battle.choose(TACKLE, 0));
   assert.equal(battle.snapshot.pp[2], 19);
   assert.ok(battle.advance(BATTLE_IMPACT_MS));
-  assert.deepEqual(battle.snapshot.hit, { target: "beier", damage: 8, at: BATTLE_IMPACT_MS });
-  assert.equal(battle.snapshot.hp.beier, 29);
+  assert.deepEqual(battle.snapshot.hit, { target: "enemy", damage: 8, at: BATTLE_IMPACT_MS });
+  assert.equal(battle.snapshot.hp.enemy, 29);
   assert.ok(battle.advance(BATTLE_TURN_MS));
   assert.match(battle.snapshot.log.at(-1), /撞击.*8 伤害/);
   assert.ok(battle.advance(BATTLE_TURN_MS + BATTLE_IMPACT_MS));
@@ -638,7 +701,7 @@ test("Beier can still guard against the next strike", () => {
   assert.equal(battle.snapshot.hit?.damage, 16);
 });
 test("HP and capsule rarity affect the capture rate, while the ultimate tier is guaranteed", () => {
-  const fractions = [1, 0.7001, 0.7, 0.4, 0.3999, 0.15, 0.1499, 1 / BATTLE_HP.beier];
+  const fractions = [1, 0.7001, 0.7, 0.4, 0.3999, 0.15, 0.1499, 1 / BATTLE_HP.enemy];
   assert.deepEqual(Object.values(CAPSULES).map(({ name }) => name), ["\u666E\u901A\u80F6\u56CA", "\u4E2D\u7EA7\u80F6\u56CA", "\u9AD8\u7EA7\u80F6\u56CA", "\u8D85\u7EA7\u7CBE\u7075\u80F6\u56CA", "\u65E0\u654C\u80F6\u56CA"]);
   assert.deepEqual(fractions.map((hp) => captureRate(hp, "basic-capsule")), [15, 15, 35, 35, 60, 60, 85, 85]);
   assert.deepEqual(fractions.map((hp) => captureRate(hp, "advanced-capsule")), [25, 25, 45, 45, 70, 70, 95, 95]);
@@ -657,10 +720,10 @@ test("a failed throw at full HP spends only the chosen capsule and gives Beier t
   assert.equal(battle.advance(BATTLE_CAPTURE_IMPACT_MS - 1), false);
   assert.ok(battle.advance(BATTLE_CAPTURE_IMPACT_MS));
   assert.equal(battle.snapshot.captureResult, "failure");
-  assert.equal(battle.snapshot.hp.beier, BATTLE_HP.beier);
+  assert.equal(battle.snapshot.hp.enemy, BATTLE_HP.enemy);
   assert.ok(battle.advance(BATTLE_CAPTURE_TURN_MS));
   assert.match(battle.snapshot.log.at(-1), /捕捉失败/);
-  assert.equal(battle.snapshot.action?.actor, "beier");
+  assert.equal(battle.snapshot.action?.actor, "enemy");
   assert.equal(battle.snapshot.outcome, null);
   assert.equal(inventory.snapshot.captures.length, 0);
 });
@@ -724,7 +787,7 @@ test("A89 Super HP Potion restores exactly 150 when more HP is missing", () => {
   assert.equal(INVENTORY_ITEMS[potion.id], definition);
   const inventory = new Inventory();
   const lead = inventory.lead;
-  const battle = new BeierBattle(inventory, { ...lead, abilities: { ...lead.abilities, \u4F53\u529B: lead.hp + 200 } }, "wild-0");
+  const battle = new WildBattle(inventory, { ...lead, abilities: { ...lead.abilities, \u4F53\u529B: lead.hp + 200 } }, { ...beier, id: "wild-0" });
   const hpBefore = battle.snapshot.hp.player;
   const quantity = stock(inventory, potion.id);
   assert.ok(battle.choose(potion, 0));
@@ -737,7 +800,7 @@ test("victory, defeat and fleeing all stop subsequent commands", () => {
   let now = 0;
   for (let i = 0; i < 2; i++) now = play(victor, HEAVY, now);
   assert.equal(victor.snapshot.outcome, "victory");
-  assert.equal(victor.snapshot.hp.beier, 0);
+  assert.equal(victor.snapshot.hp.enemy, 0);
   assert.equal(victor.choose(BASIC, now), false);
   assert.equal(victor.advance(now + BATTLE_TURN_MS), false);
   const defeated = failedThrows(new Inventory());
@@ -767,9 +830,9 @@ test("flame charges share contact timing and settle discrete burn ticks after th
   assert.equal(battle.snapshot.hit?.damage, 24);
   assert.equal(battle.advance(contact + BURN_TICKS_MS[0] - 1), false);
   assert.ok(battle.advance(contact + BURN_TICKS_MS[0]));
-  assert.deepEqual(battle.snapshot.hit, { target: "beier", at: contact + BURN_TICKS_MS[0], damage: 2, kind: "burn" });
+  assert.deepEqual(battle.snapshot.hit, { target: "enemy", at: contact + BURN_TICKS_MS[0], damage: 2, kind: "burn" });
   assert.ok(battle.advance(contact + BURN_TICKS_MS[1]));
-  assert.equal(battle.snapshot.hp.beier, 9);
+  assert.equal(battle.snapshot.hp.enemy, 9);
   assert.equal(battle.animation.impactAt, contact);
   assert.equal(battle.snapshot.log.filter((line) => line.includes("\u707C\u70E7")).length, 2);
 });
@@ -780,7 +843,7 @@ test("a delayed lethal burn keeps the departure window and cannot apply damage t
   const { impactMs, afterImpactMs } = FIRE_SKILL_TIMING["flame-wheel"];
   now += impactMs;
   assert.ok(battle.advance(now));
-  assert.equal(battle.snapshot.hp.beier, 3);
+  assert.equal(battle.snapshot.hp.enemy, 3);
   now += afterImpactMs + 100;
   assert.ok(battle.advance(now));
   assert.equal(battle.snapshot.hit?.damage, 3, "both overdue ticks settle together, capped to remaining HP");

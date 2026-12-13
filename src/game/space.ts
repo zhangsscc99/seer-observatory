@@ -351,12 +351,14 @@ export const DEEP_FUNGUS_PATCHES = [
 ] as const;
 
 export const DEEP_WILD_SLOTS = [
-  { id: 'west-shelf', habitat: 'shelf', x: -2.6, z: 12.45, heading: -0.6 },
-  { id: 'east-shelf', habitat: 'shelf', x: 2.6, z: 6.8, heading: 0.8 },
-  { id: 'ruins-entry', habitat: 'ruins', x: -3.2, z: 0.9, heading: 1.6 },
-  { id: 'outer-columns', habitat: 'ruins', x: 1.45, z: -17.2, heading: -1.2 },
-  { id: 'rift-west', habitat: 'rift', x: -2.62, z: -26.3, heading: -0.3 },
-  { id: 'rift-end', habitat: 'rift', x: 0.18, z: -36.3, heading: 0.1 },
+  { id: 'west-shelf', habitat: 'shelf', x: -2.10, z: 16.52, lift: 0.71, heading: 1.22 },
+  { id: 'east-shelf', habitat: 'shelf', x: -2.6, z: 15.15, lift: 0.80, heading: 1.00 },
+  { id: 'shelf-crest', habitat: 'shelf', x: -3.76, z: 15.52, lift: 1.29, heading: 1.31 },
+  { id: 'shelf-channel', habitat: 'shelf', x: -2.90, z: 13.80, lift: 0.96, heading: 0.95 },
+  { id: 'ruins-entry', habitat: 'ruins', x: -0.43, z: -16.45, lift: 0.82, heading: 1.05 },
+  { id: 'outer-columns', habitat: 'ruins', x: 0.18, z: -18.2, lift: 1.05, heading: -0.68 },
+  { id: 'rift-west', habitat: 'rift', x: -2.62, z: -26.3, lift: 0.90, heading: -0.3 },
+  { id: 'rift-end', habitat: 'rift', x: 0.18, z: -36.3, lift: 0.70, heading: 0.1 },
 ] as const;
 
 export const DEEP_PICKUP_REACH = 3.2;
