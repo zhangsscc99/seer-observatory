@@ -29,6 +29,12 @@
 - 每批选择首个实例，在固定相机距离下改变投影大小，检查三级网格的双向切换、重复提交和可见性。按实例包围盒中心深度和高度估算投影，低于 6 像素隐藏，回到 7 像素才重新显示。稀疏批次允许共用较高精度，避免少数远景另起一次绘制。
 - [旧版区域对比](pre-a120-regions.json)包含 51 组预设与 85 组自适应画面，30 组预设与 50 组自适应画面超过旧容差，机位矩阵差均为零。区域视觉参考固定到渲染提交 `11631a7`，阈值不变。用 `SEER_REGIONS_PRE_A120=1 node scripts/measure-regions.mjs` 可复核原参考 `aeb8b98`，其渲染源码与改造前的 `ab5275f` 一致。
 
+## 高档帧时
+
+[逐帧读数](frame-time.json)来自同一台 Apple M5 Max 上的 Chrome 158 Metal。测试对象是改造前的 `ab5275f` 和最终渲染版本 `1a7ba1f`，视口 390 × 844、DPR 2。复用区域门禁全部 17 个机位。每个构建先预热 24 帧，核对相机矩阵完全一致后，按 AB、BA 交替运行 10 轮，每轮各 12 帧。逐帧计入场景更新、水面反射、后处理和 GPU 同步读回，不计浏览器等待下一帧的时间。
+
+各区域取 120 帧的中位数，再计算新版减旧版。17 处增量的中位数为 0.00 ms，最大为 +0.10 ms，出现在沙原与深水断柱阵。帧时脚本按最差区域检查 +0.50 ms 上限。该组机位最后一帧最大增量为 39,202 个三角形、2 次绘制。
+
 ## 复拍
 
 在仓库根目录运行。改造前构建使用独立临时目录，避免改动工作区。
@@ -41,4 +47,5 @@ ln -s "$PWD/node_modules" "$base/node_modules"
 npm run build
 node scripts/measure-coral.mjs before "$base/dist"
 node scripts/measure-coral.mjs after dist
+node scripts/measure-coral-time.mjs "$base/dist" dist
 ```

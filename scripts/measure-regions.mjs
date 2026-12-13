@@ -59,7 +59,7 @@ function deepRegion(id, title, landmark, index = 0) {
   return { id, title, scene: 'deep', at: { x, z }, toward: route[index + 1] };
 }
 
-const regions = [
+export const regions = [
   { id: 'spawn', title: '出生点' },
   { id: 'coral-forest', title: '珊瑚林', at: BIOME_SPECS.north.waypoint, toward: [-6, -15] },
   { id: 'sand-plain', title: '沙原', at: BIOME_SPECS.south.waypoint, toward: [0.5, 31.5] },
@@ -147,7 +147,7 @@ async function place(page, region) {
   }, { polling: 100, timeout: 45000 });
 }
 
-function placePlayer({ at, toward }) {
+export function placePlayer({ at, toward }) {
   const { oceanStar, cam } = window.__seer;
   oceanStar.resetToSpawn(cam);
   if (!at) return;
