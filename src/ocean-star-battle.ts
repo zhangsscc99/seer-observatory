@@ -79,6 +79,13 @@ export class OceanStarBattle {
       (viewPet) => this.leave(performance.now(), viewPet), (id) => this.resolveCapture(id));
   }
 
+  prepareEffects(): void {
+    if (this.effects) return;
+    const { oceanStar, post } = this.options;
+    this.effects = new OceanStarBattleEffects(oceanStar.pets.group, oceanStar.mats.shared.uFireLight.value);
+    this.effects.prepare(post.renderer);
+  }
+
   get active(): boolean {
     return this.session !== undefined;
   }
@@ -119,6 +126,9 @@ export class OceanStarBattle {
     const startedAt = performance.now();
     if (!oceanStar.pets.beginEncounter(index)) return;
     controls.setSuspended(true);
+    // The first encounter was warmed under the loading screen. Later
+    // encounters recreate their released buffers before command selection.
+    this.prepareEffects();
     const shot = oceanStar.createBattleCamera(camera, index);
     const enemy = oceanStar.pets.beier[index];
     const enemyStart = new THREE.Vector3().copy(enemy.position);
@@ -250,7 +260,6 @@ export class OceanStarBattle {
       if (this.effectAction !== action) {
         this.clearEffects();
         this.effectAction = action;
-        this.effects ??= new OceanStarBattleEffects(oceanStar.pets.group, oceanStar.mats.shared.uFireLight.value);
       }
       if (move === 'flame-wheel' || move === 'blazing-charge') post.setFirePass(this.effects!.renderFire);
       const moveAge = now - action.startedAt;

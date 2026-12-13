@@ -331,12 +331,17 @@ function measureDisplayCadence(): void {
   let previous = 0;
   let frames = 0;
   let fast = 0;
+  let highRefresh = 0;
   function observe(now: number): void {
     if (revision !== cadenceProbe || document.hidden) return;
-    if (previous > 0 && now - previous >= 4 && now - previous <= 12.5) fast++;
+    const interval = now - previous;
+    if (previous > 0 && interval >= 4 && interval <= 12.5) {
+      fast++;
+      if (interval <= 9.2) highRefresh++;
+    }
     previous = now;
     if (++frames < 24) requestAnimationFrame(observe);
-    else post.setFrameTarget(fast >= 5 ? 90 : 60);
+    else post.setFrameTarget(highRefresh >= 5 ? 120 : fast >= 5 ? 90 : 60);
   }
   requestAnimationFrame(observe);
 }
@@ -453,6 +458,7 @@ async function loadFirstScene(): Promise<void> {
   if (failures.length) throw new Error(failures.map((error) => error instanceof Error ? error.message : String(error)).join('；'));
   oceanStar.update(0, 0, camera, controls, cam, sfx);
   await oceanStar.prepareFirstFrame(camera);
+  battle.prepareEffects();
   oceanStar.reveal();
 }
 
