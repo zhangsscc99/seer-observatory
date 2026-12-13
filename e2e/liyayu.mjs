@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -114,6 +114,22 @@ async function measureWildPasses(page) {
   });
 }
 
+async function checkRuntimeModel(response) {
+  assert.ok(response.ok(), `Liyayu model returned HTTP ${response.status()}`);
+  const glb = await response.body();
+  const sourceSize = statSync(path.join(root, 'assets-src/models/pets/liyayu.glb')).size;
+  assert.ok(glb.length < sourceSize);
+  assert.equal(glb.toString('ascii', 0, 4), 'glTF');
+  const document = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)));
+  const primitives = document.meshes.flatMap(({ primitives }) => primitives);
+  assert.equal(primitives.length, 1);
+  const indices = document.accessors[primitives[0].indices];
+  const compression = document.bufferViews[indices.bufferView].extensions?.EXT_meshopt_compression;
+  assert.equal(compression?.mode, 'TRIANGLES');
+  assert.deepEqual(document.images.map(({ mimeType }) => mimeType), Array(3).fill('image/webp'));
+  return { bytes: glb.length, triangles: indices.count / 3 };
+}
+
 export async function verifyLiyayu(browser, baseUrl, shotsDir) {
   const { outputFiles: [rules] } = await build({
     stdin: { resolveDir: root, contents: `
@@ -161,8 +177,10 @@ export async function verifyLiyayu(browser, baseUrl, shotsDir) {
     await fishRequest;
     assert.equal(await page.locator('#osLoadingScreen').isVisible(), true);
     assert.deepEqual(await inspectShallow(page), empty, 'switching scenes must wait for the textured model');
+    const runtimeModel = page.waitForResponse((response) => response.url().endsWith('/models/pets/liyayu.glb'), readyTimeout)
+      .then(checkRuntimeModel);
     releaseAsset();
-    await waitReady(page, 'deep');
+    const [asset] = await Promise.all([runtimeModel, waitReady(page, 'deep')]);
 
     const school = await page.evaluate(() => {
       const { oceanStar } = window.__seer;
@@ -176,6 +194,7 @@ export async function verifyLiyayu(browser, baseUrl, shotsDir) {
       };
     });
     assert.ok(school.instanced && school.count >= 6 && school.shown >= 2, JSON.stringify(school));
+    assert.ok(asset.triangles * school.count <= 25000, JSON.stringify({ asset, count: school.count }));
     assert.deepEqual(school.labels, Array(school.count).fill(species.name));
     assert.ok(school.entries.every(({ species: id }) => id === 'liyayu'));
     await verifyNameplate(page, species.name);
@@ -185,7 +204,7 @@ export async function verifyLiyayu(browser, baseUrl, shotsDir) {
     });
     assert.ok(delta.explore > 0 && delta.untextured === 0, JSON.stringify(delta));
     const budget = await measureWildPasses(page);
-    assert.ok(budget.calls >= 2 && budget.calls <= 3 && budget.triangles <= 25000, JSON.stringify(budget));
+    assert.ok(budget.calls > 0 && budget.calls <= 3 && budget.triangles > 0 && budget.triangles <= 25000, JSON.stringify(budget));
     if (shotsDir) {
       // Let the FPS badge sample a full second of swimming after the scene load.
       await page.waitForTimeout(1100);
@@ -304,7 +323,7 @@ export async function verifyLiyayu(browser, baseUrl, shotsDir) {
     await waitReady(page, 'ocean-star');
     assert.deepEqual(await inspectShallow(page), empty);
     assert.deepEqual(failures, []);
-    return { count: school.count, ...budget, checkedFrames: delta.explore + battleFrames.battle };
+    return { count: school.count, ...budget, asset, checkedFrames: delta.explore + battleFrames.battle };
   } finally {
     releaseAsset();
     await page.close();

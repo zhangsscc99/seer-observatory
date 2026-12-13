@@ -2264,7 +2264,8 @@ try {
     step(`A90 ${roster.captured} unique captures, ${roster.team} party slots, individual detail, rename, lead, release, full-party replacement, codex and refresh`);
     const liyayu = await verifyLiyayu(browser, qsUrl,
       process.env.SEER_A115_SHOTS ? path.join(ROOT, 'docs/reference/oceanstar/shots/a115') : undefined);
-    step(`A115 ${liyayu.count} deep-water Liyayu, +${liyayu.calls} calls / +${liyayu.triangles} tris, ${liyayu.checkedFrames} textured frames, touch battle and capture into party and codex`);
+    step(`A115 ${liyayu.count} deep-water Liyayu, ${liyayu.asset.bytes} B Meshopt GLB / ${liyayu.asset.triangles} tris per model, ` +
+      `+${liyayu.calls} calls / +${liyayu.triangles} tris, ${liyayu.checkedFrames} textured frames, touch battle and capture into party and codex`);
   } finally {
     await browser.close().catch(() => {});
   }
