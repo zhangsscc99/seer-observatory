@@ -21,7 +21,9 @@ const visualBaselines = process.env.SEER_REGIONS_PRE_A119 === '1'
   ? { 'ocean-star': '84ad513', deep: '5682e49' }
   : process.env.SEER_REGIONS_PRE_A120 === '1'
     ? { 'ocean-star': 'aeb8b98', deep: 'aeb8b98' }
-    : { 'ocean-star': '11631a7', deep: '11631a7' };
+    : process.env.SEER_REGIONS_PRE_A121 === '1'
+      ? { 'ocean-star': '11631a7', deep: '11631a7' }
+      : { 'ocean-star': '11631a7', deep: '576e5d7' };
 // Keep the benchmark on the authored waypoints with the same Node support as the build.
 const { outputFiles: [layout] } = await build({
   stdin: {
