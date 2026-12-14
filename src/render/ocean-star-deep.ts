@@ -94,18 +94,18 @@ const DEEP_STONE_CALIBRATION: Partial<GlbCalibration> = {
 // These variants retain the catalog geometry and maps. The height-fog uniforms
 // come from the active deep scene, including when an asset also has a near batch.
 const DEEP_REEF_CALIBRATION: Partial<Record<OceanStarGlbId, Partial<GlbCalibration>>> = {
-  'coral-blue': { tint: 0x86acd2, satBoost: 0.79, brightness: 1.02, albedoFloor: 0.072 },
-  'coral-orange': { tint: 0xd6bc93, satBoost: 0.79, brightness: 1.08, albedoFloor: 0.073 },
-  'coral-pink': { tint: 0xb1a1cc, satBoost: 0.69, brightness: 1.07, albedoFloor: 0.070, sssStrength: 0.10 },
-  'coral-purple': { tint: 0x9ba5d1, satBoost: 0.74, brightness: 1.08, albedoFloor: 0.073, sssStrength: 0.11 },
+  'coral-blue': { tint: 0x86b6de, satBoost: 0.84, brightness: 1.04, albedoFloor: 0.072 },
+  'coral-orange': { tint: 0xdcc094, satBoost: 0.82, brightness: 1.09, albedoFloor: 0.073 },
+  'coral-pink': { tint: 0xc0a3d8, satBoost: 0.76, brightness: 1.09, albedoFloor: 0.070, sssStrength: 0.14 },
+  'coral-purple': { tint: 0xa4a6df, satBoost: 0.80, brightness: 1.09, albedoFloor: 0.073, sssStrength: 0.15 },
   'seaweed-green': { tint: 0x69bda5, satBoost: 0.79, brightness: 1.02, albedoFloor: 0.072 },
   'blob-green': { tint: 0x8ebba6, satBoost: 0.75, brightness: 1.10, albedoFloor: 0.072 },
   'mushroom-pink': { tint: 0xb4a4c9, satBoost: 0.67, brightness: 1.10, albedoFloor: 0.076, sssStrength: 0.09 },
   starfish: { tint: 0xd7bb9c, satBoost: 0.69, brightness: 1.15, albedoFloor: 0.078 },
-  'stone-emblem': { colorMode: 'emblem-lilac', glowKind: 'cyan', glowStrength: 0.11 },
-  crystal: { tint: 0x94bccd, satBoost: 0.74, brightness: 1.07, glowKind: 'cyan', glowStrength: 0.22 },
-  'cave-crystal': { tint: 0x9bb9d7, satBoost: 0.70, brightness: 1.08, glowKind: 'cyan', glowStrength: 0.18 },
-  'cave-glow': { tint: 0x93b8ce, satBoost: 0.58, glowKind: 'cyan', glowStrength: 0.14 },
+  'stone-emblem': { colorMode: 'emblem-lilac', glowKind: 'cyan', glowStrength: 0.24 },
+  crystal: { tint: 0x94d2e8, satBoost: 0.84, brightness: 1.12, glowKind: 'cyan', glowStrength: 0.38 },
+  'cave-crystal': { tint: 0x9cc8ec, satBoost: 0.80, brightness: 1.12, glowKind: 'cyan', glowStrength: 0.34 },
+  'cave-glow': { tint: 0x94cde6, satBoost: 0.72, brightness: 1.10, glowKind: 'cyan', glowStrength: 0.30 },
 };
 
 const REEF_DETAIL_RANGE: Partial<Record<OceanStarGlbId, number>> = {
@@ -202,17 +202,17 @@ export async function buildDeepWaterScene(
   landmarks.name = 'deep-water-landmarks';
   root.add(landmarks);
   const rock = createStratifiedRockMaterial(mats.gradientMap, mats.shared, {
-    darkColor: 0x28485c, lightColor: 0xc3d5da, mossStrength: 0.19, normalStrength: 0.82,
-    deepFaceLift: 0.47, topBoost: 0.44, topRimStrength: 0.43, warmPreserve: 0.48, coolShadowStrength: 0.48,
-    triplanarScale: 0.28, strataFreq: 1.15, strataStrength: 0.13, depthAttenScale: 0.66,
-    causticMap: mats.causticMap, causticStrength: 0.24, causticTint: 0xc2ecf4,
+    darkColor: 0x264462, lightColor: 0xc4d9e4, mossStrength: 0.19, normalStrength: 0.82,
+    deepFaceLift: 0.48, topBoost: 0.46, topRimStrength: 0.52, warmPreserve: 0.48, coolShadowStrength: 0.50,
+    triplanarScale: 0.28, strataFreq: 1.15, strataStrength: 0.13, depthAttenScale: 0.64,
+    causticMap: mats.causticMap, causticStrength: 0.30, causticTint: 0xc2f2fa,
   });
   rock.name = 'deep-water:stratified-slate';
   const obelisk = createStratifiedRockMaterial(mats.gradientMap, mats.shared, {
-    darkColor: 0x4d666f, lightColor: 0xe6dfc9, mossStrength: 0.07, normalStrength: 0.69,
-    deepFaceLift: 0.47, topBoost: 0.40, topRimStrength: 0.41, warmPreserve: 0.48, coolShadowStrength: 0.46,
-    triplanarScale: 0.38, strataFreq: 1.42, strataStrength: 0.12, depthAttenScale: 0.61,
-    causticMap: mats.causticMap, causticStrength: 0.22, causticTint: 0xc8eef4,
+    darkColor: 0x486274, lightColor: 0xe6e4d2, mossStrength: 0.07, normalStrength: 0.69,
+    deepFaceLift: 0.48, topBoost: 0.42, topRimStrength: 0.49, warmPreserve: 0.48, coolShadowStrength: 0.48,
+    triplanarScale: 0.38, strataFreq: 1.42, strataStrength: 0.12, depthAttenScale: 0.59,
+    causticMap: mats.causticMap, causticStrength: 0.28, causticTint: 0xc8f4fa,
   });
   obelisk.name = 'deep-water:obelisk-stone';
   const solidMeshes = new Set<THREE.Mesh>();

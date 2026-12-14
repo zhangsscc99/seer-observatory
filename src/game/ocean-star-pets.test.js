@@ -3898,13 +3898,21 @@ var DEEP_WATER_CAPTURE_VIEWS = {
 var DEEP_WATER_LIFE = {
   sunPosition: [-23, 123.7, 29],
   shafts: [
-    { x: 0.4, z: -12, bottom: -24.2, radius: 1.42, tilt: 0.13, strength: 1.76 },
-    { x: 6.5, z: -13.5, bottom: -26, radius: 1.52, tilt: 0.11, strength: 1.62 },
-    { x: -7.6, z: -4.3, bottom: -24.5, radius: 1.16, tilt: 0.105, strength: 1.54 },
-    { x: 5.2, z: -28.8, bottom: -28.3, radius: 0.98, tilt: 0.16, strength: 1.37 },
-    { x: -4.9, z: -33, bottom: -28, radius: 0.75, tilt: 0.075, strength: 1.32 }
+    // Frame the obelisk cleanly on east & west shoulders without washing out the rune face
+    { x: 2.8, z: -12.6, bottom: -24.8, radius: 1.38, tilt: 0.13, strength: 1.56 },
+    { x: 7, z: -13.8, bottom: -26, radius: 1.42, tilt: 0.115, strength: 1.48 },
+    { x: -7.4, z: -4.2, bottom: -24.2, radius: 1.18, tilt: 0.1, strength: 1.44 },
+    // Entrance flanking beam & crystal ledge diagonal accent
+    { x: -5.4, z: 6.2, bottom: -17.8, radius: 1.12, tilt: 0.115, strength: 1.24 },
+    { x: 5.8, z: 4, bottom: -21, radius: 1.14, tilt: 0.105, strength: 1.28 },
+    // Pillar forest & broken-column deep shafts
+    { x: -4.2, z: -22.6, bottom: -27.8, radius: 1.22, tilt: 0.14, strength: 1.46 },
+    { x: 1.6, z: -24.4, bottom: -28, radius: 1.12, tilt: 0.125, strength: 1.34 },
+    // Abyssal fissure & far canyon veil beams
+    { x: 5.2, z: -29, bottom: -28.6, radius: 1.06, tilt: 0.155, strength: 1.36 },
+    { x: -4.8, z: -33.4, bottom: -28.4, radius: 0.92, tilt: 0.08, strength: 1.3 }
   ],
-  shaftPriority: [0, 3, 8, 5, 7, 12, 22, 10],
+  shaftPriority: [0, 3, 8, 5, 7, 12, 22, 10, 14, 18],
   shaftSpread: { x: 0.6, z: 0.83, offsetZ: -8 },
   motes: { count: 384, halfWidth: 11, maxLift: 19 },
   bubbleVents: [

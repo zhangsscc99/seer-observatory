@@ -2338,10 +2338,14 @@ function createSeabedTerrainMaterial(
                float current = dot(vOsWorldPos.xz, vec2(3.3, 11.0)) + 5.8 * bedMicro + 8.0 * bedGravel;
                float ridge = smoothstep(0.36, 1.0, sin(current)) - 0.48 * smoothstep(0.0, 1.0, cos(current));
                float sediment = smoothstep(-0.32, 0.15, bedGravel + bedMicro * 0.65 + wN.x * 0.42 - wN.y * 0.36);
-               vec3 silt = mix(vec3(0.62, 1.05, 1.21), vec3(1.59, 1.28, 0.89), sediment);
+               // Luminous moonlit pearl-sand crests contrasting with crystalline aquamarine troughs.
+               vec3 silt = mix(vec3(0.64, 1.12, 1.32), vec3(1.38, 1.29, 1.12), sediment);
                float grains = tNoise(vOsWorldPos.xz * 49.0) - 0.5;
-               silt *= 1.0 + (0.18 * ridge + 0.34 * grains * (1.0 - smoothstep(4.0, 12.0, camDist))) * distFade;
+               silt *= 1.0 + (0.20 * ridge + 0.34 * grains * (1.0 - smoothstep(4.0, 12.0, camDist))) * distFade;
                gl_FragColor.rgb *= mix(vec3(1.0), silt, sand);
+               // Subtle dreamy aqua-pearl shimmer on upward sand caustics in deep water.
+               float dreamCaustic = smoothstep(0.55, 0.96, sin(current * 0.62 - uTime * 0.85) * 0.5 + 0.5) * sand * distFade;
+               gl_FragColor.rgb += vec3(0.014, 0.048, 0.062) * dreamCaustic;
              ` : ''}
            }
            ${fireLight(0.46)}
@@ -2795,7 +2799,11 @@ export function createGodRayMaterial(shared: GenshinSharedUniforms, deep = false
           shadowOffset = goldenAngle * shadowOffset;
           if (envelope * (density.x + density.y) < 0.001) continue;
           float visibility = visibilityAt(world, t, penumbra);
-          float attenuation = exp(-max(0.0, waterDepth) * 0.049 - t * 0.019);
+          #ifdef DEEP_WATER
+            float attenuation = exp(-max(0.0, waterDepth) * 0.039 - t * 0.0155);
+          #else
+            float attenuation = exp(-max(0.0, waterDepth) * 0.049 - t * 0.019);
+          #endif
           attenuation *= 1.0 - 0.62 * smoothstep(25.0, 64.0, t);
           energy += density * visibility * envelope * attenuation;
         }
@@ -2817,7 +2825,11 @@ export function createGodRayMaterial(shared: GenshinSharedUniforms, deep = false
         gold *= vec3(3.48 + colorTemp * 0.24, 2.19 + colorTemp * 0.11, 0.0);
         vec3 cool = uColorEdge * vec3(0.42, 0.82, 1.08);
         #ifdef DEEP_WATER
-          fragColor = vec4(focused * vec3(0.06, 0.64, 1.0) + diffuse * vec3(0.055, 0.33, 0.59), 1.0);
+          // Prismatic dreamy underwater shafts: silky aqua-pearl core feathering into cerulean & twilight-violet penumbra.
+          float coreWarmth = clamp(0.36 + colorTemp * 0.36 + focus * 0.18, 0.0, 1.0);
+          vec3 deepCore = mix(vec3(0.18, 0.80, 0.96), vec3(0.74, 0.96, 0.90), coreWarmth);
+          vec3 deepEdge = mix(vec3(0.08, 0.32, 0.74), vec3(0.26, 0.22, 0.72), smoothstep(0.05, 0.38, diffuse));
+          fragColor = vec4(focused * deepCore * 0.78 + diffuse * deepEdge * 0.68, 1.0);
         #else
           fragColor = vec4(focused * gold + diffuse * cool, 1.0);
         #endif
@@ -3418,8 +3430,9 @@ function createSmallFishMaterial(shared: GenshinSharedUniforms): THREE.ShaderMat
  * Translucent bioluminescent drifting underwater jellyfish shader (1 InstancedMesh, A38 ④).
  * Vertex shader animates rhythmic bell contraction/expansion & phase-lagged trailing tentacle sway.
  */
-function createJellyfishMaterial(shared: GenshinSharedUniforms): THREE.ShaderMaterial {
+function createJellyfishMaterial(shared: GenshinSharedUniforms, deep = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
+    defines: deep ? { DEEP_BIOLUM: 1 } : {},
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -3499,11 +3512,19 @@ function createJellyfishMaterial(shared: GenshinSharedUniforms): THREE.ShaderMat
         float ndv = clamp(dot(N, V), 0.0, 1.0);
         float fresnel = pow(1.0 - ndv, 2.2);
 
-        // Two delicate low-saturation translucent jellyfish palettes (soft sea-aqua vs dusty rose-lavender, A40)
-        vec3 aquaCore = vec3(0.46, 0.72, 0.80);
-        vec3 aquaRim  = vec3(0.76, 0.88, 0.92);
-        vec3 roseCore = vec3(0.72, 0.56, 0.78);
-        vec3 roseRim  = vec3(0.90, 0.80, 0.88);
+        #ifdef DEEP_BIOLUM
+          // Bioluminescent deep-sea palette: translucent glowing cyan-mint vs dreamy orchid-violet.
+          vec3 aquaCore = vec3(0.22, 0.82, 0.98);
+          vec3 aquaRim  = vec3(0.76, 1.00, 0.98);
+          vec3 roseCore = vec3(0.62, 0.36, 0.94);
+          vec3 roseRim  = vec3(1.00, 0.76, 0.98);
+        #else
+          // Two delicate low-saturation translucent jellyfish palettes (soft sea-aqua vs dusty rose-lavender, A40)
+          vec3 aquaCore = vec3(0.46, 0.72, 0.80);
+          vec3 aquaRim  = vec3(0.76, 0.88, 0.92);
+          vec3 roseCore = vec3(0.72, 0.56, 0.78);
+          vec3 roseRim  = vec3(0.90, 0.80, 0.88);
+        #endif
         vec3 coreCol = mix(aquaCore, roseCore, vTintMix);
         vec3 rimCol  = mix(aquaRim,  roseRim,  vTintMix);
 
@@ -3516,13 +3537,24 @@ function createJellyfishMaterial(shared: GenshinSharedUniforms): THREE.ShaderMat
         if (isBell > 0.5) {
           float apexGlow = pow(1.0 - progress, 2.0) * 0.42;
           float rimBand = smoothstep(0.68, 0.98, progress) * 0.48;
-          col = mix(coreCol, rimCol, clamp(fresnel * 0.78 + rimBand + rib * 0.16, 0.0, 1.0));
-          col += rimCol * (apexGlow + 0.18 * vPulse);
-          alpha = clamp(0.18 + fresnel * 0.46 + rimBand * 0.30 + apexGlow * 0.22, 0.14, 0.76);
+          #ifdef DEEP_BIOLUM
+            col = mix(coreCol * 0.72, rimCol * 1.18, clamp(fresnel * 0.92 + rimBand * 0.95 + rib * 0.32, 0.0, 1.0));
+            col += rimCol * (apexGlow * 1.10 + (0.34 + 0.36 * rib) * vPulse);
+            alpha = clamp(0.08 + fresnel * 0.58 + rimBand * 0.38 + apexGlow * 0.24, 0.08, 0.84);
+          #else
+            col = mix(coreCol, rimCol, clamp(fresnel * 0.78 + rimBand + rib * 0.16, 0.0, 1.0));
+            col += rimCol * (apexGlow + 0.18 * vPulse);
+            alpha = clamp(0.18 + fresnel * 0.46 + rimBand * 0.30 + apexGlow * 0.22, 0.14, 0.76);
+          #endif
         } else {
           // Graceful fading translucent tentacles
-          col = mix(coreCol * 0.95, rimCol, 0.35 + 0.35 * (1.0 - progress));
-          alpha = clamp((1.0 - progress * 0.78) * 0.48, 0.06, 0.52);
+          #ifdef DEEP_BIOLUM
+            col = mix(coreCol * 1.05, rimCol * 1.25, 0.42 + 0.42 * (1.0 - progress) + 0.16 * vPulse);
+            alpha = clamp((1.0 - progress * 0.72) * 0.56, 0.08, 0.60);
+          #else
+            col = mix(coreCol * 0.95, rimCol, 0.35 + 0.35 * (1.0 - progress));
+            alpha = clamp((1.0 - progress * 0.78) * 0.48, 0.06, 0.52);
+          #endif
         }
 
         float camDist = length(cameraPosition - vWorldPos);
@@ -3533,6 +3565,10 @@ function createJellyfishMaterial(shared: GenshinSharedUniforms): THREE.ShaderMat
       }
     `,
   });
+}
+
+export function createDeepJellyfishMaterial(shared: GenshinSharedUniforms): THREE.ShaderMaterial {
+  return createJellyfishMaterial(shared, true);
 }
 
 /**

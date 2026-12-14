@@ -907,11 +907,14 @@ class OceanStarOutputPass extends OutputPass {
           gl_FragColor.rgb = mix(gl_FragColor.rgb, red, warmth);
         }
         if (uDeepWaterGrade) {
-          // Preserve a little red in dark blue after the ACES toe, with a cooler waterline above.
+          // A121 dreamy split-tone grade: velvety twilight indigo-violet depth in shadows,
+          // crisp aqua-pearl clarity in midtones, zero 43% grey wash.
           float luma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-          float body = 1.0 - smoothstep(0.41, 0.81, luma);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(luma), 0.43 * body);
-          gl_FragColor.rgb *= mix(0.80, 1.0, smoothstep(0.0, 0.29, vUv.y));
+          float shadowMask = 1.0 - smoothstep(0.10, 0.48, luma);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(luma), 0.15 * shadowMask);
+          // Velvety sapphire-amethyst undertone in shadows + gentle contrast poise
+          gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.95, 0.89, 1.12), shadowMask * 0.56);
+          gl_FragColor.rgb *= mix(0.83, 1.0, smoothstep(0.0, 0.26, vUv.y));
         }
         gl_FragColor.rgb = gradeSaturation(gl_FragColor.rgb);
       `);
