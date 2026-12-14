@@ -224,7 +224,8 @@ export class OceanStarBattle {
     const returning = session.returnAt !== undefined;
     const progress = returning ? THREE.MathUtils.clamp((now - session.returnAt!) / RETURN_MS, 0, 1) : 0;
     const opening = battleIntro(elapsed);
-    if (session.enemyLift) {
+    const playerLift = session.rounds.player.species === 'liyayu' ? LIYAYU.battleLift : 0;
+    if (session.enemyLift || playerLift) {
       opening.flash = opening.shake = 0;
       opening.push = smoothstep(elapsed / BATTLE_PUSH_MS);
     }
@@ -239,6 +240,7 @@ export class OceanStarBattle {
       const { x, z } = this.playerPosition;
       this.playerPosition.y = Math.max(this.playerPosition.y, supportHeightAt(x, z, oceanStar.world) + 0.08);
     }
+    this.playerPosition.y += playerLift * staged;
     this.enemyPosition.copy(session.enemyStart);
     this.enemyPosition.y += session.enemyLift * staged;
 
@@ -291,7 +293,7 @@ export class OceanStarBattle {
         if (caster.travel !== 0 || caster.lift !== 0) {
           const ground = this.floor(this.playerPosition.x, this.playerPosition.z);
           this.playerPosition.y = Math.max(ground + 0.036,
-            THREE.MathUtils.lerp(session.shot.player.y, session.enemyStart.y, approach) + caster.lift);
+            THREE.MathUtils.lerp(session.shot.player.y + playerLift, session.enemyStart.y + session.enemyLift, approach) + caster.lift);
         }
         this.enemyPosition.addScaledVector(session.axis, -target.travel);
         this.enemyPosition.addScaledVector(session.sideways, target.roll * 0.16);

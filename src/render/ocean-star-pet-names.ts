@@ -157,7 +157,8 @@ export class OceanStarPetNames {
     const empty = { calls: 0, triangles: 0 };
     if (!this.companion.parent?.visible || !this.companion.parent.parent?.visible) return empty;
     const participant = battle ? this.participant : undefined;
-    if (battle && !participant?.body.visible) return empty;
+    const fishCompanion = battle && this.companion.geometry.userData.petHead;
+    if (battle && !fishCompanion && !participant?.body.visible) return empty;
 
     renderer.getDrawingBufferSize(this.outputSize);
     const viewportHeight = renderer.domElement.clientHeight || this.outputSize.y;
@@ -171,8 +172,8 @@ export class OceanStarPetNames {
     for (let index = 0; index < this.names.length; index++) {
       const { body: source, tile, wild, slot = 0 } = this.labels[index];
       this.occlusion.setW(index, 0);
-      if (participant && (wild?.mesh !== participant.school || slot !== 0)) continue;
-      const body = participant?.body ?? source;
+      if (battle && (wild ? wild.mesh !== participant?.school || slot !== 0 : !fishCompanion)) continue;
+      const body = wild && participant ? participant.body : source;
       if (!body.visible || (!participant && wild && slot >= wild.mesh.count)) continue;
       this.transform.copy(body.matrixWorld);
       if (wild && !participant) {

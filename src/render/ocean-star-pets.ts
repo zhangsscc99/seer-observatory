@@ -111,6 +111,7 @@ export class OceanStarPets {
           mesh.receiveShadow = true;
           mesh.frustumCulled = false;
           mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          if (id === 'liyayu') mesh.morphTargetInfluences = [0];
           this.group.add(mesh);
           const fade = copyPetMaterial(material);
           fade.transparent = true;
@@ -433,7 +434,7 @@ export class OceanStarPets {
       this.transform.rotation.set(pitch, heading, roll, 'YXZ');
       if (species === 'liyayu') {
         this.transform.scale.setScalar(LIYAYU.length);
-        mesh.morphTargetInfluences![0] = tailBend!;
+        mesh.morphTargetInfluences![0] = tailBend ?? 0;
         mesh.setMorphAt(slot, mesh);
       } else {
         this.transform.scale.set(home.height, home.height * (1 - 0.16 * tuck), home.height);
