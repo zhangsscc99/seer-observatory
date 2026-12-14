@@ -7,6 +7,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { PetId } from '../../../game/inventory.ts';
+import { addLiyayuTail } from '../../liyayu-tail.ts';
 import { decodeOceanStarAsset, downloadOceanStarAsset } from './asset-queue.ts';
 import catalog from './stream-catalog.json';
 import { materialTextureBindings, type StreamSource } from './streaming.ts';
@@ -1274,7 +1275,7 @@ function normalizeTripoGlb<Id extends ToonGlbId>(
       // The runtime fish GLB is already unit length with its origin at the belly.
       geo = mesh.geometry;
       geo.computeBoundingBox();
-      geo.computeBoundingSphere();
+      addLiyayuTail(geo);
     } else {
       geo = normalizeGeometry(mesh, cal.baseRotY, originalBounds);
     }

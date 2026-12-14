@@ -103,6 +103,18 @@ var SCAN_SITES = {
   "crystal-cave": { name: "\u6D77\u5E95\u6D1E\u7A74", description: "\u5CA9\u58C1\u95F4\u7684\u6676\u7C07\u5728\u6D77\u6C34\u4E2D\u6298\u5C04\u5FAE\u5149\u3002" }
 };
 
+// src/game/ocean-star-battle.ts
+var FIRE_DASH_TIMING = { windupMs: 224, impactMs: 426 };
+var FIRE_SKILL_TIMING = {
+  spark: { windupMs: 216, impactMs: 480, afterImpactMs: 730, hitStopMs: 54 },
+  "flame-wheel": { ...FIRE_DASH_TIMING, afterImpactMs: 1320, hitStopMs: 90 },
+  "blazing-charge": { ...FIRE_DASH_TIMING, afterImpactMs: 1450, hitStopMs: 138 }
+};
+function smoothstep(progress) {
+  const t = Math.max(0, Math.min(1, progress));
+  return t * t * (3 - 2 * t);
+}
+
 // src/game/rng.ts
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -407,7 +419,7 @@ var WATER_DEPTH_BANDS = [
     rgb: { r: 6, g: 24, b: 68 }
   }
 ];
-function smoothstep(edge0, edge1, x) {
+function smoothstep2(edge0, edge1, x) {
   const t = clamp((x - edge0) / Math.max(1e-6, edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
 }
@@ -459,7 +471,7 @@ function lagoonBoundaryPointAt(angleRad) {
   let x = Math.sin(angleRad) * rx;
   let z = 9.5 + Math.cos(angleRad) * rz;
   if (z < -12) {
-    const centerFactor = 1 - smoothstep(7, 22, Math.abs(x));
+    const centerFactor = 1 - smoothstep2(7, 22, Math.abs(x));
     const targetZ = -14.8;
     z = z * (1 - centerFactor * 0.72) + Math.max(z, targetZ) * (centerFactor * 0.72);
   }
@@ -479,32 +491,32 @@ function rawTerrainHeightAt(x, z) {
   const pathCenter = pathCenterXAt(z);
   const pathDist = Math.abs(x - pathCenter);
   const coreDist = Math.hypot(x, z - 1);
-  const coreMask = 1 - smoothstep(8, 19, coreDist);
-  const pathMask = (1 - smoothstep(1.2, 5.4, pathDist)) * (0.35 + 0.65 * coreMask);
+  const coreMask = 1 - smoothstep2(8, 19, coreDist);
+  const pathMask = (1 - smoothstep2(1.2, 5.4, pathDist)) * (0.35 + 0.65 * coreMask);
   const coreMacroDune = coreMask === 0 ? 0 : fbm2D(x * 0.082 + 3.1, z * 0.082 - 1.7, 3) * 0.34;
   const outerLagoonDune = coreMask === 1 ? 0 : 0.1 + fbm2D(x * 0.034 + 2.1, z * 0.034 - 3.4, 3) * 0.58 + fbm2D(x * 0.074 - 4.2, z * 0.074 + 1.9, 2) * 0.16;
   const macroDune = coreMacroDune * coreMask + outerLagoonDune * (1 - coreMask);
-  const channelBank = smoothstep(1.6, 5.8, pathDist) * (1 - smoothstep(7.5, 13, pathDist)) * 0.16 * coreMask;
+  const channelBank = smoothstep2(1.6, 5.8, pathDist) * (1 - smoothstep2(7.5, 13, pathDist)) * 0.16 * coreMask;
   const mesoDrift = fbm2D(x * 0.23 - 5.4, z * 0.21 + 2.8, 3) * (0.115 * coreMask + 0.08 * (1 - coreMask));
   const scourPocket = coreMask === 0 ? 0 : fbm2D(x * 0.42 + 8.1, z * 0.38 - 4.6, 2) * 0.045 * coreMask;
-  const southPlainMask = smoothstep(6.2, 10.2, z);
+  const southPlainMask = smoothstep2(6.2, 10.2, z);
   const flowPhase = ((x - pathCenter * 0.32 * coreMask) * SEABED_CURRENT_DIR.x + z * SEABED_CURRENT_DIR.z) * 2.45 + fbm2D(x * 0.26 + 1.5, z * 0.26 - 2.3, 2) * 1.45;
   const sandRipple = (Math.sin(flowPhase) + 0.28 * Math.sin(flowPhase * 2 - 0.55)) * 0.026 * (0.45 + 0.55 * pathMask + 1.05 * southPlainMask * (0.35 + 0.65 * coreMask)) * (0.55 + 0.45 * coreMask);
   const swaleDip = -0.14 * pathMask * (1 - southPlainMask * 0.65 * coreMask);
-  const northIncline = (1 - smoothstep(-14.5, -2, z)) * 0.3 * coreMask;
-  const eastIncline = smoothstep(2.6, 12.5, x) * 0.26 * coreMask;
-  const westShelf = (1 - smoothstep(-11.5, -3.8, x)) * 0.28 * coreMask;
-  const nwGate = (1 - smoothstep(-16.5, -10.5, x)) * (1 - smoothstep(-16.5, -10.5, z));
+  const northIncline = (1 - smoothstep2(-14.5, -2, z)) * 0.3 * coreMask;
+  const eastIncline = smoothstep2(2.6, 12.5, x) * 0.26 * coreMask;
+  const westShelf = (1 - smoothstep2(-11.5, -3.8, x)) * 0.28 * coreMask;
+  const nwGate = (1 - smoothstep2(-16.5, -10.5, x)) * (1 - smoothstep2(-16.5, -10.5, z));
   const nwShoulder = nwGate * 1.38;
   const uLagoon = lagoonNormalizedRadius(x, z);
-  const rimMask = smoothstep(1.06, 1.68, uLagoon);
-  const amphitheaterMask = smoothstep(1.48, 2.75, uLagoon);
-  const northMask = 1 - smoothstep(-72, -32, z);
+  const rimMask = smoothstep2(1.06, 1.68, uLagoon);
+  const amphitheaterMask = smoothstep2(1.48, 2.75, uLagoon);
+  const northMask = 1 - smoothstep2(-72, -32, z);
   let outerRimRise = 0;
   let farAmphitheater = 0;
   let farNorthRise = 0;
   if (rimMask !== 0 || amphitheaterMask !== 0 || northMask !== 0) {
-    const northArchValley = (1 - smoothstep(-58, -14, z)) * (1 - smoothstep(14, 34, Math.abs(x)));
+    const northArchValley = (1 - smoothstep2(-58, -14, z)) * (1 - smoothstep2(14, 34, Math.abs(x)));
     const mWarpX = x + fbm2D(x * 0.022 + 4.3, z * 0.022 - 2.9, 2) * 14;
     const mWarpZ = z + fbm2D(x * 0.022 - 6.1, z * 0.022 + 5.2, 2) * 14;
     const mRidged = 1 - Math.abs(fbm2D(mWarpX * 0.036 + 1.8, mWarpZ * 0.036 - 3.2, 3)) * 1.45;
@@ -534,9 +546,9 @@ function rawTerrainHeightAt(x, z) {
         totalH = Math.min(totalH, Math.max(0.15, stairY - 0.42));
       } else if (tLoc.s >= 9) {
         const sideDist = relU < -hw.halfWidthL ? -relU - hw.halfWidthL : relU > hw.halfWidthR ? relU - hw.halfWidthR : Math.max(0, tLoc.s - 33.1);
-        const flankMask = (1 - smoothstep(0.4, 9.5, sideDist)) * smoothstep(9, 16.5, tLoc.s) * (1 - smoothstep(35, 39.5, tLoc.s));
+        const flankMask = (1 - smoothstep2(0.4, 9.5, sideDist)) * smoothstep2(9, 16.5, tLoc.s) * (1 - smoothstep2(35, 39.5, tLoc.s));
         if (flankMask > 1e-3) {
-          const shoulderTarget = Math.min(15.6, Math.max(totalH, (stairY - 1.1) * (0.72 + 0.28 * (1 - smoothstep(0, 5.5, sideDist)))));
+          const shoulderTarget = Math.min(15.6, Math.max(totalH, (stairY - 1.1) * (0.72 + 0.28 * (1 - smoothstep2(0, 5.5, sideDist)))));
           totalH = Math.max(totalH, totalH * (1 - flankMask) + shoulderTarget * flankMask);
         }
       }
@@ -574,9 +586,9 @@ function zoneAt(x, z) {
 }
 function biomeWeightsAt(x, z) {
   const wobble = fbm2D(x * 0.16 + 2.7, z * 0.16 - 3.4, 2) * 0.7;
-  const wNorthRaw = (1 - smoothstep(-8.2, -5.2, z + wobble * 0.65)) * (1 - smoothstep(4, 6.6, x + wobble * 0.55));
-  const wEastRaw = smoothstep(4, 6.8, x + wobble * 0.7) * (1 - smoothstep(6.2, 8.8, z + wobble * 0.55));
-  const wSouthRaw = smoothstep(7.8, 10.6, z + wobble * 0.65);
+  const wNorthRaw = (1 - smoothstep2(-8.2, -5.2, z + wobble * 0.65)) * (1 - smoothstep2(4, 6.6, x + wobble * 0.55));
+  const wEastRaw = smoothstep2(4, 6.8, x + wobble * 0.7) * (1 - smoothstep2(6.2, 8.8, z + wobble * 0.55));
+  const wSouthRaw = smoothstep2(7.8, 10.6, z + wobble * 0.65);
   const outerSum = wNorthRaw + wEastRaw + wSouthRaw;
   const wCoreRaw = Math.max(0, 1 - Math.min(1, outerSum));
   const total = wCoreRaw + wNorthRaw + wEastRaw + wSouthRaw;
@@ -3326,7 +3338,7 @@ var DEEP_WATER = {
 function deepChannelCenter(z) {
   return 1.55 * Math.sin(z * 0.092) - 0.8 * Math.sin(z * 0.176);
 }
-function smoothstep2(low, high, value) {
+function smoothstep3(low, high, value) {
   const t = clamp((value - low) / (high - low), 0, 1);
   return t * t * (3 - 2 * t);
 }
@@ -3338,21 +3350,21 @@ function deepTerrainHeightAt(x, z) {
   const across = x - deepChannelCenter(z);
   const grain = fbm2D(x * 0.12 + 4, z * 0.12 - 7, 3);
   const strata = fbm2D(x * 0.074 - 12, z * 0.039 + 8, 3);
-  const shelf = smoothstep2(-34, 8, z);
+  const shelf = smoothstep3(-34, 8, z);
   const floor = -26 + 11 * shelf + grain * (1.55 - shelf * 1.32);
   const eastFoot = 9.8 + 2 * Math.sin(z * 0.16 + 0.8) + 0.8 * Math.sin(z * 0.39);
   const westFoot = 8.2 + 1.75 * Math.sin(z * 0.14 - 0.55) + 1.05 * Math.sin(z * 0.29);
   const northFoot = 40 + 2.4 * Math.sin(x * 0.21);
   const southFoot = 28 + 2 * Math.sin(x * 0.25);
   const inset = Math.max(across - eastFoot, -across - westFoot, -z - northFoot, z - southFoot);
-  const toe = smoothstep2(0, 4.7, inset);
-  const ledge = smoothstep2(3.2, 7.6, inset);
-  const scarp = smoothstep2(6.2, 14.3, inset);
+  const toe = smoothstep3(0, 4.7, inset);
+  const ledge = smoothstep3(3.2, 7.6, inset);
+  const scarp = smoothstep3(6.2, 14.3, inset);
   const lowerCliff = floor + toe * (2.4 + strata * 2) + ledge * (6.5 + grain * 2.8);
   const rim = 19.8 + strata * 2 + grain * 1.2;
   const { headZ, tailZ, halfWidth, depth } = DEEP_FISSURE;
-  const ends = smoothstep2(tailZ, tailZ + 2.6, z) * (1 - smoothstep2(headZ - 2.7, headZ, z));
-  const cleft = (1 - smoothstep2(0.2, halfWidth, Math.abs(x - deepFissureCenter(z)))) * ends;
+  const ends = smoothstep3(tailZ, tailZ + 2.6, z) * (1 - smoothstep3(headZ - 2.7, headZ, z));
+  const cleft = (1 - smoothstep3(0.2, halfWidth, Math.abs(x - deepFissureCenter(z)))) * ends;
   return lowerCliff + (rim - lowerCliff) * scarp - depth * cleft;
 }
 function deepTerrainMaterialWeightsAt(x, z) {
@@ -3362,9 +3374,9 @@ function deepTerrainMaterialWeightsAt(x, z) {
     deepTerrainHeightAt(x + eps, z) - deepTerrainHeightAt(x - eps, z),
     deepTerrainHeightAt(x, z + eps) - deepTerrainHeightAt(x, z - eps)
   ) / (2 * eps);
-  const sediment = (1 - smoothstep2(0.28, 1.1, rise)) * (1 - smoothstep2(-16, -9, height));
-  const wet = smoothstep2(2, 9.5, Math.abs(x - deepChannelCenter(z))) * 0.7 + smoothstep2(-15, -42, z) * 0.24;
-  const dark = 0.22 + 0.7 * smoothstep2(0.42, 2.05, rise);
+  const sediment = (1 - smoothstep3(0.28, 1.1, rise)) * (1 - smoothstep3(-16, -9, height));
+  const wet = smoothstep3(2, 9.5, Math.abs(x - deepChannelCenter(z))) * 0.7 + smoothstep3(-15, -42, z) * 0.24;
+  const dark = 0.22 + 0.7 * smoothstep3(0.42, 2.05, rise);
   return {
     sand: sediment * (1 - wet),
     wetSand: sediment * wet,
@@ -3704,13 +3716,27 @@ var DEEP_FUNGUS_PATCHES = [
   [-6.89, 2.85, 0.83],
   [-6.9, 5.22, 0.7]
 ];
+var LIYAYU = {
+  length: 1.08,
+  radius: 0.51,
+  height: 0.37,
+  hover: 0.3,
+  maxHover: 0.45,
+  battleLift: 0.36,
+  // The normalized GLB's belly, fins and tail sweep fit inside this footprint.
+  bellyY: -0.052,
+  halfWidth: 0.41,
+  tailZ: -0.52,
+  noseZ: 0.49,
+  head: [0, 0.21, 0.35]
+};
 var DEEP_WILD_SLOTS = [
   { id: "west-shelf", habitat: "shelf", x: -2.1, z: 16.52, lift: 0.71, heading: 1.22 },
   { id: "east-shelf", habitat: "shelf", x: -2.6, z: 15.15, lift: 0.8, heading: 1 },
   { id: "shelf-crest", habitat: "shelf", x: -3.76, z: 15.52, lift: 1.29, heading: 1.31 },
   { id: "shelf-channel", habitat: "shelf", x: -2.9, z: 13.8, lift: 0.96, heading: 0.95 },
   { id: "ruins-entry", habitat: "ruins", x: -0.43, z: -16.45, lift: 0.82, heading: 1.05 },
-  { id: "outer-columns", habitat: "ruins", x: 0.18, z: -18.2, lift: 1.05, heading: -0.68 },
+  { id: "outer-columns", habitat: "ruins", x: 0.74, z: -18.7, lift: 1.05, heading: -0.68 },
   { id: "rift-west", habitat: "rift", x: -2.62, z: -26.3, lift: 0.9, heading: -0.3 },
   { id: "rift-end", habitat: "rift", x: 0.18, z: -36.3, lift: 0.7, heading: 0.1 }
 ];
@@ -4257,6 +4283,122 @@ function buildDeepBubbleSources() {
   }));
 }
 
+// src/game/liyayu-motion.ts
+var CRUISE_SPEED = 0.68;
+var SPRINT_SPEED = 1.74;
+var TURN_LIMIT = 2.7;
+var TAU = 2 * Math.PI;
+var DEG = Math.PI / 180;
+var FOOTPRINT_X = [-LIYAYU.halfWidth, 0, LIYAYU.halfWidth].map((x) => x * LIYAYU.length);
+var FOOTPRINT_Z = [LIYAYU.tailZ, LIYAYU.tailZ / 2, 0, LIYAYU.noseZ / 2, LIYAYU.noseZ].map((z) => z * LIYAYU.length);
+var BELLY_Y = LIYAYU.bellyY * LIYAYU.length;
+function liyayuTerrainAttitude(x, z, heading, world2) {
+  if (isOnWalkStep(x, z, world2)) return { pitch: 0, roll: 0 };
+  const normal = terrainNormalAt(x, z, world2);
+  const sin = Math.sin(heading);
+  const cos = Math.cos(heading);
+  const along = normal.x * sin + normal.z * cos;
+  const across = normal.x * cos - normal.z * sin;
+  return { pitch: Math.atan2(along, normal.y), roll: Math.atan2(-across, Math.hypot(normal.y, along)) };
+}
+var LiyayuMotion = class {
+  home;
+  position;
+  radius = LIYAYU.radius;
+  heading;
+  course;
+  pitch = 0;
+  roll = 0;
+  tuck = 0;
+  bank = 0;
+  tailBend = 0;
+  retreating = false;
+  patrolPhase;
+  tailPhase;
+  hoverPhase;
+  clock;
+  speed = 0;
+  constructor(x, z, heading, phase, world2) {
+    this.home = { x, z, height: LIYAYU.height };
+    this.heading = this.course = heading;
+    this.patrolPhase = this.tailPhase = this.hoverPhase = phase;
+    this.clock = phase * 0.13;
+    const pose = this.samplePose(x, z, heading, LIYAYU.hover, world2);
+    this.position = { x, y: pose.y, z };
+    this.pitch = pose.pitch;
+    this.roll = pose.roll;
+  }
+  update(hero, dt2, world2, obstacles, neighbors) {
+    if (dt2 <= 0) return;
+    const { position: pet, home, radius } = this;
+    const awayX = pet.x - hero.x;
+    const awayZ = pet.z - hero.z;
+    const distance = Math.hypot(awayX, pet.y + LIYAYU.height * 0.5 - (hero.y + 0.63), awayZ);
+    this.retreating = distance < (this.retreating ? 2.65 : 1.95);
+    this.tuck += (Number(this.retreating) - this.tuck) * damp(this.retreating ? 9 : 3, dt2);
+    this.clock += dt2;
+    const cycle = this.clock % 12;
+    const patrol = 1 - smoothstep((cycle - 7.8) / 0.6) + smoothstep((cycle - 11) / 0.6);
+    const drive = Math.max(patrol, this.tuck);
+    this.patrolPhase += dt2 * drive * 1.12;
+    const escape = Math.atan2(awayX, awayZ);
+    const retreat = 1.68 * this.tuck;
+    const dx = home.x + Math.sin(this.patrolPhase) * 0.6 + Math.sin(escape) * retreat - pet.x;
+    const dz = home.z + Math.cos(this.patrolPhase) * 0.53 + Math.cos(escape) * retreat - pet.z;
+    const bearing = Math.atan2(dx, dz);
+    const turn = clamp(angleDelta(this.course, bearing) * 5, -TURN_LIMIT, TURN_LIMIT) * drive;
+    this.course += turn * dt2;
+    const speedLimit = CRUISE_SPEED + (SPRINT_SPEED - CRUISE_SPEED) * this.tuck;
+    const advance = Math.min(speedLimit * dt2, Math.hypot(dx, dz)) * drive * Math.max(0, Math.cos(angleDelta(this.course, bearing)));
+    const x = pet.x + advance * Math.sin(this.course);
+    const z = pet.z + advance * Math.cos(this.course);
+    const lean = Math.min(1, Math.abs(turn) / 0.6) * (5 + 7 * clamp((Math.abs(turn) - 0.6) / (TURN_LIMIT - 0.6), 0, 1));
+    this.bank += (-Math.sign(turn) * lean * DEG - this.bank) * damp(8, dt2);
+    const pace = clamp(this.speed / CRUISE_SPEED, 0, 1);
+    const power = clamp(this.speed / SPRINT_SPEED, 0, 1);
+    this.tailPhase += dt2 * TAU * (1.38 + 0.92 * power);
+    this.hoverPhase += dt2 * (2.1 + 1.2 * pace);
+    const wave = Math.sin(this.tailPhase);
+    const heading = this.course + wave * (0.068 * pace + 0.13 * power);
+    this.tailBend = Math.sin(this.tailPhase - 0.85) * (0.04 + 0.96 * power);
+    const hover = LIYAYU.hover + Math.sin(this.hoverPhase) * (5e-3 + 0.025 * pace);
+    const proposed = this.samplePose(x, z, heading, hover, world2);
+    const accepted = proposed.y <= proposed.limit && Math.abs(proposed.y - pet.y) <= 1.8 * dt2 && petVolumeIsClear(x, proposed.y + BELLY_Y, z, radius, home.height - BELLY_Y, obstacles) && neighbors.every((other) => other === this || proposed.y + home.height <= other.position.y || other.position.y + other.home.height <= proposed.y || Math.hypot(other.position.x - x, other.position.z - z) >= radius + other.radius);
+    const pose = accepted ? proposed : this.samplePose(pet.x, pet.z, heading, hover, world2);
+    if (pose.y <= pose.limit && Math.abs(pose.y - pet.y) <= 1.8 * dt2) {
+      if (accepted) {
+        pet.x = x;
+        pet.z = z;
+      }
+      pet.y = pose.y;
+      this.heading = heading;
+      this.pitch = pose.pitch;
+      this.roll = pose.roll;
+    }
+    this.speed += ((accepted ? advance / dt2 : 0) - this.speed) * damp(10, dt2);
+  }
+  samplePose(x, z, heading, hover, world2) {
+    const floor = supportHeightAt(x, z, world2);
+    const { pitch, roll: slopeRoll } = liyayuTerrainAttitude(x, z, heading, world2);
+    const roll = slopeRoll + this.bank;
+    const sinR = Math.sin(roll), cosR = Math.cos(roll);
+    const sinP = Math.sin(pitch), cosP = Math.cos(pitch);
+    const sinH = Math.sin(heading), cosH = Math.cos(heading);
+    let y = floor + hover;
+    for (const localX of FOOTPRINT_X) {
+      const px = localX * cosR - BELLY_Y * sinR;
+      const py = localX * sinR + BELLY_Y * cosR;
+      for (const localZ of FOOTPRINT_Z) {
+        const pz = py * sinP + localZ * cosP;
+        const offsetY = py * cosP - localZ * sinP;
+        const bed = supportHeightAt(x + px * cosH + pz * sinH, z - px * sinH + pz * cosH, world2);
+        y = Math.max(y, bed - offsetY + 0.018);
+      }
+    }
+    return { y, limit: floor + LIYAYU.maxHover, pitch, roll };
+  }
+};
+
 // src/game/deep-wildlife.ts
 var speciesById = /* @__PURE__ */ new Map();
 var habitats = new Set(DEEP_WILD_SLOTS.map((slot) => slot.habitat));
@@ -4271,7 +4413,7 @@ function registerDeepWildSpecies(species) {
     if (speciesById.get(id) === entry) speciesById.delete(id);
   };
 }
-registerDeepWildSpecies({ id: "liyayu", heightM: 0.76, habitats: ["shelf", "ruins"] });
+registerDeepWildSpecies({ id: "liyayu", heightM: LIYAYU.height, habitats: ["shelf", "ruins"] });
 function buildDeepWildSpawns(world2) {
   if (world2.id !== DEEP_WATER.id) return [];
   const species = [...speciesById.values()];
@@ -4281,12 +4423,18 @@ function buildDeepWildSpawns(world2) {
     if (!available.length) return [];
     const { id: speciesId, heightM } = available[next[habitat]++ % available.length];
     const [min, max] = PET_SPECIES[speciesId].wildLevels;
-    const y = maxSupportHeightAround(x, z, heightM * 0.55, world2) + lift;
+    const phase = index * 2.39996;
     return [{
       id: `${DEEP_WATER.id}:${id}:${speciesId}`,
       species: speciesId,
       level: min + index % (max - min + 1),
-      motion: new DeepSwimMotion({ x, y, z, height: heightM, heading }, index * 2.39996)
+      motion: speciesId === "liyayu" ? new LiyayuMotion(x, z, heading, phase, world2) : new DeepSwimMotion({
+        x,
+        y: maxSupportHeightAround(x, z, heightM * 0.55, world2) + lift,
+        z,
+        height: heightM,
+        heading
+      }, phase)
     }];
   });
 }
@@ -4487,7 +4635,8 @@ test("A115 Liyayu occupies two deep-water schools and is absent from shallow wat
     assert.ok(pet.level >= min && pet.level <= max);
     assert.ok(fish.some((other) => other !== pet && distance(pet, other) < 2.8));
     assert.ok(fish.some((other) => distance(pet, other) > 20));
-    assert.ok(y > supportHeightAt(x, z, world) + 0.3);
+    const clearance = y - supportHeightAt(x, z, world);
+    assert.ok(clearance >= 0.15 && clearance <= 0.45);
     assert.ok(petVolumeIsClear(x, y, z, pet.motion.radius, pet.motion.home.height, obstacles));
   }
 });
@@ -4538,6 +4687,59 @@ test("A115 Liyayu swims above the floor, tucks and moves away on approach", () =
   assert.ok(Math.hypot(fish.position.x - hero.x, fish.position.z - hero.z) > 1.12);
   advance(distantHero, 120);
   assert.ok(school.every(({ tuck }) => tuck < 0.02));
+});
+test("A122 Liyayu banks and swims along a 24\xB0 bed, then hovers steadily", () => {
+  const slope = Math.tan(24 * Math.PI / 180);
+  const inclined = { ...world, terrainHeight: (x) => x * slope, steps: [] };
+  const fish = new LiyayuMotion(0, 0, Math.PI / 2, 0, inclined);
+  const hero = { x: 30, y: 0, z: 30 };
+  let yaw = 0;
+  let cycles = 0;
+  let peakBank = 0;
+  let bob = 0;
+  let rest;
+  for (let frame = 1; frame <= 660; frame++) {
+    const prev = { ...fish.position };
+    fish.update(hero, dt, inclined, [], [fish]);
+    const { x, y, z } = fish.position;
+    const gap = y - supportHeightAt(x, z, inclined);
+    assert.ok(gap >= 0.15 && gap <= 0.45);
+    bob = Math.max(bob, Math.abs(gap - LIYAYU.hover));
+    const { pitch, roll } = liyayuTerrainAttitude(x, z, fish.heading, inclined);
+    assert.ok(Math.abs(fish.pitch - pitch) < 1e-9);
+    assert.ok(Math.abs(fish.roll - roll - fish.bank) < 1e-9);
+    peakBank = Math.max(peakBank, Math.abs(fish.bank) * 180 / Math.PI);
+    if (Math.hypot(x - prev.x, z - prev.z) > 1e-3) {
+      assert.ok(Math.abs(angleDelta(fish.heading, Math.atan2(x - prev.x, z - prev.z))) < 0.21);
+    }
+    if (frame >= 90 && frame <= 270) {
+      const nextYaw = angleDelta(fish.course, fish.heading);
+      if (yaw < 0 && nextYaw >= 0) cycles++;
+      yaw = nextYaw;
+    }
+    if (frame === 540) rest = { x, y, z };
+    if (rest) assert.ok(Math.hypot(x - rest.x, y - rest.y, z - rest.z) < 0.02);
+  }
+  assert.ok(cycles >= 3, `${cycles} swim cycles over 3s`);
+  assert.ok(peakBank >= 5 && peakBank <= 12, `${peakBank}\xB0 peak bank`);
+  assert.ok(bob >= 0.024 && bob <= 0.030001, `${bob}m peak bob`);
+});
+test("A122 Liyayu increases its tail sweep when it darts away", () => {
+  const level = { ...world, terrainHeight: () => 0, steps: [] };
+  const fish = new LiyayuMotion(0, 0, 0, 0, level);
+  let cruise = 0;
+  let sprint = 0;
+  for (let frame = 0; frame < 180; frame++) {
+    fish.update({ x: 5, y: 0, z: 5 }, dt, level, [], [fish]);
+    cruise = Math.max(cruise, Math.abs(fish.tailBend));
+  }
+  for (let frame = 0; frame < 90; frame++) {
+    const { x, y, z } = fish.position;
+    const hero = { x: x - Math.sin(fish.course), y, z: z - Math.cos(fish.course) };
+    fish.update(hero, dt, level, [], [fish]);
+    sprint = Math.max(sprint, Math.abs(fish.tailBend));
+  }
+  assert.ok(cruise > 0.24 && sprint > 1.9 * cruise, JSON.stringify({ cruise, sprint }));
 });
 test("A82 landmark routes and sample sites are walkable", () => {
   assert.equal(Object.keys(DEEP_LANDMARK_GROUPS).length, 4);

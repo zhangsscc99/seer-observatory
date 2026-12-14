@@ -1,8 +1,9 @@
 import { PET_SPECIES, type WildPetId } from './inventory.ts';
+import { LiyayuMotion } from './liyayu-motion.ts';
 import { petVolumeIsClear, type WildPet, type WildPetMotion } from './ocean-star-pets.ts';
 import { maxSupportHeightAround, type CameraObstacleVolume, type OceanStarWorld, type Vec3 } from './ocean-star.ts';
 import { angleDelta, clamp, damp } from './rng.ts';
-import { DEEP_WATER, DEEP_WILD_SLOTS } from './space.ts';
+import { DEEP_WATER, DEEP_WILD_SLOTS, LIYAYU } from './space.ts';
 
 export type DeepWildHabitat = (typeof DEEP_WILD_SLOTS)[number]['habitat'];
 
@@ -30,7 +31,7 @@ export function registerDeepWildSpecies(species: DeepWildSpecies): () => void {
   };
 }
 
-registerDeepWildSpecies({ id: 'liyayu', heightM: 0.76, habitats: ['shelf', 'ruins'] });
+registerDeepWildSpecies({ id: 'liyayu', heightM: LIYAYU.height, habitats: ['shelf', 'ruins'] });
 
 export function buildDeepWildSpawns(world: OceanStarWorld): WildPet[] {
   if (world.id !== DEEP_WATER.id) return [];
@@ -41,12 +42,16 @@ export function buildDeepWildSpawns(world: OceanStarWorld): WildPet[] {
     if (!available.length) return [];
     const { id: speciesId, heightM } = available[next[habitat]++ % available.length];
     const [min, max] = PET_SPECIES[speciesId].wildLevels;
-    const y = maxSupportHeightAround(x, z, heightM * 0.55, world) + lift;
+    const phase = index * 2.39996;
     return [{
       id: `${DEEP_WATER.id}:${id}:${speciesId}`,
       species: speciesId,
       level: min + index % (max - min + 1),
-      motion: new DeepSwimMotion({ x, y, z, height: heightM, heading }, index * 2.39996),
+      motion: speciesId === 'liyayu'
+        ? new LiyayuMotion(x, z, heading, phase, world)
+        : new DeepSwimMotion({
+          x, y: maxSupportHeightAround(x, z, heightM * 0.55, world) + lift, z, height: heightM, heading,
+        }, phase),
     }];
   });
 }

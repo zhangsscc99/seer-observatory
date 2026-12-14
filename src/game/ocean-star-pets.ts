@@ -14,6 +14,7 @@ export interface WildPetMotion {
   readonly pitch: number;
   readonly roll: number;
   readonly tuck: number;
+  readonly tailBend?: number;
   update(hero: Vec3, dt: number, world: OceanStarWorld, obstacles: readonly CameraObstacleVolume[],
     neighbors: readonly WildPetMotion[], companion?: Vec3): void;
 }

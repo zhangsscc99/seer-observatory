@@ -5,6 +5,7 @@ import { BEIER, COMPANION, CompanionMotion, type CompanionArrival, type WildPet,
 import {
   isOnWalkStep, OCEAN_STAR, supportHeightAt, terrainNormalAt, type CameraObstacleVolume, type OceanStarWorld, type Vec3,
 } from '../game/ocean-star.ts';
+import { LIYAYU } from '../game/space.ts';
 import { createUnderwaterContactTextures } from './assets/ocean-star/contactShadow.ts';
 import { loadOceanStarPet } from './assets/ocean-star/glb-loader.ts';
 import { INSTANCE_PASS_LAYER } from './assets/ocean-star/instanceVisibility.ts';
@@ -143,7 +144,11 @@ export class OceanStarPets {
 
   get companionHeight(): number {
     const species = this.lead?.species;
-    return species === 'beier' ? BEIER.height : COMPANION.height;
+    return species === 'beier' ? BEIER.height : species === 'liyayu' ? LIYAYU.height : COMPANION.height;
+  }
+
+  private get companionScale(): number {
+    return this.lead?.species === 'liyayu' ? LIYAYU.length : this.companionHeight;
   }
 
   get companionPet(): OwnedPet | undefined {
@@ -173,8 +178,9 @@ export class OceanStarPets {
       this.companionForm = form;
       this.companion.name = lead.species === 'yanhuohou' ? lead.species : `companion-${lead.species}`;
       this.companion.geometry = form.geometry;
+      this.companion.updateMorphTargets();
       this.companion.material = form.material;
-      this.companion.scale.setScalar(this.companionHeight);
+      this.companion.scale.setScalar(this.companionScale);
     }
     this.nameplates?.setCompanionName(petName(lead));
   }
@@ -205,12 +211,12 @@ export class OceanStarPets {
     let best: number | undefined;
     let score = Infinity;
     for (const index of this.wildIndices) {
-      const { position, home } = this.wild[index].motion;
+      const { species, motion: { position, home } } = this.wild[index];
       const center = this.pickCenter.copy(position).addScaledVector(this.up, home.height * 0.49);
       const depth = this.pickOffset.subVectors(center, ray.origin).dot(ray.direction);
       if (depth <= camera.near || depth >= camera.far) continue;
       const metersPerPixel = 2 * depth * halfFrustum / viewportHeight;
-      const radius = Math.max(home.height * 0.58, metersPerPixel * (touch ? 24 : 9));
+      const radius = Math.max(species === 'liyayu' ? LIYAYU.radius : home.height * 0.58, metersPerPixel * (touch ? 24 : 9));
       const miss = ray.distanceSqToPoint(center);
       const rank = miss / (radius * radius) + depth * 0.001;
       if (miss > radius * radius || rank >= score || occluded(ray.origin, center)) continue;
@@ -239,6 +245,7 @@ export class OceanStarPets {
     }
     this.opponent.name = `battle-${pet.species}`;
     this.opponent.geometry = batch.mesh.geometry;
+    this.opponent.updateMorphTargets();
     this.opponent.material = batch.battleMaterial.material;
     this.selected = index;
     this.companion.material = this.companionForm.battleMaterial.material;
@@ -265,27 +272,30 @@ export class OceanStarPets {
     effects?: BattlePetFrame,
   ): void {
     if (this.selected === undefined) return;
-    const { species, motion: { home, pitch, roll, tuck } } = this.wild[this.selected];
+    const { species, motion: { home, pitch, roll, tuck, tailBend } } = this.wild[this.selected];
     const batch = this.batches.get(species)!;
     const opponent = this.opponent!;
     const companion = this.companion!;
     opponent.position.copy(enemy);
     opponent.rotation.set(pitch * (1 - staged), enemyHeading, roll * (1 - staged), 'YXZ');
-    opponent.scale.set(home.height, home.height * (1 - 0.16 * tuck * (1 - staged)), home.height);
+    const scale = species === 'liyayu' ? LIYAYU.length : home.height;
+    const crouch = species === 'liyayu' ? 1 : 1 - 0.16 * tuck * (1 - staged);
+    opponent.scale.set(scale, scale * crouch, scale);
+    if (tailBend !== undefined) opponent.morphTargetInfluences![0] = tailBend * (1 - staged);
     companion.position.copy(player);
     companion.rotation.set(this.follow.pitch * (1 - staged), playerHeading, 0, 'YXZ');
-    const companionHeight = this.companionHeight;
-    companion.scale.setScalar(companionHeight);
+    const companionScale = this.companionScale;
+    companion.scale.setScalar(companionScale);
     const { caster, target } = effects ?? {};
     if (caster) {
       companion.rotation.x += caster.pitch;
       companion.rotation.z += caster.roll;
-      companion.scale.set(companionHeight * caster.width, companionHeight * caster.height, companionHeight * caster.stretch);
+      companion.scale.set(companionScale * caster.width, companionScale * caster.height, companionScale * caster.stretch);
     }
     if (target) {
       opponent.rotation.x += target.pitch;
       opponent.rotation.z += target.roll;
-      opponent.scale.set(home.height * target.width, opponent.scale.y * target.height, home.height * target.stretch);
+      opponent.scale.set(scale * target.width, opponent.scale.y * target.height, scale * target.stretch);
     }
     this.flashBody(companion.material, this.companionForm!.material, hitSide === 'player' ? flash : 0);
     this.flashBody(opponent.material, batch.base, target?.flash ?? (hitSide === 'enemy' ? flash : 0));
@@ -307,7 +317,7 @@ export class OceanStarPets {
     this.selected = undefined;
     this.opponent!.visible = false;
     this.companion!.material = this.companionForm!.material;
-    this.companion!.scale.setScalar(this.companionHeight);
+    this.companion!.scale.setScalar(this.companionScale);
     this.companionForm!.battleMaterial.update();
     for (const { mesh, base } of this.batches.values()) mesh.material = base;
     this.refreshWild();
@@ -410,14 +420,21 @@ export class OceanStarPets {
 
   private syncWild({ mesh, indices }: WildBatch): void {
     indices.forEach((index, slot) => {
-      const { position, home, pitch, heading, roll, tuck } = this.wild[index].motion;
+      const { species, motion: { position, home, pitch, heading, roll, tuck, tailBend } } = this.wild[index];
       this.transform.position.copy(position);
       this.transform.rotation.set(pitch, heading, roll, 'YXZ');
-      this.transform.scale.set(home.height, home.height * (1 - 0.16 * tuck), home.height);
+      if (species === 'liyayu') {
+        this.transform.scale.setScalar(LIYAYU.length);
+        mesh.morphTargetInfluences![0] = tailBend!;
+        mesh.setMorphAt(slot, mesh);
+      } else {
+        this.transform.scale.set(home.height, home.height * (1 - 0.16 * tuck), home.height);
+      }
       this.transform.updateMatrix();
       mesh.setMatrixAt(slot, this.transform.matrix);
     });
     mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.morphTexture) mesh.morphTexture.needsUpdate = true;
   }
 
   private syncWildColors(): void {

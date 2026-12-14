@@ -2,15 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildDeepWildSpawns, registerDeepWildSpecies } from './deep-wildlife.ts';
 import { PET_SPECIES } from './inventory.ts';
+import { LiyayuMotion, liyayuTerrainAttitude } from './liyayu-motion.ts';
 import { petVolumeIsClear } from './ocean-star-pets.ts';
 import {
   OCEAN_STAR, OceanStarWalker, buildCameraObstacles, buildVolumetricGodRayLayout, isSlopeWalkable, overlapsCollider, resolveCollisions,
   supportHeightAt, worldTerrainSlopeAt, type Vec3,
 } from './ocean-star.ts';
 import { OCEAN_STAR_SCENES } from './ocean-star-scenes.ts';
+import { angleDelta } from './rng.ts';
 import {
   DEEP_ACCENTS, DEEP_ECOLOGY_BANDS, DEEP_LANDMARK_GROUPS, DEEP_PICKUP_REACH, DEEP_PICKUP_SITES, DEEP_SEABED_SCATTER_AREA, DEEP_WATER,
-  DEEP_WATER_LANDMARKS, DEEP_WILD_SLOTS, buildDeepGodRayLayout, deepPlateCorals, deepTerrainHeightAt, deepTerrainMaterialWeightsAt,
+  DEEP_WATER_LANDMARKS, DEEP_WILD_SLOTS, LIYAYU, buildDeepGodRayLayout, deepPlateCorals, deepTerrainHeightAt, deepTerrainMaterialWeightsAt,
 } from './space.ts';
 
 const world = OCEAN_STAR_SCENES.deep.buildWorld();
@@ -150,7 +152,8 @@ test('A115 Liyayu occupies two deep-water schools and is absent from shallow wat
     assert.ok(pet.level >= min && pet.level <= max);
     assert.ok(fish.some((other) => other !== pet && distance(pet, other) < 2.8));
     assert.ok(fish.some((other) => distance(pet, other) > 20));
-    assert.ok(y > supportHeightAt(x, z, world) + 0.3);
+    const clearance = y - supportHeightAt(x, z, world);
+    assert.ok(clearance >= 0.15 && clearance <= 0.45);
     assert.ok(petVolumeIsClear(x, y, z, pet.motion.radius, pet.motion.home.height, obstacles));
   }
 });
@@ -202,6 +205,61 @@ test('A115 Liyayu swims above the floor, tucks and moves away on approach', () =
   assert.ok(Math.hypot(fish.position.x - hero.x, fish.position.z - hero.z) > 1.12);
   advance(distantHero, 120);
   assert.ok(school.every(({ tuck }) => tuck < 0.02));
+});
+
+test('A122 Liyayu banks and swims along a 24° bed, then hovers steadily', () => {
+  const slope = Math.tan(24 * Math.PI / 180);
+  const inclined = { ...world, terrainHeight: (x: number) => x * slope, steps: [] };
+  const fish = new LiyayuMotion(0, 0, Math.PI / 2, 0, inclined);
+  const hero = { x: 30, y: 0, z: 30 };
+  let yaw = 0;
+  let cycles = 0;
+  let peakBank = 0;
+  let bob = 0;
+  let rest: Vec3 | undefined;
+  for (let frame = 1; frame <= 660; frame++) {
+    const prev = { ...fish.position };
+    fish.update(hero, dt, inclined, [], [fish]);
+    const { x, y, z } = fish.position;
+    const gap = y - supportHeightAt(x, z, inclined);
+    assert.ok(gap >= 0.15 && gap <= 0.45);
+    bob = Math.max(bob, Math.abs(gap - LIYAYU.hover));
+    const { pitch, roll } = liyayuTerrainAttitude(x, z, fish.heading, inclined);
+    assert.ok(Math.abs(fish.pitch - pitch) < 1e-9);
+    assert.ok(Math.abs(fish.roll - roll - fish.bank) < 1e-9);
+    peakBank = Math.max(peakBank, Math.abs(fish.bank) * 180 / Math.PI);
+    if (Math.hypot(x - prev.x, z - prev.z) > 0.001) {
+      assert.ok(Math.abs(angleDelta(fish.heading, Math.atan2(x - prev.x, z - prev.z))) < 0.21);
+    }
+    if (frame >= 90 && frame <= 270) {
+      const nextYaw = angleDelta(fish.course, fish.heading);
+      if (yaw < 0 && nextYaw >= 0) cycles++;
+      yaw = nextYaw;
+    }
+    if (frame === 540) rest = { x, y, z };
+    if (rest) assert.ok(Math.hypot(x - rest.x, y - rest.y, z - rest.z) < 0.02);
+  }
+  assert.ok(cycles >= 3, `${cycles} swim cycles over 3s`);
+  assert.ok(peakBank >= 5 && peakBank <= 12, `${peakBank}° peak bank`);
+  assert.ok(bob >= 0.024 && bob <= 0.030001, `${bob}m peak bob`);
+});
+
+test('A122 Liyayu increases its tail sweep when it darts away', () => {
+  const level = { ...world, terrainHeight: () => 0, steps: [] };
+  const fish = new LiyayuMotion(0, 0, 0, 0, level);
+  let cruise = 0;
+  let sprint = 0;
+  for (let frame = 0; frame < 180; frame++) {
+    fish.update({ x: 5, y: 0, z: 5 }, dt, level, [], [fish]);
+    cruise = Math.max(cruise, Math.abs(fish.tailBend));
+  }
+  for (let frame = 0; frame < 90; frame++) {
+    const { x, y, z } = fish.position;
+    const hero = { x: x - Math.sin(fish.course), y, z: z - Math.cos(fish.course) };
+    fish.update(hero, dt, level, [], [fish]);
+    sprint = Math.max(sprint, Math.abs(fish.tailBend));
+  }
+  assert.ok(cruise > 0.24 && sprint > 1.9 * cruise, JSON.stringify({ cruise, sprint }));
 });
 
 test('A82 landmark routes and sample sites are walkable', () => {
