@@ -102,7 +102,10 @@ import {
   InstanceView,
   StaticInstanceBatch,
 } from './assets/ocean-star/instanceVisibility.ts';
-import { createBubbleMaterial, createGodRayMaterial, enhanceGlbUnderwaterLighting, WATER_REFLECTION_STRENGTH } from './assets/ocean-star/materials.ts';
+import {
+  createBubbleMaterial, createDeepJellyfishMaterial, createGodRayMaterial, enhanceGlbUnderwaterLighting, WATER_REFLECTION_STRENGTH,
+} from './assets/ocean-star/materials.ts';
+import { buildDeepBiolumSpores, type DeepBiolumSystem } from './assets/ocean-star/deep-biolum.ts';
 import { lightDeepLandmarks } from './assets/ocean-star/deep-landmarks.ts';
 import { HEIGHT_FOG_DEFAULTS } from './assets/ocean-star/fogRig.ts';
 import { OCEAN_STAR_STARTUP_ASSET_COUNT as SCENE_ASSET_COUNT } from './assets/ocean-star/glb-loader.ts';
@@ -844,7 +847,8 @@ function buildJellyfishGroup(
     params[i * 4 + 3] = s.scale;
   }
   geo.setAttribute('aJellyParams', new THREE.InstancedBufferAttribute(params, 4));
-  const mesh = new THREE.InstancedMesh(geo, mats.jellyfish, specs.length);
+  const jellyMat = world.id === DEEP_WATER.id ? createDeepJellyfishMaterial(mats.shared) : mats.jellyfish;
+  const mesh = new THREE.InstancedMesh(geo, jellyMat, specs.length);
   mesh.name = 'underwater-jellyfish-instanced';
   mesh.renderOrder = 4;
   mesh.frustumCulled = false;
@@ -1534,6 +1538,7 @@ export class OceanStarController {
     smallFish: { items: SmallFishInstanceRuntime[]; buffers: FishPassBuffers };
     driftingLife: ReturnType<typeof buildDriftingLife>;
     rays: ReturnType<typeof buildVolumetricGodRays>;
+    biolum: DeepBiolumSystem;
     updateLandmarks: ReturnType<typeof lightDeepLandmarks>;
   };
   private switchQueue: Promise<OceanStarSceneId> = Promise.resolve(OCEAN_STAR.id);
@@ -2054,12 +2059,13 @@ export class OceanStarController {
 
   private applyDeepQuality(): void {
     if (!this.deepLook) return;
-    const { rays, motes } = this.deepLook;
+    const { rays, motes, biolum } = this.deepLook;
     const tier = DEEP_WATER_QUALITY[this.qualityTier];
     rays.mesh.count = Math.min(tier.shafts, rays.totalCount);
     rays.mesh.material.uniforms.uDeepSamples.value = tier.samples;
     rays.dustPoints.geometry.setDrawRange(0, Math.floor(rays.dustCounts[rays.mesh.count] * this.quality.density.particles));
     motes.points.geometry.setDrawRange(0, Math.floor(motes.count * this.quality.density.particles));
+    biolum.applyQuality(this.qualityTier, this.quality.density.particles);
   }
 
   private prepareDeepLook(target: DeepWaterScene): void {
@@ -2077,9 +2083,10 @@ export class OceanStarController {
     const smallFish = { items, buffers: buildFishPassBuffers(mesh, target.root, 'aFryParams') };
     const driftingLife = buildDriftingLife(this.mats, target.world, target.root);
     const rays = buildVolumetricGodRays(this.mats, true);
+    const biolum = buildDeepBiolumSpores(this.mats.timeUniform, emission);
     const updateLandmarks = lightDeepLandmarks(target.root, emission);
-    target.root.add(motes.points, bubbles.group, fish.group, rays.mesh, rays.dustPoints);
-    this.deepLook = { emission, motes, bubbles, fish, smallFish, driftingLife, rays, updateLandmarks };
+    target.root.add(motes.points, bubbles.group, fish.group, rays.mesh, rays.dustPoints, biolum.mainPoints, biolum.bloomPoints);
+    this.deepLook = { emission, motes, bubbles, fish, smallFish, driftingLife, rays, biolum, updateLandmarks };
     this.applyDeepQuality();
     updateLandmarks(0);
   }

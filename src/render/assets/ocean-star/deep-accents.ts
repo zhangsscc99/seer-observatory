@@ -4,7 +4,9 @@ import { mulberry32 } from '../../../game/rng.ts';
 import {
   DEEP_ACCENTS, DEEP_FUNGUS_PATCHES, deepPlateCorals, deepTerrainHeightAt, type DeepDecoration,
 } from '../../../game/space.ts';
-import { DEEP_BLUE_CRYSTALS_NAME, DEEP_GOLD_CRYSTALS_NAME } from './deep-landmarks.ts';
+import {
+  DEEP_BLUE_CRYSTALS_NAME, DEEP_GOLD_CRYSTALS_NAME, DEEP_LUMINOUS_FUNGI_NAME,
+} from './deep-landmarks.ts';
 import type { RadialContactSpec } from './contactShadow.ts';
 import type { StaticInstanceBatch } from './instanceVisibility.ts';
 import type { OceanStarMaterials } from './materials.ts';
@@ -128,10 +130,48 @@ export function buildDeepAccents(
   for (const [kind, name, blue] of [
     ['blue-crystal', DEEP_BLUE_CRYSTALS_NAME, true], ['gold-crystal', DEEP_GOLD_CRYSTALS_NAME, false],
   ] as const) {
-    add(name, crystalGeometry(blue), new THREE.MeshStandardMaterial({
-      vertexColors: true, color: blue ? 0xc1ecff : 0xfffae3, roughness: blue ? 0.29 : 0.37, metalness: 0.17,
-      emissive: blue ? 0x239dff : 0xd99324, emissiveIntensity: blue ? 0.22 : 0.075,
-    }), DEEP_ACCENTS.filter((spot) => spot.kind === kind), { geometryLod: false, castShadow: true });
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      color: blue ? 0xaee6ff : 0xffeeb8,
+      roughness: blue ? 0.18 : 0.22,
+      metalness: 0.22,
+      emissive: blue ? 0x168fe8 : 0xd98418,
+      emissiveIntensity: blue ? 0.24 : 0.16,
+    });
+    // Jewel-toned translucent crystal gradient: rich sapphire/amber base -> luminous crystalline tips & Fresnel bevels.
+    mat.customProgramCacheKey = () => `deep-crystal-dreamy-${blue ? 'blue' : 'gold'}`;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = mats.shared.uTime;
+      shader.uniforms.uCoreTint = { value: new THREE.Color(blue ? 0x38d8ff : 0xffbe42) };
+      shader.uniforms.uRimTint = { value: new THREE.Color(blue ? 0x9cf6ff : 0xffe79a) };
+      shader.vertexShader = 'varying float vCrystalH;\nvarying vec3 vCrystalWorld;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvCrystalH = clamp(position.y, 0.0, 1.0);',
+      ).replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        vec4 cWp = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          cWp = instanceMatrix * cWp;
+        #endif
+        vCrystalWorld = (modelMatrix * cWp).xyz;`,
+      );
+      shader.fragmentShader = `
+        uniform float uTime;
+        uniform vec3 uCoreTint;
+        uniform vec3 uRimTint;
+        varying float vCrystalH;
+        varying vec3 vCrystalWorld;
+      ` + shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        float cPulse = 0.86 + 0.14 * sin(uTime * 1.15 + vCrystalWorld.x * 0.45 + vCrystalWorld.z * 0.35);
+        float cTip = smoothstep(0.24, 0.98, vCrystalH);
+        float cFresnel = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 2.5);
+        totalEmissiveRadiance += (uCoreTint * (0.06 + 0.28 * cTip) + uRimTint * (0.18 + 0.32 * cTip) * cFresnel) * cPulse;`,
+      );
+    };
+    add(name, crystalGeometry(blue), mat, DEEP_ACCENTS.filter((spot) => spot.kind === kind), { geometryLod: false, castShadow: true });
   }
   for (const [variant, kind, material] of [
     [0, 'pink-coral', mats.smallCoralPink], [1, 'purple-coral', mats.smallCoralPurple],
@@ -141,12 +181,41 @@ export function buildDeepAccents(
   }
 
   add('deep-plate-corals', plateGeometry(), new THREE.MeshToonMaterial({
-    vertexColors: true, gradientMap: mats.gradientMap, emissive: 0x922553, emissiveIntensity: 0.085,
+    vertexColors: true, gradientMap: mats.gradientMap, emissive: 0xa82a60, emissiveIntensity: 0.15,
   }), deepPlateCorals());
 
-  add('deep-luminous-fungi', fungalGeometry(), new THREE.MeshToonMaterial({
-    vertexColors: true, gradientMap: mats.gradientMap, emissive: 0x2fcf9e, emissiveIntensity: 0.22,
-  }), DEEP_FUNGUS_PATCHES.map(([x, z, size], index) => ({
+  const fungiMat = new THREE.MeshToonMaterial({
+    vertexColors: true, gradientMap: mats.gradientMap, emissive: 0x1eb88c, emissiveIntensity: 0.24,
+  });
+  fungiMat.customProgramCacheKey = () => 'deep-luminous-fungi-dreamy';
+  fungiMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = mats.shared.uTime;
+    shader.vertexShader = 'varying float vCapH;\nvarying vec3 vCapWorld;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\nvCapH = clamp(position.y, 0.0, 0.65);',
+    ).replace(
+      '#include <worldpos_vertex>',
+      `#include <worldpos_vertex>
+      vec4 fWp = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        fWp = instanceMatrix * fWp;
+      #endif
+      vCapWorld = (modelMatrix * fWp).xyz;`,
+    );
+    shader.fragmentShader = `
+      uniform float uTime;
+      varying float vCapH;
+      varying vec3 vCapWorld;
+    ` + shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+      float fCap = smoothstep(0.32, 0.50, vCapH);
+      float fPulse = 0.80 + 0.20 * sin(uTime * 1.05 + vCapWorld.x * 0.9 + vCapWorld.z * 0.7);
+      float fRim = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 2.1);
+      totalEmissiveRadiance += mix(vec3(0.08, 0.62, 0.48), vec3(0.34, 0.96, 0.80), fRim) * fCap * (0.14 + 0.36 * fRim) * fPulse;`,
+    );
+  };
+  add(DEEP_LUMINOUS_FUNGI_NAME, fungalGeometry(), fungiMat, DEEP_FUNGUS_PATCHES.map(([x, z, size], index) => ({
     pos: { x, y: deepTerrainHeightAt(x, z) - 0.03, z },
     scale: { x: size, y: size, z: size }, turn: index * 2.39996,
   })));

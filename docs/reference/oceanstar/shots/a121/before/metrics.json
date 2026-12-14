@@ -1,0 +1,497 @@
+{
+  "phase": "before",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "shallowRef": {
+    "meanLuma": 152.65,
+    "medianLuma": 158,
+    "medianSat": 0.4898
+  },
+  "telemetry": {
+    "visibilityM": 126.72,
+    "look": {
+      "ambientRatio": 0.76,
+      "visibilityM": 126.72,
+      "shallowVisibilityM": 132,
+      "shafts": 8,
+      "shaftSamples": 8,
+      "particles": 384,
+      "particleSize": 0.155,
+      "bubbleRiseSpeed": 0.6953587863609659,
+      "visibleBubbles": 5,
+      "fishSchools": 5,
+      "fishCount": 44,
+      "visibleFish": 0,
+      "smallFishCount": 104,
+      "visibleSmallFish": 8,
+      "fishScaleRange": [
+        [
+          0.35,
+          0.78
+        ],
+        [
+          0.38,
+          0.72
+        ],
+        [
+          0.38,
+          0.71
+        ],
+        [
+          0.35,
+          0.67
+        ],
+        [
+          0.39,
+          0.73
+        ]
+      ]
+    },
+    "worldParticles": {
+      "motes": 384,
+      "rayDust": 308,
+      "bubbles": 196
+    },
+    "transparentSystems": [
+      "deep-marine-motes",
+      "god-ray-dust-motes",
+      "underwater-bubbles-core",
+      "underwater-bubbles-north",
+      "underwater-bubbles-east",
+      "underwater-bubbles-south",
+      "underwater-bubble-sand-puffs",
+      "underwater-bubble-ripples",
+      "underwater-fish-school-canyon-mouth",
+      "underwater-fish-school-canyon-floor",
+      "underwater-fish-school-canyon-far",
+      "underwater-fish-school-entrance-current",
+      "underwater-fish-school-fissure-current",
+      "underwater-small-fish-shoals",
+      "underwater-jellyfish-instanced",
+      "underwater-algae-ribbons-instanced"
+    ],
+    "instances": 1173,
+    "terrainInstances": 1553,
+    "shaftCount": 8,
+    "pointsInfo": [
+      {
+        "name": "deep-marine-motes",
+        "drawCount": 384,
+        "totalCount": 384,
+        "visible": true
+      },
+      {
+        "name": "god-ray-dust-motes",
+        "drawCount": 308,
+        "totalCount": 308,
+        "visible": true
+      }
+    ],
+    "beierCount": 0,
+    "liyayuCount": 0,
+    "yanhuohouCount": 1,
+    "petsSummary": null,
+    "info": {
+      "calls": 1,
+      "tris": 1
+    }
+  },
+  "views": {
+    "01-entrance": {
+      "title": "入口",
+      "width": 390,
+      "height": 844,
+      "meanLuma": 119.48,
+      "medianLuma": 120,
+      "p10Luma": 70,
+      "p25Luma": 100,
+      "p75Luma": 136,
+      "p90Luma": 156,
+      "p99Luma": 223,
+      "lumaSpreadP90P10": 86,
+      "darkFracLt45": 0.0031,
+      "deepDarkFracLt25": 0,
+      "brightFracGe200": 0.04,
+      "nearWhiteFracGe235": 0,
+      "meanSat": 0.4409,
+      "medianSat": 0.5149,
+      "p90Sat": 0.7868,
+      "overSatFracGt85": 0,
+      "verticalBands": [
+        146.9,
+        105.3,
+        90.2,
+        132.9,
+        122.1
+      ],
+      "hueShares": {
+        "goldWarm": 0.0085,
+        "emerald": 0.0088,
+        "cyanAqua": 0.5642,
+        "blueIndigo": 0.3816,
+        "violetPink": 0.0223,
+        "other": 0.0146
+      },
+      "huePixelFracs": {
+        "goldWarm": 0.0058,
+        "emerald": 0.0061,
+        "cyanAqua": 0.3872,
+        "blueIndigo": 0.2619,
+        "violetPink": 0.0153
+      }
+    },
+    "02-canyon": {
+      "title": "峡谷夹道",
+      "width": 390,
+      "height": 844,
+      "meanLuma": 112.13,
+      "medianLuma": 113,
+      "p10Luma": 66,
+      "p25Luma": 90,
+      "p75Luma": 132,
+      "p90Luma": 151,
+      "p99Luma": 222,
+      "lumaSpreadP90P10": 85,
+      "darkFracLt45": 0.004,
+      "deepDarkFracLt25": 0,
+      "brightFracGe200": 0.0193,
+      "nearWhiteFracGe235": 0,
+      "meanSat": 0.5048,
+      "medianSat": 0.5422,
+      "p90Sat": 0.7905,
+      "overSatFracGt85": 0,
+      "verticalBands": [
+        133.6,
+        107.2,
+        76.4,
+        125.2,
+        118.2
+      ],
+      "hueShares": {
+        "goldWarm": 0.1457,
+        "emerald": 0.0036,
+        "cyanAqua": 0.4424,
+        "blueIndigo": 0.3883,
+        "violetPink": 0.0025,
+        "other": 0.0176
+      },
+      "huePixelFracs": {
+        "goldWarm": 0.1359,
+        "emerald": 0.0034,
+        "cyanAqua": 0.4126,
+        "blueIndigo": 0.3622,
+        "violetPink": 0.0023
+      }
+    },
+    "03-pillars": {
+      "title": "石柱林",
+      "width": 390,
+      "height": 844,
+      "meanLuma": 78.12,
+      "medianLuma": 76,
+      "p10Luma": 45,
+      "p25Luma": 58,
+      "p75Luma": 91,
+      "p90Luma": 113,
+      "p99Luma": 178,
+      "lumaSpreadP90P10": 68,
+      "darkFracLt45": 0.0993,
+      "deepDarkFracLt25": 0.007,
+      "brightFracGe200": 0.0041,
+      "nearWhiteFracGe235": 0.0005,
+      "meanSat": 0.6001,
+      "medianSat": 0.7105,
+      "p90Sat": 0.7944,
+      "overSatFracGt85": 0,
+      "verticalBands": [
+        80,
+        71.6,
+        68,
+        76.6,
+        94.5
+      ],
+      "hueShares": {
+        "goldWarm": 0.0025,
+        "emerald": 0.0057,
+        "cyanAqua": 0.1911,
+        "blueIndigo": 0.7052,
+        "violetPink": 0.0802,
+        "other": 0.0152
+      },
+      "huePixelFracs": {
+        "goldWarm": 0.0023,
+        "emerald": 0.0054,
+        "cyanAqua": 0.1806,
+        "blueIndigo": 0.6663,
+        "violetPink": 0.0758
+      }
+    },
+    "04-crystal-cave": {
+      "title": "水晶洞",
+      "width": 390,
+      "height": 844,
+      "meanLuma": 111.75,
+      "medianLuma": 109,
+      "p10Luma": 71,
+      "p25Luma": 87,
+      "p75Luma": 131,
+      "p90Luma": 157,
+      "p99Luma": 212,
+      "lumaSpreadP90P10": 86,
+      "darkFracLt45": 0.0036,
+      "deepDarkFracLt25": 0,
+      "brightFracGe200": 0.025,
+      "nearWhiteFracGe235": 0,
+      "meanSat": 0.5082,
+      "medianSat": 0.5035,
+      "p90Sat": 0.7647,
+      "overSatFracGt85": 0,
+      "verticalBands": [
+        113.3,
+        109.6,
+        122.6,
+        113.8,
+        99.4
+      ],
+      "hueShares": {
+        "goldWarm": 0.042,
+        "emerald": 0.0112,
+        "cyanAqua": 0.3317,
+        "blueIndigo": 0.5664,
+        "violetPink": 0.0276,
+        "other": 0.0211
+      },
+      "huePixelFracs": {
+        "goldWarm": 0.0408,
+        "emerald": 0.0109,
+        "cyanAqua": 0.3223,
+        "blueIndigo": 0.5504,
+        "violetPink": 0.0269
+      }
+    },
+    "05-obelisk": {
+      "title": "符文方尖碑",
+      "width": 390,
+      "height": 844,
+      "meanLuma": 104.45,
+      "medianLuma": 101,
+      "p10Luma": 53,
+      "p25Luma": 74,
+      "p75Luma": 126,
+      "p90Luma": 160,
+      "p99Luma": 235,
+      "lumaSpreadP90P10": 107,
+      "darkFracLt45": 0.037,
+      "deepDarkFracLt25": 0,
+      "brightFracGe200": 0.0354,
+      "nearWhiteFracGe235": 0.004,
+      "meanSat": 0.5682,
+      "medianSat": 0.6154,
+      "p90Sat": 0.7928,
+      "overSatFracGt85": 0,
+      "verticalBands": [
+        137.5,
+        130,
+        83.9,
+        68.9,
+        101.9
+      ],
+      "hueShares": {
+        "goldWarm": 0.0048,
+        "emerald": 0.0086,
+        "cyanAqua": 0.4053,
+        "blueIndigo": 0.5661,
+        "violetPink": 0.0117,
+        "other": 0.0034
+      },
+      "huePixelFracs": {
+        "goldWarm": 0.0043,
+        "emerald": 0.0076,
+        "cyanAqua": 0.3584,
+        "blueIndigo": 0.5006,
+        "violetPink": 0.0104
+      }
+    },
+    "06-overview": {
+      "title": "远景总览",
+      "width": 390,
+      "height": 844,
+      "meanLuma": 124.65,
+      "medianLuma": 114,
+      "p10Luma": 62,
+      "p25Luma": 87,
+      "p75Luma": 144,
+      "p90Luma": 221,
+      "p99Luma": 227,
+      "lumaSpreadP90P10": 159,
+      "darkFracLt45": 0.012,
+      "deepDarkFracLt25": 0,
+      "brightFracGe200": 0.1791,
+      "nearWhiteFracGe235": 0,
+      "meanSat": 0.5088,
+      "medianSat": 0.5707,
+      "p90Sat": 0.792,
+      "overSatFracGt85": 0,
+      "verticalBands": [
+        211.5,
+        129.1,
+        92.7,
+        93.9,
+        95.9
+      ],
+      "hueShares": {
+        "goldWarm": 0.0083,
+        "emerald": 0.0027,
+        "cyanAqua": 0.5532,
+        "blueIndigo": 0.417,
+        "violetPink": 0.0124,
+        "other": 0.0064
+      },
+      "huePixelFracs": {
+        "goldWarm": 0.0078,
+        "emerald": 0.0026,
+        "cyanAqua": 0.519,
+        "blueIndigo": 0.3912,
+        "violetPink": 0.0117
+      }
+    },
+    "07-fissure-arch": {
+      "title": "深渊裂隙",
+      "width": 390,
+      "height": 844,
+      "meanLuma": 76.58,
+      "medianLuma": 71,
+      "p10Luma": 43,
+      "p25Luma": 56,
+      "p75Luma": 95,
+      "p90Luma": 119,
+      "p99Luma": 158,
+      "lumaSpreadP90P10": 76,
+      "darkFracLt45": 0.1203,
+      "deepDarkFracLt25": 0.0132,
+      "brightFracGe200": 0.0007,
+      "nearWhiteFracGe235": 0,
+      "meanSat": 0.5774,
+      "medianSat": 0.6319,
+      "p90Sat": 0.7786,
+      "overSatFracGt85": 0,
+      "verticalBands": [
+        90.5,
+        73.4,
+        60.8,
+        90.6,
+        67.4
+      ],
+      "hueShares": {
+        "goldWarm": 0.0096,
+        "emerald": 0,
+        "cyanAqua": 0.1178,
+        "blueIndigo": 0.8568,
+        "violetPink": 0.0118,
+        "other": 0.0039
+      },
+      "huePixelFracs": {
+        "goldWarm": 0.0092,
+        "emerald": 0,
+        "cyanAqua": 0.1134,
+        "blueIndigo": 0.8247,
+        "violetPink": 0.0114
+      }
+    },
+    "08-fungi-arch": {
+      "title": "发光菌落",
+      "width": 390,
+      "height": 844,
+      "meanLuma": 111.75,
+      "medianLuma": 106,
+      "p10Luma": 64,
+      "p25Luma": 77,
+      "p75Luma": 140,
+      "p90Luma": 169,
+      "p99Luma": 223,
+      "lumaSpreadP90P10": 105,
+      "darkFracLt45": 0.0111,
+      "deepDarkFracLt25": 0,
+      "brightFracGe200": 0.0422,
+      "nearWhiteFracGe235": 0,
+      "meanSat": 0.4539,
+      "medianSat": 0.4348,
+      "p90Sat": 0.7841,
+      "overSatFracGt85": 0,
+      "verticalBands": [
+        85.1,
+        98.4,
+        131.6,
+        125,
+        118.7
+      ],
+      "hueShares": {
+        "goldWarm": 0.0356,
+        "emerald": 0.0361,
+        "cyanAqua": 0.1865,
+        "blueIndigo": 0.5568,
+        "violetPink": 0.1142,
+        "other": 0.0708
+      },
+      "huePixelFracs": {
+        "goldWarm": 0.0293,
+        "emerald": 0.0297,
+        "cyanAqua": 0.1532,
+        "blueIndigo": 0.4575,
+        "violetPink": 0.0938
+      }
+    }
+  },
+  "frameTimes": {
+    "high": {
+      "overview": {
+        "avgMs": 7.385,
+        "p50Ms": 7.3,
+        "p95Ms": 9,
+        "calls": 1,
+        "tris": 1
+      },
+      "obelisk": {
+        "avgMs": 6.987,
+        "p50Ms": 6.9,
+        "p95Ms": 8.7,
+        "calls": 1,
+        "tris": 14
+      }
+    },
+    "medium": {
+      "overview": {
+        "avgMs": 6.467,
+        "p50Ms": 6.5,
+        "p95Ms": 8.3,
+        "calls": 1,
+        "tris": 1
+      },
+      "obelisk": {
+        "avgMs": 6.47,
+        "p50Ms": 6.3,
+        "p95Ms": 8.6,
+        "calls": 1,
+        "tris": 14
+      }
+    },
+    "low": {
+      "overview": {
+        "avgMs": 6.653,
+        "p50Ms": 6.5,
+        "p95Ms": 8.8,
+        "calls": 1,
+        "tris": 1
+      },
+      "obelisk": {
+        "avgMs": 6.395,
+        "p50Ms": 6,
+        "p95Ms": 8.4,
+        "calls": 1,
+        "tris": 14
+      }
+    }
+  }
+}

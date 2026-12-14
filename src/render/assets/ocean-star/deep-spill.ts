@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Vec3 } from '../../../game/ocean-star.ts';
 import {
-  DEEP_ACCENTS, DEEP_WATER_LANDMARKS, DEEP_WATER_RUNES, deepTerrainHeightAt,
+  DEEP_ACCENTS, DEEP_CRYSTAL_SPILL_SITES, DEEP_FUNGUS_PATCHES, DEEP_WATER_LANDMARKS, DEEP_WATER_RUNES, deepTerrainHeightAt,
 } from '../../../game/space.ts';
 
 interface SpillSource {
@@ -28,10 +28,21 @@ export function buildDeepSpill() {
       if (kind !== 'blue-crystal' && kind !== 'gold-crystal') return [];
       const blue = kind === 'blue-crystal';
       return [{
-        pos: { ...pos, y: pos.y + scale.y * 0.29 }, color: blue ? 0x189dff : 0xffb54f,
-        radius: scale.x * (blue ? 2.4 : 1.7), power: blue ? 0.42 : 0.22,
+        pos: { ...pos, y: pos.y + scale.y * 0.34 }, color: blue ? 0x20b2ff : 0xffbd4f,
+        radius: scale.x * (blue ? 2.85 : 2.35), power: blue ? 0.58 : 0.44,
       }];
     }),
+    // Bioluminescent fungi emerald-aqua bounce onto surrounding sand and rock faces.
+    ...DEEP_FUNGUS_PATCHES.map(([x, z, size]) => ({
+      pos: { x, y: deepTerrainHeightAt(x, z) + 0.42 * size, z },
+      color: 0x35f5c2,
+      radius: 2.55 * Math.max(0.85, size),
+      power: 0.46,
+    })),
+    // Soft crystal-cave mouth & crystal-shelf ambient bounce.
+    ...DEEP_CRYSTAL_SPILL_SITES.map(({ x, z, lift, color, radius, power }) => ({
+      pos: { x, y: deepTerrainHeightAt(x, z) + lift, z }, color, radius, power,
+    })),
   ];
   const cell = 0.38;
   const lower = new THREE.Vector3(Infinity, Infinity, Infinity);

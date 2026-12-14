@@ -5,6 +5,7 @@ import { INSTANCE_PASS_LAYER } from './instanceVisibility.ts';
 
 export const DEEP_BLUE_CRYSTALS_NAME = 'deep-blue-crystals';
 export const DEEP_GOLD_CRYSTALS_NAME = 'deep-gold-crystals';
+export const DEEP_LUMINOUS_FUNGI_NAME = 'deep-luminous-fungi';
 
 function makeEmissionSource(occlusion: EmissionOcclusion, color: THREE.Color, strength: { value: number }) {
   return new THREE.ShaderMaterial({
@@ -143,11 +144,14 @@ export function lightDeepLandmarks(root: THREE.Group, occlusion: EmissionOcclusi
     });
   }
 
-  for (const [name, color, power] of [
-    [DEEP_BLUE_CRYSTALS_NAME, 0x26c5ff, 0.42],
-    [DEEP_GOLD_CRYSTALS_NAME, 0xffb347, 0.16],
+  for (const [name, color, basePower, pulseAmp, period] of [
+    [DEEP_BLUE_CRYSTALS_NAME, 0x2ecbff, 0.50, 0.16, 5.4],
+    [DEEP_GOLD_CRYSTALS_NAME, 0xffb33d, 0.36, 0.14, 6.2],
+    [DEEP_LUMINOUS_FUNGI_NAME, 0x30ebb8, 0.22, 0.10, 5.8],
   ] as const) {
-    const material = makeEmissionSource(occlusion, new THREE.Color(color), { value: power });
+    const strength: { value: number } = { value: basePower };
+    const material = makeEmissionSource(occlusion, new THREE.Color(color), strength);
+    let attached = false;
     root.traverse((mesh) => {
       if (!(mesh instanceof THREE.InstancedMesh) || !mesh.layers.isEnabled(INSTANCE_PASS_LAYER.main) ||
           (mesh.name !== name && !mesh.name.startsWith(`${name}-main-lod`))) return;
@@ -158,7 +162,14 @@ export function lightDeepLandmarks(root: THREE.Group, occlusion: EmissionOcclusi
       source.frustumCulled = false;
       source.layers.set(DEEP_EMISSION_LAYER);
       mesh.add(source);
+      attached = true;
     });
+    if (attached) {
+      phases.push((time) => {
+        const pulse = 0.5 + 0.5 * Math.sin((time / period) * Math.PI * 2);
+        strength.value = basePower + pulseAmp * pulse;
+      });
+    }
   }
   return (time: number) => { for (const update of phases) update(time); };
 }

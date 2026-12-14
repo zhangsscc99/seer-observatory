@@ -382,6 +382,11 @@ export const DEEP_FUNGUS_PATCHES = [
   [-6.13, 3.1, 0.78], [-5.16, 5.29, 0.69], [-6.89, 2.85, 0.83], [-6.9, 5.22, 0.7],
 ] as const;
 
+export const DEEP_CRYSTAL_SPILL_SITES = [
+  { x: 8.1, z: 10.7, lift: 3.6, color: 0x4ad4ff, radius: 4.4, power: 0.34 },
+  { x: -10.4, z: -25.2, lift: 1.4, color: 0x52e0ff, radius: 4.8, power: 0.40 },
+] as const;
+
 export const DEEP_WILD_SLOTS = [
   { id: 'west-shelf', habitat: 'shelf', x: -2.10, z: 16.52, lift: 0.71, heading: 1.22 },
   { id: 'east-shelf', habitat: 'shelf', x: -2.6, z: 15.15, lift: 0.80, heading: 1.00 },
@@ -724,13 +729,21 @@ export const SHALLOW_SURFACE_CAPTURE_VIEW = { from: [-3.4, 12, 7.5], to: [-3.4, 
 export const DEEP_WATER_LIFE = {
   sunPosition: [-23, 123.7, 29],
   shafts: [
-    { x: 0.4, z: -12, bottom: -24.2, radius: 1.42, tilt: 0.13, strength: 1.76 },
-    { x: 6.5, z: -13.5, bottom: -26.0, radius: 1.52, tilt: 0.11, strength: 1.62 },
-    { x: -7.6, z: -4.3, bottom: -24.5, radius: 1.16, tilt: 0.105, strength: 1.54 },
-    { x: 5.2, z: -28.8, bottom: -28.3, radius: 0.98, tilt: 0.16, strength: 1.37 },
-    { x: -4.9, z: -33, bottom: -28, radius: 0.75, tilt: 0.075, strength: 1.32 },
+    // Frame the obelisk cleanly on east & west shoulders without washing out the rune face
+    { x: 2.8, z: -12.6, bottom: -24.8, radius: 1.38, tilt: 0.13, strength: 1.56 },
+    { x: 7.0, z: -13.8, bottom: -26.0, radius: 1.42, tilt: 0.115, strength: 1.48 },
+    { x: -7.4, z: -4.2, bottom: -24.2, radius: 1.18, tilt: 0.10, strength: 1.44 },
+    // Entrance flanking beam & crystal ledge diagonal accent
+    { x: -5.4, z: 6.2, bottom: -17.8, radius: 1.12, tilt: 0.115, strength: 1.24 },
+    { x: 5.8, z: 4.0, bottom: -21.0, radius: 1.14, tilt: 0.105, strength: 1.28 },
+    // Pillar forest & broken-column deep shafts
+    { x: -4.2, z: -22.6, bottom: -27.8, radius: 1.22, tilt: 0.14, strength: 1.46 },
+    { x: 1.6, z: -24.4, bottom: -28.0, radius: 1.12, tilt: 0.125, strength: 1.34 },
+    // Abyssal fissure & far canyon veil beams
+    { x: 5.2, z: -29.0, bottom: -28.6, radius: 1.06, tilt: 0.155, strength: 1.36 },
+    { x: -4.8, z: -33.4, bottom: -28.4, radius: 0.92, tilt: 0.08, strength: 1.30 },
   ],
-  shaftPriority: [0, 3, 8, 5, 7, 12, 22, 10],
+  shaftPriority: [0, 3, 8, 5, 7, 12, 22, 10, 14, 18],
   shaftSpread: { x: 0.60, z: 0.83, offsetZ: -8 },
   motes: { count: 384, halfWidth: 11, maxLift: 19 },
   bubbleVents: [
@@ -776,7 +789,7 @@ export function buildDeepGodRayLayout(): ReturnType<typeof buildVolumetricGodRay
   // Motes stay ordered by shaft so each quality tier can draw a contiguous prefix.
   const random = mulberry32(9503);
   const dustMotes = shafts.slice(0, shaftPriority.length).flatMap((shaft) => {
-    const count = shaft.id < 3 ? 66 : 22;
+    const count = shaft.id < 5 ? 60 : 28;
     return Array.from({ length: count }, (_, i) => {
       const fraction = (i + random()) / count;
       const h = (fraction - 0.5) * shaft.height * 0.94;
@@ -789,12 +802,142 @@ export function buildDeepGodRayLayout(): ReturnType<typeof buildVolumetricGodRay
         shaftId: shaft.id, x: shaft.pos[0] + x * Math.cos(shaft.rotZ) - h * Math.sin(shaft.rotZ),
         y: shaft.pos[1] + y * Math.cos(shaft.rotX) - z * Math.sin(shaft.rotX),
         z: shaft.pos[2] + y * Math.sin(shaft.rotX) + z * Math.cos(shaft.rotX),
-        size: 0.028 + random() * 0.048, phase: random() * Math.PI * 2,
-        twinkleHz: 0.28 + random() * 0.57, warmth: 0.1 + random() * 0.32,
+        size: 0.032 + random() * 0.052, phase: random() * Math.PI * 2,
+        twinkleHz: 0.28 + random() * 0.57, warmth: 0.14 + random() * 0.42,
       };
     });
   });
   return { shafts, dustMotes, stats: analyzeGodRayLayout(shafts, dustMotes.length) };
+}
+
+export interface DeepBiolumSpore extends Vec3 {
+  tint: 'mint' | 'aqua' | 'gold' | 'orchid' | 'rose';
+  size: number;
+  phase: number;
+  freq: number;
+  riseSpeed: number;
+  driftAmp: number;
+  hero: boolean;
+}
+
+export function buildDeepBiolumSporeLayout(): DeepBiolumSpore[] {
+  const rng = mulberry32(12101);
+  const seeds: DeepBiolumSpore[] = [];
+  const addSpore = (
+    x: number, y: number, z: number, tint: DeepBiolumSpore['tint'],
+    size: number, riseSpeed: number, driftAmp: number, hero: boolean,
+  ) => {
+    seeds.push({
+      x, y, z, tint, size,
+      phase: rng() * Math.PI * 2,
+      freq: 0.24 + rng() * 0.44,
+      riseSpeed, driftAmp, hero,
+    });
+  };
+
+  for (const [x, z, scale] of DEEP_FUNGUS_PATCHES) {
+    const baseY = deepTerrainHeightAt(x, z);
+    for (let i = 0; i < 8; i++) {
+      const angle = rng() * Math.PI * 2;
+      const radius = rng() * 1.15 * scale;
+      const tint = rng() < 0.72 ? 'mint' : 'aqua';
+      addSpore(
+        x + Math.cos(angle) * radius,
+        baseY + 0.35 + rng() * 3.4,
+        z + Math.sin(angle) * radius,
+        tint,
+        0.068 + rng() * 0.065,
+        0.18 + rng() * 0.16,
+        0.22 + rng() * 0.18,
+        i < 3,
+      );
+    }
+  }
+
+  for (const { kind, pos, scale } of DEEP_ACCENTS) {
+    if (kind !== 'blue-crystal' && kind !== 'gold-crystal') continue;
+    for (let i = 0; i < 5; i++) {
+      const angle = rng() * Math.PI * 2;
+      const radius = 0.25 + rng() * (scale.x * 1.15);
+      const tint = kind === 'blue-crystal'
+        ? (rng() < 0.75 ? 'aqua' : 'orchid')
+        : (rng() < 0.80 ? 'gold' : 'rose');
+      addSpore(
+        pos.x + Math.cos(angle) * radius,
+        pos.y + 0.28 + rng() * (scale.y * 1.35 + 1.2),
+        pos.z + Math.sin(angle) * radius,
+        tint,
+        0.062 + rng() * 0.058,
+        0.14 + rng() * 0.14,
+        0.20 + rng() * 0.20,
+        i < 2,
+      );
+    }
+  }
+
+  const obelisk = DEEP_WATER_LANDMARKS.columns[0];
+  for (let i = 0; i < 32; i++) {
+    const angle = rng() * Math.PI * 2;
+    const radius = 1.6 + rng() * 4.4;
+    const tint = i % 3 === 0 ? 'orchid' : i % 3 === 1 ? 'aqua' : 'mint';
+    addSpore(
+      obelisk.pos.x + Math.cos(angle) * radius,
+      obelisk.pos.y + 1.5 + rng() * (obelisk.height * 0.82),
+      obelisk.pos.z + Math.sin(angle) * radius,
+      tint,
+      0.072 + rng() * 0.068,
+      0.13 + rng() * 0.12,
+      0.34 + rng() * 0.24,
+      i < 12,
+    );
+  }
+  const archBaseY = deepTerrainHeightAt(DEEP_RUIN_ARCH.x, DEEP_RUIN_ARCH.z);
+  for (let i = 0; i < 16; i++) {
+    const angle = rng() * Math.PI * 2;
+    const radius = 0.8 + rng() * 3.2;
+    addSpore(
+      DEEP_RUIN_ARCH.x + Math.cos(angle) * radius,
+      archBaseY + 0.8 + rng() * 4.8,
+      DEEP_RUIN_ARCH.z + Math.sin(angle) * radius,
+      i % 2 === 0 ? 'aqua' : 'orchid',
+      0.065 + rng() * 0.055,
+      0.15 + rng() * 0.12,
+      0.26 + rng() * 0.20,
+      i < 6,
+    );
+  }
+
+  const ambientTints = ['aqua', 'mint', 'orchid', 'gold', 'rose'] as const;
+  for (let i = 0; i < 96; i++) {
+    const band = DEEP_ECOLOGY_BANDS[i % DEEP_ECOLOGY_BANDS.length];
+    const z = band.minZ + rng() * (band.maxZ - band.minZ);
+    const x = deepChannelCenter(z) + (rng() * 2 - 1) * 9.6;
+    const baseY = deepTerrainHeightAt(x, z);
+    const tint = ambientTints[Math.floor(rng() * ambientTints.length)];
+    addSpore(
+      x,
+      baseY + 0.7 + rng() * 12.5,
+      z,
+      tint,
+      0.056 + rng() * 0.066,
+      0.10 + rng() * 0.14,
+      0.32 + rng() * 0.30,
+      i < 22,
+    );
+  }
+
+  // Prioritize local emitters and shuffle each group for coverage at every draw-range budget.
+  const heroes = seeds.filter((spore) => spore.hero);
+  const rest = seeds.filter((spore) => !spore.hero);
+  const shuffle = (list: DeepBiolumSpore[]) => {
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+  };
+  shuffle(heroes);
+  shuffle(rest);
+  return [...heroes, ...rest];
 }
 
 const DEEP_FISH_SCHOOLS: FishSchoolSpec[] = [
