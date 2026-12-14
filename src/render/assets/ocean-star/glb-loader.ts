@@ -571,11 +571,11 @@ export const OCEAN_STAR_STARTUP_ASSET_COUNT = STARTUP_GLBS.length + 4; // Coarse
 
 export interface LoadedGlbAsset<Id extends ToonGlbId = OceanStarGlbId> {
   id: Id;
-  /** Normalized single geometry: centered X/Z, base resting on y=0, height=1.0 */
+  /** Normalized single geometry, usually unit height with its base on y=0. */
   geometry: THREE.BufferGeometry;
   /** Calibrated Genshin-style cel-shaded material matching REF1 palette */
   material: THREE.MeshToonMaterial;
-  /** Natural normalized dimensions (x = width/height, y = 1.0, z = depth/height) */
+  /** Dimensions in the geometry's normalized units. */
   aspect: { x: number; y: number; z: number };
   triangles: number;
 }
@@ -1270,14 +1270,21 @@ function normalizeTripoGlb<Id extends ToonGlbId>(
     })) {
       throw new Error(`${id}: missing required textures`);
     }
-    geo = normalizeGeometry(mesh, cal.baseRotY, originalBounds);
+    if (id === 'liyayu') {
+      // The runtime fish GLB is already unit length with its origin at the belly.
+      geo = mesh.geometry;
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+    } else {
+      geo = normalizeGeometry(mesh, cal.baseRotY, originalBounds);
+    }
     material = createCalibratedToonMaterial(src, cal, mats, id, packedPbr);
     const size = geo.boundingBox!.getSize(new THREE.Vector3());
     return {
       id,
       geometry: geo,
       material,
-      aspect: { x: size.x, y: 1, z: size.z },
+      aspect: { x: size.x, y: size.y, z: size.z },
       triangles: (geo.index?.count ?? geo.attributes.position.count) / 3,
     };
   } finally {
@@ -1297,7 +1304,7 @@ const PET_CALIBRATION: Record<PetId, GlbCalibration> = {
     rimColor: 0xbaf4de, rimStrength: 0.22, coolShadowStrength: 0.27, specStrength: 0.22,
   },
   liyayu: {
-    category: 'coral', baseRotY: -Math.PI / 2, tint: 0xffffff, satBoost: 1.04, brightness: 1.15,
+    category: 'coral', baseRotY: 0, tint: 0xffffff, satBoost: 1.04, brightness: 1.15,
     maxSaturation: 0.83, albedoFloor: 0.028, normalScale: 0.66, sssStrength: 0,
     rimColor: 0xa8deff, rimStrength: 0.25, coolShadowStrength: 0.20, specStrength: 0.23,
   },

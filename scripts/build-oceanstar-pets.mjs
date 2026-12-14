@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
+import { BufferAttribute, BufferGeometry, Matrix4, Vector3 } from 'three';
 
 const source = new URL('../assets-src/models/pets/', import.meta.url);
 const output = new URL('../public/models/pets/', import.meta.url);
@@ -50,6 +51,24 @@ for (const name of process.argv.length > 2 ? process.argv.slice(2) : pets.keys()
   if (reduced.length / 3 > triangleLimit) throw new Error(`${name}: triangle budget exceeded`);
   const [remap, count] = MeshoptEncoder.reorderMesh(reduced, true, true);
 
+  if (name === 'liyayu') {
+    // Tripo's crown-to-tail axis is +Y and its painted belly faces +X.
+    // Bake a +Z nose, a ventral origin and a flatter cross-section into the runtime GLB.
+    const pose = new Matrix4().makeRotationX(Math.PI / 2)
+      .multiply(new Matrix4().makeRotationY(-Math.PI / 2))
+      .multiply(new Matrix4().fromArray(gltf.nodes[0].matrix));
+    const geometry = new BufferGeometry()
+      .setAttribute('position', new BufferAttribute(positions, 3))
+      .setAttribute('normal', new BufferAttribute(normals, 3))
+      .applyMatrix4(pose);
+    geometry.computeBoundingBox();
+    const center = geometry.boundingBox.getCenter(new Vector3());
+    const length = geometry.boundingBox.max.z - geometry.boundingBox.min.z;
+    geometry.translate(-center.x, 0.205 * length, -center.z - 0.015 * length);
+    geometry.scale(0.86 / length, 0.59 / length, 1 / length);
+    delete gltf.nodes[0].matrix;
+  }
+
   const views = [];
   const payloads = [];
   let offset = 0;
@@ -93,10 +112,17 @@ for (const name of process.argv.length > 2 ? process.argv.slice(2) : pets.keys()
     ['POSITION', positions, 3], ['NORMAL', normals, 3], ['TEXCOORD_0', uvs, 2],
   ]) {
     const index = primitive.attributes[attribute];
+    const packed = pack(data, size);
     accessors[index] = {
       ...accessors[index], count,
-      bufferView: compress(pack(data, size), count, size * 4, 'ATTRIBUTES'),
+      bufferView: compress(packed, count, size * 4, 'ATTRIBUTES'),
     };
+    if (name === 'liyayu' && attribute === 'POSITION') {
+      const bounds = new BufferGeometry().setAttribute('position', new BufferAttribute(packed, size));
+      bounds.computeBoundingBox();
+      accessors[index].min = bounds.boundingBox.min.toArray();
+      accessors[index].max = bounds.boundingBox.max.toArray();
+    }
   }
   accessors[primitive.indices] = {
     componentType: 5123, count: reduced.length, type: 'SCALAR',
