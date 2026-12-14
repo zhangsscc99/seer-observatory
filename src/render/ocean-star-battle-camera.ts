@@ -26,6 +26,7 @@ export class OceanStarBattleCamera {
   readonly target: THREE.Vector3;
   readonly player: THREE.Vector3;
   private readonly foot: THREE.Vector3;
+  private readonly battleTarget: THREE.Vector3;
   private readonly shot: Shot;
   private readonly enemyRadius: number;
   private readonly targetRotation = new THREE.Quaternion();
@@ -40,6 +41,7 @@ export class OceanStarBattleCamera {
     private readonly world: OceanStarWorld,
     private readonly obstacles: readonly CameraObstacleVolume[],
     private readonly occluded: (from: THREE.Vector3, to: THREE.Vector3) => boolean,
+    enemyLift = 0,
   ) {
     this.original = {
       position: camera.position.clone(), rotation: camera.quaternion.clone(),
@@ -48,6 +50,7 @@ export class OceanStarBattleCamera {
     this.foot = new THREE.Vector3().copy(enemy.position);
     this.target = this.foot.clone();
     this.target.y += enemy.home.height * 0.51;
+    this.battleTarget = this.target.clone().addScaledVector(UP, enemyLift);
     this.enemyRadius = enemy.radius;
     this.shot = this.planShot(player, enemy.position);
     this.player = this.shot.player;
@@ -133,7 +136,7 @@ export class OceanStarBattleCamera {
         const axis = stance.clone().sub(enemy).setY(0);
         const gap = axis.length();
         axis.normalize();
-        const aim = playerCenter.clone().lerp(this.target, 0.52).addScaledVector(UP, 0.10);
+        const aim = playerCenter.clone().lerp(this.battleTarget, 0.52).addScaledVector(UP, 0.10);
         const azimuth = THREE.MathUtils.degToRad(angle);
         const spread = gap * Math.abs(Math.sin(azimuth)) * 0.5 + 0.38;
         const halfWidth = Math.tan(THREE.MathUtils.degToRad(baseFov / 2)) * this.camera.aspect;
@@ -141,7 +144,7 @@ export class OceanStarBattleCamera {
         const side = axis.clone().applyAxisAngle(UP, azimuth);
         const eye = aim.clone().addScaledVector(side, radius);
         eye.y = Math.min(CAMERA_COLLISION.maxCameraY, Math.max(eye.y + 0.68, supportHeightAt(eye.x, eye.z, this.world) + 0.82));
-        if (!this.hasClearance(eye) || !this.canSee(eye, this.target) || !this.canSee(eye, playerCenter)) continue;
+        if (!this.hasClearance(eye) || !this.canSee(eye, this.battleTarget) || !this.canSee(eye, playerCenter)) continue;
         for (const push of paths) {
           const pair = this.path(push.v2, eye, stance);
           if (pair) return { player: stance, push, pair, aim, fov: baseFov };
@@ -158,7 +161,7 @@ export class OceanStarBattleCamera {
     if (stationary) return stationary;
     const push = paths[0] ?? hold;
     const stance = stances.find((spot) => this.canSee(push.v2, spot.clone().addScaledVector(UP, COMPANION.height * 0.55))) ?? player;
-    const aim = stance.clone().addScaledVector(UP, COMPANION.height * 0.55).lerp(this.target, 0.5);
+    const aim = stance.clone().addScaledVector(UP, COMPANION.height * 0.55).lerp(this.battleTarget, 0.5);
     return { player: stance, push, pair: new THREE.QuadraticBezierCurve3(push.v2, push.v2, push.v2), aim, fov: Math.max(baseFov, 64) };
   }
 
@@ -187,7 +190,8 @@ export class OceanStarBattleCamera {
         const height = this.sample.y - player.y;
         const intersectsPlayer = height > -0.13 && height < COMPANION.height + 0.13 &&
           Math.hypot(this.sample.x - player.x, this.sample.z - player.z) < COMPANION.radius + 0.13;
-        const intersectsEnemy = this.sample.distanceToSquared(this.target) < (this.enemyRadius + 0.13) ** 2;
+        const intersectsEnemy = Math.min(this.sample.distanceToSquared(this.target),
+          this.sample.distanceToSquared(this.battleTarget)) < (this.enemyRadius + 0.13) ** 2;
         if (intersectsPlayer || intersectsEnemy || !this.hasClearance(this.sample) || this.occluded(this.lastSample, this.sample)) {
           clear = false;
           break;

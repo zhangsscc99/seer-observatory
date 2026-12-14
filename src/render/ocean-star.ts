@@ -82,7 +82,7 @@ import { PET_SPECIES } from '../game/inventory.ts';
 import { BeierMotion, buildBeierHomes, type CompanionArrival } from '../game/ocean-star-pets.ts';
 import { clamp, mulberry32 } from '../game/rng.ts';
 import type { OceanStarStreamConfig } from '../game/ocean-star-streaming.ts';
-import { buildDeepGodRayLayout, DEEP_SEABED_SCATTER_AREA, DEEP_WATER, DEEP_WATER_LIFE, DEEP_WATER_LOOK_VIEWS, deepMotePosition } from '../game/space.ts';
+import { buildDeepGodRayLayout, DEEP_SEABED_SCATTER_AREA, DEEP_WATER, DEEP_WATER_LIFE, DEEP_WATER_LOOK_VIEWS, deepMotePosition, LIYAYU } from '../game/space.ts';
 import type { Sfx } from '../audio/sfx.ts';
 import type { Controls } from '../input/controls.ts';
 import { OceanStarPets } from './ocean-star-pets.ts';
@@ -4054,10 +4054,10 @@ export class OceanStarController {
   }
 
   createBattleCamera(camera: THREE.PerspectiveCamera, index: number): OceanStarBattleCamera {
-    const enemy = this.pets.wild[index].motion;
+    const enemy = this.pets.wild[index];
     const player = new THREE.Vector3().copy(this.pets.follow.position);
-    return new OceanStarBattleCamera(camera, player, enemy, this.world, this.camObstacles,
-      (from, to) => this.landmarkBlocksRay(from, to));
+    return new OceanStarBattleCamera(camera, player, enemy.motion, this.world, this.camObstacles,
+      (from, to) => this.landmarkBlocksRay(from, to), enemy.species === 'liyayu' ? LIYAYU.battleLift : 0);
   }
 
   getBattleOcclusionReport() {

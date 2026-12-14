@@ -45,6 +45,7 @@ export class OceanStarPetNames {
   private readonly scale = new THREE.Vector3();
   private readonly rotation = new THREE.Quaternion();
   private readonly outputSize = new THREE.Vector2();
+  private participant?: { school: WildLabels['mesh']; body: PetBody };
 
   constructor(private readonly companion: PetBody, private readonly wilds: readonly WildLabels[]) {
     const tileNames = [COMPANION_NAME, ...wilds.map(({ name }) => name)];
@@ -148,9 +149,15 @@ export class OceanStarPetNames {
     tiles.needsUpdate = true;
   }
 
-  render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, depth: THREE.DepthTexture | null) {
+  setBattleParticipant(school?: WildLabels['mesh'], body?: PetBody): void {
+    this.participant = school && body ? { school, body } : undefined;
+  }
+
+  render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, depth: THREE.DepthTexture | null, battle = false) {
     const empty = { calls: 0, triangles: 0 };
     if (!this.companion.parent?.visible || !this.companion.parent.parent?.visible) return empty;
+    const participant = battle ? this.participant : undefined;
+    if (battle && !participant?.body.visible) return empty;
 
     renderer.getDrawingBufferSize(this.outputSize);
     const viewportHeight = renderer.domElement.clientHeight || this.outputSize.y;
@@ -158,14 +165,17 @@ export class OceanStarPetNames {
     camera.getWorldQuaternion(this.rotation);
     this.companion.updateWorldMatrix(true, false);
     for (const { mesh } of this.wilds) mesh.updateWorldMatrix(true, false);
+    participant?.body.updateWorldMatrix(true, false);
 
     let visible = 0;
     for (let index = 0; index < this.names.length; index++) {
-      const { body, tile, wild, slot = 0 } = this.labels[index];
+      const { body: source, tile, wild, slot = 0 } = this.labels[index];
       this.occlusion.setW(index, 0);
-      if (!body.visible || (wild && slot >= wild.mesh.count)) continue;
+      if (participant && (wild?.mesh !== participant.school || slot !== 0)) continue;
+      const body = participant?.body ?? source;
+      if (!body.visible || (!participant && wild && slot >= wild.mesh.count)) continue;
       this.transform.copy(body.matrixWorld);
-      if (wild) {
+      if (wild && !participant) {
         wild.mesh.getMatrixAt(slot, this.instance);
         this.transform.multiply(this.instance);
       }
@@ -173,7 +183,10 @@ export class OceanStarPetNames {
       const { min, max } = body.geometry.boundingBox!;
       this.center.set(0, max.y * 0.54, 0).applyMatrix4(this.transform).project(camera);
       if (Math.abs(this.center.x) > 1.05 || Math.abs(this.center.y) > 1.05 || this.center.z <= -1 || this.center.z >= 1) continue;
-      this.head.set(0, max.y, 0).applyMatrix4(this.transform).applyMatrix4(camera.matrixWorldInverse);
+      const headAnchor = body.geometry.userData.petHead as THREE.Vector3 | undefined;
+      if (headAnchor) this.head.copy(headAnchor);
+      else this.head.set(0, max.y, 0);
+      this.head.applyMatrix4(this.transform).applyMatrix4(camera.matrixWorldInverse);
       const distance = -this.head.z;
       if (distance <= camera.near || distance > 26) continue;
       this.head.applyMatrix4(camera.projectionMatrix);

@@ -105,8 +105,11 @@ post.setHooks({
   },
   getFocusDistance: (camRef) => oceanStar.getFocusTargetDistance(camRef),
   renderOverlay(rendererRef, camRef, depth) {
-    if (battle.active) return battle.renderCapture(rendererRef, camRef);
-    return oceanStar.pets.nameplates?.render(rendererRef, camRef, depth);
+    const names = oceanStar.pets.nameplates?.render(rendererRef, camRef, depth, battle.active);
+    if (!battle.active) return names;
+    const capture = battle.renderCapture(rendererRef, camRef);
+    if (!names || !capture) return names ?? capture;
+    return { calls: names.calls + capture.calls, triangles: names.triangles + capture.triangles };
   },
 });
 oceanStar.applyQualityTier(initialQuality);

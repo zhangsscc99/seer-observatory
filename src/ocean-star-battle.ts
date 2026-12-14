@@ -7,6 +7,7 @@ import {
 } from './game/ocean-star-battle.ts';
 import { COMPANION } from './game/ocean-star-pets.ts';
 import { supportHeightAt } from './game/ocean-star.ts';
+import { LIYAYU } from './game/space.ts';
 import type { Controls } from './input/controls.ts';
 import type { BattlePetFrame } from './render/battle-pet-material.ts';
 import { sampleFireMotion } from './render/battle-skill-motion.ts';
@@ -31,6 +32,7 @@ interface Encounter {
   readonly enemyHeading: number;
   readonly enemyHeight: number;
   readonly enemyRadius: number;
+  readonly enemyLift: number;
   readonly axis: THREE.Vector3;
   readonly sideways: THREE.Vector3;
   readonly gap: number;
@@ -144,6 +146,7 @@ export class OceanStarBattle {
       playerStart: new THREE.Vector3().copy(oceanStar.pets.follow.position),
       playerHeading: oceanStar.pets.follow.heading,
       enemyStart, enemyHeading: heading, enemyHeight: home.height, enemyRadius: radius,
+      enemyLift: enemy.species === 'liyayu' ? LIYAYU.battleLift : 0,
     };
     this.hud.begin(lead, this.session.rounds.enemy);
     sfx.play('prompt');
@@ -221,6 +224,10 @@ export class OceanStarBattle {
     const returning = session.returnAt !== undefined;
     const progress = returning ? THREE.MathUtils.clamp((now - session.returnAt!) / RETURN_MS, 0, 1) : 0;
     const opening = battleIntro(elapsed);
+    if (session.enemyLift) {
+      opening.flash = opening.shake = 0;
+      opening.push = smoothstep(elapsed / BATTLE_PUSH_MS);
+    }
     // Reverse the same collision-checked paths, then leave the exploration springs where they were.
     const push = returning ? 1 - smoothstep((progress - 0.39) / 0.61) : opening.push;
     const pair = returning ? 1 - smoothstep(progress / 0.39) : opening.pair;
@@ -233,6 +240,7 @@ export class OceanStarBattle {
       this.playerPosition.y = Math.max(this.playerPosition.y, supportHeightAt(x, z, oceanStar.world) + 0.08);
     }
     this.enemyPosition.copy(session.enemyStart);
+    this.enemyPosition.y += session.enemyLift * staged;
 
     const { hit, action, impactAt, knockoutAt } = session.rounds.animation;
     const hitAge = !returning && hit ? Math.max(0, now - hit.at) : Infinity;

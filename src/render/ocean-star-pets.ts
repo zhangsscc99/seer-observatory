@@ -247,6 +247,13 @@ export class OceanStarPets {
     this.opponent.geometry = batch.mesh.geometry;
     this.opponent.updateMorphTargets();
     this.opponent.material = batch.battleMaterial.material;
+    if (pet.species === 'liyayu') {
+      const slot = batch.indices.indexOf(index);
+      batch.mesh.getMatrixAt(slot, this.transform.matrix);
+      this.transform.matrix.decompose(this.opponent.position, this.opponent.quaternion, this.opponent.scale);
+      batch.mesh.getMorphAt(slot, this.opponent);
+      this.nameplates?.setBattleParticipant(batch.mesh, this.opponent);
+    }
     this.selected = index;
     this.companion.material = this.companionForm.battleMaterial.material;
     this.companion.visible = this.opponent.visible = true;
@@ -316,6 +323,7 @@ export class OceanStarPets {
     this.opponentBattleMaterial?.update();
     this.selected = undefined;
     this.opponent!.visible = false;
+    this.nameplates?.setBattleParticipant();
     this.companion!.material = this.companionForm!.material;
     this.companion!.scale.setScalar(this.companionScale);
     this.companionForm!.battleMaterial.update();
