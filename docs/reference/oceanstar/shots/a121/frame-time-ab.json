@@ -1,0 +1,155 @@
+{
+  "beforeRev": "fc78920",
+  "afterRev": "576e5d7",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "dpr": 2,
+  "tiers": {
+    "high": {
+      "medianDeltaMs": 0.1,
+      "worstDeltaMs": 0.2,
+      "rows": [
+        {
+          "region": "deep-entry",
+          "beforeMs": 3.8,
+          "afterMs": 3.9,
+          "deltaMs": 0.1
+        },
+        {
+          "region": "deep-canyon",
+          "beforeMs": 4,
+          "afterMs": 4,
+          "deltaMs": 0
+        },
+        {
+          "region": "deep-stairs",
+          "beforeMs": 4.6,
+          "afterMs": 4.6,
+          "deltaMs": 0
+        },
+        {
+          "region": "deep-arch",
+          "beforeMs": 3.9,
+          "afterMs": 4.1,
+          "deltaMs": 0.2
+        },
+        {
+          "region": "deep-columns",
+          "beforeMs": 3,
+          "afterMs": 3.15,
+          "deltaMs": 0.15
+        },
+        {
+          "region": "deep-fissure",
+          "beforeMs": 3.4,
+          "afterMs": 3.5,
+          "deltaMs": 0.1
+        },
+        {
+          "region": "deep-fungi",
+          "beforeMs": 3,
+          "afterMs": 3.2,
+          "deltaMs": 0.2
+        }
+      ]
+    },
+    "medium": {
+      "medianDeltaMs": 0.05,
+      "worstDeltaMs": 0.1,
+      "rows": [
+        {
+          "region": "deep-entry",
+          "beforeMs": 3,
+          "afterMs": 3.05,
+          "deltaMs": 0.05
+        },
+        {
+          "region": "deep-canyon",
+          "beforeMs": 3.15,
+          "afterMs": 3.1,
+          "deltaMs": -0.05
+        },
+        {
+          "region": "deep-stairs",
+          "beforeMs": 3.6,
+          "afterMs": 3.6,
+          "deltaMs": 0
+        },
+        {
+          "region": "deep-arch",
+          "beforeMs": 3.2,
+          "afterMs": 3.25,
+          "deltaMs": 0.05
+        },
+        {
+          "region": "deep-columns",
+          "beforeMs": 2.4,
+          "afterMs": 2.5,
+          "deltaMs": 0.1
+        },
+        {
+          "region": "deep-fissure",
+          "beforeMs": 2.7,
+          "afterMs": 2.7,
+          "deltaMs": 0
+        },
+        {
+          "region": "deep-fungi",
+          "beforeMs": 2.5,
+          "afterMs": 2.6,
+          "deltaMs": 0.1
+        }
+      ]
+    },
+    "low": {
+      "medianDeltaMs": 0,
+      "worstDeltaMs": 0,
+      "rows": [
+        {
+          "region": "deep-entry",
+          "beforeMs": 2.3,
+          "afterMs": 2.3,
+          "deltaMs": 0
+        },
+        {
+          "region": "deep-canyon",
+          "beforeMs": 2.2,
+          "afterMs": 2.15,
+          "deltaMs": -0.05
+        },
+        {
+          "region": "deep-stairs",
+          "beforeMs": 2.8,
+          "afterMs": 2.8,
+          "deltaMs": 0
+        },
+        {
+          "region": "deep-arch",
+          "beforeMs": 2.5,
+          "afterMs": 2.5,
+          "deltaMs": 0
+        },
+        {
+          "region": "deep-columns",
+          "beforeMs": 1.9,
+          "afterMs": 1.9,
+          "deltaMs": 0
+        },
+        {
+          "region": "deep-fissure",
+          "beforeMs": 2.3,
+          "afterMs": 2.2,
+          "deltaMs": -0.1
+        },
+        {
+          "region": "deep-fungi",
+          "beforeMs": 1.8,
+          "afterMs": 1.8,
+          "deltaMs": 0
+        }
+      ]
+    }
+  }
+}

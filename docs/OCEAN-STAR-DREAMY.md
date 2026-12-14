@@ -120,3 +120,73 @@
 | 相机与 UI | 完全不变 | 不触碰相机控制器与 `src/ui/**` |
 | 帧时增量 | 高档 ≤ +1.0 ms（预估 +0.39 ms），中低档无退化 | 静态 3D 溢光烘焙 + GPU 粒子 + 分档光柱/粒子预算 |
 | 禁止整屏泛光 | `emptyBloomMax <= 1` | 全部发光严格走 `DEEP_EMISSION_LAYER` 选择性 Bloom |
+
+---
+
+## 5. 实现落地、前后同机位对照与量化复验
+
+核心渲染实现提交：`576e5d7`。经过两轮实拍自审与调优（第二轮压实深海暮蓝/靛紫层次、调整方尖碑双侧光柱构图、收敛水晶与发光菌高光避免过曝白块，并校准仰视水面 Snell 窗亮度回到 `[1.35× 原版, 1.10× 浅水]` 区间），产出 8 组 390×844 竖屏同机位对照图与 1 条 6 秒 390×844 竖屏巡游录屏：
+
+- **竖屏录屏（390×844 · 30fps · 6s · H.264）**：[`deep-dreamy-portrait.mp4`](reference/oceanstar/shots/a121/deep-dreamy-portrait.mp4)
+- **8 组前后同机位对照**：
+  - 01 入口：[`01-entrance-cmp.png`](reference/oceanstar/shots/a121/compare/01-entrance-cmp.png)
+  - 02 峡谷夹道：[`02-canyon-cmp.png`](reference/oceanstar/shots/a121/compare/02-canyon-cmp.png)
+  - 03 石柱林：[`03-pillars-cmp.png`](reference/oceanstar/shots/a121/compare/03-pillars-cmp.png)
+  - 04 水晶洞：[`04-crystal-cave-cmp.png`](reference/oceanstar/shots/a121/compare/04-crystal-cave-cmp.png)
+  - 05 符文方尖碑：[`05-obelisk-cmp.png`](reference/oceanstar/shots/a121/compare/05-obelisk-cmp.png)
+  - 06 远景总览：[`06-overview-cmp.png`](reference/oceanstar/shots/a121/compare/06-overview-cmp.png)
+  - 07 深渊裂隙：[`07-fissure-arch-cmp.png`](reference/oceanstar/shots/a121/compare/07-fissure-arch-cmp.png)
+  - 08 发光菌落：[`08-fungi-arch-cmp.png`](reference/oceanstar/shots/a121/compare/08-fungi-arch-cmp.png)
+
+### 5.1 像素级量化对照（亮度 / 暗部 / 饱和度 / 色相分布）
+
+数据来源：[`before/metrics.json`](reference/oceanstar/shots/a121/before/metrics.json) vs [`after/metrics.json`](reference/oceanstar/shots/a121/after/metrics.json)（高画质，390×844，浅水竖屏中位亮参考 `158`）。
+
+| 机位 | 均亮（前→后） | 中位亮（前→后 / 占浅水比） | P10–P90（前→后） | 暗部<45（前→后） | 中位饱和（前→后） | 青/蓝/紫粉/暖金色相占比（后） |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 01 入口 | 119.5 → **134.8** | 120 → **133** (0.84×) | 70–156 → 101–173 | 0.3% → 0.3% | 0.515 → 0.580 | 59.7% / 35.7% / 1.8% / 0.7% |
+| 02 峡谷夹道 | 112.1 → **124.7** | 113 → **124** (0.78×) | 66–151 → 89–158 | 0.4% → 0.2% | 0.542 → 0.667 | 50.9% / 46.3% / 0.5% / 0.3% |
+| 03 石柱林 | 78.1 → **92.4** | 76 → **93** (0.59×) | 45–113 → 52–126 | 9.9% → **6.9%** | 0.711 → 0.803 | 16.4% / 72.2% / **9.4%** / **0.7%** |
+| 04 水晶洞 | 111.8 → **127.8** | 109 → **122** (0.77×) | 71–157 → 86–182 | 0.4% → 0.3% | 0.504 → 0.595 | 28.0% / 59.3% / **3.6%** / **5.1%** |
+| 05 符文方尖碑 | 104.5 → **115.3** | 101 → **113** (0.72×) | 53–160 → 69–156 | 3.7% → **0.7%** | 0.615 → 0.760 | 41.2% / 56.3% / 1.0% / 0.7% |
+| 06 远景总览 | 124.7 → **143.5** | 114 → **136** (0.86×) | 62–221 → 91–223 | 1.2% → **0.5%** | 0.571 → 0.650 | 48.5% / 47.9% / **1.4%** / **1.3%** |
+| 07 深渊裂隙 | 76.6 → **76.3** | 71 → **72** (0.46×) | 43–119 → 44–115 | 12.0% → 11.1% | 0.632 → 0.812 | 10.0% / 86.3% / **2.4%** / 0.9% |
+| 08 发光菌落 | 111.8 → **122.0** | 106 → **120** (0.76×) | 64–169 → 65–185 | 1.1% → **0.4%** | 0.435 → 0.568 | **32.7%** / 42.5% / **12.1%** / 2.7% |
+
+### 5.2 光柱、粒子与生态约束统计
+
+| 指标 | 改前 | 改后（A121） | 约束判定 |
+| --- | ---: | ---: | --- |
+| 体积光柱数（高 / 中 / 低） | 8 / 5 / 3 | **10 / 6 / 3**（9 道深水专属光幕） | 通过（低档 0 增量） |
+| 光柱内光尘粒子 | 308 | **440** | 通过 |
+| 悬浮微粒（marine motes） | 384 | 384 | 通过（≥ 浅水） |
+| 生物荧光孢子粒子（主渲染） | 0 | **288**（高）/ 156（中）/ 64（低） | 纯 GPU 驱动 |
+| 英雄荧光孢子选择性泛光粒子 | 0 | **96**（高）/ 48（中）/ 0（低） | 仅走 `DEEP_EMISSION_LAYER` |
+| 气泡数 | 196 | 196 | 通过 |
+| 贝尔实例（深水区） | 0 | **0** | 严格满足 `= 0` |
+| 炎火猴跟随 / 浅水资产覆盖 | 1 / 100% | **1 / 100%**（`population=83.9%`） | `ocean-star-deep-reuse.mjs` 通过 |
+| A81/A95 亮度区间（7 机位） | 全部达标 | 全部 ≥ 原版 ×1.35 且 ≤ 浅水 ×1.10（`surface=218`, `overview=136`, `obelisk=113`） | `measure-deep-content.mjs --a95` **`A95 DEEP POLISH OK`** |
+
+### 5.3 帧时增量与三档区域性能（交替 A/B 硬件实测）
+
+在 Apple M5 Max、Chrome/ANGLE Metal、390×844 DPR=2 下，使用交替 A/B 采样（`fc78920` vs `576e5d7`，每区 8×10 帧，带 GPU 同步读回），详见 [`frame-time-ab.json`](reference/oceanstar/shots/a121/frame-time-ab.json)：
+
+| 档位 | 7 个深水区域帧时中位增量 | 最差单区增量 | 预算要求 | `measure-fps` 深水 FPS 范围 | `measure-regions` 浅水像素差 |
+| --- | ---: | ---: | --- | ---: | --- |
+| 高（High） | **+0.100 ms** | **+0.200 ms** | ≤ +1.000 ms | **164.4 – 193.9 FPS**（P95 6.3–7.6 ms） | 10/10 区域 `P99 = 0`（0.000%） |
+| 中（Medium） | **+0.050 ms** | **+0.100 ms** | 无退化（≥ 90 FPS） | **178.0 – 216.7 FPS**（P95 5.8–7.3 ms） | 10/10 区域 `P99 = 0`（0.000%） |
+| 低（Low） | **0.000 ms** | **0.000 ms** | 无退化（≥ 120 FPS） | **191.3 – 289.5 FPS**（P95 4.1–6.2 ms） | 10/10 区域 `P99 = 0`（0.000%） |
+
+### 5.4 全量门禁通过记录
+
+- `npx tsc --noEmit` — 通过
+- `bash scripts/build-tests.sh && node --test src/game/` — 83/83 通过
+- `npm run build` — 通过
+- `node e2e/smoke.mjs` — **`SMOKE OK`**
+- `node e2e/scene-switch.mjs` — 通过
+- `node e2e/ocean-star-deep-reuse.mjs` — **`A118 deep reuse OK`**
+- `SEER_FAST=1 node scripts/measure-look.mjs` — **`LOOK OK`**
+- `SEER_DEEP_OUT=/tmp/a121-deep-check node scripts/measure-deep-content.mjs --a95` — **`A95 DEEP POLISH OK`**
+- `node scripts/measure-fps.mjs` — **`FPS OK`**
+- `node scripts/measure-regions.mjs` — **`REGIONS OK`**
+
