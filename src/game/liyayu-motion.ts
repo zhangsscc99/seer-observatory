@@ -25,7 +25,7 @@ export function liyayuTerrainAttitude(x: number, z: number, heading: number, wor
 }
 
 export class LiyayuMotion implements WildPetMotion {
-  readonly home: { x: number; z: number; height: number };
+  readonly home: Vec3 & { height: number; heading: number };
   readonly position: Vec3;
   readonly radius = LIYAYU.radius;
   heading: number;
@@ -43,12 +43,12 @@ export class LiyayuMotion implements WildPetMotion {
   private speed = 0;
 
   constructor(x: number, z: number, heading: number, phase: number, world: OceanStarWorld) {
-    this.home = { x, z, height: LIYAYU.height };
     this.heading = this.course = heading;
     this.patrolPhase = this.tailPhase = this.hoverPhase = phase;
     this.clock = phase * 0.13;
     const pose = this.samplePose(x, z, heading, LIYAYU.hover, world);
     this.position = { x, y: pose.y, z };
+    this.home = { ...this.position, height: LIYAYU.height, heading };
     this.pitch = pose.pitch;
     this.roll = pose.roll;
   }
