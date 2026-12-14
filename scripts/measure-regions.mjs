@@ -15,15 +15,16 @@ import { chromium } from 'playwright';
 import { connectDevice } from './fps-webdriver.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-// Keep both archived looks available for same-camera comparisons. The
-// reference is a fixed renderer commit, independent of the working build.
+// Compare same-camera pixels against fixed renderer commits.
 const visualBaselines = process.env.SEER_REGIONS_PRE_A119 === '1'
   ? { 'ocean-star': '84ad513', deep: '5682e49' }
   : process.env.SEER_REGIONS_PRE_A120 === '1'
     ? { 'ocean-star': 'aeb8b98', deep: 'aeb8b98' }
     : process.env.SEER_REGIONS_PRE_A121 === '1'
       ? { 'ocean-star': '11631a7', deep: '11631a7' }
-      : { 'ocean-star': '11631a7', deep: '576e5d7' };
+      : process.env.SEER_REGIONS_PRE_A122 === '1'
+        ? { 'ocean-star': '11631a7', deep: '576e5d7' }
+        : { 'ocean-star': '11631a7', deep: 'ef32746' };
 // Keep the benchmark on the authored waypoints with the same Node support as the build.
 const { outputFiles: [layout] } = await build({
   stdin: {
